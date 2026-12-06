@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
@@ -138,7 +139,7 @@ class VoxBarMcpEngine {
           },
           'serverInfo': {
             'name': 'voxbar-mcp',
-            'version': '0.3.7',
+            'version': '6.0.0',
           },
         });
       case 'ping':
@@ -294,7 +295,7 @@ class VoxBarMcpEngine {
         }
       }
     }
-    if (kind == 'projects') {
+    if (kind == 'all' || kind == 'projects') {
       final projects = await _db.listProjects();
       for (final pr in projects.where((p) => !p.isTrashed)) {
         if (query.isEmpty || pr.name.toLowerCase().contains(query)) {
@@ -307,7 +308,7 @@ class VoxBarMcpEngine {
         }
       }
     }
-    if (kind == 'topics') {
+    if (kind == 'all' || kind == 'topics') {
       final topics = await _db.listTopics();
       for (final tp in topics) {
         if (query.isEmpty || tp.name.toLowerCase().contains(query)) {
@@ -320,7 +321,7 @@ class VoxBarMcpEngine {
         }
       }
     }
-    if (kind == 'calendar') {
+    if (kind == 'all' || kind == 'calendar') {
       final events = await _db.listCalendarEvents();
       for (final ev in events) {
         if (query.isEmpty || ev.title.toLowerCase().contains(query)) {
@@ -382,6 +383,7 @@ class VoxBarMcpEngine {
           'title': n.title,
           'content': n.content,
           'tags': n.tags,
+          'attachments': n.attachments.map((a) => a.toJson()).toList(),
           'isDeleted': n.isDeleted,
         };
       case 'task':
@@ -491,7 +493,18 @@ class VoxBarMcpEngine {
                 title: (args['title'] as String?) ?? 'New MCP Task',
                 detail: (args['content'] as String?) ?? '',
                 owner: (args['owner'] as String?) ?? '',
-                status: ActionItemStatus.open,
+                status: statusName == null
+                    ? ActionItemStatus.open
+                    : ActionItemStatus.values.firstWhere(
+                        (s) => s.name == statusName,
+                        orElse: () => ActionItemStatus.open,
+                      ),
+                priority: prioName == null
+                    ? ActionItemPriority.medium
+                    : ActionItemPriority.values.firstWhere(
+                        (p) => p.name == prioName,
+                        orElse: () => ActionItemPriority.medium,
+                      ),
                 createdAt: now,
               );
         await _db.upsertActionItem(task);
@@ -573,10 +586,13 @@ class VoxBarMcpEngine {
 /// Embedded loopback HTTP JSON-RPC 2.0 MCP server (`127.0.0.1:<port>/mcp`)
 /// + Claude Desktop / Cursor JSON config snippet generator.
 class McpServerService {
-  McpServerService(this._db, {this.onMutated});
+  McpServerService(this._db, {this.onMutated, this.authToken});
+
+  static const int maxRequestBodyBytes = 4 * 1024 * 1024; // 4 MiB
 
   final LocalDatabase _db;
   final Future<void> Function()? onMutated;
+  final String? authToken;
   HttpServer? _server;
   int _port = 41892;
   int _handledRequests = 0;
@@ -585,6 +601,17 @@ class McpServerService {
   int get port => _server?.port ?? _port;
   int get handledRequests => _handledRequests;
   String get endpointUrl => 'http://127.0.0.1:$port/mcp';
+
+  static bool _constantTimeEquals(String a, String b) {
+    final aBytes = utf8.encode(a);
+    final bBytes = utf8.encode(b);
+    if (aBytes.length != bBytes.length) return false;
+    var diff = 0;
+    for (var i = 0; i < aBytes.length; i++) {
+      diff |= aBytes[i] ^ bBytes[i];
+    }
+    return diff == 0;
+  }
 
   Future<int> start({int port = 41892}) async {
     if (_server != null) return _server!.port;
@@ -595,17 +622,41 @@ class McpServerService {
       try {
         req.response.headers
           ..contentType = ContentType.json
-          ..set('Access-Control-Allow-Origin', 'http://127.0.0.1');
+          ..set('Access-Control-Allow-Origin', 'http://127.0.0.1')
+          ..set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+          ..set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+        if (req.method == 'OPTIONS') {
+          req.response.statusCode = HttpStatus.noContent;
+          await req.response.close();
+          return;
+        }
 
         if (req.method == 'GET' && req.uri.path == '/health') {
           req.response.write(jsonEncode({
             'status': 'ok',
             'server': 'voxbar-mcp',
-            'version': '0.3.7',
+            'version': '6.0.0',
+            'authRequired': authToken != null && authToken!.isNotEmpty,
             'tools': VoxBarMcpEngine.toolDescriptors.map((t) => t.name).toList(),
           }));
           await req.response.close();
           return;
+        }
+
+        if (authToken != null && authToken!.isNotEmpty) {
+          final authHeader = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
+          final expected = 'Bearer ${authToken!}';
+          if (!_constantTimeEquals(authHeader, expected)) {
+            req.response.statusCode = HttpStatus.unauthorized;
+            req.response.write(jsonEncode({
+              'jsonrpc': '2.0',
+              'id': null,
+              'error': {'code': -32001, 'message': 'Unauthorized'},
+            }));
+            await req.response.close();
+            return;
+          }
         }
 
         if (req.method != 'POST' ||
@@ -616,8 +667,77 @@ class McpServerService {
           return;
         }
 
-        final rawBody = await utf8.decoder.bind(req).join();
-        final decoded = jsonDecode(rawBody);
+        final builder = BytesBuilder(copy: false);
+        var tooLarge = false;
+        await for (final chunk in req) {
+          if (builder.length + chunk.length > maxRequestBodyBytes) {
+            tooLarge = true;
+            break;
+          }
+          builder.add(chunk);
+        }
+        if (tooLarge) {
+          req.response.statusCode = HttpStatus.requestEntityTooLarge;
+          req.response.write(jsonEncode({
+            'jsonrpc': '2.0',
+            'id': null,
+            'error': {'code': -32600, 'message': 'Request body exceeds 4 MiB limit'},
+          }));
+          await req.response.close();
+          return;
+        }
+
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(utf8.decode(builder.takeBytes()));
+        } on FormatException catch (e) {
+          req.response.statusCode = HttpStatus.badRequest;
+          req.response.write(jsonEncode({
+            'jsonrpc': '2.0',
+            'id': null,
+            'error': {'code': -32700, 'message': 'Parse error: ${e.message}'},
+          }));
+          await req.response.close();
+          return;
+        }
+
+        if (decoded is List) {
+          if (decoded.isEmpty) {
+            req.response.statusCode = HttpStatus.badRequest;
+            req.response.write(jsonEncode({
+              'jsonrpc': '2.0',
+              'id': null,
+              'error': {'code': -32600, 'message': 'Empty batch request'},
+            }));
+            await req.response.close();
+            return;
+          }
+          final responses = <Map<String, dynamic>>[];
+          var mutated = false;
+          for (final item in decoded) {
+            if (item is! Map<String, dynamic>) {
+              responses.add({
+                'jsonrpc': '2.0',
+                'id': null,
+                'error': {'code': -32600, 'message': 'Invalid Request'},
+              });
+              continue;
+            }
+            _handledRequests++;
+            final resp = await engine.handleJsonRpc(item);
+            if (_isMutatingCall(item)) mutated = true;
+            if (resp != null) responses.add(resp);
+          }
+          if (mutated) await onMutated?.call();
+          if (responses.isEmpty) {
+            req.response.statusCode = HttpStatus.accepted;
+          } else {
+            req.response.write(jsonEncode(responses));
+          }
+          await req.response.close();
+          return;
+        }
+
         if (decoded is! Map<String, dynamic>) {
           req.response.statusCode = HttpStatus.badRequest;
           req.response.write(jsonEncode({
@@ -631,12 +751,8 @@ class McpServerService {
 
         _handledRequests++;
         final resp = await engine.handleJsonRpc(decoded);
-        final method = decoded['method'] as String?;
-        if (method == 'tools/call') {
-          final toolName = ((decoded['params'] as Map?)?['name'] as String?) ?? '';
-          if (toolName.contains('change') || toolName.contains('delete')) {
-            await onMutated?.call();
-          }
+        if (_isMutatingCall(decoded)) {
+          await onMutated?.call();
         }
 
         if (resp == null) {
@@ -656,6 +772,13 @@ class McpServerService {
       }
     });
     return _server!.port;
+  }
+
+  bool _isMutatingCall(Map<String, dynamic> decoded) {
+    final method = decoded['method'] as String?;
+    if (method != 'tools/call') return false;
+    final toolName = ((decoded['params'] as Map?)?['name'] as String?) ?? '';
+    return toolName.contains('change') || toolName.contains('delete');
   }
 
   Future<void> stop() async {

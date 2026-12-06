@@ -31,13 +31,29 @@ class EncryptedSyncService {
   final http.Client _http;
   final VaultSecurityService _vault;
 
+  static const int maxLanPayloadBytes = 64 * 1024 * 1024; // 64 MiB
+  static const int _maxFailedAuthAttempts = 5;
+  static const Duration _authLockoutDuration = Duration(seconds: 60);
+
   HttpServer? _lanServer;
   String? _activePairingCode;
   int _activePort = 0;
+  final Map<String, ({int failures, DateTime? lockedUntil})> _authAttempts = {};
 
   bool get isLanServerRunning => _lanServer != null;
   String? get activePairingCode => _activePairingCode;
   int get activeLanPort => _activePort;
+
+  static bool _constantTimeEquals(String a, String b) {
+    final aBytes = utf8.encode(a);
+    final bBytes = utf8.encode(b);
+    if (aBytes.length != bBytes.length) return false;
+    var diff = 0;
+    for (var i = 0; i < aBytes.length; i++) {
+      diff |= aBytes[i] ^ bBytes[i];
+    }
+    return diff == 0;
+  }
 
   /// Generates a 6-digit numeric pairing code for LAN Wi-Fi sync.
   static String generatePairingCode() {
@@ -74,22 +90,39 @@ class EncryptedSyncService {
   // 1. WebDAV Encrypted Sync (.voxvault)
   // =========================================================================
 
-  bool _isLocalAddress(String rawUrl) {
-    final uri = Uri.tryParse(rawUrl);
+  static bool isLocalNetworkAddress(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
     final host = (uri?.host ?? '').toLowerCase();
-    return host == 'localhost' ||
+    if (host.isEmpty) return false;
+    if (host == 'localhost' ||
         host == '127.0.0.1' ||
         host == '::1' ||
+        host.endsWith('.local') ||
         host.startsWith('192.168.') ||
         host.startsWith('10.') ||
-        host.endsWith('.local');
+        host.startsWith('fe80:') ||
+        host.startsWith('fc') ||
+        host.startsWith('fd')) {
+      return true;
+    }
+    // RFC-1918 172.16.0.0/12 (172.16.x.x .. 172.31.x.x)
+    if (host.startsWith('172.')) {
+      final parts = host.split('.');
+      if (parts.length == 4) {
+        final second = int.tryParse(parts[1]);
+        if (second != null && second >= 16 && second <= 31) return true;
+      }
+    }
+    return false;
   }
 
-  Uri _resolveWebDavTargetUri(SyncPeerConfig config) {
+  Uri? _resolveWebDavTargetUri(SyncPeerConfig config) {
     final base = config.webdavUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final rel = config.webdavRemotePath.trim().replaceAll(RegExp(r'^/+'), '');
     final target = rel.isEmpty ? '$base/voxbar-sync.voxvault' : '$base/$rel';
-    return Uri.parse(target);
+    final uri = Uri.tryParse(target);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    return uri;
   }
 
   Map<String, String> _webDavHeaders(SyncPeerConfig config) {
@@ -125,9 +158,19 @@ class EncryptedSyncService {
         message: 'WebDAV URL is empty.',
       );
     }
-    if (settings.privateAiMode && !_isLocalAddress(config.webdavUrl)) {
+    if (settings.privateAiMode && !isLocalNetworkAddress(config.webdavUrl)) {
       throw const PrivateAiBlockedException(
         'Private AI Mode blocks remote WebDAV sync. Use a LAN/NAS URL or disable Private AI Mode.',
+      );
+    }
+    final uri = _resolveWebDavTargetUri(config);
+    if (uri == null) {
+      return const SyncTransferResult(
+        success: false,
+        transport: 'webdav',
+        direction: 'push',
+        bytesTransferred: 0,
+        message: 'Invalid WebDAV URL format.',
       );
     }
     final plainBytes = utf8.encode(jsonEncode(workspacePayload));
@@ -137,20 +180,37 @@ class EncryptedSyncService {
       iterations: kdfIterations,
     );
 
-    final uri = _resolveWebDavTargetUri(config);
-    final resp = await _http
-        .put(uri, headers: _webDavHeaders(config), body: encrypted)
-        .timeout(const Duration(seconds: 30));
-    final ok = resp.statusCode >= 200 && resp.statusCode < 300;
-    return SyncTransferResult(
-      success: ok,
-      transport: 'webdav',
-      direction: 'push',
-      bytesTransferred: encrypted.length,
-      message: ok
-          ? 'Encrypted sync pushed to WebDAV (${encrypted.length} bytes).'
-          : 'WebDAV PUT returned HTTP ${resp.statusCode}.',
-    );
+    try {
+      final resp = await _http
+          .put(uri, headers: _webDavHeaders(config), body: encrypted)
+          .timeout(const Duration(seconds: 30));
+      final ok = resp.statusCode >= 200 && resp.statusCode < 300;
+      return SyncTransferResult(
+        success: ok,
+        transport: 'webdav',
+        direction: 'push',
+        bytesTransferred: encrypted.length,
+        message: ok
+            ? 'Encrypted sync pushed to WebDAV (${encrypted.length} bytes).'
+            : 'WebDAV PUT returned HTTP ${resp.statusCode}.',
+      );
+    } on TimeoutException {
+      return const SyncTransferResult(
+        success: false,
+        transport: 'webdav',
+        direction: 'push',
+        bytesTransferred: 0,
+        message: 'WebDAV push timed out after 30s.',
+      );
+    } catch (e) {
+      return SyncTransferResult(
+        success: false,
+        transport: 'webdav',
+        direction: 'push',
+        bytesTransferred: 0,
+        message: 'WebDAV push failed: $e',
+      );
+    }
   }
 
   /// GETs the encrypted `.voxvault` payload from WebDAV, verifies its HMAC,
@@ -172,42 +232,107 @@ class EncryptedSyncService {
         null,
       );
     }
-    if (settings.privateAiMode && !_isLocalAddress(config.webdavUrl)) {
+    if (settings.privateAiMode && !isLocalNetworkAddress(config.webdavUrl)) {
       throw const PrivateAiBlockedException(
         'Private AI Mode blocks remote WebDAV sync. Use a LAN/NAS URL or disable Private AI Mode.',
       );
     }
     final uri = _resolveWebDavTargetUri(config);
-    final resp = await _http
-        .get(uri, headers: _webDavHeaders(config))
-        .timeout(const Duration(seconds: 30));
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+    if (uri == null) {
+      return (
+        const SyncTransferResult(
+          success: false,
+          transport: 'webdav',
+          direction: 'pull',
+          bytesTransferred: 0,
+          message: 'Invalid WebDAV URL format.',
+        ),
+        null,
+      );
+    }
+    try {
+      final resp = await _http
+          .get(uri, headers: _webDavHeaders(config))
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        return (
+          SyncTransferResult(
+            success: false,
+            transport: 'webdav',
+            direction: 'pull',
+            bytesTransferred: resp.bodyBytes.length,
+            message: 'WebDAV GET returned HTTP ${resp.statusCode}.',
+          ),
+          null,
+        );
+      }
+      final plain = _vault.decryptBytes(
+        encrypted: resp.bodyBytes,
+        passphrase: passphrase,
+      );
+      final decoded = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+      return (
+        SyncTransferResult(
+          success: true,
+          transport: 'webdav',
+          direction: 'pull',
+          bytesTransferred: resp.bodyBytes.length,
+          message:
+              'Decrypted & pulled workspace from WebDAV (${resp.bodyBytes.length} bytes).',
+        ),
+        decoded,
+      );
+    } on VaultDecryptionException catch (e) {
       return (
         SyncTransferResult(
           success: false,
           transport: 'webdav',
           direction: 'pull',
-          bytesTransferred: resp.bodyBytes.length,
-          message: 'WebDAV GET returned HTTP ${resp.statusCode}.',
+          bytesTransferred: 0,
+          message: e.message,
+        ),
+        null,
+      );
+    } on TimeoutException {
+      return (
+        const SyncTransferResult(
+          success: false,
+          transport: 'webdav',
+          direction: 'pull',
+          bytesTransferred: 0,
+          message: 'WebDAV pull timed out after 30s.',
+        ),
+        null,
+      );
+    } catch (e) {
+      return (
+        SyncTransferResult(
+          success: false,
+          transport: 'webdav',
+          direction: 'pull',
+          bytesTransferred: 0,
+          message: 'WebDAV pull failed: $e',
         ),
         null,
       );
     }
-    final plain = _vault.decryptBytes(
-      encrypted: resp.bodyBytes,
-      passphrase: passphrase,
-    );
-    final decoded = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
-    return (
-      SyncTransferResult(
-        success: true,
-        transport: 'webdav',
-        direction: 'pull',
-        bytesTransferred: resp.bodyBytes.length,
-        message: 'Decrypted & pulled workspace from WebDAV (${resp.bodyBytes.length} bytes).',
-      ),
-      decoded,
-    );
+  }
+
+  /// Pings a LAN peer running [startLanServer] and returns its metadata map,
+  /// or `null` if unreachable.
+  Future<Map<String, dynamic>?> pingLanPeer({
+    required String peerHost,
+    required int peerPort,
+  }) async {
+    try {
+      final uri = Uri.parse('http://${peerHost.trim()}:$peerPort/voxbar/sync/ping');
+      final resp = await _http.get(uri).timeout(const Duration(seconds: 5));
+      if (resp.statusCode != 200) return null;
+      final decoded = jsonDecode(resp.body);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   // =========================================================================
@@ -239,6 +364,7 @@ class EncryptedSyncService {
     _lanServer = server;
     _activePairingCode = code;
     _activePort = server.port;
+    _authAttempts.clear();
 
     unawaited(_serveLoop(
       server: server,
@@ -274,14 +400,36 @@ class EncryptedSyncService {
           continue;
         }
 
-        final provided = req.headers.value('x-voxbar-auth') ?? '';
-        if (provided != expectedHash) {
+        final clientIp =
+            req.connectionInfo?.remoteAddress.address ?? 'unknown';
+        final now = DateTime.now();
+        final state = _authAttempts[clientIp];
+        if (state?.lockedUntil != null && now.isBefore(state!.lockedUntil!)) {
           req.response
-            ..statusCode = HttpStatus.unauthorized
+            ..statusCode = HttpStatus.tooManyRequests
+            ..write('Too many failed pairing attempts. Try again later.');
+          await req.response.close();
+          continue;
+        }
+
+        final provided = req.headers.value('x-voxbar-auth') ?? '';
+        if (!_constantTimeEquals(provided, expectedHash)) {
+          final nextFailures = (state?.failures ?? 0) + 1;
+          _authAttempts[clientIp] = (
+            failures: nextFailures,
+            lockedUntil: nextFailures >= _maxFailedAuthAttempts
+                ? now.add(_authLockoutDuration)
+                : null,
+          );
+          req.response
+            ..statusCode = nextFailures >= _maxFailedAuthAttempts
+                ? HttpStatus.tooManyRequests
+                : HttpStatus.unauthorized
             ..write('Invalid pairing code.');
           await req.response.close();
           continue;
         }
+        _authAttempts.remove(clientIp);
 
         if (req.method == 'GET' && path == '/voxbar/sync/vault') {
           final bytes = await exportEncryptedVault();
@@ -291,15 +439,28 @@ class EncryptedSyncService {
             ..add(bytes);
           await req.response.close();
         } else if (req.method == 'POST' && path == '/voxbar/sync/vault') {
-          final chunks = <int>[];
+          final builder = BytesBuilder(copy: false);
+          var tooLarge = false;
           await for (final chunk in req) {
-            chunks.addAll(chunk);
+            if (builder.length + chunk.length > maxLanPayloadBytes) {
+              tooLarge = true;
+              break;
+            }
+            builder.add(chunk);
           }
-          await importEncryptedVault(Uint8List.fromList(chunks));
+          if (tooLarge) {
+            req.response
+              ..statusCode = HttpStatus.requestEntityTooLarge
+              ..write('Payload exceeds maximum sync limit (64 MiB).');
+            await req.response.close();
+            continue;
+          }
+          final payloadBytes = builder.takeBytes();
+          await importEncryptedVault(payloadBytes);
           req.response
             ..statusCode = HttpStatus.ok
             ..headers.contentType = ContentType.json
-            ..write(jsonEncode({'ok': true, 'bytes': chunks.length}));
+            ..write(jsonEncode({'ok': true, 'bytes': payloadBytes.length}));
           await req.response.close();
         } else {
           req.response
@@ -323,6 +484,7 @@ class EncryptedSyncService {
     _lanServer = null;
     _activePairingCode = null;
     _activePort = 0;
+    _authAttempts.clear();
     if (s != null) {
       await s.close(force: true);
     }
@@ -338,6 +500,15 @@ class EncryptedSyncService {
     required String passphrase,
     int kdfIterations = VaultSecurityService.defaultIterations,
   }) async {
+    if (peerHost.trim().isEmpty || peerPort <= 0 || peerPort > 65535) {
+      return const SyncTransferResult(
+        success: false,
+        transport: 'lan',
+        direction: 'push',
+        bytesTransferred: 0,
+        message: 'Invalid LAN peer host or port.',
+      );
+    }
     final plainBytes = utf8.encode(jsonEncode(workspacePayload));
     final encrypted = _vault.encryptBytes(
       plaintext: plainBytes,
@@ -345,26 +516,44 @@ class EncryptedSyncService {
       iterations: kdfIterations,
     );
     final uri = Uri.parse('http://${peerHost.trim()}:$peerPort/voxbar/sync/vault');
-    final resp = await _http
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'X-VoxBar-Auth': hashPairingCode(pairingCode),
-          },
-          body: encrypted,
-        )
-        .timeout(const Duration(seconds: 20));
-    final ok = resp.statusCode == 200;
-    return SyncTransferResult(
-      success: ok,
-      transport: 'lan',
-      direction: 'push',
-      bytesTransferred: encrypted.length,
-      message: ok
-          ? 'Pushed encrypted vault to LAN peer $peerHost:$peerPort (${encrypted.length} bytes).'
-          : 'LAN peer rejected push (HTTP ${resp.statusCode}: ${resp.body}).',
-    );
+    try {
+      final resp = await _http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-VoxBar-Auth': hashPairingCode(pairingCode),
+            },
+            body: encrypted,
+          )
+          .timeout(const Duration(seconds: 20));
+      final ok = resp.statusCode == 200;
+      return SyncTransferResult(
+        success: ok,
+        transport: 'lan',
+        direction: 'push',
+        bytesTransferred: encrypted.length,
+        message: ok
+            ? 'Pushed encrypted vault to LAN peer $peerHost:$peerPort (${encrypted.length} bytes).'
+            : 'LAN peer rejected push (HTTP ${resp.statusCode}: ${resp.body}).',
+      );
+    } on TimeoutException {
+      return const SyncTransferResult(
+        success: false,
+        transport: 'lan',
+        direction: 'push',
+        bytesTransferred: 0,
+        message: 'LAN peer push timed out after 20s.',
+      );
+    } catch (e) {
+      return SyncTransferResult(
+        success: false,
+        transport: 'lan',
+        direction: 'push',
+        bytesTransferred: 0,
+        message: 'LAN peer push failed: $e',
+      );
+    }
   }
 
   /// Pulls an encrypted `.voxvault` snapshot from a LAN peer and decrypts it.
@@ -374,42 +563,90 @@ class EncryptedSyncService {
     required String pairingCode,
     required String passphrase,
   }) async {
+    if (peerHost.trim().isEmpty || peerPort <= 0 || peerPort > 65535) {
+      return (
+        const SyncTransferResult(
+          success: false,
+          transport: 'lan',
+          direction: 'pull',
+          bytesTransferred: 0,
+          message: 'Invalid LAN peer host or port.',
+        ),
+        null,
+      );
+    }
     final uri = Uri.parse('http://${peerHost.trim()}:$peerPort/voxbar/sync/vault');
-    final resp = await _http
-        .get(
-          uri,
-          headers: {
-            'X-VoxBar-Auth': hashPairingCode(pairingCode),
-          },
-        )
-        .timeout(const Duration(seconds: 20));
-    if (resp.statusCode != 200) {
+    try {
+      final resp = await _http
+          .get(
+            uri,
+            headers: {
+              'X-VoxBar-Auth': hashPairingCode(pairingCode),
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+      if (resp.statusCode != 200) {
+        return (
+          SyncTransferResult(
+            success: false,
+            transport: 'lan',
+            direction: 'pull',
+            bytesTransferred: resp.bodyBytes.length,
+            message: 'LAN peer rejected pull (HTTP ${resp.statusCode}).',
+          ),
+          null,
+        );
+      }
+      final plain = _vault.decryptBytes(
+        encrypted: resp.bodyBytes,
+        passphrase: passphrase,
+      );
+      final decoded = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+      return (
+        SyncTransferResult(
+          success: true,
+          transport: 'lan',
+          direction: 'pull',
+          bytesTransferred: resp.bodyBytes.length,
+          message:
+              'Pulled & decrypted workspace from LAN peer $peerHost:$peerPort (${resp.bodyBytes.length} bytes).',
+        ),
+        decoded,
+      );
+    } on VaultDecryptionException catch (e) {
       return (
         SyncTransferResult(
           success: false,
           transport: 'lan',
           direction: 'pull',
-          bytesTransferred: resp.bodyBytes.length,
-          message: 'LAN peer rejected pull (HTTP ${resp.statusCode}).',
+          bytesTransferred: 0,
+          message: e.message,
+        ),
+        null,
+      );
+    } on TimeoutException {
+      return (
+        const SyncTransferResult(
+          success: false,
+          transport: 'lan',
+          direction: 'pull',
+          bytesTransferred: 0,
+          message: 'LAN peer pull timed out after 20s.',
+        ),
+        null,
+      );
+    } catch (e) {
+      return (
+        SyncTransferResult(
+          success: false,
+          transport: 'lan',
+          direction: 'pull',
+          bytesTransferred: 0,
+          message: 'LAN peer pull failed: $e',
         ),
         null,
       );
     }
-    final plain = _vault.decryptBytes(
-      encrypted: resp.bodyBytes,
-      passphrase: passphrase,
-    );
-    final decoded = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
-    return (
-      SyncTransferResult(
-        success: true,
-        transport: 'lan',
-        direction: 'pull',
-        bytesTransferred: resp.bodyBytes.length,
-        message: 'Pulled & decrypted workspace from LAN peer $peerHost:$peerPort (${resp.bodyBytes.length} bytes).',
-      ),
-      decoded,
-    );
   }
 
   Future<void> dispose() async {

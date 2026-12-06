@@ -44,10 +44,13 @@ class LocalDatabase {
     final db = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
+          await db.execute('PRAGMA busy_timeout = 5000');
+          await db.execute('PRAGMA synchronous = NORMAL');
+          await db.execute('PRAGMA temp_store = MEMORY');
         },
         onCreate: (db, version) async {
           await _createSchema(db);
@@ -67,6 +70,9 @@ class LocalDatabase {
           }
           if (oldVersion < 6) {
             await _upgradeToV6(db);
+          }
+          if (oldVersion < 7) {
+            await _upgradeToV7(db);
           }
         },
       ),
@@ -897,9 +903,161 @@ class LocalDatabase {
         body
       )
     ''');
+
+    await _createPerformanceIndexes(db);
+  }
+
+  static Future<void> _upgradeToV7(Database db) async {
+    await _createPerformanceIndexes(db);
+  }
+
+  static Future<void> _createPerformanceIndexes(Database db) async {
+    const statements = <String>[
+      'CREATE INDEX IF NOT EXISTS idx_sessions_ws_trashed_created ON sessions(workspace_id, is_trashed, created_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id)',
+      'CREATE INDEX IF NOT EXISTS idx_turns_session_start ON transcript_turns(session_id, start_seconds ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_action_items_session ON action_items(session_id, status)',
+      'CREATE INDEX IF NOT EXISTS idx_action_items_board ON action_items(board_column, created_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_notes_trashed_updated ON notes(is_trashed, updated_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id)',
+      'CREATE INDEX IF NOT EXISTS idx_knowledge_lifecycle_project ON knowledge_cards(lifecycle_status, project_id)',
+      'CREATE INDEX IF NOT EXISTS idx_chat_messages_thread_created ON chat_messages(thread_id, created_at ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_calendar_events_starts ON calendar_events(starts_at ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_document_chunks_doc_idx ON document_chunks(document_id, chunk_index ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_transcript_revisions_session ON transcript_revisions(session_id, created_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_summary_variants_session_upd ON session_summary_variants(session_id, updated_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_session_keywords_session_score ON session_keywords(session_id, score DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_meeting_preps_event ON meeting_preps(calendar_event_id, updated_at DESC)',
+    ];
+    for (final sql in statements) {
+      await db.execute(sql);
+    }
   }
 
   Future<void> close() => _db.close();
+
+  /// Runs SQLite `PRAGMA quick_check` to verify structural database integrity.
+  Future<bool> runIntegrityCheck() async {
+    try {
+      final rows = await _db.rawQuery('PRAGMA quick_check');
+      return rows.isNotEmpty &&
+          rows.every((r) => (r.values.first?.toString().toLowerCase() ?? '') == 'ok');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Runs WAL checkpoint and query-planner optimization for long-lived databases.
+  Future<void> optimizeDatabase() async {
+    try {
+      await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {}
+    try {
+      await _db.execute('PRAGMA optimize');
+    } catch (_) {}
+  }
+
+  /// Rebuilds the entire FTS5 `search_index` from authoritative domain tables.
+  Future<int> rebuildSearchIndex() async {
+    final sessions = await listSessions();
+    final turnsBySession = await listAllTurnsGrouped();
+    final actionItems = await listActionItems();
+    final notes = await listNotes();
+    final documents = await listDocuments();
+    final cards = await listKnowledgeCards();
+    final contacts = await listContacts();
+    final orgs = await listOrganizations();
+    final topics = await listTopics();
+    final dictations = await listDictations();
+    final preps = await listMeetingPreps();
+
+    var indexed = 0;
+    await _db.transaction((txn) async {
+      await txn.delete('search_index');
+      final batch = txn.batch();
+      void addEntry(String type, String id, String title, String body) {
+        batch.insert('search_index', {
+          'entity_type': type,
+          'entity_id': id,
+          'title': title,
+          'body': body,
+        });
+        indexed++;
+      }
+
+      for (final s in sessions) {
+        final turns = turnsBySession[s.id] ?? const <TranscriptTurn>[];
+        final bodyParts = [
+          s.topics.join(' '),
+          s.prepNotes,
+          s.liveNotes,
+          s.summary?.overview ?? '',
+          ...?s.summary?.takeaways,
+          ...turns.map((t) => '${t.speakerName}: ${t.text}'),
+        ];
+        addEntry(
+          'session',
+          s.id,
+          s.title,
+          bodyParts.where((p) => p.isNotEmpty).join('\n'),
+        );
+      }
+      for (final item in actionItems) {
+        addEntry(
+          'action_item',
+          item.id,
+          item.title,
+          '${item.detail} ${item.answer} ${item.owner} ${item.sourceQuote}',
+        );
+      }
+      for (final n in notes) {
+        addEntry('note', n.id, n.title, n.content);
+      }
+      for (final d in documents) {
+        addEntry('document', d.id, d.title, d.content);
+      }
+      for (final c in cards) {
+        addEntry(
+          'knowledge_card',
+          c.id,
+          c.title,
+          '${c.body}\n${c.keywords.join(" ")}\n${c.sourceQuote}',
+        );
+      }
+      for (final ct in contacts) {
+        addEntry(
+          'contact',
+          ct.id,
+          ct.name,
+          '${ct.role} ${ct.company} ${ct.email} ${ct.notes}',
+        );
+      }
+      for (final org in orgs) {
+        addEntry(
+          'organization',
+          org.id,
+          org.name,
+          '${org.industry} ${org.website} ${org.notes}',
+        );
+      }
+      for (final t in topics) {
+        addEntry('topic', t.id, t.name, t.description);
+      }
+      for (final d in dictations) {
+        addEntry('dictation', d.id, d.targetApp, d.displayText);
+      }
+      for (final prep in preps) {
+        addEntry(
+          'meeting_prep',
+          prep.id,
+          prep.title,
+          '${prep.summaryMarkdown} ${prep.talkingPoints.join(' ')}',
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+    return indexed;
+  }
 
   // ---- Settings & Providers ----
 
@@ -910,9 +1068,15 @@ class LocalDatabase {
       whereArgs: ['workspace_settings'],
     );
     if (rows.isEmpty) return const WorkspaceSettings();
-    final json = jsonDecode(rows.first['value']! as String)
-        as Map<String, dynamic>;
-    return WorkspaceSettings.fromJson(json);
+    try {
+      final raw = rows.first['value'] as String?;
+      if (raw == null || raw.isEmpty) return const WorkspaceSettings();
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return WorkspaceSettings.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+    return const WorkspaceSettings();
   }
 
   Future<void> saveSettings(WorkspaceSettings settings) async {
@@ -933,10 +1097,21 @@ class LocalDatabase {
       whereArgs: ['ai_providers'],
     );
     if (rows.isEmpty) return List<AiProviderProfile>.from(AppCatalogs.defaultProviders);
-    final list = jsonDecode(rows.first['value']! as String) as List;
-    return list
-        .map((e) => AiProviderProfile.fromJson(e as Map<String, dynamic>))
-        .toList();
+    try {
+      final raw = rows.first['value'] as String?;
+      if (raw == null || raw.isEmpty) {
+        return List<AiProviderProfile>.from(AppCatalogs.defaultProviders);
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final parsed = decoded
+            .whereType<Map>()
+            .map((e) => AiProviderProfile.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        if (parsed.isNotEmpty) return parsed;
+      }
+    } catch (_) {}
+    return List<AiProviderProfile>.from(AppCatalogs.defaultProviders);
   }
 
   Future<void> saveProviders(List<AiProviderProfile> providers) async {
@@ -958,16 +1133,18 @@ class LocalDatabase {
     required String title,
     required String body,
   }) async {
-    await _db.delete(
-      'search_index',
-      where: 'entity_type = ? AND entity_id = ?',
-      whereArgs: [entityType, entityId],
-    );
-    await _db.insert('search_index', {
-      'entity_type': entityType,
-      'entity_id': entityId,
-      'title': title,
-      'body': body,
+    await _db.transaction((txn) async {
+      await txn.delete(
+        'search_index',
+        where: 'entity_type = ? AND entity_id = ?',
+        whereArgs: [entityType, entityId],
+      );
+      await txn.insert('search_index', {
+        'entity_type': entityType,
+        'entity_id': entityId,
+        'title': title,
+        'body': body,
+      });
     });
   }
 
@@ -979,9 +1156,17 @@ class LocalDatabase {
     );
   }
 
-  Future<List<SearchHit>> searchWorkspace(String rawQuery, {int limit = 25}) async {
+  Future<List<SearchHit>> searchWorkspace(
+    String rawQuery, {
+    int limit = 25,
+    Set<String>? entityTypes,
+  }) async {
     final cleaned = rawQuery.trim();
     if (cleaned.isEmpty) return const [];
+    final safeLimit = limit.clamp(1, 200);
+    final allowedTypes = (entityTypes == null || entityTypes.isEmpty)
+        ? null
+        : entityTypes;
 
     final hasNonAscii = RegExp(r'[^\x00-\x7F]').hasMatch(cleaned);
     final hits = <SearchHit>[];
@@ -991,44 +1176,51 @@ class LocalDatabase {
     if (!hasNonAscii) {
       final tokens = cleaned
           .split(RegExp(r'\s+'))
-          .map((t) => t.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), ''))
+          .map((t) => t.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), ''))
           .where((t) => t.isNotEmpty)
           .map((t) => '"$t"*')
           .toList();
       if (tokens.isNotEmpty) {
         final ftsQuery = tokens.join(' AND ');
-        final rows = await _db.rawQuery(
-          '''
-          SELECT entity_type, entity_id, title,
-                 snippet(search_index, 3, '[', ']', '...', 18) AS snippet
-          FROM search_index
-          WHERE search_index MATCH ?
-          ORDER BY bm25(search_index)
-          LIMIT ?
-          ''',
-          [ftsQuery, limit],
-        );
-        for (final r in rows) {
-          final entityType = (r['entity_type'] as String?) ?? '';
-          final entityId = (r['entity_id'] as String?) ?? '';
-          final key = '$entityType::$entityId';
-          if (seen.add(key)) {
-            hits.add(
-              SearchHit(
-                entityType: entityType,
-                entityId: entityId,
-                title: (r['title'] as String?) ?? '',
-                snippet: (r['snippet'] as String?) ?? '',
-              ),
-            );
+        final typeClause = allowedTypes != null
+            ? ' AND entity_type IN (${List.filled(allowedTypes.length, '?').join(',')})'
+            : '';
+        try {
+          final rows = await _db.rawQuery(
+            '''
+            SELECT entity_type, entity_id, title,
+                   snippet(search_index, 3, '[', ']', '...', 18) AS snippet
+            FROM search_index
+            WHERE search_index MATCH ?$typeClause
+            ORDER BY bm25(search_index)
+            LIMIT ?
+            ''',
+            [ftsQuery, ...?allowedTypes, safeLimit],
+          );
+          for (final r in rows) {
+            final entityType = (r['entity_type'] as String?) ?? '';
+            final entityId = (r['entity_id'] as String?) ?? '';
+            final key = '$entityType::$entityId';
+            if (seen.add(key)) {
+              hits.add(
+                SearchHit(
+                  entityType: entityType,
+                  entityId: entityId,
+                  title: (r['title'] as String?) ?? '',
+                  snippet: (r['snippet'] as String?) ?? '',
+                ),
+              );
+            }
           }
+          if (hits.isNotEmpty) return hits;
+        } catch (_) {
+          // Fall through to escaped LIKE substring search on FTS syntax errors.
         }
-        return hits;
       }
     }
 
-    // 2. CJK / Unicode substring search (FTS5 unicode61 does not segment Chinese
-    // characters without spaces, so match every whitespace-separated term via LIKE).
+    // 2. CJK / Unicode / fallback substring search (FTS5 unicode61 does not
+    // segment Chinese characters without spaces or match mid-token substrings).
     final terms = cleaned
         .split(RegExp(r'\s+'))
         .map((t) => t.trim())
@@ -1043,13 +1235,19 @@ class LocalDatabase {
 
     final whereClauses = <String>[];
     final args = <Object?>[];
+    if (allowedTypes != null) {
+      whereClauses.add(
+        'entity_type IN (${List.filled(allowedTypes.length, '?').join(',')})',
+      );
+      args.addAll(allowedTypes);
+    }
     for (final term in terms) {
       final escaped = '%${escapeLike(term)}%';
       whereClauses.add("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')");
       args.add(escaped);
       args.add(escaped);
     }
-    args.add(limit);
+    args.add(safeLimit);
 
     final rows = await _db.rawQuery(
       '''
@@ -1164,8 +1362,34 @@ class LocalDatabase {
   }
 
   Future<void> deleteSession(String sessionId) async {
-    await _db.delete('sessions', where: 'id = ?', whereArgs: [sessionId]);
-    await deleteSearchEntry('session', sessionId);
+    await _db.transaction((txn) async {
+      await txn.delete('sessions', where: 'id = ?', whereArgs: [sessionId]);
+      await txn.delete(
+        'session_summary_variants',
+        where: 'session_id = ?',
+        whereArgs: [sessionId],
+      );
+      await txn.delete(
+        'session_keywords',
+        where: 'session_id = ?',
+        whereArgs: [sessionId],
+      );
+      await txn.delete(
+        'transcript_revisions',
+        where: 'session_id = ?',
+        whereArgs: [sessionId],
+      );
+      await txn.delete(
+        'recoverable_sessions',
+        where: 'session_id = ?',
+        whereArgs: [sessionId],
+      );
+      await txn.delete(
+        'search_index',
+        where: 'entity_type = ? AND entity_id = ?',
+        whereArgs: ['session', sessionId],
+      );
+    });
   }
 
   Future<List<TranscriptTurn>> listTurns(String sessionId) async {
@@ -1199,6 +1423,21 @@ class LocalDatabase {
     );
   }
 
+  Future<void> batchUpsertTurns(List<TranscriptTurn> turns) async {
+    if (turns.isEmpty) return;
+    await _db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final turn in turns) {
+        batch.insert(
+          'transcript_turns',
+          turn.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
   Future<void> deleteTurn(String turnId) async {
     await _db.delete('transcript_turns', where: 'id = ?', whereArgs: [turnId]);
   }
@@ -1213,13 +1452,15 @@ class LocalDatabase {
         where: 'session_id = ?',
         whereArgs: [sessionId],
       );
+      final batch = txn.batch();
       for (final turn in turns) {
-        await txn.insert(
+        batch.insert(
           'transcript_turns',
           turn.toMap(),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
+      await batch.commit(noResult: true);
     });
   }
 
@@ -1297,8 +1538,19 @@ class LocalDatabase {
   }
 
   Future<void> deleteDocument(String id) async {
-    await _db.delete('documents', where: 'id = ?', whereArgs: [id]);
-    await deleteSearchEntry('document', id);
+    await _db.transaction((txn) async {
+      await txn.delete('documents', where: 'id = ?', whereArgs: [id]);
+      await txn.delete(
+        'document_chunks',
+        where: 'document_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete(
+        'search_index',
+        where: 'entity_type = ? AND entity_id = ?',
+        whereArgs: ['document', id],
+      );
+    });
   }
 
   // ---- Knowledge Cards, Contacts, Organizations, Suggestions ----
@@ -1411,6 +1663,14 @@ class LocalDatabase {
       'chat_messages',
       where: 'thread_id = ?',
       whereArgs: [threadId],
+      orderBy: 'created_at ASC, rowid ASC',
+    );
+    return rows.map(ChatMessage.fromMap).toList();
+  }
+
+  Future<List<ChatMessage>> listAllChatMessages() async {
+    final rows = await _db.query(
+      'chat_messages',
       orderBy: 'created_at ASC, rowid ASC',
     );
     return rows.map(ChatMessage.fromMap).toList();
@@ -1895,10 +2155,7 @@ class LocalDatabase {
     final organizations = await listOrganizations();
     final suggestions = await listSuggestions();
     final threads = await listChatThreads();
-    final messages = <ChatMessage>[];
-    for (final t in threads) {
-      messages.addAll(await listChatMessages(t.id));
-    }
+    final messages = await listAllChatMessages();
     final labels = await listTaskLabels();
     final dictations = await listDictations();
     final calendarSeries = await listCalendarSeries();
@@ -1912,9 +2169,10 @@ class LocalDatabase {
     final calendarAccounts = await listCalendarAccounts();
     final externalConnectors = await listExternalConnectors();
     final vaultSecurity = await loadVaultSecurity();
+    final syncPeerConfig = await loadSyncPeerConfig();
 
     return {
-      'schema_version': 6,
+      'schema_version': 7,
       'exported_at': DateTime.now().toIso8601String(),
       'app': 'VoxBar',
       'settings': settings.toJson(),
@@ -1961,6 +2219,7 @@ class LocalDatabase {
       'calendar_accounts': calendarAccounts.map((e) => e.toMap()).toList(),
       'external_connectors': externalConnectors.map((e) => e.toMap()).toList(),
       'vault_security': vaultSecurity.toJson(),
+      'sync_peer_config': syncPeerConfig.toJson(),
     };
   }
 
@@ -2011,18 +2270,22 @@ class LocalDatabase {
     String documentId,
     List<DocumentChunkRecord> chunks,
   ) async {
-    await _db.delete(
-      'document_chunks',
-      where: 'document_id = ?',
-      whereArgs: [documentId],
-    );
-    for (final chunk in chunks) {
-      await _db.insert(
+    await _db.transaction((txn) async {
+      await txn.delete(
         'document_chunks',
-        chunk.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        where: 'document_id = ?',
+        whereArgs: [documentId],
       );
-    }
+      final batch = txn.batch();
+      for (final chunk in chunks) {
+        batch.insert(
+          'document_chunks',
+          chunk.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> upsertDocumentChunk(DocumentChunkRecord chunk) async {
@@ -2227,162 +2490,151 @@ class LocalDatabase {
   }
 
   Future<void> importWorkspaceJson(Map<String, dynamic> backup) async {
-    if (backup['settings'] is Map<String, dynamic>) {
-      await saveSettings(
-        WorkspaceSettings.fromJson(backup['settings'] as Map<String, dynamic>),
-      );
-    }
-    if (backup['providers'] is List) {
-      final providers = (backup['providers'] as List)
-          .map((e) => AiProviderProfile.fromJson(e as Map<String, dynamic>))
-          .toList();
-      if (providers.isNotEmpty) {
-        await saveProviders(providers);
+    await _db.transaction((txn) async {
+      Future<void> upsertByIdTxn(String table, Map<String, Object?> values) async {
+        final id = values['id'];
+        final updated = await txn.update(
+          table,
+          values,
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (updated == 0) {
+          await txn.insert(table, values);
+        }
       }
-    }
-    for (final m in (backup['workspaces'] as List? ?? const [])) {
-      await upsertWorkspace(WorkspaceRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['topics'] as List? ?? const [])) {
-      await upsertTopic(TopicRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['identity_profiles'] as List? ?? const [])) {
-      await upsertIdentityProfile(IdentityProfile.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['custom_templates'] as List? ?? const [])) {
-      await upsertCustomTemplate(CustomTemplate.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['note_ai_commands'] as List? ?? const [])) {
-      await upsertNoteAiCommand(NoteAiCommand.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['memory_categories'] as List? ?? const [])) {
-      await upsertMemoryCategory(MemoryCategoryRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['knowledge_relations'] as List? ?? const [])) {
-      await upsertKnowledgeRelation(KnowledgeRelation.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['transcript_revisions'] as List? ?? const [])) {
-      await upsertTranscriptRevision(TranscriptRevision.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['saved_briefs'] as List? ?? const [])) {
-      await upsertSavedBrief(SavedBrief.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['custom_brief_presets'] as List? ?? const [])) {
-      await upsertCustomBriefPreset(CustomBriefPreset.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['live_layouts'] as List? ?? const [])) {
-      await upsertLiveLayout(LiveLayoutPreset.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['export_destinations'] as List? ?? const [])) {
-      await upsertExportDestination(ExportDestination.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['export_rules'] as List? ?? const [])) {
-      await upsertExportRule(ExportRule.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['export_history'] as List? ?? const [])) {
-      await upsertExportHistory(ExportHistoryEntry.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['share_links'] as List? ?? const [])) {
-      await upsertShareLink(ShareLinkRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['notification_channels'] as List? ?? const [])) {
-      await upsertNotificationChannel(NotificationChannel.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['projects'] as List? ?? const [])) {
-      await upsertProject(Project.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['sessions'] as List? ?? const [])) {
-      await upsertSession(SessionRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['transcript_turns'] as List? ?? const [])) {
-      await upsertTurn(TranscriptTurn.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    // Re-index sessions after turns are restored.
-    for (final m in (backup['sessions'] as List? ?? const [])) {
-      await upsertSession(SessionRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['action_items'] as List? ?? const [])) {
-      await upsertActionItem(ActionItem.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['notes'] as List? ?? const [])) {
-      await upsertNote(NoteRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['documents'] as List? ?? const [])) {
-      await upsertDocument(DocumentRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['knowledge_cards'] as List? ?? const [])) {
-      await upsertKnowledgeCard(KnowledgeCard.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['contacts'] as List? ?? const [])) {
-      await upsertContact(ContactRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['organizations'] as List? ?? const [])) {
-      await upsertOrganization(OrganizationRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['knowledge_suggestions'] as List? ?? const [])) {
-      await upsertSuggestion(KnowledgeSuggestion.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['chat_threads'] as List? ?? const [])) {
-      await upsertChatThread(ChatThread.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['chat_messages'] as List? ?? const [])) {
-      await upsertChatMessage(ChatMessage.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['task_labels'] as List? ?? const [])) {
-      await upsertTaskLabel(TaskLabel.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['dictation_entries'] as List? ?? const [])) {
-      await upsertDictation(DictationEntry.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['calendar_series'] as List? ?? const [])) {
-      await upsertCalendarSeries(CalendarSeries.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['calendar_events'] as List? ?? const [])) {
-      await upsertCalendarEvent(CalendarEventRecord.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['skills'] as List? ?? const [])) {
-      await upsertSkill(SkillDefinition.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['workflows'] as List? ?? const [])) {
-      await upsertWorkflow(WorkflowRule.fromMap(Map<String, Object?>.from(m as Map)));
-    }
-    for (final m in (backup['session_summary_variants'] as List? ?? const [])) {
-      await upsertSessionSummaryVariant(
-        SessionSummaryVariant.fromMap(Map<String, Object?>.from(m as Map)),
-      );
-    }
-    for (final m in (backup['session_keywords'] as List? ?? const [])) {
-      await upsertSessionKeyword(
-        SessionKeyword.fromMap(Map<String, Object?>.from(m as Map)),
-      );
-    }
-    for (final m in (backup['meeting_preps'] as List? ?? const [])) {
-      await upsertMeetingPrep(
-        MeetingPrepRecord.fromMap(Map<String, Object?>.from(m as Map)),
-      );
-    }
-    for (final m in (backup['document_chunks'] as List? ?? const [])) {
-      await upsertDocumentChunk(
-        DocumentChunkRecord.fromMap(Map<String, Object?>.from(m as Map)),
-      );
-    }
-    for (final m in (backup['calendar_accounts'] as List? ?? const [])) {
-      await upsertCalendarAccount(
-        CalendarAccountRecord.fromMap(Map<String, Object?>.from(m as Map)),
-      );
-    }
-    for (final m in (backup['external_connectors'] as List? ?? const [])) {
-      await upsertExternalConnector(
-        ExternalConnectorRecord.fromMap(Map<String, Object?>.from(m as Map)),
-      );
-    }
-    if (backup['vault_security'] is Map) {
-      await saveVaultSecurity(
-        VaultSecurityConfig.fromJson(
+
+      Future<void> replaceRows(
+        String table,
+        List<dynamic>? rawList,
+        Map<String, Object?> Function(Map<String, Object?>) mapper,
+      ) async {
+        if (rawList == null || rawList.isEmpty) return;
+        final batch = txn.batch();
+        for (final item in rawList) {
+          if (item is! Map) continue;
+          batch.insert(
+            table,
+            mapper(Map<String, Object?>.from(item)),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+
+      if (backup['settings'] is Map) {
+        final settings = WorkspaceSettings.fromJson(
+          Map<String, dynamic>.from(backup['settings'] as Map),
+        );
+        await txn.insert(
+          'kv_settings',
+          {'key': 'workspace_settings', 'value': jsonEncode(settings.toJson())},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      if (backup['providers'] is List) {
+        final providers = (backup['providers'] as List)
+            .whereType<Map>()
+            .map((e) => AiProviderProfile.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        if (providers.isNotEmpty) {
+          await txn.insert(
+            'kv_settings',
+            {
+              'key': 'ai_providers',
+              'value': jsonEncode(providers.map((p) => p.toJson()).toList()),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      }
+
+      await replaceRows('workspaces', backup['workspaces'] as List?, (m) => WorkspaceRecord.fromMap(m).toMap());
+      await replaceRows('topics', backup['topics'] as List?, (m) => TopicRecord.fromMap(m).toMap());
+      await replaceRows('identity_profiles', backup['identity_profiles'] as List?, (m) => IdentityProfile.fromMap(m).toMap());
+      await replaceRows('custom_templates', backup['custom_templates'] as List?, (m) => CustomTemplate.fromMap(m).toMap());
+      await replaceRows('note_ai_commands', backup['note_ai_commands'] as List?, (m) => NoteAiCommand.fromMap(m).toMap());
+      await replaceRows('memory_categories', backup['memory_categories'] as List?, (m) => MemoryCategoryRecord.fromMap(m).toMap());
+      await replaceRows('knowledge_relations', backup['knowledge_relations'] as List?, (m) => KnowledgeRelation.fromMap(m).toMap());
+      await replaceRows('transcript_revisions', backup['transcript_revisions'] as List?, (m) => TranscriptRevision.fromMap(m).toMap());
+      await replaceRows('saved_briefs', backup['saved_briefs'] as List?, (m) => SavedBrief.fromMap(m).toMap());
+      await replaceRows('custom_brief_presets', backup['custom_brief_presets'] as List?, (m) => CustomBriefPreset.fromMap(m).toMap());
+      await replaceRows('live_layouts', backup['live_layouts'] as List?, (m) => LiveLayoutPreset.fromMap(m).toMap());
+      await replaceRows('export_destinations', backup['export_destinations'] as List?, (m) => ExportDestination.fromMap(m).toMap());
+      await replaceRows('export_rules', backup['export_rules'] as List?, (m) => ExportRule.fromMap(m).toMap());
+      await replaceRows('export_history', backup['export_history'] as List?, (m) => ExportHistoryEntry.fromMap(m).toMap());
+      await replaceRows('share_links', backup['share_links'] as List?, (m) => ShareLinkRecord.fromMap(m).toMap());
+      await replaceRows('notification_channels', backup['notification_channels'] as List?, (m) => NotificationChannel.fromMap(m).toMap());
+      await replaceRows('projects', backup['projects'] as List?, (m) => Project.fromMap(m).toMap());
+
+      for (final item in (backup['sessions'] as List? ?? const [])) {
+        if (item is! Map) continue;
+        await upsertByIdTxn(
+          'sessions',
+          SessionRecord.fromMap(Map<String, Object?>.from(item)).toMap(),
+        );
+      }
+      await replaceRows('transcript_turns', backup['transcript_turns'] as List?, (m) => TranscriptTurn.fromMap(m).toMap());
+      await replaceRows('action_items', backup['action_items'] as List?, (m) => ActionItem.fromMap(m).toMap());
+      await replaceRows('notes', backup['notes'] as List?, (m) => NoteRecord.fromMap(m).toMap());
+      await replaceRows('documents', backup['documents'] as List?, (m) => DocumentRecord.fromMap(m).toMap());
+      await replaceRows('knowledge_cards', backup['knowledge_cards'] as List?, (m) => KnowledgeCard.fromMap(m).toMap());
+      await replaceRows('contacts', backup['contacts'] as List?, (m) => ContactRecord.fromMap(m).toMap());
+      await replaceRows('organizations', backup['organizations'] as List?, (m) => OrganizationRecord.fromMap(m).toMap());
+      await replaceRows('knowledge_suggestions', backup['knowledge_suggestions'] as List?, (m) => KnowledgeSuggestion.fromMap(m).toMap());
+
+      for (final item in (backup['chat_threads'] as List? ?? const [])) {
+        if (item is! Map) continue;
+        await upsertByIdTxn(
+          'chat_threads',
+          ChatThread.fromMap(Map<String, Object?>.from(item)).toMap(),
+        );
+      }
+      await replaceRows('chat_messages', backup['chat_messages'] as List?, (m) => ChatMessage.fromMap(m).toMap());
+      await replaceRows('task_labels', backup['task_labels'] as List?, (m) => TaskLabel.fromMap(m).toMap());
+      await replaceRows('dictation_entries', backup['dictation_entries'] as List?, (m) => DictationEntry.fromMap(m).toMap());
+      await replaceRows('calendar_series', backup['calendar_series'] as List?, (m) => CalendarSeries.fromMap(m).toMap());
+      await replaceRows('calendar_events', backup['calendar_events'] as List?, (m) => CalendarEventRecord.fromMap(m).toMap());
+      await replaceRows('skills', backup['skills'] as List?, (m) => SkillDefinition.fromMap(m).toMap());
+      await replaceRows('workflows', backup['workflows'] as List?, (m) => WorkflowRule.fromMap(m).toMap());
+      await replaceRows('session_summary_variants', backup['session_summary_variants'] as List?, (m) => SessionSummaryVariant.fromMap(m).toMap());
+      await replaceRows('session_keywords', backup['session_keywords'] as List?, (m) => SessionKeyword.fromMap(m).toMap());
+      await replaceRows('meeting_preps', backup['meeting_preps'] as List?, (m) => MeetingPrepRecord.fromMap(m).toMap());
+      await replaceRows('document_chunks', backup['document_chunks'] as List?, (m) => DocumentChunkRecord.fromMap(m).toMap());
+      await replaceRows('calendar_accounts', backup['calendar_accounts'] as List?, (m) => CalendarAccountRecord.fromMap(m).toMap());
+      await replaceRows('external_connectors', backup['external_connectors'] as List?, (m) => ExternalConnectorRecord.fromMap(m).toMap());
+
+      if (backup['vault_security'] is Map) {
+        final config = VaultSecurityConfig.fromJson(
           Map<String, dynamic>.from(backup['vault_security'] as Map),
-        ),
-      );
-    }
+        );
+        await txn.insert(
+          'vault_security',
+          {
+            'id': 'default',
+            'config_json': jsonEncode(config.toJson()),
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      if (backup['sync_peer_config'] is Map) {
+        final syncConfig = SyncPeerConfig.fromJson(
+          Map<String, dynamic>.from(backup['sync_peer_config'] as Map),
+        );
+        await txn.insert(
+          'kv_settings',
+          {
+            'key': 'sync_peer_config',
+            'value': jsonEncode(syncConfig.toJson()),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+
+    // Rebuild the FTS5 index once at the end instead of per-row during import.
+    await rebuildSearchIndex();
   }
 
   /// Ensures built-in defaults exist even after upgrading an existing v1/v2 database.

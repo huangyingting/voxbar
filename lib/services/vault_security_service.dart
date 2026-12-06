@@ -131,15 +131,20 @@ class VaultSecurityService {
       final iterations = parts.length == 2
           ? (int.tryParse(parts[0]) ?? defaultIterations)
           : defaultIterations;
+      if (iterations < 1000 || iterations > 500000) return false;
       final expectedHex = parts.length == 2 ? parts[1] : config.pinHashHex;
       final expected = _hexToBytes(expectedHex);
       final actual = pbkdf2HmacSha256(
         passwordBytes: utf8.encode(candidate),
         salt: salt,
-        iterations: iterations.clamp(1000, 300000),
+        iterations: iterations,
         keyLength: expected.length,
       );
-      return _constantTimeEquals(actual, expected);
+      try {
+        return _constantTimeEquals(actual, expected);
+      } finally {
+        _zeroFill(actual);
+      }
     } catch (_) {
       return false;
     }
@@ -147,11 +152,18 @@ class VaultSecurityService {
 
   Uint8List _hexToBytes(String hex) {
     final cleaned = hex.trim();
+    if (cleaned.isEmpty || cleaned.length.isOdd) {
+      throw const FormatException('Invalid hex string length.');
+    }
     final out = Uint8List(cleaned.length ~/ 2);
     for (var i = 0; i < out.length; i++) {
       out[i] = int.parse(cleaned.substring(i * 2, i * 2 + 2), radix: 16);
     }
     return out;
+  }
+
+  void _zeroFill(Uint8List buffer) {
+    buffer.fillRange(0, buffer.length, 0);
   }
 
   /// Derives a 256-bit hex key suitable for SQLCipher `PRAGMA key = "x'...'";`.
@@ -160,6 +172,9 @@ class VaultSecurityService {
     required String saltHex,
     int iterations = defaultIterations,
   }) {
+    if (iterations < 1000 || iterations > 500000) {
+      throw RangeError.range(iterations, 1000, 500000, 'iterations');
+    }
     final salt = _hexToBytes(saltHex);
     final key = pbkdf2HmacSha256(
       passwordBytes: utf8.encode(passphrase),
@@ -167,7 +182,11 @@ class VaultSecurityService {
       iterations: iterations,
       keyLength: 32,
     );
-    return key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    try {
+      return key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    } finally {
+      _zeroFill(key);
+    }
   }
 
   /// Encrypts arbitrary bytes using PBKDF2-HMAC-SHA256 + SHA-256-CTR stream
@@ -183,6 +202,9 @@ class VaultSecurityService {
     if (passphrase.isEmpty) {
       throw ArgumentError('Passphrase cannot be empty.');
     }
+    if (iterations < 1000 || iterations > 500000) {
+      throw RangeError.range(iterations, 1000, 500000, 'iterations');
+    }
     final salt = randomBytes(16);
     final nonce = randomBytes(16);
     final keyMaterial = pbkdf2HmacSha256(
@@ -191,29 +213,33 @@ class VaultSecurityService {
       iterations: iterations,
       keyLength: 64,
     );
-    final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
-    final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
+    try {
+      final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
+      final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
 
-    final ciphertext = _xorKeystream(
-      input: Uint8List.fromList(plaintext),
-      encKey: encKey,
-      nonce: nonce,
-    );
+      final ciphertext = _xorKeystream(
+        input: Uint8List.fromList(plaintext),
+        encKey: encKey,
+        nonce: nonce,
+      );
 
-    final headerLen = 4 + 1 + 4 + 16 + 16;
-    final body = Uint8List(headerLen + ciphertext.length);
-    body.setRange(0, 4, _magicBytes);
-    body[4] = _vaultMagicVersion;
-    ByteData.sublistView(body).setUint32(5, iterations, Endian.big);
-    body.setRange(9, 25, salt);
-    body.setRange(25, 41, nonce);
-    body.setRange(41, body.length, ciphertext);
+      final headerLen = 4 + 1 + 4 + 16 + 16;
+      final body = Uint8List(headerLen + ciphertext.length);
+      body.setRange(0, 4, _magicBytes);
+      body[4] = _vaultMagicVersion;
+      ByteData.sublistView(body).setUint32(5, iterations, Endian.big);
+      body.setRange(9, 25, salt);
+      body.setRange(25, 41, nonce);
+      body.setRange(41, body.length, ciphertext);
 
-    final mac = Hmac(sha256, macKey).convert(body).bytes;
-    final out = Uint8List(body.length + 32);
-    out.setRange(0, body.length, body);
-    out.setRange(body.length, out.length, mac);
-    return out;
+      final mac = Hmac(sha256, macKey).convert(body).bytes;
+      final out = Uint8List(body.length + 32);
+      out.setRange(0, body.length, body);
+      out.setRange(body.length, out.length, mac);
+      return out;
+    } finally {
+      _zeroFill(keyMaterial);
+    }
   }
 
   /// Verifies the HMAC-SHA256 tag and decrypts a `.voxvault` payload.
@@ -238,6 +264,11 @@ class VaultSecurityService {
 
     final bytes = Uint8List.fromList(encrypted);
     final iterations = ByteData.sublistView(bytes).getUint32(5, Endian.big);
+    if (iterations < 1000 || iterations > 500000) {
+      throw VaultDecryptionException(
+        'Invalid or unsupported KDF iteration count: $iterations',
+      );
+    }
     final salt = Uint8List.sublistView(bytes, 9, 25);
     final nonce = Uint8List.sublistView(bytes, 25, 41);
     final body = Uint8List.sublistView(bytes, 0, bytes.length - 32);
@@ -247,20 +278,56 @@ class VaultSecurityService {
     final keyMaterial = pbkdf2HmacSha256(
       passwordBytes: utf8.encode(passphrase),
       salt: salt,
-      iterations: iterations.clamp(1000, 500000),
+      iterations: iterations,
       keyLength: 64,
     );
-    final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
-    final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
+    try {
+      final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
+      final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
 
-    final expectedMac = Uint8List.fromList(Hmac(sha256, macKey).convert(body).bytes);
-    if (!_constantTimeEquals(providedMac, expectedMac)) {
-      throw const VaultDecryptionException(
-        'Incorrect passphrase or corrupted/tampered .voxvault archive.',
-      );
+      final expectedMac =
+          Uint8List.fromList(Hmac(sha256, macKey).convert(body).bytes);
+      if (!_constantTimeEquals(providedMac, expectedMac)) {
+        throw const VaultDecryptionException(
+          'Incorrect passphrase or corrupted/tampered .voxvault archive.',
+        );
+      }
+
+      return _xorKeystream(input: ciphertext, encKey: encKey, nonce: nonce);
+    } finally {
+      _zeroFill(keyMaterial);
     }
+  }
 
-    return _xorKeystream(input: ciphertext, encKey: encKey, nonce: nonce);
+  /// Atomically writes [bytes] to [destinationPath] using a sibling temporary
+  /// file and rename, optionally restricting POSIX permissions to 0600.
+  Future<File> _writeFileAtomically(
+    String destinationPath,
+    List<int> bytes, {
+    bool ownerOnlyPermissions = false,
+  }) async {
+    final outFile = File(destinationPath);
+    await outFile.parent.create(recursive: true);
+    final tmpFile = File('$destinationPath.tmp.${DateTime.now().microsecondsSinceEpoch}');
+    try {
+      await tmpFile.writeAsBytes(bytes, flush: true);
+      if (ownerOnlyPermissions && (Platform.isLinux || Platform.isMacOS)) {
+        try {
+          await Process.run('chmod', ['600', tmpFile.path]);
+        } catch (_) {}
+      }
+      if (await outFile.exists()) {
+        await outFile.delete();
+      }
+      return await tmpFile.rename(outFile.path);
+    } catch (_) {
+      if (await tmpFile.exists()) {
+        try {
+          await tmpFile.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 
   /// Encrypts an existing ZIP backup file to a `.voxvault` file.
@@ -269,6 +336,7 @@ class VaultSecurityService {
     required String destinationVaultPath,
     required String passphrase,
     int iterations = defaultIterations,
+    bool ownerOnlyPermissions = false,
   }) async {
     final sourceFile = File(sourcePath);
     if (!await sourceFile.exists()) {
@@ -280,9 +348,11 @@ class VaultSecurityService {
       passphrase: passphrase,
       iterations: iterations,
     );
-    final outFile = File(destinationVaultPath);
-    await outFile.parent.create(recursive: true);
-    await outFile.writeAsBytes(encrypted, flush: true);
+    final outFile = await _writeFileAtomically(
+      destinationVaultPath,
+      encrypted,
+      ownerOnlyPermissions: ownerOnlyPermissions,
+    );
 
     final macHex = encrypted
         .sublist(encrypted.length - 32)
@@ -303,6 +373,7 @@ class VaultSecurityService {
     required String vaultPath,
     required String destinationPath,
     required String passphrase,
+    bool ownerOnlyPermissions = false,
   }) async {
     final vaultFile = File(vaultPath);
     if (!await vaultFile.exists()) {
@@ -310,10 +381,11 @@ class VaultSecurityService {
     }
     final encrypted = await vaultFile.readAsBytes();
     final plain = decryptBytes(encrypted: encrypted, passphrase: passphrase);
-    final outFile = File(destinationPath);
-    await outFile.parent.create(recursive: true);
-    await outFile.writeAsBytes(plain, flush: true);
-    return outFile;
+    return _writeFileAtomically(
+      destinationPath,
+      plain,
+      ownerOnlyPermissions: ownerOnlyPermissions,
+    );
   }
 
   /// Returns whether the app should lock based on inactivity timeout.
@@ -413,6 +485,7 @@ class VaultSecurityService {
       destinationVaultPath: sealedPath,
       passphrase: secret,
       iterations: iterations,
+      ownerOnlyPermissions: true,
     );
   }
 
@@ -437,6 +510,7 @@ class VaultSecurityService {
       vaultPath: sealedPath,
       destinationPath: destinationDatabasePath,
       passphrase: secret,
+      ownerOnlyPermissions: true,
     );
   }
 }

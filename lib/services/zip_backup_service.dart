@@ -43,6 +43,29 @@ class ZipRestoreSummary {
 class ZipBackupService {
   const ZipBackupService();
 
+  static const int currentSchemaVersion = 6;
+  static const int maxUncompressedBytes = 256 * 1024 * 1024; // 256 MiB guard
+
+  Future<File> _writeAtomically(String destinationPath, List<int> bytes) async {
+    final outFile = File(destinationPath);
+    await outFile.parent.create(recursive: true);
+    final tmp = File('$destinationPath.tmp.${DateTime.now().microsecondsSinceEpoch}');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      if (await outFile.exists()) {
+        await outFile.delete();
+      }
+      return await tmp.rename(outFile.path);
+    } catch (_) {
+      if (await tmp.exists()) {
+        try {
+          await tmp.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
   Future<ZipBackupSummary> exportZipBackup({
     required LocalDatabase db,
     required String destinationZipPath,
@@ -65,9 +88,12 @@ class ZipBackupService {
       for (final s in sessions)
         if (s.audioFilePath != null && s.audioFilePath!.isNotEmpty)
           s.audioFilePath!,
-      for (final n in notes)
+      for (final n in notes) ...[
         if (n.voiceMemoPath != null && n.voiceMemoPath!.isNotEmpty)
           n.voiceMemoPath!,
+        for (final att in n.attachments)
+          if (att.filePath.isNotEmpty) att.filePath,
+      ],
     };
 
     var mediaCount = 0;
@@ -75,8 +101,8 @@ class ZipBackupService {
       final f = File(filePath);
       if (!await f.exists()) continue;
       final bytes = await f.readAsBytes();
-      final name = p.basename(filePath);
-      final entryName = 'media/${mediaCount}_$name';
+      final safeBase = p.basename(filePath).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final entryName = 'media/${mediaCount}_$safeBase';
       archive.addFile(ArchiveFile(entryName, bytes.length, bytes));
       mediaChecksums[entryName] = sha256.convert(bytes).toString();
       mediaCount++;
@@ -85,7 +111,7 @@ class ZipBackupService {
     final createdAt = DateTime.now();
     final manifest = {
       'format': 'voxbar-zip-backup',
-      'schemaVersion': 5,
+      'schemaVersion': currentSchemaVersion,
       'createdAt': createdAt.toIso8601String(),
       'workspaceSha256': workspaceSha,
       'mediaChecksums': mediaChecksums,
@@ -97,9 +123,7 @@ class ZipBackupService {
     );
 
     final zipBytes = ZipEncoder().encode(archive);
-    final outFile = File(destinationZipPath);
-    await outFile.parent.create(recursive: true);
-    await outFile.writeAsBytes(zipBytes, flush: true);
+    final outFile = await _writeAtomically(destinationZipPath, zipBytes);
 
     return ZipBackupSummary(
       archivePath: outFile.path,
@@ -125,13 +149,27 @@ class ZipBackupService {
     ArchiveFile? workspaceEntry;
     ArchiveFile? manifestEntry;
     final mediaEntries = <ArchiveFile>[];
+    var totalUncompressed = 0;
 
     for (final entry in archive.files) {
       if (!entry.isFile) continue;
-      // Reject zip-slip traversal
-      final norm = p.normalize(entry.name);
-      if (norm.startsWith('..') || p.isAbsolute(norm)) {
+      // Reject zip-slip traversal across both POSIX and Windows separators
+      if (entry.name.contains('\\') || entry.name.contains('\x00')) {
         throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
+      }
+      final segments = entry.name.split('/');
+      if (segments.any((s) => s == '..')) {
+        throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
+      }
+      final norm = p.posix.normalize(entry.name);
+      if (norm.startsWith('..') || norm.startsWith('/')) {
+        throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
+      }
+      totalUncompressed += entry.size;
+      if (totalUncompressed > maxUncompressedBytes) {
+        throw StateError(
+          'ZIP backup exceeds maximum safe uncompressed size (256 MiB).',
+        );
       }
       if (norm == 'workspace.json') {
         workspaceEntry = entry;
@@ -173,6 +211,7 @@ class ZipBackupService {
     if (mediaEntries.isNotEmpty) {
       final mediaDir = Directory(mediaRestoreDirPath);
       await mediaDir.create(recursive: true);
+      final usedNames = <String>{};
       for (final m in mediaEntries) {
         final data = m.content as List<int>;
         final expected = mediaChecksums?[m.name] as String?;
@@ -182,7 +221,11 @@ class ZipBackupService {
             'ZIP backup integrity check failed for ${m.name}',
           );
         }
-        final safeName = p.basename(m.name);
+        var safeName = p.basename(m.name);
+        if (usedNames.contains(safeName)) {
+          safeName = '${restoredMedia}_$safeName';
+        }
+        usedNames.add(safeName);
         final out = File(p.join(mediaDir.path, safeName));
         await out.writeAsBytes(data, flush: true);
         restoredMedia++;
@@ -220,9 +263,7 @@ class ZipBackupService {
         plaintext: Uint8List.fromList(plainBytes),
         passphrase: passphrase,
       );
-      final outFile = File(destinationVaultPath);
-      await outFile.parent.create(recursive: true);
-      await outFile.writeAsBytes(encrypted, flush: true);
+      final outFile = await _writeAtomically(destinationVaultPath, encrypted);
       return ZipBackupSummary(
         archivePath: outFile.path,
         manifestSha256: zipSummary.manifestSha256,

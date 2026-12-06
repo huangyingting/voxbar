@@ -4,6 +4,41 @@ import 'parity_models.dart';
 export 'parity_models.dart';
 export 'v5_models.dart';
 
+List<dynamic> _safeDecodeList(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) return decoded;
+  } catch (_) {}
+  return const [];
+}
+
+Map<String, dynamic>? _safeDecodeMap(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  } catch (_) {}
+  return null;
+}
+
+List<String> _safeDecodeStringList(String? raw) =>
+    _safeDecodeList(raw).map((e) => e.toString()).toList();
+
+List<double> _safeDecodeDoubleList(String? raw) => _safeDecodeList(raw)
+    .whereType<num>()
+    .map((e) => e.toDouble())
+    .toList();
+
+List<T> _safeDecodeObjectList<T>(
+  String? raw,
+  T Function(Map<String, dynamic>) builder,
+) =>
+    _safeDecodeList(raw)
+        .whereType<Map>()
+        .map((e) => builder(Map<String, dynamic>.from(e)))
+        .toList();
+
 enum SessionStatus { scheduled, recording, paused, completed }
 
 enum AudioSourceMode { microphone, systemAudio, micAndSystem, uploadedFile }
@@ -299,8 +334,8 @@ class TranscriptEnhancementCandidate {
       };
 
   static TranscriptEnhancementCandidate? fromJsonString(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final json = _safeDecodeMap(raw);
+    if (json == null) return null;
     return TranscriptEnhancementCandidate(
       id: (json['id'] as String?) ?? 'enh',
       engineLabel: (json['engineLabel'] as String?) ?? 'Local Whisper + Diarizer',
@@ -544,8 +579,8 @@ class SessionSummary {
       );
 
   static SessionSummary? fromJsonString(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final json = _safeDecodeMap(raw);
+    if (json == null) return null;
     return fromJson(json);
   }
 }
@@ -807,26 +842,16 @@ class SessionRecord {
       seriesName: (map['series_name'] as String?) ?? '',
       isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
       privateAiOnly: ((map['private_ai_only'] as int?) ?? 1) == 1,
-      topics: List<String>.from(jsonDecode(topicsRaw) as List),
-      speakers: (jsonDecode(speakersRaw) as List)
-          .map((e) => SessionSpeaker.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      topics: _safeDecodeStringList(topicsRaw),
+      speakers: _safeDecodeObjectList(speakersRaw, SessionSpeaker.fromJson),
       prepNotes: (map['prep_notes'] as String?) ?? '',
       liveNotes: (map['live_notes'] as String?) ?? '',
       summary: SessionSummary.fromJsonString(map['summary_json'] as String?),
-      timeline: (jsonDecode(timelineRaw) as List)
-          .map((e) => TimelineBeat.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      timeline: _safeDecodeObjectList(timelineRaw, TimelineBeat.fromJson),
       audioFilePath: map['audio_file_path'] as String?,
-      waveform: (jsonDecode(waveformRaw) as List)
-          .map((e) => (e as num).toDouble())
-          .toList(),
-      agendaItems: (jsonDecode(agendaRaw) as List)
-          .map((e) => AgendaItem.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      markers: (jsonDecode(markersRaw) as List)
-          .map((e) => SessionMarker.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      waveform: _safeDecodeDoubleList(waveformRaw),
+      agendaItems: _safeDecodeObjectList(agendaRaw, AgendaItem.fromJson),
+      markers: _safeDecodeObjectList(markersRaw, SessionMarker.fromJson),
       calendarEventId: map['calendar_event_id'] as String?,
       seriesId: map['series_id'] as String?,
       language: (map['language'] as String?) ?? 'auto',
@@ -838,11 +863,11 @@ class SessionRecord {
       isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
       summaryLength: (map['summary_length'] as String?) ?? 'balanced',
       summaryLanguage: (map['summary_language'] as String?) ?? 'auto',
-      attachedNoteIds: List<String>.from(
-        jsonDecode((map['attached_note_ids_json'] as String?) ?? '[]') as List,
+      attachedNoteIds: _safeDecodeStringList(
+        map['attached_note_ids_json'] as String?,
       ),
-      attachedMemoryIds: List<String>.from(
-        jsonDecode((map['attached_memory_ids_json'] as String?) ?? '[]') as List,
+      attachedMemoryIds: _safeDecodeStringList(
+        map['attached_memory_ids_json'] as String?,
       ),
     );
   }
@@ -1102,9 +1127,7 @@ class ActionItem {
         orElse: () => ActionItemPriority.medium,
       ),
       boardColumn: column,
-      labelIds: List<String>.from(
-        jsonDecode((map['label_ids_json'] as String?) ?? '[]') as List,
-      ),
+      labelIds: _safeDecodeStringList(map['label_ids_json'] as String?),
       assigneeContactId: map['assignee_contact_id'] as String?,
       carriedOverFromSessionId:
           map['carried_over_from_session_id'] as String?,
@@ -1311,9 +1334,7 @@ class NoteRecord {
       isVoiceMemo: (memoPath != null && memoPath.isNotEmpty) || memoDur > 0,
       voiceMemoPath: memoPath,
       voiceMemoDurationSeconds: memoDur,
-      tags: List<String>.from(
-        jsonDecode((map['tags_json'] as String?) ?? '[]') as List,
-      ),
+      tags: _safeDecodeStringList(map['tags_json'] as String?),
       attachments: parsedAttachments,
     );
   }
@@ -1477,9 +1498,7 @@ class KnowledgeCard {
           (e) => e.name == map['category'],
           orElse: () => KnowledgeCategory.fact,
         ),
-        keywords: List<String>.from(
-          jsonDecode((map['keywords_json'] as String?) ?? '[]') as List,
-        ),
+        keywords: _safeDecodeStringList(map['keywords_json'] as String?),
         projectId: map['project_id'] as String?,
         sourceSessionId: map['source_session_id'] as String?,
         sourceQuote: (map['source_quote'] as String?) ?? '',
@@ -1956,16 +1975,14 @@ class ChatThread {
   static ChatThread fromMap(Map<String, Object?> map) => ChatThread(
         id: map['id']! as String,
         title: map['title']! as String,
-        attachedSessionIds: List<String>.from(
-          jsonDecode((map['attached_sessions_json'] as String?) ?? '[]')
-              as List,
+        attachedSessionIds: _safeDecodeStringList(
+          map['attached_sessions_json'] as String?,
         ),
-        attachedDocumentIds: List<String>.from(
-          jsonDecode((map['attached_documents_json'] as String?) ?? '[]')
-              as List,
+        attachedDocumentIds: _safeDecodeStringList(
+          map['attached_documents_json'] as String?,
         ),
-        attachedNoteIds: List<String>.from(
-          jsonDecode((map['attached_notes_json'] as String?) ?? '[]') as List,
+        attachedNoteIds: _safeDecodeStringList(
+          map['attached_notes_json'] as String?,
         ),
         includeAllKnowledge: ((map['include_all_knowledge'] as int?) ?? 1) == 1,
         groundingMode: (map['grounding_mode'] as String?) ?? 'workspace',
@@ -2040,14 +2057,14 @@ class ChatMessage {
         threadId: map['thread_id']! as String,
         role: (map['role'] as String?) ?? 'user',
         content: (map['content'] as String?) ?? '',
-        citations: (jsonDecode((map['citations_json'] as String?) ?? '[]')
-                as List)
-            .map((e) => Citation.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        proposals: (jsonDecode((map['proposals_json'] as String?) ?? '[]')
-                as List)
-            .map((e) => ChatActionProposal.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        citations: _safeDecodeObjectList(
+          map['citations_json'] as String?,
+          Citation.fromJson,
+        ),
+        proposals: _safeDecodeObjectList(
+          map['proposals_json'] as String?,
+          ChatActionProposal.fromJson,
+        ),
         modelLabel: (map['model_label'] as String?) ?? '',
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
@@ -3028,8 +3045,8 @@ class CalendarSeries {
         defaultTemplateId:
             (map['default_template_id'] as String?) ?? 'tpl-general',
         defaultProjectId: map['default_project_id'] as String?,
-        participantIds: List<String>.from(
-          jsonDecode((map['participants_json'] as String?) ?? '[]') as List,
+        participantIds: _safeDecodeStringList(
+          map['participants_json'] as String?,
         ),
         colorHex: (map['color_hex'] as String?) ?? '#D97706',
         createdAt: DateTime.fromMillisecondsSinceEpoch(
@@ -3150,9 +3167,7 @@ class CalendarEventRecord {
         location: (map['location'] as String?) ?? '',
         meetingUrl: (map['meeting_url'] as String?) ?? '',
         notes: (map['notes'] as String?) ?? '',
-        attendees: List<String>.from(
-          jsonDecode((map['attendees_json'] as String?) ?? '[]') as List,
-        ),
+        attendees: _safeDecodeStringList(map['attendees_json'] as String?),
         seriesId: map['series_id'] as String?,
         projectId: map['project_id'] as String?,
         linkedSessionId: map['linked_session_id'] as String?,

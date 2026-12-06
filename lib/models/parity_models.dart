@@ -1,5 +1,25 @@
 import 'dart:convert';
 
+List<String> _safeParityStringList(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return decoded.map((e) => e.toString()).toList();
+    }
+  } catch (_) {}
+  return const [];
+}
+
+Map<String, dynamic> _safeParityMap(String? raw) {
+  if (raw == null || raw.isEmpty) return const {};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  } catch (_) {}
+  return const {};
+}
+
 /// Supported TalkBar 0.3.7 UI locales (matching all 15 shipped locale packs).
 class SupportedLocaleInfo {
   const SupportedLocaleInfo({
@@ -11,6 +31,36 @@ class SupportedLocaleInfo {
   final String code;
   final String label;
   final String nativeName;
+
+  /// Resolves a BCP-47/platform locale tag (e.g. `zh_Hans_CN`, `pt_BR`, `en-US`)
+  /// to the closest supported UI locale, defaulting to English.
+  static SupportedLocaleInfo fromCode(String rawCode) {
+    final normalized = rawCode.trim().replaceAll('_', '-').toLowerCase();
+    if (normalized.isEmpty) return all.first;
+    for (final info in all) {
+      if (info.code.toLowerCase() == normalized) return info;
+    }
+    if (normalized.startsWith('zh')) {
+      if (normalized.contains('hant') ||
+          normalized.contains('-tw') ||
+          normalized.contains('-hk') ||
+          normalized.contains('-mo')) {
+        return all.firstWhere((e) => e.code == 'zh-TW');
+      }
+      return all.firstWhere((e) => e.code == 'zh-CN');
+    }
+    if (normalized.startsWith('pt')) {
+      if (normalized.contains('-pt')) {
+        return all.firstWhere((e) => e.code == 'pt-PT');
+      }
+      return all.firstWhere((e) => e.code == 'pt-BR');
+    }
+    final primary = normalized.split('-').first;
+    for (final info in all) {
+      if (info.code.toLowerCase() == primary) return info;
+    }
+    return all.first;
+  }
 
   static const List<SupportedLocaleInfo> all = [
     SupportedLocaleInfo(code: 'en', label: 'English', nativeName: 'English'),
@@ -189,12 +239,8 @@ class TopicRecord {
         workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
         description: (map['description'] as String?) ?? '',
         colorHex: (map['color_hex'] as String?) ?? '#D97706',
-        sessionIds: List<String>.from(
-          jsonDecode((map['session_ids_json'] as String?) ?? '[]') as List,
-        ),
-        noteIds: List<String>.from(
-          jsonDecode((map['note_ids_json'] as String?) ?? '[]') as List,
-        ),
+        sessionIds: _safeParityStringList(map['session_ids_json'] as String?),
+        noteIds: _safeParityStringList(map['note_ids_json'] as String?),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
         ),
@@ -337,9 +383,7 @@ class CustomTemplate {
         kind: (map['kind'] as String?) ?? 'session',
         name: (map['name'] as String?) ?? 'Custom Template',
         description: (map['description'] as String?) ?? '',
-        sections: List<String>.from(
-          jsonDecode((map['sections_json'] as String?) ?? '[]') as List,
-        ),
+        sections: _safeParityStringList(map['sections_json'] as String?),
         bodyTemplate: (map['body_template'] as String?) ?? '',
         promptHint: (map['prompt_hint'] as String?) ?? '',
         isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
@@ -607,9 +651,7 @@ class CustomBriefPreset {
         description: (map['description'] as String?) ?? '',
         scope: (map['scope'] as String?) ?? 'daily',
         promptTemplate: (map['prompt_template'] as String?) ?? '',
-        sections: List<String>.from(
-          jsonDecode((map['sections_json'] as String?) ?? '[]') as List,
-        ),
+        sections: _safeParityStringList(map['sections_json'] as String?),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
         ),
@@ -1193,9 +1235,7 @@ class SessionSummaryVariant {
         templateId: (map['template_id'] as String?) ?? 'meeting',
         summaryLength: (map['summary_length'] as String?) ?? 'balanced',
         summaryLanguage: (map['summary_language'] as String?) ?? 'auto',
-        summaryJson: Map<String, dynamic>.from(
-          jsonDecode((map['summary_json'] as String?) ?? '{}') as Map,
-        ),
+        summaryJson: _safeParityMap(map['summary_json'] as String?),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
         ),

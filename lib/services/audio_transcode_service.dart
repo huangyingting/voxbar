@@ -62,18 +62,35 @@ class AudioTranscodeService {
     '.mkv',
   };
 
-  Future<bool> hasFfmpeg() async {
+  static bool? _cachedHasFfmpeg;
+
+  Future<bool> hasFfmpeg({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedHasFfmpeg != null) {
+      return _cachedHasFfmpeg!;
+    }
     try {
-      final res = await Process.run('ffmpeg', ['-version']);
-      return res.exitCode == 0;
+      final res = await Process.run('ffmpeg', ['-version'])
+          .timeout(const Duration(seconds: 5));
+      _cachedHasFfmpeg = res.exitCode == 0;
+      return _cachedHasFfmpeg!;
     } catch (_) {
+      _cachedHasFfmpeg = false;
       return false;
     }
+  }
+
+  static String _sanitizeFileStem(String name) {
+    final cleaned = name
+        .replaceAll(RegExp(r'[^A-Za-z0-9._\-\u4e00-\u9fff]'), '_')
+        .replaceAll(RegExp(r'\.{2,}'), '_')
+        .trim();
+    return cleaned.isEmpty ? 'audio' : cleaned;
   }
 
   Future<AudioTranscodeResult> importAudioToWav({
     required String sourcePath,
     String? outputDirectoryPath,
+    Duration ffmpegTimeout = const Duration(minutes: 5),
   }) async {
     final sourceFile = File(sourcePath);
     if (!await sourceFile.exists()) {
@@ -89,7 +106,7 @@ class AudioTranscodeService {
           );
     await outDir.create(recursive: true);
 
-    final baseName = p.basenameWithoutExtension(sourcePath);
+    final baseName = _sanitizeFileStem(p.basenameWithoutExtension(sourcePath));
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final destWav = p.join(outDir.path, '${baseName}_$stamp.wav');
 
@@ -121,7 +138,7 @@ class AudioTranscodeService {
           'pcm_s16le',
           destWav,
         ],
-      );
+      ).timeout(ffmpegTimeout);
       if (proc.exitCode == 0 && await File(destWav).exists()) {
         final duration = await _probeWavDurationMs(destWav);
         return AudioTranscodeResult(
@@ -149,6 +166,64 @@ class AudioTranscodeService {
       warning:
           'ffmpeg was not found on PATH. Kept original .$format file; install ffmpeg to transcode non-WAV audio to 16 kHz mono WAV for local STT.',
     );
+  }
+
+  /// Peak-normalizes 16-bit signed PCM audio to [targetPeak] (0.1..0.98) for
+  /// clearer ASR recognition on quiet voice memos and laptop microphones.
+  static Uint8List normalizePcm16(
+    Uint8List pcm16, {
+    double targetPeak = 0.85,
+  }) {
+    final samples = pcm16.length ~/ 2;
+    if (samples == 0) return Uint8List(0);
+    final bd = ByteData.sublistView(pcm16);
+    var maxAbs = 0;
+    for (var i = 0; i < samples; i++) {
+      final v = bd.getInt16(i * 2, Endian.little).abs();
+      if (v > maxAbs) maxAbs = v;
+    }
+    if (maxAbs < 32) {
+      return Uint8List.fromList(pcm16);
+    }
+    final desired = (targetPeak.clamp(0.1, 0.98) * 32767.0);
+    final gain = desired / maxAbs;
+    if ((gain - 1.0).abs() < 0.05) {
+      return Uint8List.fromList(pcm16);
+    }
+    final out = Uint8List(samples * 2);
+    final outBd = ByteData.sublistView(out);
+    for (var i = 0; i < samples; i++) {
+      final scaled = (bd.getInt16(i * 2, Endian.little) * gain)
+          .round()
+          .clamp(-32768, 32767);
+      outBd.setInt16(i * 2, scaled, Endian.little);
+    }
+    return out;
+  }
+
+  /// Computes [bars] normalized amplitude peaks (0.0..1.0) from PCM16 audio for
+  /// rendering waveform scrubbers on voice memos and imported recordings.
+  static List<double> extractWaveformPeaks(
+    Uint8List pcm16, {
+    int bars = 48,
+  }) {
+    final count = bars.clamp(4, 512);
+    final samples = pcm16.length ~/ 2;
+    if (samples == 0) return List<double>.filled(count, 0.0);
+    final bd = ByteData.sublistView(pcm16);
+    final window = max(1, samples ~/ count);
+    final peaks = <double>[];
+    for (var b = 0; b < count; b++) {
+      final start = b * window;
+      final end = b == count - 1 ? samples : min(samples, start + window);
+      var maxAbs = 0;
+      for (var i = start; i < end; i++) {
+        final v = bd.getInt16(i * 2, Endian.little).abs();
+        if (v > maxAbs) maxAbs = v;
+      }
+      peaks.add((maxAbs / 32768.0).clamp(0.0, 1.0));
+    }
+    return peaks;
   }
 
   /// Generates a valid 16 kHz mono PCM16 WAV test tone or silence sample
@@ -245,11 +320,37 @@ class AudioTranscodeService {
     if (len < 44) return 0;
     final raf = await f.open();
     try {
-      final header = await raf.read(44);
+      final probeLen = len < 65536 ? len : 65536;
+      final header = await raf.read(probeLen);
+      if (header.length < 44) return 0;
       final bd = ByteData.sublistView(header);
-      final byteRate = bd.getUint32(28, Endian.little);
+      var byteRate = 0;
+      var dataSize = -1;
+      var offset = 12;
+      while (offset + 8 <= header.length) {
+        final id0 = header[offset];
+        final id1 = header[offset + 1];
+        final id2 = header[offset + 2];
+        final id3 = header[offset + 3];
+        final chunkSize = bd.getUint32(offset + 4, Endian.little);
+        final chunkStart = offset + 8;
+        if (id0 == 0x66 && id1 == 0x6D && id2 == 0x74 && id3 == 0x20) {
+          if (chunkStart + 12 <= header.length) {
+            byteRate = bd.getUint32(chunkStart + 8, Endian.little);
+          }
+        } else if (id0 == 0x64 && id1 == 0x61 && id2 == 0x74 && id3 == 0x61) {
+          dataSize = chunkSize > 0 ? chunkSize : (len - chunkStart);
+          break;
+        }
+        if (chunkSize == 0 && id0 == 0 && id1 == 0) break;
+        final nextOffset = chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+        if (nextOffset <= offset) break;
+        offset = nextOffset;
+      }
       if (byteRate <= 0) return 0;
-      return (((len - 44) * 1000) / byteRate).round();
+      final effectiveBytes =
+          (dataSize >= 0 ? dataSize : (len - 44)).clamp(0, len);
+      return ((effectiveBytes * 1000) / byteRate).round();
     } finally {
       await raf.close();
     }

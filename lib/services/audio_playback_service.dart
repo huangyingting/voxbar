@@ -78,7 +78,8 @@ class AudioPlaybackService {
     }
   }
 
-  /// Parses duration in milliseconds directly from a RIFF/WAV header, or
+  /// Parses duration in milliseconds directly from RIFF/WAV chunks (properly
+  /// handling LIST/INFO/JUNK/bext/fact metadata chunks before `data`), or
   /// estimates duration from file size for non-WAV formats.
   Future<int> probeDurationMs(String filePath, {int fallbackDurationMs = 0}) async {
     final file = File(filePath);
@@ -88,7 +89,8 @@ class AudioPlaybackService {
       if (length < 44) return fallbackDurationMs;
       final raf = await file.open();
       try {
-        final header = await raf.read(44);
+        final probeLen = length < 65536 ? length : 65536;
+        final header = await raf.read(probeLen);
         if (header.length >= 44 &&
             header[0] == 0x52 &&
             header[1] == 0x49 &&
@@ -99,10 +101,38 @@ class AudioPlaybackService {
             header[10] == 0x56 &&
             header[11] == 0x45) {
           final bd = ByteData.sublistView(header);
-          final byteRate = bd.getUint32(28, Endian.little);
-          final dataBytes = (length - 44).clamp(0, length);
+          var byteRate = 0;
+          var dataSize = -1;
+          var offset = 12;
+          while (offset + 8 <= header.length) {
+            final id0 = header[offset];
+            final id1 = header[offset + 1];
+            final id2 = header[offset + 2];
+            final id3 = header[offset + 3];
+            final chunkSize = bd.getUint32(offset + 4, Endian.little);
+            final chunkStart = offset + 8;
+            if (id0 == 0x66 && id1 == 0x6D && id2 == 0x74 && id3 == 0x20) {
+              // 'fmt '
+              if (chunkStart + 12 <= header.length) {
+                byteRate = bd.getUint32(chunkStart + 8, Endian.little);
+              }
+            } else if (id0 == 0x64 &&
+                id1 == 0x61 &&
+                id2 == 0x74 &&
+                id3 == 0x61) {
+              // 'data'
+              dataSize = chunkSize > 0 ? chunkSize : (length - chunkStart);
+              break;
+            }
+            if (chunkSize == 0 && id0 == 0 && id1 == 0) break;
+            final nextOffset = chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+            if (nextOffset <= offset) break;
+            offset = nextOffset;
+          }
           if (byteRate > 0) {
-            return ((dataBytes * 1000) / byteRate).round();
+            final effectiveDataBytes =
+                (dataSize >= 0 ? dataSize : (length - 44)).clamp(0, length);
+            return ((effectiveDataBytes * 1000) / byteRate).round();
           }
         }
       } finally {
@@ -214,9 +244,38 @@ class AudioPlaybackService {
       );
       return 'linux-ffplay';
     } catch (_) {
+      // Fallback to PulseAudio/PipeWire `paplay` or ALSA `aplay` for WAV files.
+      if (positionMs == 0 && (speed - 1.0).abs() < 0.05) {
+        for (final candidate in const [
+          ('paplay', 'linux-paplay'),
+          ('aplay', 'linux-aplay'),
+        ]) {
+          try {
+            _linuxPlayerProcess = await Process.start(
+              candidate.$1,
+              candidate.$1 == 'aplay' ? ['-q', path] : [path],
+            );
+            return candidate.$2;
+          } catch (_) {}
+        }
+      }
       return 'timeline-clock';
     }
   }
+
+  Future<void> togglePlayPause() async {
+    if (_state.isPlaying) {
+      await pause();
+    } else {
+      await play();
+    }
+  }
+
+  Future<void> skipForward([int deltaMs = 15000]) =>
+      seekTo(_state.positionMs + deltaMs);
+
+  Future<void> skipBackward([int deltaMs = 15000]) =>
+      seekTo(_state.positionMs - deltaMs);
 
   Future<void> pause() async {
     _tickTimer?.cancel();
@@ -279,12 +338,40 @@ class AudioPlaybackService {
   }
 
   /// Finds the index of the transcript turn active at [positionMs] for synced
-  /// highlighting and auto-scroll.
+  /// highlighting and auto-scroll. Uses O(log N) binary search when turns are
+  /// monotonically sorted by startSeconds, falling back to linear scan otherwise.
   static int activeTurnIndexForPosition(
     List<TranscriptTurn> turns,
     int positionMs,
   ) {
     if (turns.isEmpty) return -1;
+    var sorted = true;
+    for (var i = 1; i < turns.length; i++) {
+      if (turns[i].startSeconds < turns[i - 1].startSeconds) {
+        sorted = false;
+        break;
+      }
+    }
+    if (sorted) {
+      var lo = 0;
+      var hi = turns.length - 1;
+      var candidate = -1;
+      while (lo <= hi) {
+        final mid = (lo + hi) >> 1;
+        final startMs = turns[mid].startSeconds * 1000;
+        final endMs = turns[mid].endSeconds * 1000;
+        if (positionMs >= startMs && positionMs <= endMs) {
+          return mid;
+        }
+        if (positionMs >= startMs) {
+          candidate = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      return candidate;
+    }
     var active = -1;
     for (var i = 0; i < turns.length; i++) {
       final t = turns[i];

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -119,9 +120,12 @@ class AudioCaptureService {
   bool _micStreamEnabled = true;
   bool _systemStreamEnabled = true;
   bool _usingNative = false;
+  bool _disposed = false;
   String? _currentOutputPath;
   double _lastMicLevel = 0.0;
   double _lastSystemLevel = 0.0;
+  int _capturedFrameCount = 0;
+  int _capturedDurationMs = 0;
 
   Stream<double> get audioLevels => _levelController.stream;
   Stream<AudioLevelsSnapshot> get channelLevels => _levelsController.stream;
@@ -134,19 +138,53 @@ class AudioCaptureService {
   bool get systemStreamEnabled => _systemStreamEnabled;
   bool get usingNativeCapture => _usingNative;
   String? get currentOutputPath => _currentOutputPath;
+  int get capturedFrameCount => _capturedFrameCount;
+  int get capturedDurationMs => _capturedDurationMs;
   PlatformAudioCapabilities get capability => capabilitiesForCurrentPlatform();
+
+  void _safeEmitLevels(AudioLevelsSnapshot snap) {
+    if (_disposed) return;
+    if (!_levelsController.isClosed) _levelsController.add(snap);
+    if (!_levelController.isClosed) _levelController.add(snap.combined);
+  }
+
+  void _safeEmitPcm(AudioPcmFrame frame) {
+    if (_disposed || _pcmController.isClosed) return;
+    _capturedFrameCount += 1;
+    _capturedDurationMs += frame.durationMs;
+    _pcmController.add(frame);
+  }
+
+  static String _sanitizeSessionFileStem(String rawSessionId) {
+    final cleaned = rawSessionId
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
+        .replaceAll(RegExp(r'\.{2,}'), '_');
+    return cleaned.isEmpty ? 'session_${DateTime.now().millisecondsSinceEpoch}' : cleaned;
+  }
+
+  static double _computePcm16Rms(Uint8List pcm16) {
+    final samples = pcm16.length ~/ 2;
+    if (samples == 0) return 0.0;
+    final bd = ByteData.sublistView(pcm16);
+    var sumSq = 0.0;
+    for (var i = 0; i < samples; i++) {
+      final norm = bd.getInt16(i * 2, Endian.little) / 32768.0;
+      sumSq += norm * norm;
+    }
+    return sqrt(sumSq / samples).clamp(0.0, 1.0);
+  }
 
   /// Injects a synthetic PCM frame (used by unit tests and offline pipelines).
   void emitPcmFrameForTesting(AudioPcmFrame frame) {
+    if (_disposed) return;
+    final rms = frame.rms > 0 ? frame.rms : _computePcm16Rms(frame.pcm16);
     if (frame.channel == AudioChannel.system) {
-      _lastSystemLevel = frame.rms.clamp(0.0, 1.0);
+      _lastSystemLevel = rms.clamp(0.0, 1.0);
     } else {
-      _lastMicLevel = frame.rms.clamp(0.0, 1.0);
+      _lastMicLevel = rms.clamp(0.0, 1.0);
     }
-    _pcmController.add(frame);
-    final snap = AudioLevelsSnapshot(mic: _lastMicLevel, system: _lastSystemLevel);
-    _levelsController.add(snap);
-    _levelController.add(snap.combined);
+    _safeEmitPcm(frame);
+    _safeEmitLevels(AudioLevelsSnapshot(mic: _lastMicLevel, system: _lastSystemLevel));
   }
 
   Future<List<AudioDeviceInfo>> listDevices() async {
@@ -272,12 +310,16 @@ class AudioCaptureService {
     String? micDeviceId,
     String? systemDeviceId,
   }) async {
+    if (_isCapturing) {
+      await stopCapture();
+    }
     String? outPath;
     try {
       final dir = await getApplicationSupportDirectory();
       final recDir = Directory(p.join(dir.path, 'recordings'));
       await recDir.create(recursive: true);
-      outPath = p.join(recDir.path, '$sessionId.wav');
+      final safeStem = _sanitizeSessionFileStem(sessionId);
+      outPath = p.join(recDir.path, '$safeStem.wav');
     } catch (_) {
       outPath = null;
     }
@@ -289,6 +331,8 @@ class AudioCaptureService {
     _micStreamEnabled = micEnabled;
     _systemStreamEnabled = systemEnabled;
     _usingNative = false;
+    _capturedFrameCount = 0;
+    _capturedDurationMs = 0;
 
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
@@ -343,7 +387,8 @@ class AudioCaptureService {
           final chStr = event['channel']?.toString() ?? 'mic';
           final ch = chStr == 'system' ? AudioChannel.system : AudioChannel.mic;
           final sr = (event['sampleRate'] as num?)?.toInt() ?? 16000;
-          final rms = (event['rms'] as num?)?.toDouble() ?? 0.0;
+          final rawRms = (event['rms'] as num?)?.toDouble() ?? 0.0;
+          final rms = rawRms > 0 ? rawRms : _computePcm16Rms(pcm);
           final ts = (event['timestampMs'] as num?)?.toInt() ??
               DateTime.now().millisecondsSinceEpoch;
           if (ch == AudioChannel.system) {
@@ -351,7 +396,7 @@ class AudioCaptureService {
           } else {
             _lastMicLevel = (rms * 3.2).clamp(0.02, 1.0);
           }
-          _pcmController.add(AudioPcmFrame(
+          _safeEmitPcm(AudioPcmFrame(
             channel: ch,
             sampleRate: sr,
             pcm16: pcm,
@@ -411,10 +456,9 @@ class AudioCaptureService {
   void _startLevelPolling() {
     _meterTimer?.cancel();
     _meterTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
+      if (_disposed) return;
       if (!_isCapturing || _isPaused) {
-        const snap = AudioLevelsSnapshot(mic: 0.04, system: 0.04);
-        _levelsController.add(snap);
-        _levelController.add(0.04);
+        _safeEmitLevels(const AudioLevelsSnapshot(mic: 0.04, system: 0.04));
         return;
       }
       if (_usingNative) {
@@ -427,12 +471,10 @@ class AudioCaptureService {
                 ((levels['mic'] as num?)?.toDouble() ?? 0.0).clamp(0.02, 1.0);
             final sys =
                 ((levels['system'] as num?)?.toDouble() ?? 0.0).clamp(0.02, 1.0);
-            final snap = AudioLevelsSnapshot(
+            _safeEmitLevels(AudioLevelsSnapshot(
               mic: (_micStreamEnabled && !_isMicMuted) ? mic : 0.02,
               system: _systemStreamEnabled ? sys : 0.02,
-            );
-            _levelsController.add(snap);
-            _levelController.add(snap.combined);
+            ));
             return;
           }
         } catch (_) {}
@@ -441,18 +483,17 @@ class AudioCaptureService {
           ? 0.14 + _rng.nextDouble() * 0.65
           : 0.03;
       final sys = _systemStreamEnabled ? 0.10 + _rng.nextDouble() * 0.55 : 0.03;
-      final snap = AudioLevelsSnapshot(mic: mic, system: sys);
-      _levelsController.add(snap);
-      _levelController.add(snap.combined);
+      _safeEmitLevels(AudioLevelsSnapshot(mic: mic, system: sys));
     });
   }
 
   void dispose() {
+    _disposed = true;
     _meterTimer?.cancel();
     _nativePcmSub?.cancel();
-    _levelController.close();
-    _levelsController.close();
-    _pcmController.close();
+    if (!_levelController.isClosed) _levelController.close();
+    if (!_levelsController.isClosed) _levelsController.close();
+    if (!_pcmController.isClosed) _pcmController.close();
   }
 }
 

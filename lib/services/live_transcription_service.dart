@@ -160,7 +160,8 @@ class WavCodec {
     return out;
   }
 
-  /// Decodes a standard 16-bit PCM WAV file into 16 kHz mono PCM16 bytes.
+  /// Decodes a standard RIFF/WAVE file (8-bit unsigned PCM, 16-bit signed PCM,
+  /// 24-bit signed PCM, or 32-bit IEEE float) into 16 kHz mono PCM16 bytes.
   static DecodedWavAudio decodeWavTo16kMono(Uint8List wavBytes) {
     if (wavBytes.length < 44) {
       throw const FormatException('WAV file too small (< 44 bytes).');
@@ -195,15 +196,20 @@ class WavCodec {
         break;
       }
 
-      offset = chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+      final nextOffset = chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+      if (nextOffset <= offset) break;
+      offset = nextOffset;
     }
 
     if (dataBytes == null || dataBytes.isEmpty) {
       throw const FormatException('WAV file missing PCM data chunk.');
     }
-    if (audioFormat != 1 || bitsPerSample != 16) {
+    final isPcm = audioFormat == 1 &&
+        (bitsPerSample == 8 || bitsPerSample == 16 || bitsPerSample == 24);
+    final isIeeeFloat = audioFormat == 3 && bitsPerSample == 32;
+    if (!isPcm && !isIeeeFloat) {
       throw FormatException(
-        'Unsupported WAV format (format=$audioFormat, bits=$bitsPerSample). Expected 16-bit PCM.',
+        'Unsupported WAV format (format=$audioFormat, bits=$bitsPerSample). Expected 8/16/24-bit PCM or 32-bit IEEE float.',
       );
     }
     if (channels < 1 || sampleRate < 8000) {
@@ -212,13 +218,31 @@ class WavCodec {
       );
     }
 
-    final frameCount = dataBytes.length ~/ (channels * 2);
+    final bytesPerSample = bitsPerSample ~/ 8;
+    final frameCount = dataBytes.length ~/ (channels * bytesPerSample);
     final dataView = ByteData.sublistView(dataBytes);
     final monoSamples = Float64List(frameCount);
     for (var i = 0; i < frameCount; i++) {
       var sum = 0.0;
       for (var c = 0; c < channels; c++) {
-        sum += dataView.getInt16((i * channels + c) * 2, Endian.little);
+        final byteOffset = (i * channels + c) * bytesPerSample;
+        if (isIeeeFloat) {
+          final f = dataView.getFloat32(byteOffset, Endian.little);
+          final clamped = f.isNaN ? 0.0 : f.clamp(-1.0, 1.0);
+          sum += clamped * 32767.0;
+        } else if (bitsPerSample == 16) {
+          sum += dataView.getInt16(byteOffset, Endian.little);
+        } else if (bitsPerSample == 24) {
+          final b0 = dataBytes[byteOffset];
+          final b1 = dataBytes[byteOffset + 1];
+          final b2 = dataBytes[byteOffset + 2];
+          var val = b0 | (b1 << 8) | (b2 << 16);
+          if ((val & 0x800000) != 0) val |= ~0xFFFFFF;
+          sum += val / 256.0;
+        } else {
+          // 8-bit unsigned PCM centered at 128
+          sum += (dataBytes[byteOffset] - 128) * 256.0;
+        }
       }
       monoSamples[i] = sum / channels;
     }
@@ -277,6 +301,8 @@ class ChannelVadBuffer {
   final int sampleRate;
   bool diarizationEnabled;
 
+  static const int maxActiveBufferBytes = 16 * 1024 * 1024; // 16 MiB OOM guard
+
   final List<Uint8List> _preRoll = [];
   final BytesBuilder _activeBytes = BytesBuilder(copy: false);
   bool _inSpeech = false;
@@ -286,12 +312,15 @@ class ChannelVadBuffer {
   double _peakRms = 0;
   double _zcrSum = 0;
   int _zcrCount = 0;
+  double _noiseFloorRms = 0.0;
+  int _noiseSamples = 0;
   int maxDiarizedSpeakers = 4;
   final List<List<double>> _speakerCentroids = [];
   final List<int> _speakerCounts = [];
 
   bool get isSpeaking => _inSpeech;
   int get activeDurationMs => _inSpeech ? math.max(0, _currentEndMs - _segmentStartMs) : 0;
+  double get estimatedNoiseFloorRms => _noiseFloorRms;
 
   void resetSpeakerClusters() {
     _speakerCentroids.clear();
@@ -307,6 +336,12 @@ class ChannelVadBuffer {
     final zcr = computeZeroCrossingRate(frame.pcm16);
     // Speech typically exhibits energy above threshold and moderate zero-crossing.
     final isSpeechFrame = rms >= speechThreshold && zcr >= 0.005 && zcr <= 0.45;
+    if (!isSpeechFrame) {
+      _noiseSamples++;
+      _noiseFloorRms = _noiseSamples == 1
+          ? rms
+          : (_noiseFloorRms * 0.9 + rms * 0.1);
+    }
 
     if (!_inSpeech) {
       if (isSpeechFrame) {
@@ -343,7 +378,8 @@ class ChannelVadBuffer {
     }
 
     final segmentDuration = _currentEndMs - _segmentStartMs;
-    if (segmentDuration >= maxSegmentMs) {
+    if (segmentDuration >= maxSegmentMs ||
+        _activeBytes.length >= maxActiveBufferBytes) {
       return _finalize(VadTriggerReason.overflow);
     }
 
@@ -690,6 +726,24 @@ class LiveTranscriptionService {
     }
   }
 
+  void _safeEmitPartial(LivePartialTranscript partial) {
+    if (!_partialsController.isClosed) {
+      _partialsController.add(partial);
+    }
+  }
+
+  void _safeEmitTurn(TranscriptTurn turn) {
+    if (!_finalTurnsController.isClosed) {
+      _finalTurnsController.add(turn);
+    }
+  }
+
+  void _safeEmitInactivity(InactivityAlert alert) {
+    if (!_inactivityController.isClosed) {
+      _inactivityController.add(alert);
+    }
+  }
+
   void _handlePcmFrame(AudioPcmFrame frame) {
     if (!_running || _paused) return;
     final vad = frame.channel == AudioChannel.mic ? _micVad : _systemVad;
@@ -697,7 +751,7 @@ class LiveTranscriptionService {
 
     if (vad.isSpeaking) {
       _lastSpeechAt = DateTime.now();
-      _partialsController.add(LivePartialTranscript(
+      _safeEmitPartial(LivePartialTranscript(
         channel: frame.channel,
         speakerLabel: frame.channel == AudioChannel.mic ? 'You' : 'Others',
         text:
@@ -709,7 +763,7 @@ class LiveTranscriptionService {
     }
 
     if (completed != null) {
-      _partialsController.add(LivePartialTranscript(
+      _safeEmitPartial(LivePartialTranscript(
         channel: frame.channel,
         speakerLabel: completed.diarizedSpeakerHint ??
             (frame.channel == AudioChannel.mic ? 'You' : 'Others'),
@@ -733,12 +787,16 @@ class LiveTranscriptionService {
         providers: _providers,
       );
       _activeBackendLabel = result.backend;
-      if (result.text.trim().isEmpty) return;
+      final normalizedText = applyCustomVocabulary(
+        result.text.trim(),
+        _settings.customVocabulary,
+      );
+      if (normalizedText.isEmpty) return;
 
       String translated = '';
       final targetLang = _settings.liveTranslationTarget.trim();
       if (targetLang.isNotEmpty && _translateFn != null) {
-        translated = (await _translateFn!(result.text, targetLang)) ?? '';
+        translated = (await _translateFn!(normalizedText, targetLang)) ?? '';
       }
 
       String? onnxSpeaker;
@@ -773,12 +831,12 @@ class LiveTranscriptionService {
           (segment.startMs ~/ 1000) + 1,
           (segment.endMs / 1000).ceil(),
         ),
-        text: result.text.trim(),
+        text: normalizedText,
         channel: segment.channel.name,
         translatedText: translated,
         confidence: result.confidence,
       );
-      _finalTurnsController.add(turn);
+      _safeEmitTurn(turn);
     } finally {
       _inFlightTranscriptions = math.max(0, _inFlightTranscriptions - 1);
     }
@@ -791,7 +849,7 @@ class LiveTranscriptionService {
     final stopThresholdSec = _settings.inactivityAutoStopSec;
     if ((pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec) ||
         (stopThresholdSec > 0 && silentSeconds >= stopThresholdSec)) {
-      _inactivityController.add(InactivityAlert(
+      _safeEmitInactivity(InactivityAlert(
         silentSeconds: silentSeconds,
         shouldAutoPause:
             pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec,
@@ -1232,17 +1290,51 @@ class LiveTranscriptionService {
     return turns;
   }
 
+  /// Applies custom vocabulary terms (canonical casing for ASCII terms or
+  /// explicit `wrong=>right` mappings) to recognized text.
+  static String applyCustomVocabulary(String text, List<String> terms) {
+    if (text.isEmpty || terms.isEmpty) return text;
+    var out = text;
+    for (final raw in terms) {
+      final entry = raw.trim();
+      if (entry.isEmpty) continue;
+      if (entry.contains('=>')) {
+        final parts = entry.split('=>');
+        final src = parts.first.trim();
+        final dst = parts.sublist(1).join('=>').trim();
+        if (src.isNotEmpty && dst.isNotEmpty) {
+          out = out.replaceAll(
+            RegExp(RegExp.escape(src), caseSensitive: false),
+            dst,
+          );
+        }
+      } else if (RegExp(r'^[A-Za-z0-9._\-+ ]+$').hasMatch(entry)) {
+        out = out.replaceAll(
+          RegExp('\\b${RegExp.escape(entry)}\\b', caseSensitive: false),
+          entry,
+        );
+      }
+    }
+    return out;
+  }
+
   /// Generates a TalkBar-style post-recording [TranscriptEnhancementCandidate]
-  /// (filler removal, capitalization/punctuation polish, speaker consolidation)
-  /// without mutating stored turns until the user approves it.
+  /// (English & Chinese filler removal, capitalization/punctuation polish,
+  /// custom vocabulary normalization & speaker consolidation) without mutating
+  /// stored turns until the user approves it.
   TranscriptEnhancementCandidate? generateEnhancementCandidate(
     List<TranscriptTurn> turns, {
     String engineLabel = 'Local Whisper + 3D-Speaker Enhancement',
+    List<String> customVocabulary = const [],
   }) {
-    final fillerPattern = RegExp(
+    final englishFillerPattern = RegExp(
       r'\b(um+|uh+|like,|you know,|sort of|kind of)\b\s*',
       caseSensitive: false,
     );
+    final cjkFillerPattern = RegExp(
+      r'(?:嗯+|呃+|啊+|那个[，,]?|就是说[，,]?|然后呢[，,]?)',
+    );
+    final cjkCharPattern = RegExp(r'[\u4e00-\u9fff]');
     final enhancedTurns = <TranscriptTurn>[];
     final speakerDurations = <String, int>{};
     final speakerNames = <String, String>{};
@@ -1250,13 +1342,18 @@ class LiveTranscriptionService {
 
     for (final turn in turns) {
       var cleaned = turn.text
-          .replaceAll(fillerPattern, '')
+          .replaceAll(englishFillerPattern, '')
+          .replaceAll(cjkFillerPattern, '')
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
+      cleaned = applyCustomVocabulary(cleaned, customVocabulary);
       if (cleaned.isNotEmpty) {
-        cleaned = cleaned[0].toUpperCase() + cleaned.substring(1);
-        if (!RegExp(r'[.!?]$').hasMatch(cleaned)) {
-          cleaned = '$cleaned.';
+        final isCjk = cjkCharPattern.hasMatch(cleaned);
+        if (!isCjk) {
+          cleaned = cleaned[0].toUpperCase() + cleaned.substring(1);
+        }
+        if (!RegExp(r'[.!?。！？…]$').hasMatch(cleaned)) {
+          cleaned = isCjk ? '$cleaned。' : '$cleaned.';
         }
       }
       final suggestedName =

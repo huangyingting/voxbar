@@ -225,6 +225,18 @@ class CalendarAccountRecord {
   final String lastSyncStatus;
   final DateTime createdAt;
 
+  bool get hasCredentials =>
+      accessToken.isNotEmpty ||
+      refreshToken.isNotEmpty ||
+      appPassword.isNotEmpty;
+
+  /// Returns a safe copy with secret tokens/passwords stripped for logs or UI export.
+  CalendarAccountRecord redacted() => copyWith(
+        accessToken: accessToken.isEmpty ? '' : '***',
+        refreshToken: refreshToken.isEmpty ? '' : '***',
+        appPassword: appPassword.isEmpty ? '' : '***',
+      );
+
   CalendarAccountRecord copyWith({
     String? displayName,
     String? email,
@@ -357,6 +369,13 @@ class ExternalConnectorRecord {
   final DateTime? lastExportAt;
   final String lastStatus;
   final DateTime createdAt;
+
+  bool get hasCredentials => apiToken.isNotEmpty;
+
+  /// Returns a safe copy with API secrets stripped for diagnostics/display.
+  ExternalConnectorRecord redacted() => copyWith(
+        apiToken: apiToken.isEmpty ? '' : '***',
+      );
 
   ExternalConnectorRecord copyWith({
     String? name,
@@ -499,7 +518,8 @@ class VaultSecurityConfig {
         pinSaltHex: (json['pinSaltHex'] as String?) ?? '',
         pinHashHex: (json['pinHashHex'] as String?) ?? '',
         biometricEnabled: (json['biometricEnabled'] as bool?) ?? false,
-        autoLockMinutes: (json['autoLockMinutes'] as int?) ?? 15,
+        autoLockMinutes:
+            ((json['autoLockMinutes'] as num?)?.toInt() ?? 15).clamp(1, 1440),
         sqlcipherKeyFingerprint:
             (json['sqlcipherKeyFingerprint'] as String?) ?? '',
         encryptedVaultEnabled:
@@ -627,6 +647,15 @@ class SyncPeerConfig {
   final DateTime? lastSyncedAt;
   final String lastSyncStatus;
 
+  bool get hasCredentials =>
+      webdavPassword.isNotEmpty || lanPairingCode.isNotEmpty;
+
+  /// Returns a safe copy with passwords and pairing codes redacted.
+  SyncPeerConfig redacted() => copyWith(
+        webdavPassword: webdavPassword.isEmpty ? '' : '***',
+        lanPairingCode: lanPairingCode.isEmpty ? '' : '***',
+      );
+
   SyncPeerConfig copyWith({
     bool? webdavEnabled,
     String? webdavUrl,
@@ -673,7 +702,8 @@ class SyncPeerConfig {
         webdavUsername: (json['webdavUsername'] as String?) ?? '',
         webdavRemotePath:
             (json['webdavRemotePath'] as String?) ?? 'voxbar-sync.voxvault',
-        lanServerPort: (json['lanServerPort'] as int?) ?? 47892,
+        lanServerPort:
+            ((json['lanServerPort'] as num?)?.toInt() ?? 47892).clamp(1024, 65535),
         lanPeerUrl: (json['lanPeerUrl'] as String?) ?? '',
         lanPairingCode: (json['lanPairingCode'] as String?) ?? '',
         deviceName: (json['deviceName'] as String?) ?? 'VoxBar Device',
