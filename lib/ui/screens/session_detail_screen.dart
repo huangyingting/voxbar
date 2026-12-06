@@ -1,0 +1,2739 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+
+import '../../data/app_catalogs.dart';
+import '../../models/domain_models.dart';
+import '../../services/export_service.dart';
+import '../../state/app_state.dart';
+import '../../theme/voxbar_theme.dart';
+
+class SessionDetailScreen extends StatefulWidget {
+  const SessionDetailScreen({
+    super.key,
+    required this.state,
+    required this.session,
+  });
+
+  final AppState state;
+  final SessionRecord session;
+
+  @override
+  State<SessionDetailScreen> createState() => _SessionDetailScreenState();
+}
+
+class _SessionDetailScreenState extends State<SessionDetailScreen> {
+  String _transcriptFilter = '';
+  bool _onlyBookmarked = false;
+  double _playbackPosition = 0.25;
+  late TextEditingController _notesController;
+
+  @override
+  void initState() {
+    super.initState();
+    _notesController = TextEditingController(text: widget.session.liveNotes);
+  }
+
+  @override
+  void didUpdateWidget(covariant SessionDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session.id != widget.session.id) {
+      _notesController.text = widget.session.liveNotes;
+    }
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  void _showExportDialog(BuildContext context) {
+    final session = widget.session;
+    final turns = widget.state.turnsForSession(session.id);
+    final items = widget.state.actionItemsForSession(session.id);
+    var selected = ExportFormat.markdown;
+    var anonymize = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final output = ExportService.exportSession(
+              session: session,
+              turns: turns,
+              actionItems: items,
+              format: selected,
+              anonymize: anonymize,
+            );
+            return Dialog(
+              child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 680, maxHeight: 640),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text('Export & Share Session',
+                              style: Theme.of(ctx).textTheme.titleLarge),
+                          const Spacer(),
+                          IconButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ...ExportFormat.values.map((fmt) {
+                            return ChoiceChip(
+                              label: Text(fmt.name.toUpperCase()),
+                              selected: selected == fmt,
+                              onSelected: (_) =>
+                                  setDialogState(() => selected = fmt),
+                            );
+                          }),
+                          FilterChip(
+                            avatar: const Icon(Icons.shield_outlined, size: 15),
+                            label: const Text('Anonymize PII'),
+                            selected: anonymize,
+                            onSelected: (v) =>
+                                setDialogState(() => anonymize = v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: ctx.vox.elevated,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: ctx.vox.border),
+                          ),
+                          child: SingleChildScrollView(
+                            child: SelectableText(
+                              output,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Text(
+                            'Suggested filename: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                          const Spacer(),
+                          FilledButton.icon(
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                  ClipboardData(text: output));
+                              if (ctx.mounted) {
+                                Navigator.of(ctx).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Copied ${anonymize ? 'anonymized ' : ''}${selected.name.toUpperCase()} export to clipboard.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.copy, size: 16),
+                            label: const Text('Copy Export'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showBrandedShareDialog(BuildContext context, SessionRecord session) {
+    var format = 'html';
+    var anonymize = widget.state.settings.shareBranding.hideParticipantNames;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final preview = widget.state.previewBrandedShareForSession(
+            sessionId: session.id,
+            format: format,
+            anonymizeOverride: anonymize,
+          );
+          return Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Branded Share Bundle',
+                            style: Theme.of(ctx).textTheme.titleLarge),
+                        const Spacer(),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('HTML Page'),
+                          selected: format == 'html',
+                          onSelected: (_) =>
+                              setDialogState(() => format = 'html'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Markdown'),
+                          selected: format == 'markdown',
+                          onSelected: (_) =>
+                              setDialogState(() => format = 'markdown'),
+                        ),
+                        FilterChip(
+                          avatar: const Icon(Icons.shield_outlined, size: 15),
+                          label: const Text('Anonymize PII'),
+                          selected: anonymize,
+                          onSelected: (v) =>
+                              setDialogState(() => anonymize = v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: ctx.vox.elevated,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: ctx.vox.border),
+                        ),
+                        child: SingleChildScrollView(
+                          child: SelectableText(
+                            preview?.content ?? 'Preview unavailable.',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Text(
+                          'Brand: ${widget.state.settings.shareBranding.brandName}',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                        const Spacer(),
+                        OutlinedButton.icon(
+                          onPressed: preview == null
+                              ? null
+                              : () async {
+                                  await Clipboard.setData(
+                                      ClipboardData(text: preview.content));
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content:
+                                            Text('Copied branded share output.'),
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: const Icon(Icons.copy, size: 16),
+                          label: const Text('Copy'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final record = await widget.state
+                                .publishBrandedShareForSession(
+                              sessionId: session.id,
+                              format: format,
+                              anonymizeOverride: anonymize,
+                            );
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                              if (record != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                        'Published share link: ${record.filePath}'),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.link_rounded, size: 16),
+                          label: const Text('Publish Revocable Link'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showCarryOverDialog(BuildContext context, SessionRecord session) {
+    final targets = widget.state.activeSessions
+        .where((s) => s.id != session.id)
+        .toList();
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create another session to carry pending tasks into.'),
+        ),
+      );
+      return;
+    }
+    var targetId = targets.first.id;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Carry Over Pending Tasks'),
+          content: SizedBox(
+            width: 400,
+            child: DropdownButtonFormField<String>(
+              initialValue: targetId,
+              decoration: const InputDecoration(
+                labelText: 'Destination session',
+              ),
+              items: targets
+                  .map((s) => DropdownMenuItem(
+                        value: s.id,
+                        child: Text(s.title, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setDialogState(() => targetId = v);
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await widget.state.carryOverPendingTasks(
+                  fromSessionId: session.id,
+                  toSessionId: targetId,
+                );
+              },
+              child: const Text('Carry Over'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showRenameSpeakerDialog(
+    BuildContext context,
+    SessionRecord session,
+    SessionSpeaker speaker,
+  ) {
+    final nameCtrl = TextEditingController(text: speaker.name);
+    final roleCtrl = TextEditingController(text: speaker.role);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Rename Speaker "${speaker.name}"'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Speaker name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: roleCtrl,
+                decoration: const InputDecoration(labelText: 'Role (optional)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await widget.state.renameSpeakerInSession(
+                sessionId: session.id,
+                speakerId: speaker.id,
+                newName: nameCtrl.text,
+                newRole: roleCtrl.text,
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showMergeSpeakerDialog(
+    BuildContext context,
+    SessionRecord session,
+    SessionSpeaker source,
+  ) {
+    final others =
+        session.speakers.where((s) => s.id != source.id).toList();
+    if (others.isEmpty) return;
+    var targetId = others.first.id;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Merge "${source.name}" into Speaker'),
+          content: DropdownButtonFormField<String>(
+            initialValue: targetId,
+            decoration: const InputDecoration(labelText: 'Target speaker'),
+            items: others
+                .map((s) => DropdownMenuItem(
+                      value: s.id,
+                      child: Text(s.name),
+                    ))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setDialogState(() => targetId = v);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await widget.state.mergeSpeakersInSession(
+                  sessionId: session.id,
+                  sourceSpeakerId: source.id,
+                  targetSpeakerId: targetId,
+                );
+              },
+              child: const Text('Merge'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showRevisionsDialog(BuildContext context, SessionRecord session) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final revisions = widget.state.revisionsForSession(session.id);
+          return AlertDialog(
+            title: Text('Transcript Revisions (${revisions.length})'),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await widget.state.saveTranscriptRevision(
+                          session.id,
+                          label:
+                              'Manual snapshot (${DateFormat('HH:mm:ss').format(DateTime.now())})',
+                        );
+                        setDialogState(() {});
+                      },
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                      label: const Text('Save Snapshot'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (revisions.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        'No revisions yet. Edits, splits, merges, and speaker renames automatically snapshot here.',
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: revisions.length,
+                        itemBuilder: (_, i) {
+                          final rev = revisions[i];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(rev.label),
+                            subtitle: Text(
+                              '${DateFormat('MMM d, HH:mm:ss').format(rev.createdAt)} · ${rev.turnCount} turns',
+                            ),
+                            trailing: TextButton(
+                              onPressed: () async {
+                                await widget.state.restoreTranscriptRevision(
+                                  session.id,
+                                  rev.id,
+                                );
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              },
+                              child: const Text('Restore'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showEditTurnDialog(
+    BuildContext context,
+    SessionRecord session,
+    TranscriptTurn turn,
+  ) {
+    final speakerCtrl = TextEditingController(text: turn.speakerName);
+    final textCtrl = TextEditingController(text: turn.text);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Edit Turn (${turn.timestampLabel})'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: speakerCtrl,
+                decoration: const InputDecoration(labelText: 'Speaker name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: textCtrl,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'Transcript text'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await widget.state.editTranscriptTurn(
+                session.id,
+                turn.id,
+                speakerName: speakerCtrl.text,
+                text: textCtrl.text,
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Save Turn'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditSummarySectionDialog(
+    BuildContext context,
+    SessionRecord session,
+    String section,
+  ) {
+    final summary = session.summary;
+    final initialText = switch (section) {
+      'overview' => summary?.overview ?? '',
+      'takeaways' => (summary?.takeaways ?? const []).join('\n'),
+      'decisions' => (summary?.decisions ?? const []).join('\n'),
+      _ => '',
+    };
+    final title = switch (section) {
+      'overview' => 'Edit Executive Summary',
+      'takeaways' => 'Edit Key Takeaways (one per line)',
+      'decisions' => 'Edit Decisions Made (one per line)',
+      _ => 'Edit Summary Section',
+    };
+    final ctrl = TextEditingController(text: initialText);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 520,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            minLines: 4,
+            maxLines: 10,
+            decoration: const InputDecoration(
+              hintText: 'Enter updated content...',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final raw = ctrl.text.trim();
+              final lines = raw
+                  .split('\n')
+                  .map((l) => l.replaceFirst(RegExp(r'^[-*•]\s*'), '').trim())
+                  .where((l) => l.isNotEmpty)
+                  .toList();
+              await widget.state.updateSessionSummarySection(
+                session.id,
+                overview: section == 'overview' ? raw : null,
+                takeaways: section == 'takeaways' ? lines : null,
+                decisions: section == 'decisions' ? lines : null,
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeleteAudioConfirmDialog(
+    BuildContext context,
+    SessionRecord session,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Audio File?'),
+        content: const Text(
+          'This removes the local WAV recording from disk to save storage while keeping the transcript, notes, action items, and summary intact.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await widget.state.deleteSessionAudio(session.id);
+            },
+            child: const Text('Delete Audio'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final state = widget.state;
+    final session = widget.session;
+    final turns = state.turnsForSession(session.id);
+    final items = state.actionItemsForSession(session.id);
+    final docs = state.documentsForSession(session.id);
+    final seriesNav = state.seriesNavigationFor(session.id);
+    final hasAudioFile =
+        session.audioFilePath != null && session.audioFilePath!.isNotEmpty;
+    final mentionedCards = state.knowledgeCards.where((card) {
+      final combined =
+          '${session.title} ${session.summary?.overview ?? ''} ${turns.map((t) => t.text).join(' ')}';
+      return card.matchesText(combined) || card.sourceSessionId == session.id;
+    }).toList();
+
+    final isMobile = MediaQuery.sizeOf(context).width < 700;
+    final actionWidgets = <Widget>[
+      OutlinedButton.icon(
+        onPressed: () => state.createChatThread(
+          title: 'Ask: ${session.title}',
+          attachedSessionIds: [session.id],
+          includeAllKnowledge: true,
+        ),
+        icon: const Icon(Icons.chat_bubble_outline, size: 16),
+        label: const Text('Ask AI'),
+      ),
+      OutlinedButton.icon(
+        onPressed: state.isBusy
+            ? null
+            : () => state.enhanceSessionTranscript(session.id),
+        icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
+        label: const Text('Enhance Transcript'),
+      ),
+      PopupMenuButton<String>(
+        tooltip: 'Run Skill on Session',
+        onSelected: (skillId) async {
+          final out = await state.runSkillOnSession(skillId, session.id);
+          if (context.mounted) {
+            final skillTitle = state.lastSkillName;
+            showDialog<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(
+                    (skillTitle != null && skillTitle.isNotEmpty)
+                        ? skillTitle
+                        : 'Skill Output'),
+                content: SizedBox(
+                  width: 560,
+                  child: SingleChildScrollView(
+                    child: SelectableText(out),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            );
+          }
+        },
+        itemBuilder: (_) => state.skills
+            .map((sk) => PopupMenuItem<String>(
+                  value: sk.id,
+                  child: Text(sk.name),
+                ))
+            .toList(),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.border),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.bolt_outlined, size: 16),
+              SizedBox(width: 6),
+              Text('Run Skill', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+      OutlinedButton.icon(
+        onPressed: () => state.runKnowledgeScan(session.id),
+        icon: const Icon(Icons.auto_awesome, size: 16),
+        label: const Text('Knowledge Scan'),
+      ),
+      OutlinedButton.icon(
+        onPressed: () => _showExportDialog(context),
+        icon: const Icon(Icons.ios_share_outlined, size: 16),
+        label: const Text('Export'),
+      ),
+      OutlinedButton.icon(
+        onPressed: () => _showBrandedShareDialog(context, session),
+        icon: const Icon(Icons.link_rounded, size: 16),
+        label: const Text('Branded Share'),
+      ),
+      if (state.exportRules.isNotEmpty)
+        PopupMenuButton<String>(
+          tooltip: 'Run Export Rule',
+          onSelected: (ruleId) {
+            final rule =
+                state.exportRules.where((r) => r.id == ruleId).firstOrNull;
+            if (rule != null) {
+              state.runExportRuleForSession(
+                rule: rule,
+                sessionId: session.id,
+              );
+            }
+          },
+          itemBuilder: (_) => state.exportRules
+              .map((r) => PopupMenuItem<String>(
+                    value: r.id,
+                    child: Text('${r.name} (${r.format})'),
+                  ))
+              .toList(),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.border),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.send_to_mobile_outlined, size: 16),
+                SizedBox(width: 6),
+                Text('Export Rule', style: TextStyle(fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+      OutlinedButton.icon(
+        onPressed: () => _showCarryOverDialog(context, session),
+        icon: const Icon(Icons.forward_to_inbox_outlined, size: 16),
+        label: const Text('Carry Over'),
+      ),
+      if (session.status == SessionStatus.completed)
+        FilledButton.tonalIcon(
+          onPressed: () => state.continueSessionRecording(session.id),
+          icon: const Icon(Icons.mic_rounded, size: 16),
+          label: const Text('Continue Recording'),
+        ),
+      if (hasAudioFile) ...[
+        OutlinedButton.icon(
+          onPressed: () async {
+            final exported = await state.exportSessionAudioWav(session.id);
+            if (context.mounted && exported != null) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Exported WAV to $exported'),
+                ),
+              );
+            }
+          },
+          icon: const Icon(Icons.audiotrack_outlined, size: 16),
+          label: const Text('Export WAV'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _showDeleteAudioConfirmDialog(context, session),
+          icon: const Icon(Icons.music_off_outlined, size: 16),
+          label: const Text('Delete Audio'),
+        ),
+      ],
+      if (state.externalConnectorsList.isNotEmpty)
+        PopupMenuButton<String>(
+          tooltip: 'Publish to External Connector',
+          onSelected: (connectorId) async {
+            final conn = state.externalConnectorsList
+                .firstWhere((e) => e.id == connectorId);
+            try {
+              final res = await state.publishSessionToConnector(
+                connector: conn,
+                session: session,
+              );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.message)),
+                );
+              }
+            } catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Export failed: $e')),
+                );
+              }
+            }
+          },
+          itemBuilder: (_) => state.externalConnectorsList
+              .map((conn) => PopupMenuItem<String>(
+                    value: conn.id,
+                    child: Text(
+                      'Publish to ${conn.name} (${conn.kind.label})',
+                    ),
+                  ))
+              .toList(),
+          child: IgnorePointer(
+            child: OutlinedButton.icon(
+              onPressed: () {},
+              icon: const Icon(Icons.publish_outlined, size: 16),
+              label: const Text('Publish'),
+            ),
+          ),
+        ),
+      IconButton(
+        tooltip: 'Move session to Trash',
+        onPressed: () async {
+          await state.trashSession(session.id);
+          state.closeSessionSubView();
+        },
+        icon: Icon(Icons.delete_outline, color: c.liveRed),
+      ),
+    ];
+
+    return DefaultTabController(
+      length: 6,
+      child: Column(
+        children: [
+          // Top session header
+          Container(
+            padding: EdgeInsets.fromLTRB(isMobile ? 12 : 16, 10, isMobile ? 12 : 20, 0),
+            decoration: BoxDecoration(
+              color: c.surface,
+              border: Border(bottom: BorderSide(color: c.border)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (isMobile) ...[
+                  Row(
+                    children: [
+                      IconButton(
+                        onPressed: state.closeSessionSubView,
+                        icon: const Icon(Icons.arrow_back),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              session.title,
+                              style: Theme.of(context).textTheme.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${DateFormat('MM/dd HH:mm').format(session.createdAt)} · ${session.durationLabel} · ${session.audioMode.label}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (int i = 0; i < actionWidgets.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          actionWidgets[i],
+                        ],
+                      ],
+                    ),
+                  ),
+                ] else
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      IconButton(
+                        onPressed: state.closeSessionSubView,
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(session.title,
+                              style: Theme.of(context).textTheme.titleLarge),
+                          Text(
+                            '${DateFormat('EEE, MMM d · HH:mm').format(session.createdAt)} · ${session.durationLabel} · ${session.audioMode.label}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: actionWidgets,
+                      ),
+                    ],
+                  ),
+                if (seriesNav != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: c.elevated,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.repeat_rounded, size: 15, color: c.accent),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Series: ${session.seriesName.isNotEmpty ? session.seriesName : (session.seriesId ?? "Recurring")} · Session ${seriesNav.index + 1} of ${seriesNav.total}',
+                            style: const TextStyle(
+                                fontSize: 12.5, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: seriesNav.previous == null
+                              ? null
+                              : () => state
+                                  .openSessionDetail(seriesNav.previous!.id),
+                          icon: const Icon(Icons.chevron_left, size: 16),
+                          label: const Text('Previous'),
+                        ),
+                        TextButton.icon(
+                          onPressed: seriesNav.next == null
+                              ? null
+                              : () =>
+                                  state.openSessionDetail(seriesNav.next!.id),
+                          icon: const Icon(Icons.chevron_right, size: 16),
+                          label: const Text('Next'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                // Real synced waveform & playback strip
+                Builder(
+                  builder: (context) {
+                    final pb = state.playbackState;
+                    final sameSession =
+                        (session.audioFilePath != null &&
+                            session.audioFilePath!.isNotEmpty &&
+                            pb.audioPath == session.audioFilePath) ||
+                        (session.audioFilePath == null && pb.durationMs > 0);
+                    final progress = sameSession ? pb.progress : _playbackPosition;
+                    final playing = sameSession && pb.isPlaying;
+                    final totalMs = sameSession && pb.durationMs > 0
+                        ? pb.durationMs
+                        : (session.durationSeconds > 0
+                            ? session.durationSeconds * 1000
+                            : 1000);
+                    return _WaveformStrip(
+                      waveform: session.waveform,
+                      durationLabel: sameSession && pb.positionMs > 0
+                          ? '${_fmtPlaybackMs(pb.positionMs)} / ${session.durationLabel}'
+                          : session.durationLabel,
+                      position: progress,
+                      isPlaying: playing,
+                      speed: pb.speed,
+                      onTogglePlay: () => state.toggleAudioPlayback(session),
+                      onSeek: (v) {
+                        setState(() => _playbackPosition = v);
+                        final targetSec = ((v * totalMs) / 1000).round();
+                        state.seekAudioPlaybackSeconds(targetSec);
+                      },
+                      onCycleSpeed: () {
+                        const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+                        final idx = speeds.indexWhere(
+                            (s) => (s - pb.speed).abs() < 0.05);
+                        final next = speeds[(idx + 1) % speeds.length];
+                        state.setAudioPlaybackSpeed(next);
+                      },
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [
+                    const Tab(text: 'Overview'),
+                    Tab(text: 'Action Items (${items.length})'),
+                    Tab(text: 'Transcript (${turns.length})'),
+                    const Tab(text: 'Notes'),
+                    Tab(text: 'Documents (${docs.length})'),
+                    Tab(text: 'Knowledge (${mentionedCards.length})'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              children: [
+                _buildOverviewTab(context, session, turns),
+                _buildKanbanTab(context, session, items),
+                _buildTranscriptTab(context, session, turns),
+                _buildNotesTab(context, session),
+                _buildDocumentsTab(context, session, docs),
+                _buildKnowledgeTab(context, session, mentionedCards),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverviewTab(
+    BuildContext context,
+    SessionRecord session,
+    List<TranscriptTurn> turns,
+  ) {
+    final c = context.vox;
+    final summary = session.summary;
+    final totalTalk = session.speakers.fold<int>(
+        0, (sum, sp) => sum + sp.talkSeconds);
+    final customSessionTemplates = widget.state.customTemplates
+        .where((t) => t.kind == 'session')
+        .toList();
+    final templateOptions = <(String, String)>[
+      ...AppCatalogs.sessionTemplates.map((t) => (t.id, t.name)),
+      ...customSessionTemplates.map((t) => (t.id, '${t.name} (Custom)')),
+    ];
+    final activeTemplateId = templateOptions.any((t) => t.$1 == session.templateId)
+        ? session.templateId
+        : templateOptions.first.$1;
+    final variants = widget.state.summaryVariantsForSession(session.id);
+    final keywords = widget.state.keywordsForSession(session.id);
+    const lengthOptions = ['concise', 'balanced', 'detailed'];
+    const languageOptions = [
+      ('auto', 'Auto'),
+      ('en', 'English'),
+      ('es', 'Español'),
+      ('fr', 'Français'),
+      ('de', 'Deutsch'),
+      ('ja', '日本語'),
+      ('ko', '한국어'),
+      ('zh-CN', '简体中文'),
+      ('zh-TW', '繁體中文'),
+      ('pt-BR', 'Português'),
+    ];
+    final activeLength = lengthOptions.contains(session.summaryLength)
+        ? session.summaryLength
+        : 'balanced';
+    final activeLanguage =
+        languageOptions.any((l) => l.$1 == session.summaryLanguage)
+            ? session.summaryLanguage
+            : 'auto';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Template switcher + Summary length / language + Regenerate Summary
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Template:',
+                      style: Theme.of(context).textTheme.bodySmall),
+                  DropdownButton<String>(
+                    value: activeTemplateId,
+                    items: templateOptions
+                        .map((t) => DropdownMenuItem(
+                              value: t.$1,
+                              child: Text(t.$2),
+                            ))
+                        .toList(),
+                    onChanged: (tplId) {
+                      if (tplId != null) {
+                        widget.state.selectOrGenerateSummaryVariant(
+                          session.id,
+                          templateId: tplId,
+                        );
+                      }
+                    },
+                  ),
+                  Text('Length:',
+                      style: Theme.of(context).textTheme.bodySmall),
+                  DropdownButton<String>(
+                    value: activeLength,
+                    items: lengthOptions
+                        .map((len) => DropdownMenuItem(
+                              value: len,
+                              child: Text(
+                                '${len[0].toUpperCase()}${len.substring(1)}',
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (len) {
+                      if (len != null) {
+                        widget.state.selectOrGenerateSummaryVariant(
+                          session.id,
+                          summaryLength: len,
+                        );
+                      }
+                    },
+                  ),
+                  Text('Language:',
+                      style: Theme.of(context).textTheme.bodySmall),
+                  DropdownButton<String>(
+                    value: activeLanguage,
+                    items: languageOptions
+                        .map((lang) => DropdownMenuItem(
+                              value: lang.$1,
+                              child: Text(lang.$2),
+                            ))
+                        .toList(),
+                    onChanged: (lang) {
+                      if (lang != null) {
+                        widget.state.selectOrGenerateSummaryVariant(
+                          session.id,
+                          summaryLanguage: lang,
+                        );
+                      }
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: widget.state.isBusy
+                        ? null
+                        : () => widget.state.selectOrGenerateSummaryVariant(
+                              session.id,
+                              forceRegenerate: true,
+                            ),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Regenerate Summary'),
+                  ),
+                  if (summary != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: c.accentSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        summary.generatedBy,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: c.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (variants.length > 1) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Cached Variants:',
+                        style: Theme.of(context).textTheme.bodySmall),
+                    ...variants.map((v) {
+                      final isActive = v.templateId == session.templateId &&
+                          v.summaryLength == session.summaryLength &&
+                          v.summaryLanguage == session.summaryLanguage;
+                      final tplName = templateOptions
+                              .where((t) => t.$1 == v.templateId)
+                              .firstOrNull
+                              ?.$2 ??
+                          v.templateId;
+                      return ChoiceChip(
+                        label: Text(
+                          '$tplName · ${v.summaryLength} · ${v.summaryLanguage}',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: isActive,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            widget.state.selectOrGenerateSummaryVariant(
+                          session.id,
+                          templateId: v.templateId,
+                          summaryLength: v.summaryLength,
+                          summaryLanguage: v.summaryLanguage,
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 16),
+              if (session.enhancementCandidate != null) ...[
+                Card(
+                  color: c.accentSoft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.auto_fix_high,
+                                size: 18, color: c.accent),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Transcript Enhancement Ready (${session.enhancementCandidate!.turns.length} turns · ${session.enhancementCandidate!.engineLabel})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            FilledButton(
+                              onPressed: () => widget.state
+                                  .acceptEnhancementCandidate(session.id),
+                              child: const Text('Accept'),
+                            ),
+                            const SizedBox(width: 6),
+                            TextButton(
+                              onPressed: () => widget.state
+                                  .dismissEnhancementCandidate(session.id),
+                              child: const Text('Dismiss'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Preview: ${session.enhancementCandidate!.turns.take(2).map((t) => '${t.speakerName}: ${t.text}').join('  |  ')}',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              if (session.markers.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: session.markers
+                      .map((m) => Chip(
+                            avatar: Icon(Icons.flag_rounded,
+                                size: 14, color: c.accent),
+                            label: Text('${m.timestampLabel} · ${m.label}',
+                                style: const TextStyle(fontSize: 12)),
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 14),
+              ],
+              if (summary == null)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      'No summary yet. Click "Regenerate Summary" to generate one locally.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                )
+              else ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Executive Summary',
+                                style: Theme.of(context).textTheme.titleMedium,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit executive summary',
+                              iconSize: 17,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _showEditSummarySectionDialog(
+                                context,
+                                session,
+                                'overview',
+                              ),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'AI regenerate executive summary',
+                              iconSize: 17,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: widget.state.isBusy
+                                  ? null
+                                  : () => widget.state
+                                      .regenerateSessionSummarySection(
+                                        session.id,
+                                        'overview',
+                                      ),
+                              icon: const Icon(Icons.auto_awesome_outlined),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(summary.overview),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Key Takeaways',
+                                style: Theme.of(context).textTheme.titleMedium,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit key takeaways',
+                              iconSize: 17,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _showEditSummarySectionDialog(
+                                context,
+                                session,
+                                'takeaways',
+                              ),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'AI regenerate key takeaways',
+                              iconSize: 17,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: widget.state.isBusy
+                                  ? null
+                                  : () => widget.state
+                                      .regenerateSessionSummarySection(
+                                        session.id,
+                                        'takeaways',
+                                      ),
+                              icon: const Icon(Icons.auto_awesome_outlined),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (summary.takeaways.isEmpty)
+                          Text('None recorded yet.',
+                              style: Theme.of(context).textTheme.bodySmall)
+                        else
+                          ...summary.takeaways.map(
+                            (t) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('•  ',
+                                      style: TextStyle(
+                                          color: c.accent,
+                                          fontWeight: FontWeight.w700)),
+                                  Expanded(child: Text(t)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Decisions Made',
+                                style: Theme.of(context).textTheme.titleMedium,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit decisions',
+                              iconSize: 17,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _showEditSummarySectionDialog(
+                                context,
+                                session,
+                                'decisions',
+                              ),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'AI regenerate decisions',
+                              iconSize: 17,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: widget.state.isBusy
+                                  ? null
+                                  : () => widget.state
+                                      .regenerateSessionSummarySection(
+                                        session.id,
+                                        'decisions',
+                                      ),
+                              icon: const Icon(Icons.auto_awesome_outlined),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (summary.decisions.isEmpty)
+                          Text('None recorded yet.',
+                              style: Theme.of(context).textTheme.bodySmall)
+                        else
+                          ...summary.decisions.map(
+                            (d) => Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: c.decisionGreen.withAlpha(20),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                    color: c.decisionGreen.withAlpha(80)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.check_circle_outline,
+                                      size: 16, color: c.decisionGreen),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text(d)),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              // Extracted Keywords (Promote to Topic / Dismiss / Extract)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('Extracted Keywords',
+                              style: Theme.of(context).textTheme.titleMedium),
+                          TextButton.icon(
+                            onPressed: () => widget.state
+                                .extractSessionKeywords(session.id),
+                            icon: const Icon(Icons.tag_rounded, size: 16),
+                            label: Text(
+                              keywords.isEmpty ? 'Extract Keywords' : 'Refresh',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (keywords.isEmpty)
+                        Text(
+                          'Click "Extract Keywords" to identify key themes and promote them to workspace topics.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        )
+                      else
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: keywords.map((kw) {
+                            final promoted = kw.topicId != null;
+                            return InputChip(
+                              avatar: Icon(
+                                promoted
+                                    ? Icons.check_circle_rounded
+                                    : Icons.add_circle_outline,
+                                size: 15,
+                                color: promoted ? c.decisionGreen : c.accent,
+                              ),
+                              label: Text(
+                                promoted
+                                    ? '${kw.keyword} (Topic)'
+                                    : kw.keyword,
+                              ),
+                              tooltip: promoted
+                                  ? 'Linked to workspace topic'
+                                  : 'Click to promote to workspace topic',
+                              onPressed: promoted
+                                  ? null
+                                  : () => widget.state
+                                      .convertSessionKeywordToTopic(
+                                        session.id,
+                                        kw.id,
+                                      ),
+                              onDeleted: () => widget.state
+                                  .dismissSessionKeyword(session.id, kw.id),
+                              deleteButtonTooltipMessage: 'Dismiss keyword',
+                            );
+                          }).toList(),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Attached Context (Notes & Memory Cards)
+              if (widget.state.notes.isNotEmpty ||
+                  widget.state.knowledgeCards.isNotEmpty) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Attached Context (Notes & Memories)',
+                            style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            ...widget.state.notes.take(6).map((note) {
+                              final attached =
+                                  session.attachedNoteIds.contains(note.id);
+                              return FilterChip(
+                                avatar:
+                                    const Icon(Icons.note_outlined, size: 14),
+                                label: Text(note.title,
+                                    overflow: TextOverflow.ellipsis),
+                                selected: attached,
+                                onSelected: (_) => widget.state
+                                    .toggleSessionAttachedNote(
+                                        session.id, note.id),
+                              );
+                            }),
+                            ...widget.state.knowledgeCards
+                                .where((k) =>
+                                    k.lifecycleStatus ==
+                                    MemoryLifecycleStatus.active)
+                                .take(6)
+                                .map((card) {
+                              final attached =
+                                  session.attachedMemoryIds.contains(card.id);
+                              return FilterChip(
+                                avatar: const Icon(Icons.auto_awesome_outlined,
+                                    size: 14),
+                                label: Text(card.title,
+                                    overflow: TextOverflow.ellipsis),
+                                selected: attached,
+                                onSelected: (_) => widget.state
+                                    .toggleSessionAttachedMemory(
+                                        session.id, card.id),
+                              );
+                            }),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              // Speaker talk-time breakdown
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Speaker Talk Time',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 12),
+                      ...session.speakers.map((sp) {
+                        final ratio = totalTalk > 0
+                            ? (sp.talkSeconds / totalTalk).clamp(0.0, 1.0)
+                            : 0.0;
+                        final pct = (ratio * 100).round();
+                        final spColor = parseHexColor(sp.colorHex);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 6,
+                                        backgroundColor: spColor,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          sp.role.isNotEmpty
+                                              ? '${sp.name} (${sp.role})'
+                                              : sp.name,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w600),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text('$pct% (${sp.talkSeconds}s)',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall),
+                                      const SizedBox(width: 6),
+                                      Tooltip(
+                                        message: sp.isExcluded
+                                            ? 'Speaker excluded from AI summaries & chat'
+                                            : 'Exclude speaker from AI summaries & chat',
+                                        child: FilterChip(
+                                          label: Text(
+                                            sp.isExcluded
+                                                ? 'AI Excluded'
+                                                : 'AI On',
+                                            style:
+                                                const TextStyle(fontSize: 11),
+                                          ),
+                                          selected: sp.isExcluded,
+                                          visualDensity: VisualDensity.compact,
+                                          onSelected: (excl) => widget.state
+                                              .setSpeakerExcludedFromAi(
+                                            session.id,
+                                            sp.id,
+                                            excl,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        tooltip: 'Rename speaker',
+                                        iconSize: 16,
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () =>
+                                            _showRenameSpeakerDialog(
+                                          context,
+                                          session,
+                                          sp,
+                                        ),
+                                        icon: const Icon(Icons.edit_outlined),
+                                      ),
+                                      if (session.speakers.length > 1)
+                                        IconButton(
+                                          tooltip: 'Merge speaker into…',
+                                          iconSize: 16,
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () =>
+                                              _showMergeSpeakerDialog(
+                                            context,
+                                            session,
+                                            sp,
+                                          ),
+                                          icon: const Icon(Icons.merge_type),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: ratio,
+                                  minHeight: 7,
+                                  backgroundColor: c.elevated,
+                                  valueColor: AlwaysStoppedAnimation(spColor),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildKanbanTab(
+    BuildContext context,
+    SessionRecord session,
+    List<ActionItem> items,
+  ) {
+    final c = context.vox;
+    final columns = [
+      (ActionItemKind.task, 'Tasks', c.taskRose),
+      (ActionItemKind.followUp, 'Follow-ups', c.followUpAmber),
+      (ActionItemKind.question, 'Questions', c.questionBlue),
+      (ActionItemKind.decision, 'Decisions', c.decisionGreen),
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('Action Items Board',
+                  style: Theme.of(context).textTheme.titleLarge),
+              const Spacer(),
+              FilledButton.icon(
+                onPressed: () => _showAddActionItemDialog(context, session),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add Item'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final colWidth = constraints.maxWidth >= 960
+                  ? (constraints.maxWidth - 36) / 4
+                  : constraints.maxWidth >= 600
+                      ? (constraints.maxWidth - 12) / 2
+                      : constraints.maxWidth;
+
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: columns.map((col) {
+                  final colItems =
+                      items.where((i) => i.kind == col.$1).toList();
+                  return SizedBox(
+                    width: colWidth,
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: c.elevated,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: col.$3,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                col.$2,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                '${colItems.length}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (colItems.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              child: Text(
+                                'None yet',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            )
+                          else
+                            ...colItems.map(
+                              (item) => _KanbanItemCard(
+                                item: item,
+                                accent: col.$3,
+                                state: widget.state,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddActionItemDialog(BuildContext context, SessionRecord session) {
+    final titleCtrl = TextEditingController();
+    final ownerCtrl = TextEditingController();
+    var kind = ActionItemKind.task;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Action Item'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<ActionItemKind>(
+                initialValue: kind,
+                items: ActionItemKind.values
+                    .map((k) => DropdownMenuItem(value: k, child: Text(k.label)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setDialogState(() => kind = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Title'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ownerCtrl,
+                decoration: const InputDecoration(labelText: 'Owner (optional)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                widget.state.addActionItem(
+                  sessionId: session.id,
+                  projectId: session.projectId,
+                  kind: kind,
+                  title: titleCtrl.text,
+                  owner: ownerCtrl.text,
+                );
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTranscriptTab(
+    BuildContext context,
+    SessionRecord session,
+    List<TranscriptTurn> turns,
+  ) {
+    final c = context.vox;
+    final speakerColors = {
+      for (final sp in session.speakers) sp.id: parseHexColor(sp.colorHex),
+    };
+    final filtered = turns.where((t) {
+      if (_onlyBookmarked && !t.isBookmarked) return false;
+      if (_transcriptFilter.trim().isEmpty) return true;
+      final q = _transcriptFilter.toLowerCase();
+      return t.text.toLowerCase().contains(q) ||
+          t.speakerName.toLowerCase().contains(q);
+    }).toList();
+
+    final hasTranslations = session.translationTarget.isNotEmpty ||
+        turns.any((t) => t.translatedText.isNotEmpty);
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 280,
+                child: TextField(
+                  onChanged: (v) => setState(() => _transcriptFilter = v),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    hintText: 'Search transcript turns or speakers...',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              FilterChip(
+                label: const Text('Bookmarked'),
+                selected: _onlyBookmarked,
+                onSelected: (v) => setState(() => _onlyBookmarked = v),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Translate Transcript',
+                enabled: !widget.state.isBusy && turns.isNotEmpty,
+                onSelected: (lang) =>
+                    widget.state.translateSessionTranscript(session.id, lang),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'Spanish', child: Text('Spanish')),
+                  PopupMenuItem(value: 'French', child: Text('French')),
+                  PopupMenuItem(value: 'German', child: Text('German')),
+                  PopupMenuItem(value: 'Japanese', child: Text('Japanese')),
+                  PopupMenuItem(value: 'Korean', child: Text('Korean')),
+                  PopupMenuItem(
+                      value: 'Chinese (Simplified)',
+                      child: Text('Chinese (Simplified)')),
+                  PopupMenuItem(value: 'Portuguese', child: Text('Portuguese')),
+                  PopupMenuItem(value: 'English', child: Text('English')),
+                ],
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.translate_rounded, size: 15),
+                      const SizedBox(width: 6),
+                      Text(
+                        session.translationTarget.isNotEmpty
+                            ? 'Translated: ${session.translationTarget}'
+                            : 'Translate',
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (hasTranslations)
+                TextButton.icon(
+                  onPressed: () =>
+                      widget.state.clearSessionTranslations(session.id),
+                  icon: const Icon(Icons.clear_rounded, size: 15),
+                  label: const Text('Clear Translation'),
+                ),
+              OutlinedButton.icon(
+                onPressed: () => _showRevisionsDialog(context, session),
+                icon: const Icon(Icons.history_rounded, size: 16),
+                label: Text(
+                  'Revisions (${widget.state.revisionsForSession(session.id).length})',
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+            itemCount: filtered.length,
+            itemBuilder: (_, idx) {
+              final turn = filtered[idx];
+              final color = speakerColors[turn.speakerId] ?? c.accent;
+              final activeTurn =
+                  widget.state.activePlaybackTurnForSession(session.id);
+              final isPlaybackActive = activeTurn?.id == turn.id;
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                color: isPlaybackActive ? c.accentSoft : null,
+                shape: isPlaybackActive
+                    ? RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: c.accent, width: 1.5),
+                      )
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 44,
+                        margin: const EdgeInsets.only(right: 12),
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  turn.speakerName,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () => widget.state
+                                      .seekAudioPlaybackSeconds(
+                                          turn.startSeconds),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 4, vertical: 1),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          isPlaybackActive
+                                              ? Icons.volume_up_rounded
+                                              : Icons.play_circle_outline,
+                                          size: 13,
+                                          color: isPlaybackActive
+                                              ? c.accent
+                                              : c.inkMuted,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          turn.timestampLabel,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: isPlaybackActive
+                                                    ? c.accent
+                                                    : null,
+                                                fontWeight: isPlaybackActive
+                                                    ? FontWeight.w700
+                                                    : null,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (turn.isExcluded)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Text(
+                                      'Excluded from summary',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: c.liveRed,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                IconButton(
+                                  tooltip: turn.isExcluded
+                                      ? 'Include in summary'
+                                      : 'Exclude from summary',
+                                  iconSize: 17,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () =>
+                                      widget.state.editTranscriptTurn(
+                                    session.id,
+                                    turn.id,
+                                    isExcluded: !turn.isExcluded,
+                                  ),
+                                  icon: Icon(
+                                    turn.isExcluded
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    color: turn.isExcluded
+                                        ? c.liveRed
+                                        : c.inkMuted,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Edit turn',
+                                  iconSize: 17,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => _showEditTurnDialog(
+                                      context, session, turn),
+                                  icon: Icon(Icons.edit_outlined,
+                                      color: c.inkMuted),
+                                ),
+                                IconButton(
+                                  tooltip: 'Split turn',
+                                  iconSize: 17,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => widget.state
+                                      .splitTranscriptTurn(
+                                          sessionId: session.id,
+                                          turnId: turn.id),
+                                  icon: Icon(Icons.call_split_rounded,
+                                      color: c.inkMuted),
+                                ),
+                                if (idx + 1 < filtered.length)
+                                  IconButton(
+                                    tooltip: 'Merge with next turn',
+                                    iconSize: 17,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => widget.state
+                                        .mergeTranscriptTurnWithNext(
+                                            sessionId: session.id,
+                                            turnId: turn.id),
+                                    icon: Icon(Icons.merge_rounded,
+                                        color: c.inkMuted),
+                                  ),
+                                IconButton(
+                                  tooltip: 'Delete turn',
+                                  iconSize: 17,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => widget.state
+                                      .deleteTranscriptTurn(
+                                          sessionId: session.id,
+                                          turnId: turn.id),
+                                  icon: Icon(Icons.delete_outline,
+                                      color: c.liveRed),
+                                ),
+                                IconButton(
+                                  iconSize: 18,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => widget.state
+                                      .toggleTurnStarred(session.id, turn.id),
+                                  icon: Icon(
+                                    turn.isBookmarked
+                                        ? Icons.bookmark
+                                        : Icons.bookmark_border,
+                                    color: turn.isBookmarked
+                                        ? c.accent
+                                        : c.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            SelectableText(
+                              turn.text,
+                              style: TextStyle(
+                                decoration: turn.isExcluded
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                color: turn.isExcluded ? c.inkMuted : null,
+                              ),
+                            ),
+                            if (turn.translatedText.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                turn.translatedText,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(fontStyle: FontStyle.italic),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotesTab(BuildContext context, SessionRecord session) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Session Notes',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              Expanded(
+                child: TextField(
+                  controller: _notesController,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  onChanged: (v) =>
+                      widget.state.updateSessionLiveNotes(session.id, v),
+                  decoration: const InputDecoration(
+                    hintText: 'Write or refine session notes...',
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDocumentsTab(
+    BuildContext context,
+    SessionRecord session,
+    List<DocumentRecord> docs,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('Attached Documents',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: () => _showAttachDocDialog(context, session),
+                icon: const Icon(Icons.attach_file, size: 16),
+                label: const Text('Attach Document'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (docs.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'No documents attached to this session yet.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            )
+          else
+            Expanded(
+              child: ListView.builder(
+                itemCount: docs.length,
+                itemBuilder: (_, i) {
+                  final d = docs[i];
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      leading: const Icon(Icons.description_outlined),
+                      title: Text(d.title),
+                      subtitle: Text(
+                        d.content,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Text(d.fileType.toUpperCase()),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showAttachDocDialog(BuildContext context, SessionRecord session) {
+    final titleCtrl = TextEditingController();
+    final contentCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Attach Document'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Title'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: contentCtrl,
+                maxLines: 5,
+                decoration:
+                    const InputDecoration(labelText: 'Document content / excerpt'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              if (titleCtrl.text.trim().isNotEmpty) {
+                widget.state.addDocument(
+                  title: titleCtrl.text,
+                  content: contentCtrl.text,
+                  projectId: session.projectId,
+                  sessionId: session.id,
+                );
+              }
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Attach'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKnowledgeTab(
+    BuildContext context,
+    SessionRecord session,
+    List<KnowledgeCard> cards,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('Referenced Knowledge',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const Spacer(),
+              FilledButton.icon(
+                onPressed: () => widget.state.runKnowledgeScan(session.id),
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: const Text('Run Knowledge Scan'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView.builder(
+              itemCount: cards.length,
+              itemBuilder: (_, idx) {
+                final card = cards[idx];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          card.category.label.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: context.vox.accent,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(card.title,
+                            style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 4),
+                        Text(card.body),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KanbanItemCard extends StatefulWidget {
+  const _KanbanItemCard({
+    required this.item,
+    required this.accent,
+    required this.state,
+  });
+
+  final ActionItem item;
+  final Color accent;
+  final AppState state;
+
+  @override
+  State<_KanbanItemCard> createState() => _KanbanItemCardState();
+}
+
+class _KanbanItemCardState extends State<_KanbanItemCard> {
+  bool _answering = false;
+  late TextEditingController _answerCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _answerCtrl = TextEditingController(text: widget.item.answer);
+  }
+
+  @override
+  void dispose() {
+    _answerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final item = widget.item;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(11),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: Checkbox(
+                    value: item.isDone,
+                    onChanged: (_) => widget.state.toggleActionItemDone(item),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      decoration:
+                          item.isDone ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (item.owner.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Owner: ${item.owner}',
+                style: TextStyle(fontSize: 11.5, color: c.inkSecondary),
+              ),
+            ],
+            if (item.answer.isNotEmpty && !_answering) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: c.accentSoft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Answer: ${item.answer}',
+                  style: TextStyle(fontSize: 12, color: c.ink),
+                ),
+              ),
+            ],
+            if (item.kind == ActionItemKind.question) ...[
+              const SizedBox(height: 6),
+              if (_answering)
+                Column(
+                  children: [
+                    TextField(
+                      controller: _answerCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        hintText: 'Record answer...',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => setState(() => _answering = false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () async {
+                            await widget.state
+                                .answerQuestionItem(item, _answerCtrl.text);
+                            if (mounted) setState(() => _answering = false);
+                          },
+                          child: const Text('Save'),
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              else
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 28),
+                  ),
+                  onPressed: () => setState(() => _answering = true),
+                  icon: Icon(Icons.reply, size: 14, color: widget.accent),
+                  label: Text(
+                    item.answer.isEmpty ? 'Add answer' : 'Edit answer',
+                    style: TextStyle(fontSize: 12, color: widget.accent),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WaveformStrip extends StatelessWidget {
+  const _WaveformStrip({
+    required this.waveform,
+    required this.durationLabel,
+    required this.position,
+    required this.isPlaying,
+    required this.onTogglePlay,
+    required this.onSeek,
+    this.speed = 1.0,
+    this.onCycleSpeed,
+  });
+
+  final List<double> waveform;
+  final String durationLabel;
+  final double position;
+  final bool isPlaying;
+  final VoidCallback onTogglePlay;
+  final ValueChanged<double> onSeek;
+  final double speed;
+  final VoidCallback? onCycleSpeed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final bars = waveform.isEmpty
+        ? const [0.3, 0.5, 0.7, 0.4, 0.8, 0.6, 0.5, 0.7, 0.3, 0.6, 0.4, 0.5]
+        : waveform;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.elevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          IconButton.filled(
+            style: IconButton.styleFrom(
+              backgroundColor: c.ink,
+              foregroundColor: c.surface,
+            ),
+            onPressed: onTogglePlay,
+            icon: Icon(
+              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return GestureDetector(
+                  onTapDown: (d) {
+                    if (constraints.maxWidth > 0) {
+                      onSeek((d.localPosition.dx / constraints.maxWidth)
+                          .clamp(0.0, 1.0));
+                    }
+                  },
+                  child: SizedBox(
+                    height: 30,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: List.generate(bars.length, (idx) {
+                        final ratio = idx / bars.length;
+                        final active = ratio <= position;
+                        final h = (6 + bars[idx].clamp(0.1, 1.0) * 22);
+                        return Expanded(
+                          child: Center(
+                            child: Container(
+                              width: 3,
+                              height: h,
+                              decoration: BoxDecoration(
+                                color: active ? c.accent : c.border,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (onCycleSpeed != null)
+            TextButton(
+              onPressed: onCycleSpeed,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              child: Text(
+                '${speed.toStringAsFixed(speed == speed.roundToDouble() ? 1 : 2)}x',
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+          const SizedBox(width: 6),
+          Text(durationLabel, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+String _fmtPlaybackMs(int ms) {
+  final totalSec = ms ~/ 1000;
+  final m = (totalSec ~/ 60).toString().padLeft(2, '0');
+  final s = (totalSec % 60).toString().padLeft(2, '0');
+  return '$m:$s';
+}

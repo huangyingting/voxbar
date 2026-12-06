@@ -1,0 +1,647 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
+
+import '../../data/app_catalogs.dart';
+import '../../models/domain_models.dart';
+import '../../state/app_state.dart';
+import '../../theme/voxbar_theme.dart';
+
+class NotesScreen extends StatefulWidget {
+  const NotesScreen({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  State<NotesScreen> createState() => _NotesScreenState();
+}
+
+class _NotesScreenState extends State<NotesScreen> {
+  final _titleController = TextEditingController();
+  final _bodyController = TextEditingController();
+  String? _boundNoteId;
+  bool _showTrash = false;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _bodyController.dispose();
+    super.dispose();
+  }
+
+  void _syncControllers(NoteRecord? note) {
+    if (note == null) {
+      _boundNoteId = null;
+      return;
+    }
+    if (_boundNoteId != note.id) {
+      _boundNoteId = note.id;
+      _titleController.text = note.title;
+      _bodyController.text = note.content;
+    } else if (_bodyController.text != note.content &&
+        !(FocusManager.instance.primaryFocus?.hasFocus ?? false)) {
+      _bodyController.text = note.content;
+    }
+  }
+
+  void _showVoiceMemoDialog(BuildContext context) {
+    final titleCtrl = TextEditingController(text: 'Quick Voice Memo');
+    final transcriptCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('New Voice Memo Note'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Title'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: transcriptCtrl,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Voice memo transcript',
+                  hintText: 'Spoken memo captured locally...',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final text = transcriptCtrl.text.trim().isNotEmpty
+                  ? transcriptCtrl.text.trim()
+                  : 'Captured a quick local voice memo for follow-up.';
+              await widget.state.addVoiceMemoNote(
+                title: titleCtrl.text.trim(),
+                transcript: text,
+                durationSeconds: 18,
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Save Memo'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _runAiAction(NoteRecord note, NotesAiAction action) async {
+    final updatedText = await widget.state.runNotesAi(note.id, action);
+    if (updatedText != null && mounted) {
+      _bodyController.text = updatedText;
+    }
+  }
+
+  String _starterForTemplate(String templateName) {
+    final custom = widget.state.customNoteTemplates
+        .where((t) => t.name == templateName)
+        .firstOrNull;
+    if (custom != null && custom.bodyTemplate.trim().isNotEmpty) {
+      return custom.bodyTemplate;
+    }
+    return '# $templateName\n\n'
+        '## Context\n-\n\n'
+        '## Key Points\n-\n\n'
+        '## Decisions & Follow-ups\n- [ ] ';
+  }
+
+  Future<void> _showCustomNoteTemplatesDialog(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController(
+      text: '# Custom Note\n\n## Summary\n-\n\n## Action Items\n- [ ] ',
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: const Text('Custom Note Templates'),
+          content: SizedBox(
+            width: 500,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (widget.state.customNoteTemplates.isNotEmpty) ...[
+                    ...widget.state.customNoteTemplates.map(
+                      (tpl) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(tpl.name),
+                        subtitle: Text(
+                          tpl.bodyTemplate.replaceAll('\n', ' '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          onPressed: () async {
+                            await widget.state.deleteCustomTemplate(tpl.id);
+                            setModal(() {});
+                          },
+                        ),
+                      ),
+                    ),
+                    const Divider(),
+                  ],
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'New template name',
+                      hintText: 'e.g. Incident Postmortem',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: bodyCtrl,
+                    minLines: 4,
+                    maxLines: 7,
+                    decoration: const InputDecoration(
+                      labelText: 'Markdown starter body',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                await widget.state.saveCustomTemplate(
+                  kind: 'note',
+                  name: nameCtrl.text,
+                  bodyTemplate: bodyCtrl.text,
+                );
+                nameCtrl.clear();
+                setModal(() {});
+              },
+              child: const Text('Save Template'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCustomAiCommandDialog(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    final instrCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: const Text('Custom Note AI Commands'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.state.noteAiCommands.isNotEmpty) ...[
+                    ...widget.state.noteAiCommands.map(
+                      (cmd) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(cmd.name),
+                        subtitle: Text(
+                          cmd.instruction,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          onPressed: () async {
+                            await widget.state.deleteNoteAiCommand(cmd.id);
+                            setModal(() {});
+                          },
+                        ),
+                      ),
+                    ),
+                    const Divider(),
+                  ],
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Command label',
+                      hintText: 'e.g. Executive TL;DR',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: instrCtrl,
+                    minLines: 3,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Prompt instruction',
+                      hintText:
+                          'Rewrite this note into 3 crisp bullet points for leadership...',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty ||
+                    instrCtrl.text.trim().isEmpty) {
+                  return;
+                }
+                await widget.state.saveNoteAiCommand(
+                  name: nameCtrl.text,
+                  instruction: instrCtrl.text,
+                );
+                nameCtrl.clear();
+                instrCtrl.clear();
+                setModal(() {});
+              },
+              child: const Text('Add Command'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final state = widget.state;
+    final notes = _showTrash ? state.trashedNotes : state.activeNotes;
+    final active = notes.isEmpty
+        ? null
+        : notes.firstWhere(
+            (n) => n.id == state.selectedNoteId,
+            orElse: () => notes.first,
+          );
+    _syncControllers(active);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 800;
+
+        final sidebar = Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () {
+                            setState(() => _showTrash = false);
+                            state.createNote();
+                          },
+                          icon: const Icon(Icons.add, size: 17),
+                          label: const Text('New Note'),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.outlined(
+                        tooltip: 'New Voice Memo',
+                        onPressed: () => _showVoiceMemoDialog(context),
+                        icon: const Icon(Icons.mic_none_rounded, size: 18),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text('Active (${state.activeNotes.length})'),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text('Trash (${state.trashedNotes.length})'),
+                      ),
+                    ],
+                    selected: {_showTrash},
+                    onSelectionChanged: (sel) =>
+                        setState(() => _showTrash = sel.first),
+                  ),
+                  if (_showTrash && state.trashedNotes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: state.emptyNotesTrash,
+                        icon: const Icon(Icons.delete_forever_outlined, size: 16),
+                        label: const Text('Empty Trash'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Divider(height: 1, color: c.border),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(8),
+                itemCount: notes.length,
+                itemBuilder: (_, idx) {
+                  final n = notes[idx];
+                  final selected = active?.id == n.id;
+                  return ListTile(
+                    dense: true,
+                    selected: selected,
+                    selectedTileColor: c.accentSoft,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    leading: n.isVoiceMemo
+                        ? Icon(Icons.mic_rounded, size: 16, color: c.accent)
+                        : (n.isPinned
+                            ? Icon(Icons.push_pin, size: 15, color: c.accent)
+                            : null),
+                    title: Text(
+                      n.title.isEmpty ? 'Untitled Note' : n.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w400,
+                        color: c.ink,
+                      ),
+                    ),
+                    subtitle: Text(
+                      DateFormat('MMM d · HH:mm').format(n.updatedAt),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    onTap: () => state.selectNote(n.id),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+
+        final editor = active == null
+            ? Center(
+                child: _showTrash
+                    ? Text('Trash is empty.',
+                        style: Theme.of(context).textTheme.bodySmall)
+                    : FilledButton.icon(
+                        onPressed: () => state.createNote(),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create your first note'),
+                      ),
+              )
+            : Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _titleController,
+                            readOnly: _showTrash,
+                            style: Theme.of(context).textTheme.headlineSmall,
+                            decoration: const InputDecoration(
+                              hintText: 'Note title...',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                            ),
+                            onChanged: (v) => state.saveNote(
+                              active.copyWith(
+                                  title: v, content: _bodyController.text),
+                            ),
+                          ),
+                        ),
+                        if (!_showTrash) ...[
+                          IconButton(
+                            tooltip: active.isPinned ? 'Unpin note' : 'Pin note',
+                            onPressed: () => state.toggleNotePin(active.id),
+                            icon: Icon(
+                              active.isPinned
+                                  ? Icons.push_pin
+                                  : Icons.push_pin_outlined,
+                              color: active.isPinned ? c.accent : null,
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Apply template',
+                            icon: const Icon(Icons.auto_fix_high_outlined),
+                            onSelected: (tplName) {
+                              if (tplName == '__manage_custom__') {
+                                _showCustomNoteTemplatesDialog(context);
+                                return;
+                              }
+                              final body = _starterForTemplate(tplName);
+                              _bodyController.text = body;
+                              state.saveNote(active.copyWith(
+                                title: _titleController.text.trim().isEmpty
+                                    ? tplName
+                                    : _titleController.text,
+                                content: body,
+                                templateName: tplName,
+                              ));
+                            },
+                            itemBuilder: (_) => [
+                              ...AppCatalogs.noteTemplates
+                                  .map((tpl) => PopupMenuItem<String>(
+                                        value: tpl,
+                                        child: Text(tpl),
+                                      )),
+                              if (state.customNoteTemplates.isNotEmpty) ...[
+                                const PopupMenuDivider(),
+                                ...state.customNoteTemplates.map(
+                                  (tpl) => PopupMenuItem<String>(
+                                    value: tpl.name,
+                                    child: Text('Custom: ${tpl.name}'),
+                                  ),
+                                ),
+                              ],
+                              const PopupMenuDivider(),
+                              const PopupMenuItem<String>(
+                                value: '__manage_custom__',
+                                child: Text('Manage Custom Note Templates...'),
+                              ),
+                            ],
+                          ),
+                          IconButton(
+                            tooltip: 'Move to trash',
+                            onPressed: () => state.deleteNote(active.id),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ] else ...[
+                          FilledButton.tonalIcon(
+                            onPressed: () => state.restoreNote(active.id),
+                            icon: const Icon(Icons.restore_from_trash, size: 16),
+                            label: const Text('Restore'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                state.deleteNote(active.id, permanent: true),
+                            icon: const Icon(Icons.delete_forever, size: 16),
+                            label: const Text('Delete Forever'),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (!_showTrash) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Icon(Icons.auto_awesome, size: 15, color: c.accent),
+                          Text('Notes AI:',
+                              style: Theme.of(context).textTheme.bodySmall),
+                          ...NotesAiAction.values.map(
+                            (act) => ActionChip(
+                              label: Text(act.label,
+                                  style: const TextStyle(fontSize: 12)),
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () => _runAiAction(active, act),
+                            ),
+                          ),
+                          ...state.noteAiCommands.map(
+                            (NoteAiCommand cmd) => ActionChip(
+                              avatar: Icon(Icons.bolt_rounded,
+                                  size: 14, color: c.accent),
+                              label: Text(cmd.name,
+                                  style: const TextStyle(fontSize: 12)),
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () async {
+                                      await state.runCustomNoteAiCommand(
+                                        noteId: active.id,
+                                        command: cmd,
+                                      );
+                                      final refreshed = state.notes
+                                          .where((n) => n.id == active.id)
+                                          .firstOrNull;
+                                      if (refreshed != null && mounted) {
+                                        _bodyController.text = refreshed.content;
+                                      }
+                                    },
+                            ),
+                          ),
+                          ActionChip(
+                            avatar: const Icon(Icons.add_rounded, size: 14),
+                            label: const Text('Custom Command',
+                                style: TextStyle(fontSize: 12)),
+                            onPressed: () =>
+                                _showCustomAiCommandDialog(context),
+                          ),
+                        ],
+                      ),
+                    ],
+                    Divider(color: c.border),
+                    Expanded(
+                      child: TextField(
+                        controller: _bodyController,
+                        readOnly: _showTrash,
+                        maxLines: null,
+                        expands: true,
+                        textAlignVertical: TextAlignVertical.top,
+                        decoration: const InputDecoration(
+                          hintText:
+                              'Write Markdown notes. Saved automatically to local SQLite and indexed in FTS5...',
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                        ),
+                        onChanged: (v) => state.saveNote(
+                          active.copyWith(
+                              title: _titleController.text, content: v),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+        if (wide) {
+          return Row(
+            children: [
+              SizedBox(
+                width: 260,
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    border: Border(right: BorderSide(color: c.border)),
+                  ),
+                  child: Material(
+                    color: c.surface,
+                    child: sidebar,
+                  ),
+                ),
+              ),
+              Expanded(child: editor),
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            Container(
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      underline: const SizedBox.shrink(),
+                      value: active?.id,
+                      items: notes
+                          .map((n) => DropdownMenuItem(
+                                value: n.id,
+                                child: Text(n.title,
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (id) {
+                        if (id != null) state.selectNote(id);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => state.createNote(),
+                    icon: const Icon(Icons.note_add_outlined),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: editor),
+          ],
+        );
+      },
+    );
+  }
+}

@@ -1,0 +1,706 @@
+/// Localized UI strings covering all 16 supported UI locales:
+/// en, es, fr, de, ja, ko, zh-CN, zh-TW, pt-BR, pt-PT, it, nl, pl, ru, tr, uk.
+class VoxStrings {
+  const VoxStrings._(this.locale, this._map);
+
+  final String locale;
+  final Map<String, String> _map;
+
+  bool get isChinese => locale == 'zh-CN' || locale == 'zh-TW';
+
+  static const List<String> supportedLocales = [
+    'en',
+    'es',
+    'fr',
+    'de',
+    'ja',
+    'ko',
+    'zh-CN',
+    'zh-TW',
+    'pt-BR',
+    'pt-PT',
+    'it',
+    'nl',
+    'pl',
+    'ru',
+    'tr',
+    'uk',
+  ];
+
+  static VoxStrings of(String localeCode) {
+    final normalized = normalizeLocale(localeCode);
+    return VoxStrings._(normalized, _tables[normalized] ?? _en);
+  }
+
+  static String normalizeLocale(String raw) {
+    if (_tables.containsKey(raw)) return raw;
+    final lower = raw.toLowerCase().replaceAll('_', '-');
+    for (final key in _tables.keys) {
+      if (key.toLowerCase() == lower) return key;
+    }
+    if (lower.startsWith('zh-tw') ||
+        lower.startsWith('zh-hk') ||
+        lower.startsWith('zh-mo') ||
+        lower.contains('hant')) {
+      return 'zh-TW';
+    }
+    if (lower.startsWith('zh')) return 'zh-CN';
+    if (lower.startsWith('pt-pt')) return 'pt-PT';
+    if (lower.startsWith('pt')) return 'pt-BR';
+    final prefix = lower.split('-').first;
+    for (final key in _tables.keys) {
+      if (key.toLowerCase() == prefix) return key;
+    }
+    return 'en';
+  }
+
+  String t(String key) => _map[key] ?? _en[key] ?? key;
+
+  String get appTitle => t('app_title');
+  String get navHome => t('nav_home');
+  String get navSessions => t('nav_sessions');
+  String get navDictation => t('nav_dictation');
+  String get navTasks => t('nav_tasks');
+  String get navCalendar => t('nav_calendar');
+  String get navKnowledge => t('nav_knowledge');
+  String get navChats => t('nav_chats');
+  String get navNotes => t('nav_notes');
+  String get navWorkflows => t('nav_workflows');
+  String get navSettings => t('nav_settings');
+  String get navMore => t('nav_more');
+  String get newSession => t('new_session');
+  String get searchHint => t('search_hint');
+  String get searchHintShort => t('search_hint_short');
+  String get commandPalette => t('command_palette');
+  String get privateAiOn => t('private_ai_on');
+  String get privateAiHybrid => t('private_ai_hybrid');
+  String get assistantDrawer => t('assistant_drawer');
+  String get workspaces => t('workspaces');
+  String get quickRecord => t('quick_record');
+  String get pocketQuickRecordTitle => t('pocket_quick_record_title');
+  String get pocketQuickRecordSub => t('pocket_quick_record_sub');
+  String get pocketStartMic => t('pocket_start_mic');
+  String get pocketOpenLive => t('pocket_open_live');
+  String get pocketResume => t('pocket_resume');
+  String get pocketPause => t('pocket_pause');
+  String get pocketStopSave => t('pocket_stop_save');
+  String get pocketRecordingNow => t('pocket_recording_now');
+  String get pocketPausedNow => t('pocket_paused_now');
+  String get pocketSessionDefaultTitle => t('pocket_session_default_title');
+  String get quickDictation => t('quick_dictation');
+  String get quickNote => t('quick_note');
+  String get lockVault => t('lock_vault');
+  String get unlockVault => t('unlock_vault');
+  String get setupTour => t('setup_tour');
+  String get toggleTheme => t('toggle_theme');
+  String get noMatches => t('no_matches');
+  String get close => t('close');
+  String get cancel => t('cancel');
+  String get create => t('create');
+  String get save => t('save');
+
+  // Home
+  String get homeGreetingSub => t('home_greeting_sub');
+  String get homeLocalFirst => t('home_local_first');
+  String get homeStartSession => t('home_start_session');
+  String get homeStartPocketMic => t('home_start_pocket_mic');
+  String get homeOpenDictation => t('home_open_dictation');
+  String get homeUpcoming => t('home_upcoming');
+  String get homeRecentSessions => t('home_recent_sessions');
+  String get homeOpenTasks => t('home_open_tasks');
+  String get homeSeeAll => t('home_see_all');
+  String get homeNoUpcoming => t('home_no_upcoming');
+  String get homeNoSessions => t('home_no_sessions');
+  String get homeNoTasks => t('home_no_tasks');
+
+  // New session dialog
+  String get newSessionTitle => t('new_session_title');
+  String get sessionTitleLabel => t('session_title_label');
+  String get sessionTitleHint => t('session_title_hint');
+  String get meetingTemplate => t('meeting_template');
+  String get captureSource => t('capture_source');
+  String get sourceMicOnly => t('source_mic_only');
+  String get sourceMicSystem => t('source_mic_system');
+  String get sourceSystemOnly => t('source_system_only');
+  String get asrLanguage => t('asr_language');
+  String get summaryLanguage => t('summary_language');
+  String get startLiveCapture => t('start_live_capture');
+  String get createWithoutRecording => t('create_without_recording');
+  String get privateSessionOnly => t('private_session_only');
+
+  // Settings & Mobile Pocket Companion
+  String get settingsTitle => t('settings_title');
+  String get settingsSubtitle => t('settings_subtitle');
+  String get pocketCardTitle => t('pocket_card_title');
+  String get pocketCardDesc => t('pocket_card_desc');
+  String get pocketPresetBtn => t('pocket_preset_btn');
+  String get pocketPresetBadge => t('pocket_preset_badge');
+  String get pocketModeToggle => t('pocket_mode_toggle');
+  String get pocketModeSub => t('pocket_mode_sub');
+  String get wifiOnlyToggle => t('wifi_only_toggle');
+  String get wifiOnlySub => t('wifi_only_sub');
+  String get keepAwakeToggle => t('keep_awake_toggle');
+  String get keepAwakeSub => t('keep_awake_sub');
+  String get interfaceLanguageLabel => t('interface_language_label');
+  String get languageAndRegionTitle => t('language_and_region_title');
+  String get transcriptionLanguageLabel => t('transcription_language_label');
+  String get runHardwareBenchmark => t('run_hardware_benchmark');
+  String get applyRecommendedStack => t('apply_recommended_stack');
+
+  // Compact bar & Chat drawer
+  String get compactRecording => t('compact_recording');
+  String get compactPaused => t('compact_paused');
+  String get compactMark => t('compact_mark');
+  String get compactStop => t('compact_stop');
+  String get compactExpand => t('compact_expand');
+  String get chatAskHint => t('chat_ask_hint');
+  String get chatEmptyHint => t('chat_empty_hint');
+  String get chatSend => t('chat_send');
+  String get chatClear => t('chat_clear');
+  String get moreModulesTitle => t('more_modules_title');
+
+  static const Map<String, String> _en = {
+    'app_title': 'VoxBar — Local-First Conversation Intelligence',
+    'nav_home': 'Home',
+    'nav_sessions': 'Sessions',
+    'nav_dictation': 'Dictation',
+    'nav_tasks': 'Tasks',
+    'nav_calendar': 'Calendar',
+    'nav_knowledge': 'Knowledge',
+    'nav_chats': 'Chats',
+    'nav_notes': 'Notes',
+    'nav_workflows': 'Workflows',
+    'nav_settings': 'Settings',
+    'nav_more': 'More',
+    'new_session': 'New Session',
+    'search_hint': 'Search sessions, transcripts, notes, tasks, memories...',
+    'search_hint_short': 'Search workspace...',
+    'command_palette': 'Command Palette',
+    'private_ai_on': 'Private AI On',
+    'private_ai_hybrid': 'Hybrid AI',
+    'assistant_drawer': 'Workspace Assistant',
+    'workspaces': 'Workspaces',
+    'quick_record': 'Record',
+    'pocket_quick_record_title': 'Pocket Quick Record',
+    'pocket_quick_record_sub':
+        'One-handed mobile capture with offline Chinese/English ASR',
+    'pocket_start_mic': 'Start Mic Recording',
+    'pocket_open_live': 'Open Live View',
+    'pocket_resume': 'Resume',
+    'pocket_pause': 'Pause',
+    'pocket_stop_save': 'Stop & Summarize',
+    'pocket_recording_now': 'Recording in progress',
+    'pocket_paused_now': 'Recording paused',
+    'pocket_session_default_title': 'Pocket Voice Note',
+    'quick_dictation': 'Quick Dictation',
+    'quick_note': 'Quick Note',
+    'lock_vault': 'Lock Vault',
+    'unlock_vault': 'Unlock Vault',
+    'setup_tour': 'Setup Tour',
+    'toggle_theme': 'Switch Theme',
+    'no_matches': 'No matches found.',
+    'close': 'Close',
+    'cancel': 'Cancel',
+    'create': 'Create',
+    'save': 'Save',
+    'home_greeting_sub': 'Local-first meeting notes, live transcript & pocket voice capture.',
+    'home_local_first': '100% On-Device Ready',
+    'home_start_session': 'New Session',
+    'home_start_pocket_mic': 'Pocket Record',
+    'home_open_dictation': 'Voice Dictation',
+    'home_upcoming': 'Upcoming Meetings',
+    'home_recent_sessions': 'Recent Sessions',
+    'home_open_tasks': 'Open Action Items',
+    'home_see_all': 'See all',
+    'home_no_upcoming': 'No upcoming meetings scheduled.',
+    'home_no_sessions': 'No sessions yet. Tap Pocket Record to capture audio.',
+    'home_no_tasks': 'No open tasks.',
+    'new_session_title': 'Start New Session',
+    'session_title_label': 'Session Title',
+    'session_title_hint': 'e.g. Weekly Sync or Pocket Voice Memo',
+    'meeting_template': 'Summary Template',
+    'capture_source': 'Audio Source',
+    'source_mic_only': 'Microphone Only (Mobile / In-Person)',
+    'source_mic_system': 'Mic + System Audio (Desktop Meetings)',
+    'source_system_only': 'System Audio Only',
+    'asr_language': 'Transcription Language',
+    'summary_language': 'Summary Language',
+    'start_live_capture': 'Start Live Recording',
+    'create_without_recording': 'Create Note Only',
+    'private_session_only': 'Private AI only (never send off-device)',
+    'settings_title': 'Settings',
+    'settings_subtitle': 'Local AI models, mobile pocket mode, audio & privacy',
+    'pocket_card_title': 'Mobile & Pocket Companion (Chinese Ready)',
+    'pocket_card_desc':
+        'Optimize VoxBar for phones: SenseVoice Small (228 MB, Mandarin/Cantonese/English) + Qwen3 0.6B, low-power mode, one-handed quick recording, and Wi-Fi-only model downloads.',
+    'pocket_preset_btn': 'One-Tap Chinese Mobile Preset',
+    'pocket_preset_badge': 'Pocket Mode Active',
+    'pocket_mode_toggle': 'Pocket Mode (One-Handed Mobile UX)',
+    'pocket_mode_sub':
+        'Show floating quick-record button, compact controls, and battery-friendly local inference',
+    'wifi_only_toggle': 'Download AI Models on Wi-Fi Only',
+    'wifi_only_sub': 'Prevent cellular data usage when downloading GGUF / ONNX weights',
+    'keep_awake_toggle': 'Keep Screen Awake While Recording',
+    'keep_awake_sub': 'Avoid OS sleep interrupts during long in-person recordings',
+    'interface_language_label': 'Interface Language (16 Locales)',
+    'language_and_region_title': 'Language & Localization',
+    'transcription_language_label': 'Default Speech Recognition Language',
+    'run_hardware_benchmark': 'Run Hardware Check',
+    'apply_recommended_stack': 'Apply Recommended Stack',
+    'compact_recording': 'Recording',
+    'compact_paused': 'Paused',
+    'compact_mark': 'Bookmark',
+    'compact_stop': 'Stop',
+    'compact_expand': 'Expand',
+    'chat_ask_hint': 'Ask across your sessions, notes & knowledge...',
+    'chat_empty_hint': 'Ask anything in English or Chinese — grounded in your local sessions.',
+    'chat_send': 'Send',
+    'chat_clear': 'Clear',
+    'more_modules_title': 'All Workspace Tools',
+  };
+
+  static const Map<String, Map<String, String>> _tables = {
+    'en': _en,
+    'es': {
+      'nav_home': 'Inicio',
+      'nav_sessions': 'Sesiones',
+      'nav_dictation': 'Dictado',
+      'nav_tasks': 'Tareas',
+      'nav_calendar': 'Calendario',
+      'nav_knowledge': 'Conocimiento',
+      'nav_chats': 'Chats',
+      'nav_notes': 'Notas',
+      'nav_workflows': 'Flujos',
+      'nav_settings': 'Ajustes',
+      'new_session': 'Nueva sesión',
+      'search_hint': 'Buscar sesiones, transcripciones, notas, tareas...',
+      'command_palette': 'Paleta de comandos',
+      'private_ai_on': 'IA Privada Activa',
+      'private_ai_hybrid': 'IA Híbrida',
+      'assistant_drawer': 'Asistente',
+      'workspaces': 'Espacios',
+    },
+    'fr': {
+      'nav_home': 'Accueil',
+      'nav_sessions': 'Sessions',
+      'nav_dictation': 'Dictée',
+      'nav_tasks': 'Tâches',
+      'nav_calendar': 'Calendrier',
+      'nav_knowledge': 'Connaissances',
+      'nav_chats': 'Discussions',
+      'nav_notes': 'Notes',
+      'nav_workflows': 'Automatisations',
+      'nav_settings': 'Paramètres',
+      'new_session': 'Nouvelle session',
+      'search_hint': 'Rechercher sessions, transcriptions, notes, tâches...',
+      'command_palette': 'Palette de commandes',
+      'private_ai_on': 'IA Privée Active',
+      'private_ai_hybrid': 'IA Hybride',
+      'assistant_drawer': 'Assistant',
+      'workspaces': 'Espacios',
+    },
+    'de': {
+      'nav_home': 'Start',
+      'nav_sessions': 'Sitzungen',
+      'nav_dictation': 'Diktat',
+      'nav_tasks': 'Aufgaben',
+      'nav_calendar': 'Kalender',
+      'nav_knowledge': 'Wissen',
+      'nav_chats': 'Chats',
+      'nav_notes': 'Notizen',
+      'nav_workflows': 'Workflows',
+      'nav_settings': 'Einstellungen',
+      'new_session': 'Neue Sitzung',
+      'search_hint': 'Sitzungen, Transkripte, Notizen, Aufgaben suchen...',
+      'command_palette': 'Befehlspalette',
+      'private_ai_on': 'Private KI An',
+      'private_ai_hybrid': 'Hybride KI',
+      'assistant_drawer': 'Assistent',
+      'workspaces': 'Arbeitsbereiche',
+    },
+    'ja': {
+      'nav_home': 'ホーム',
+      'nav_sessions': 'セッション',
+      'nav_dictation': '音声入力',
+      'nav_tasks': 'タスク',
+      'nav_calendar': 'カレンダー',
+      'nav_knowledge': 'ナレッジ',
+      'nav_chats': 'チャット',
+      'nav_notes': 'ノート',
+      'nav_workflows': 'ワークフロー',
+      'nav_settings': '設定',
+      'new_session': '新規セッション',
+      'search_hint': 'セッション・文字起こし・ノート・タスクを検索...',
+      'command_palette': 'コマンドパレット',
+      'private_ai_on': 'プライベートAI',
+      'private_ai_hybrid': 'ハイブリッドAI',
+      'assistant_drawer': 'アシスタント',
+      'workspaces': 'ワークスペース',
+    },
+    'ko': {
+      'nav_home': '홈',
+      'nav_sessions': '세션',
+      'nav_dictation': '받아쓰기',
+      'nav_tasks': '작업',
+      'nav_calendar': '캘린더',
+      'nav_knowledge': '지식',
+      'nav_chats': '채팅',
+      'nav_notes': '노트',
+      'nav_workflows': '워크플로',
+      'nav_settings': '설정',
+      'new_session': '새 세션',
+      'search_hint': '세션, 녹취록, 노트, 작업 검색...',
+      'command_palette': '명령 팔레트',
+      'private_ai_on': '프라이빗 AI 켜짐',
+      'private_ai_hybrid': '하이브리드 AI',
+      'assistant_drawer': '어시스턴트',
+      'workspaces': '워크스페이스',
+    },
+    'zh-CN': {
+      'app_title': 'VoxBar — 本地优先随身对话智能助手',
+      'nav_home': '主页',
+      'nav_sessions': '会议记录',
+      'nav_dictation': '语音听写',
+      'nav_tasks': '待办任务',
+      'nav_calendar': '日历',
+      'nav_knowledge': '知识库',
+      'nav_chats': 'AI 对话',
+      'nav_notes': '随手笔记',
+      'nav_workflows': '工作流',
+      'nav_settings': '设置',
+      'nav_more': '更多',
+      'new_session': '新建录音',
+      'search_hint': '搜索会议、中文转写、笔记、任务和记忆...',
+      'search_hint_short': '搜索会议、笔记、中文关键词...',
+      'command_palette': '命令面板',
+      'private_ai_on': '隐私 AI 已开启',
+      'private_ai_hybrid': '混合 AI',
+      'assistant_drawer': '工作区助手',
+      'workspaces': '工作区',
+      'quick_record': '随手录',
+      'pocket_quick_record_title': '随身快捷录音',
+      'pocket_quick_record_sub': '单手即刻开录，支持离线中文/粤语/中英混说实时转写',
+      'pocket_start_mic': '一键开始麦克风录音',
+      'pocket_open_live': '进入实时转写界面',
+      'pocket_resume': '继续录音',
+      'pocket_pause': '暂停',
+      'pocket_stop_save': '停止并生成中文摘要',
+      'pocket_recording_now': '正在随身录音',
+      'pocket_paused_now': '录音已暂停',
+      'pocket_session_default_title': '随身语音记录',
+      'quick_dictation': '快捷语音听写',
+      'quick_note': '随手记一条',
+      'lock_vault': '锁定隐私库',
+      'unlock_vault': '解锁隐私库',
+      'setup_tour': '新手引导',
+      'toggle_theme': '切换深浅色主题',
+      'no_matches': '未找到匹配内容。',
+      'close': '关闭',
+      'cancel': '取消',
+      'create': '创建',
+      'save': '保存',
+      'home_greeting_sub': '本地优先的会议记录、实时中文转写与随身语音助手。',
+      'home_local_first': '100% 本地离线可用',
+      'home_start_session': '新建会议',
+      'home_start_pocket_mic': '随手开录',
+      'home_open_dictation': '语音听写',
+      'home_upcoming': '即将开始的日程',
+      'home_recent_sessions': '最近会议与录音',
+      'home_open_tasks': '待办事项',
+      'home_see_all': '查看全部',
+      'home_no_upcoming': '暂无即将开始的日程。',
+      'home_no_sessions': '还没有录音记录，点击「随手开录」即可开始。',
+      'home_no_tasks': '暂无待办事项。',
+      'new_session_title': '开始新录音 / 会议',
+      'session_title_label': '记录标题',
+      'session_title_hint': '例如：产品周会、客户沟通、随身灵感备忘',
+      'meeting_template': '摘要模板',
+      'capture_source': '录音来源',
+      'source_mic_only': '仅麦克风（手机随身 / 面对面交谈）',
+      'source_mic_system': '麦克风 + 系统音频（电脑线上会议）',
+      'source_system_only': '仅系统音频',
+      'asr_language': '语音识别语言',
+      'summary_language': 'AI 摘要输出语言',
+      'start_live_capture': '开始实时录音',
+      'create_without_recording': '仅创建空白笔记',
+      'private_session_only': '仅使用本地隐私 AI（绝不上传云端）',
+      'settings_title': '设置',
+      'settings_subtitle': '本地 AI 模型、手机随身模式、中文识别与隐私安全',
+      'pocket_card_title': '手机随身模式与中文优化',
+      'pocket_card_desc':
+          '专为手机随身携带优化：自动切换为轻量中文引擎 SenseVoice Small (228 MB，支持普通话/粤语/中英混说) + Qwen3 0.6B，开启省电模式、单手快捷录音悬浮球与仅 Wi-Fi 下载模型。',
+      'pocket_preset_btn': '一键开启中文手机随身预设',
+      'pocket_preset_badge': '随身模式已开启',
+      'pocket_mode_toggle': '手机随身模式（单手快捷交互）',
+      'pocket_mode_sub': '显示单手「随手录」悬浮按钮、紧凑底栏与低功耗本地推理',
+      'wifi_only_toggle': '仅在 Wi-Fi 下下载 AI 模型',
+      'wifi_only_sub': '避免在移动数据网络下消耗流量下载 GGUF / ONNX 模型文件',
+      'keep_awake_toggle': '录音时保持屏幕常亮',
+      'keep_awake_sub': '防止手机熄屏导致长时间面对面录音被系统挂起',
+      'interface_language_label': '界面显示语言（16 种语言）',
+      'language_and_region_title': '语言与中文本地化',
+      'transcription_language_label': '默认语音转写语言',
+      'run_hardware_benchmark': '检测设备硬件',
+      'apply_recommended_stack': '应用推荐模型组合',
+      'compact_recording': '录音中',
+      'compact_paused': '已暂停',
+      'compact_mark': '打标记',
+      'compact_stop': '结束',
+      'compact_expand': '展开',
+      'chat_ask_hint': '用中文或英文提问会议记录、笔记和知识库...',
+      'chat_empty_hint': '可直接用中文提问，AI 将基于本地会议与笔记溯源回答。',
+      'chat_send': '发送',
+      'chat_clear': '清空',
+      'more_modules_title': '全部工作区功能',
+    },
+    'zh-TW': {
+      'app_title': 'VoxBar — 本地優先隨身對話智慧助手',
+      'nav_home': '首頁',
+      'nav_sessions': '會議記錄',
+      'nav_dictation': '語音聽寫',
+      'nav_tasks': '待辦任務',
+      'nav_calendar': '行事曆',
+      'nav_knowledge': '知識庫',
+      'nav_chats': 'AI 對話',
+      'nav_notes': '隨手筆記',
+      'nav_workflows': '工作流程',
+      'nav_settings': '設定',
+      'nav_more': '更多',
+      'new_session': '新增錄音',
+      'search_hint': '搜尋會議、中文逐字稿、筆記、任務與記憶...',
+      'search_hint_short': '搜尋會議、筆記、中文關鍵字...',
+      'command_palette': '命令面板',
+      'private_ai_on': '隱私 AI 已開啟',
+      'private_ai_hybrid': '混合 AI',
+      'assistant_drawer': '工作區助手',
+      'workspaces': '工作區',
+      'quick_record': '隨手錄',
+      'pocket_quick_record_title': '隨身快捷錄音',
+      'pocket_quick_record_sub': '單手即刻開錄，支援離線中文/粵語/中英混說即時轉寫',
+      'pocket_start_mic': '一鍵開始麥克風錄音',
+      'pocket_open_live': '進入即時轉寫畫面',
+      'pocket_resume': '繼續錄音',
+      'pocket_pause': '暫停',
+      'pocket_stop_save': '停止並產生中文摘要',
+      'pocket_recording_now': '正在隨身錄音',
+      'pocket_paused_now': '錄音已暫停',
+      'pocket_session_default_title': '隨身語音記錄',
+      'quick_dictation': '快捷語音聽寫',
+      'quick_note': '隨手記一筆',
+      'lock_vault': '鎖定隱私庫',
+      'unlock_vault': '解鎖隱私庫',
+      'setup_tour': '新手導覽',
+      'toggle_theme': '切換深淺色主題',
+      'no_matches': '找不到符合的內容。',
+      'close': '關閉',
+      'cancel': '取消',
+      'create': '建立',
+      'save': '儲存',
+      'home_greeting_sub': '本地優先的會議記錄、即時中文轉寫與隨身語音助手。',
+      'home_local_first': '100% 本地離線可用',
+      'home_start_session': '新增會議',
+      'home_start_pocket_mic': '隨手開錄',
+      'home_open_dictation': '語音聽寫',
+      'home_upcoming': '即將開始的行程',
+      'home_recent_sessions': '最近會議與錄音',
+      'home_open_tasks': '待辦事項',
+      'home_see_all': '查看全部',
+      'home_no_upcoming': '目前沒有即將開始的行程。',
+      'home_no_sessions': '尚無錄音記錄，點擊「隨手開錄」即可開始。',
+      'home_no_tasks': '目前沒有待辦事項。',
+      'new_session_title': '開始新錄音 / 會議',
+      'session_title_label': '記錄標題',
+      'session_title_hint': '例如：產品週會、客戶訪談、隨身靈感備忘',
+      'meeting_template': '摘要範本',
+      'capture_source': '錄音來源',
+      'source_mic_only': '僅麥克風（手機隨身 / 面對面交談）',
+      'source_mic_system': '麥克風 + 系統音訊（電腦線上會議）',
+      'source_system_only': '僅系統音訊',
+      'asr_language': '語音辨識語言',
+      'summary_language': 'AI 摘要輸出語言',
+      'start_live_capture': '開始即時錄音',
+      'create_without_recording': '僅建立空白筆記',
+      'private_session_only': '僅使用本地隱私 AI（絕不上傳雲端）',
+      'settings_title': '設定',
+      'settings_subtitle': '本地 AI 模型、手機隨身模式、中文辨識與隱私安全',
+      'pocket_card_title': '手機隨身模式與中文優化',
+      'pocket_card_desc':
+          '專為手機隨身攜帶優化：自動切換為輕量中文引擎 SenseVoice Small (228 MB，支援國語/粵語/中英混說) + Qwen3 0.6B，開啟省電模式、單手快捷錄音與僅 Wi-Fi 下載模型。',
+      'pocket_preset_btn': '一鍵開啟中文手機隨身預設',
+      'pocket_preset_badge': '隨身模式已開啟',
+      'pocket_mode_toggle': '手機隨身模式（單手快捷互動）',
+      'pocket_mode_sub': '顯示單手「隨手錄」懸浮按鈕、精簡底欄與低功耗本地推論',
+      'wifi_only_toggle': '僅在 Wi-Fi 下下載 AI 模型',
+      'wifi_only_sub': '避免在行動數據網路下消耗流量下載 GGUF / ONNX 模型檔',
+      'keep_awake_toggle': '錄音時保持螢幕恆亮',
+      'keep_awake_sub': '防止手機休眠導致長時間面對面錄音中斷',
+      'interface_language_label': '介面顯示語言（16 種語言）',
+      'language_and_region_title': '語言與中文本地化',
+      'transcription_language_label': '預設語音轉寫語言',
+      'run_hardware_benchmark': '檢測裝置硬體',
+      'apply_recommended_stack': '套用推薦模型組合',
+      'compact_recording': '錄音中',
+      'compact_paused': '已暫停',
+      'compact_mark': '標記',
+      'compact_stop': '結束',
+      'compact_expand': '展開',
+      'chat_ask_hint': '用中文或英文提問會議記錄、筆記與知識庫...',
+      'chat_empty_hint': '可直接用中文提問，AI 將依據本地會議與筆記溯源回答。',
+      'chat_send': '傳送',
+      'chat_clear': '清空',
+      'more_modules_title': '全部工作區功能',
+    },
+    'pt-BR': {
+      'nav_home': 'Início',
+      'nav_sessions': 'Sessões',
+      'nav_dictation': 'Ditado',
+      'nav_tasks': 'Tarefas',
+      'nav_calendar': 'Calendário',
+      'nav_knowledge': 'Conhecimento',
+      'nav_chats': 'Conversas',
+      'nav_notes': 'Notas',
+      'nav_workflows': 'Fluxos',
+      'nav_settings': 'Configurações',
+      'new_session': 'Nova sessão',
+      'search_hint': 'Pesquisar sessões, transcrições, notas, tarefas...',
+      'command_palette': 'Paleta de comandos',
+      'private_ai_on': 'IA Privada Ativa',
+      'private_ai_hybrid': 'IA Híbrida',
+      'assistant_drawer': 'Assistente',
+      'workspaces': 'Espaços',
+    },
+    'pt-PT': {
+      'nav_home': 'Início',
+      'nav_sessions': 'Sessões',
+      'nav_dictation': 'Ditado',
+      'nav_tasks': 'Tarefas',
+      'nav_calendar': 'Calendário',
+      'nav_knowledge': 'Conhecimento',
+      'nav_chats': 'Conversas',
+      'nav_notes': 'Notas',
+      'nav_workflows': 'Fluxos',
+      'nav_settings': 'Definições',
+      'new_session': 'Nova sessão',
+      'search_hint': 'Pesquisar sessões, transcrições, notas, tarefas...',
+      'command_palette': 'Paleta de comandos',
+      'private_ai_on': 'IA Privada Ativa',
+      'private_ai_hybrid': 'IA Híbrida',
+      'assistant_drawer': 'Assistente',
+      'workspaces': 'Espaços',
+    },
+    'it': {
+      'nav_home': 'Home',
+      'nav_sessions': 'Sessioni',
+      'nav_dictation': 'Dettatura',
+      'nav_tasks': 'Attività',
+      'nav_calendar': 'Calendario',
+      'nav_knowledge': 'Conoscenza',
+      'nav_chats': 'Chat',
+      'nav_notes': 'Note',
+      'nav_workflows': 'Flussi',
+      'nav_settings': 'Impostazioni',
+      'new_session': 'Nuova sessione',
+      'search_hint': 'Cerca sessioni, trascrizioni, note, attività...',
+      'command_palette': 'Palette comandi',
+      'private_ai_on': 'IA Privata Attiva',
+      'private_ai_hybrid': 'IA Ibrida',
+      'assistant_drawer': 'Assistente',
+      'workspaces': 'Spazi di lavoro',
+    },
+    'nl': {
+      'nav_home': 'Start',
+      'nav_sessions': 'Sessies',
+      'nav_dictation': 'Dicteren',
+      'nav_tasks': 'Taken',
+      'nav_calendar': 'Agenda',
+      'nav_knowledge': 'Kennis',
+      'nav_chats': 'Chats',
+      'nav_notes': 'Notities',
+      'nav_workflows': 'Workflows',
+      'nav_settings': 'Instellingen',
+      'new_session': 'Nieuwe sessie',
+      'search_hint': 'Zoek sessies, transcripties, notities, taken...',
+      'command_palette': 'Opdrachtpalet',
+      'private_ai_on': 'Privé-AI Aan',
+      'private_ai_hybrid': 'Hybride AI',
+      'assistant_drawer': 'Assistent',
+      'workspaces': 'Werkruimtes',
+    },
+    'pl': {
+      'nav_home': 'Start',
+      'nav_sessions': 'Sesje',
+      'nav_dictation': 'Dyktowanie',
+      'nav_tasks': 'Zadania',
+      'nav_calendar': 'Kalendarz',
+      'nav_knowledge': 'Wiedza',
+      'nav_chats': 'Czaty',
+      'nav_notes': 'Notatki',
+      'nav_workflows': 'Przepływy',
+      'nav_settings': 'Ustawienia',
+      'new_session': 'Nowa sesja',
+      'search_hint': 'Szukaj sesji, transkrypcji, notatek, zadań...',
+      'command_palette': 'Paleta poleceń',
+      'private_ai_on': 'Prywatne AI Wł.',
+      'private_ai_hybrid': 'Hybrydowe AI',
+      'assistant_drawer': 'Asystent',
+      'workspaces': 'Przestrzenie',
+    },
+    'ru': {
+      'nav_home': 'Главная',
+      'nav_sessions': 'Сессии',
+      'nav_dictation': 'Диктовка',
+      'nav_tasks': 'Задачи',
+      'nav_calendar': 'Календарь',
+      'nav_knowledge': 'Знания',
+      'nav_chats': 'Чаты',
+      'nav_notes': 'Заметки',
+      'nav_workflows': 'Сценарии',
+      'nav_settings': 'Настройки',
+      'new_session': 'Новая сессия',
+      'search_hint': 'Поиск сессий, расшифровок, заметок, задач...',
+      'command_palette': 'Палитра команд',
+      'private_ai_on': 'Приватный ИИ',
+      'private_ai_hybrid': 'Гибридный ИИ',
+      'assistant_drawer': 'Ассистент',
+      'workspaces': 'Пространства',
+    },
+    'tr': {
+      'nav_home': 'Ana Sayfa',
+      'nav_sessions': 'Oturumlar',
+      'nav_dictation': 'Dikte',
+      'nav_tasks': 'Görevler',
+      'nav_calendar': 'Takvim',
+      'nav_knowledge': 'Bilgi',
+      'nav_chats': 'Sohbetler',
+      'nav_notes': 'Notlar',
+      'nav_workflows': 'İş Akışları',
+      'nav_settings': 'Ayarlar',
+      'new_session': 'Yeni Oturum',
+      'search_hint': 'Oturum, döküm, not ve görev ara...',
+      'command_palette': 'Komut Paleti',
+      'private_ai_on': 'Özel Yapay Zeka',
+      'private_ai_hybrid': 'Hibrit Yapay Zeka',
+      'assistant_drawer': 'Asistan',
+      'workspaces': 'Çalışma Alanları',
+    },
+    'uk': {
+      'nav_home': 'Головна',
+      'nav_sessions': 'Сесії',
+      'nav_dictation': 'Диктування',
+      'nav_tasks': 'Завдання',
+      'nav_calendar': 'Календар',
+      'nav_knowledge': 'Знання',
+      'nav_chats': 'Чати',
+      'nav_notes': 'Нотатки',
+      'nav_workflows': 'Сценарії',
+      'nav_settings': 'Налаштування',
+      'new_session': 'Нова сесія',
+      'search_hint': 'Пошук сесій, розшифровок, нотаток, завдань...',
+      'command_palette': 'Палітра команд',
+      'private_ai_on': 'Приватний ШІ',
+      'private_ai_hybrid': 'Гібридний ШІ',
+      'assistant_drawer': 'Асистент',
+      'workspaces': 'Простори',
+    },
+  };
+}

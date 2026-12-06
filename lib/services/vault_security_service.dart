@@ -1,0 +1,362 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import '../models/domain_models.dart';
+
+class EncryptedBackupSummary {
+  const EncryptedBackupSummary({
+    required this.vaultPath,
+    required this.plaintextBytes,
+    required this.ciphertextBytes,
+    required this.kdfIterations,
+    required this.hmacSha256,
+    required this.createdAt,
+  });
+
+  final String vaultPath;
+  final int plaintextBytes;
+  final int ciphertextBytes;
+  final int kdfIterations;
+  final String hmacSha256;
+  final DateTime createdAt;
+}
+
+class VaultDecryptionException implements Exception {
+  const VaultDecryptionException(this.message);
+  final String message;
+
+  @override
+  String toString() => 'VaultDecryptionException: $message';
+}
+
+/// Local encryption & App Lock security service using pure-Dart cryptographic
+/// primitives (`package:crypto` PBKDF2-HMAC-SHA256 + Encrypt-then-MAC SHA-256
+/// CTR keystream):
+/// - PIN hashing & verification (salted PBKDF2-HMAC-SHA256, constant-time compare)
+/// - Encrypted `.voxvault` workspace/ZIP backup & authenticated restore
+/// - SQLCipher PRAGMA key derivation for encrypted local vault mode
+/// - App Lock inactivity timer & unlock state evaluation
+class VaultSecurityService {
+  const VaultSecurityService();
+
+  static const int _vaultMagicVersion = 1;
+  static const int defaultIterations = 60000;
+  static const List<int> _magicBytes = [0x56, 0x58, 0x56, 0x31]; // "VXV1"
+
+  /// Generates cryptographically secure random bytes.
+  Uint8List randomBytes(int length) {
+    final rng = Random.secure();
+    final out = Uint8List(length);
+    for (var i = 0; i < length; i++) {
+      out[i] = rng.nextInt(256);
+    }
+    return out;
+  }
+
+  /// Derives a key using standard PBKDF2-HMAC-SHA256 (RFC 2898).
+  Uint8List pbkdf2HmacSha256({
+    required List<int> passwordBytes,
+    required List<int> salt,
+    required int iterations,
+    required int keyLength,
+  }) {
+    final hmac = Hmac(sha256, passwordBytes);
+    final hashLen = 32;
+    final blocks = (keyLength + hashLen - 1) ~/ hashLen;
+    final out = Uint8List(blocks * hashLen);
+
+    for (var blockIndex = 1; blockIndex <= blocks; blockIndex++) {
+      final blockBytes = Uint8List(salt.length + 4)
+        ..setRange(0, salt.length, salt);
+      final bd = ByteData.sublistView(blockBytes);
+      bd.setUint32(salt.length, blockIndex, Endian.big);
+
+      var u = Uint8List.fromList(hmac.convert(blockBytes).bytes);
+      final t = Uint8List.fromList(u);
+      for (var i = 1; i < iterations; i++) {
+        u = Uint8List.fromList(hmac.convert(u).bytes);
+        for (var j = 0; j < hashLen; j++) {
+          t[j] ^= u[j];
+        }
+      }
+      out.setRange((blockIndex - 1) * hashLen, blockIndex * hashLen, t);
+    }
+
+    return Uint8List.sublistView(out, 0, keyLength);
+  }
+
+  /// Creates a new [VaultSecurityConfig] with a freshly salted PBKDF2 hash
+  /// for the supplied [pinOrPassphrase].
+  VaultSecurityConfig configurePasscode({
+    required VaultSecurityConfig current,
+    required String pinOrPassphrase,
+    bool enableLock = true,
+    int iterations = defaultIterations,
+  }) {
+    if (pinOrPassphrase.trim().length < 4) {
+      throw ArgumentError('Passcode must be at least 4 characters long.');
+    }
+    final salt = randomBytes(16);
+    final derived = pbkdf2HmacSha256(
+      passwordBytes: utf8.encode(pinOrPassphrase),
+      salt: salt,
+      iterations: iterations,
+      keyLength: 32,
+    );
+    final saltHex = salt.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final hashHex =
+        derived.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return current.copyWith(
+      appLockEnabled: enableLock,
+      pinSaltHex: saltHex,
+      pinHashHex: '$iterations:$hashHex',
+      lastUnlockedAt: DateTime.now(),
+    );
+  }
+
+  /// Constant-time verification of a PIN or passphrase against [config].
+  bool verifyPasscode({
+    required VaultSecurityConfig config,
+    required String candidate,
+  }) {
+    if (!config.hasPin) return false;
+    try {
+      final salt = _hexToBytes(config.pinSaltHex);
+      final parts = config.pinHashHex.split(':');
+      final iterations = parts.length == 2
+          ? (int.tryParse(parts[0]) ?? defaultIterations)
+          : defaultIterations;
+      final expectedHex = parts.length == 2 ? parts[1] : config.pinHashHex;
+      final expected = _hexToBytes(expectedHex);
+      final actual = pbkdf2HmacSha256(
+        passwordBytes: utf8.encode(candidate),
+        salt: salt,
+        iterations: iterations.clamp(1000, 300000),
+        keyLength: expected.length,
+      );
+      return _constantTimeEquals(actual, expected);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Uint8List _hexToBytes(String hex) {
+    final cleaned = hex.trim();
+    final out = Uint8List(cleaned.length ~/ 2);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = int.parse(cleaned.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+
+  /// Derives a 256-bit hex key suitable for SQLCipher `PRAGMA key = "x'...'";`.
+  String deriveSqlCipherKeyHex({
+    required String passphrase,
+    required String saltHex,
+    int iterations = defaultIterations,
+  }) {
+    final salt = _hexToBytes(saltHex);
+    final key = pbkdf2HmacSha256(
+      passwordBytes: utf8.encode(passphrase),
+      salt: salt,
+      iterations: iterations,
+      keyLength: 32,
+    );
+    return key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// Encrypts arbitrary bytes using PBKDF2-HMAC-SHA256 + SHA-256-CTR stream
+  /// cipher + Encrypt-then-MAC HMAC-SHA256 authentication tag.
+  ///
+  /// Wire format:
+  /// `[4B magic "VXV1"][1B version][4B iterations BE][16B salt][16B nonce][ciphertext...][32B HMAC-SHA256]`
+  Uint8List encryptBytes({
+    required List<int> plaintext,
+    required String passphrase,
+    int iterations = defaultIterations,
+  }) {
+    if (passphrase.isEmpty) {
+      throw ArgumentError('Passphrase cannot be empty.');
+    }
+    final salt = randomBytes(16);
+    final nonce = randomBytes(16);
+    final keyMaterial = pbkdf2HmacSha256(
+      passwordBytes: utf8.encode(passphrase),
+      salt: salt,
+      iterations: iterations,
+      keyLength: 64,
+    );
+    final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
+    final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
+
+    final ciphertext = _xorKeystream(
+      input: Uint8List.fromList(plaintext),
+      encKey: encKey,
+      nonce: nonce,
+    );
+
+    final headerLen = 4 + 1 + 4 + 16 + 16;
+    final body = Uint8List(headerLen + ciphertext.length);
+    body.setRange(0, 4, _magicBytes);
+    body[4] = _vaultMagicVersion;
+    ByteData.sublistView(body).setUint32(5, iterations, Endian.big);
+    body.setRange(9, 25, salt);
+    body.setRange(25, 41, nonce);
+    body.setRange(41, body.length, ciphertext);
+
+    final mac = Hmac(sha256, macKey).convert(body).bytes;
+    final out = Uint8List(body.length + 32);
+    out.setRange(0, body.length, body);
+    out.setRange(body.length, out.length, mac);
+    return out;
+  }
+
+  /// Verifies the HMAC-SHA256 tag and decrypts a `.voxvault` payload.
+  /// Throws [VaultDecryptionException] if tampered or passphrase is wrong.
+  Uint8List decryptBytes({
+    required List<int> encrypted,
+    required String passphrase,
+  }) {
+    const minLen = 4 + 1 + 4 + 16 + 16 + 32;
+    if (encrypted.length < minLen) {
+      throw const VaultDecryptionException('Encrypted vault is truncated or malformed.');
+    }
+    for (var i = 0; i < 4; i++) {
+      if (encrypted[i] != _magicBytes[i]) {
+        throw const VaultDecryptionException('Not a valid VoxBar .voxvault container.');
+      }
+    }
+    final version = encrypted[4];
+    if (version != _vaultMagicVersion) {
+      throw VaultDecryptionException('Unsupported .voxvault version: $version');
+    }
+
+    final bytes = Uint8List.fromList(encrypted);
+    final iterations = ByteData.sublistView(bytes).getUint32(5, Endian.big);
+    final salt = Uint8List.sublistView(bytes, 9, 25);
+    final nonce = Uint8List.sublistView(bytes, 25, 41);
+    final body = Uint8List.sublistView(bytes, 0, bytes.length - 32);
+    final providedMac = Uint8List.sublistView(bytes, bytes.length - 32);
+    final ciphertext = Uint8List.sublistView(bytes, 41, bytes.length - 32);
+
+    final keyMaterial = pbkdf2HmacSha256(
+      passwordBytes: utf8.encode(passphrase),
+      salt: salt,
+      iterations: iterations.clamp(1000, 500000),
+      keyLength: 64,
+    );
+    final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
+    final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
+
+    final expectedMac = Uint8List.fromList(Hmac(sha256, macKey).convert(body).bytes);
+    if (!_constantTimeEquals(providedMac, expectedMac)) {
+      throw const VaultDecryptionException(
+        'Incorrect passphrase or corrupted/tampered .voxvault archive.',
+      );
+    }
+
+    return _xorKeystream(input: ciphertext, encKey: encKey, nonce: nonce);
+  }
+
+  /// Encrypts an existing ZIP backup file to a `.voxvault` file.
+  Future<EncryptedBackupSummary> encryptFileToVault({
+    required String sourcePath,
+    required String destinationVaultPath,
+    required String passphrase,
+    int iterations = defaultIterations,
+  }) async {
+    final sourceFile = File(sourcePath);
+    if (!await sourceFile.exists()) {
+      throw StateError('Source file not found: $sourcePath');
+    }
+    final plain = await sourceFile.readAsBytes();
+    final encrypted = encryptBytes(
+      plaintext: plain,
+      passphrase: passphrase,
+      iterations: iterations,
+    );
+    final outFile = File(destinationVaultPath);
+    await outFile.parent.create(recursive: true);
+    await outFile.writeAsBytes(encrypted, flush: true);
+
+    final macHex = encrypted
+        .sublist(encrypted.length - 32)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return EncryptedBackupSummary(
+      vaultPath: outFile.path,
+      plaintextBytes: plain.length,
+      ciphertextBytes: encrypted.length,
+      kdfIterations: iterations,
+      hmacSha256: macHex,
+      createdAt: DateTime.now(),
+    );
+  }
+
+  /// Decrypts a `.voxvault` file to [destinationPath].
+  Future<File> decryptVaultToFile({
+    required String vaultPath,
+    required String destinationPath,
+    required String passphrase,
+  }) async {
+    final vaultFile = File(vaultPath);
+    if (!await vaultFile.exists()) {
+      throw StateError('Encrypted vault not found: $vaultPath');
+    }
+    final encrypted = await vaultFile.readAsBytes();
+    final plain = decryptBytes(encrypted: encrypted, passphrase: passphrase);
+    final outFile = File(destinationPath);
+    await outFile.parent.create(recursive: true);
+    await outFile.writeAsBytes(plain, flush: true);
+    return outFile;
+  }
+
+  /// Returns whether the app should lock based on inactivity timeout.
+  bool shouldAutoLock({
+    required VaultSecurityConfig config,
+    required DateTime lastActiveAt,
+    DateTime? now,
+  }) {
+    if (!config.appLockEnabled || !config.hasPin) return false;
+    if (config.autoLockMinutes <= 0) return false;
+    final elapsed = (now ?? DateTime.now()).difference(lastActiveAt);
+    return elapsed.inMinutes >= config.autoLockMinutes;
+  }
+
+  Uint8List _xorKeystream({
+    required Uint8List input,
+    required Uint8List encKey,
+    required Uint8List nonce,
+  }) {
+    final out = Uint8List(input.length);
+    final blockInput = Uint8List(16 + 4)..setRange(0, 16, nonce);
+    final bd = ByteData.sublistView(blockInput);
+    final hmac = Hmac(sha256, encKey);
+
+    var offset = 0;
+    var counter = 0;
+    while (offset < input.length) {
+      bd.setUint32(16, counter++, Endian.big);
+      final keystreamBlock = hmac.convert(blockInput).bytes;
+      final chunkLen = min(32, input.length - offset);
+      for (var i = 0; i < chunkLen; i++) {
+        out[offset + i] = input[offset + i] ^ keystreamBlock[i];
+      }
+      offset += chunkLen;
+    }
+    return out;
+  }
+
+  bool _constantTimeEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+}

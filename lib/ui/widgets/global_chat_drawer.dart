@@ -1,0 +1,326 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../l10n/vox_strings.dart';
+import '../../models/domain_models.dart';
+import '../../state/app_state.dart';
+import '../../theme/voxbar_theme.dart';
+
+class GlobalChatDrawerOverlay extends StatefulWidget {
+  const GlobalChatDrawerOverlay({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  State<GlobalChatDrawerOverlay> createState() =>
+      _GlobalChatDrawerOverlayState();
+}
+
+class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
+  final _promptCtrl = TextEditingController();
+  String? _selectedThreadId;
+
+  @override
+  void dispose() {
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
+    final drawerWidth = math.min(400.0, MediaQuery.sizeOf(context).width - 24);
+    final threads = state.activeChatThreads;
+    final currentThread = threads.isEmpty
+        ? null
+        : threads.firstWhere(
+            (t) => t.id == _selectedThreadId,
+            orElse: () => threads.first,
+          );
+    final messages = currentThread == null
+        ? const <ChatMessage>[]
+        : (state.messagesByThread[currentThread.id] ?? const <ChatMessage>[]);
+    final budget = currentThread == null
+        ? null
+        : state.estimateThreadTokenBudget(currentThread.id);
+
+    return Material(
+      elevation: 12,
+      borderRadius: BorderRadius.circular(16),
+      color: c.surface,
+      child: Container(
+        width: drawerWidth,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: c.border),
+        ),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.auto_awesome_rounded, size: 18, color: c.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      strings.assistantDrawer,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: strings.isChinese ? '新建对话' : 'New thread',
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final thread = await state.createChatThread(
+                        title: strings.isChinese
+                            ? '快速提问 ${threads.length + 1}'
+                            : 'Quick Chat ${threads.length + 1}',
+                      );
+                      setState(() => _selectedThreadId = thread.id);
+                    },
+                    icon: const Icon(Icons.add_comment_outlined),
+                  ),
+                  IconButton(
+                    tooltip: strings.isChinese
+                        ? '打开完整对话页'
+                        : 'Open full Chats screen',
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      state.toggleGlobalChatDrawer(false);
+                      state.navigateTo(AppSection.chats);
+                    },
+                    icon: const Icon(Icons.open_in_full_rounded),
+                  ),
+                  IconButton(
+                    tooltip: strings.close,
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => state.toggleGlobalChatDrawer(false),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            if (threads.isNotEmpty && currentThread != null)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: currentThread.id,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                        ),
+                        items: threads
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(
+                                  t.title,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (id) =>
+                            setState(() => _selectedThreadId = id),
+                      ),
+                    ),
+                    if (budget != null) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message:
+                            'Estimated context: ${budget.usedTokens} / ${budget.maxTokens} tokens',
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: c.elevated,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: c.border),
+                          ),
+                          child: Text(
+                            '${(budget.ratio * 100).round()}% ctx',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: budget.ratio > 0.85
+                                  ? c.liveRed
+                                  : c.inkSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            Expanded(
+              child: currentThread == null || messages.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          strings.chatEmptyHint,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: c.inkMuted, fontSize: 12.5),
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      itemCount: messages.length,
+                      itemBuilder: (_, idx) {
+                        final m = messages[idx];
+                        final isUser = m.role == 'user';
+                        return Align(
+                          alignment: isUser
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(10),
+                            constraints: BoxConstraints(
+                              maxWidth: math.max(200.0, drawerWidth - 64),
+                            ),
+                            decoration: BoxDecoration(
+                              color: isUser ? c.accentSoft : c.elevated,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: c.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m.content,
+                                  style: TextStyle(fontSize: 12.5, color: c.ink),
+                                ),
+                                if (!isUser) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (m.citations.isNotEmpty)
+                                        Text(
+                                          strings.isChinese
+                                              ? '${m.citations.length} 条引用'
+                                              : '${m.citations.length} citations',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: c.inkMuted,
+                                          ),
+                                        ),
+                                      const Spacer(),
+                                      InkWell(
+                                        onTap: () =>
+                                            state.saveChatMessageAsNote(
+                                          content: m.content,
+                                          title:
+                                              'Chat · ${currentThread.title}',
+                                        ),
+                                        child: Text(
+                                          strings.isChinese
+                                              ? '存为笔记'
+                                              : 'Save to Note',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                children: [
+                  if (currentThread != null && messages.isNotEmpty)
+                    IconButton(
+                      tooltip: strings.isChinese
+                          ? '重新生成上一条回复'
+                          : 'Retry last response',
+                      iconSize: 18,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          state.retryLastChatMessage(currentThread.id),
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  Expanded(
+                    child: TextField(
+                      controller: _promptCtrl,
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: strings.chatAskHint,
+                      ),
+                      onSubmitted: (_) => _send(),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    tooltip: strings.chatSend,
+                    onPressed: _send,
+                    icon: const Icon(Icons.send_rounded, size: 17),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _send() async {
+    final text = _promptCtrl.text.trim();
+    if (text.isEmpty) return;
+    _promptCtrl.clear();
+    final threads = widget.state.activeChatThreads;
+    var threadId = _selectedThreadId;
+    if (threadId == null || !threads.any((t) => t.id == threadId)) {
+      if (threads.isEmpty) {
+        final created = await widget.state.createChatThread(
+          title: text.length > 28 ? '${text.substring(0, 28)}…' : text,
+        );
+        threadId = created.id;
+      } else {
+        threadId = threads.first.id;
+      }
+      setState(() => _selectedThreadId = threadId);
+    }
+    await widget.state.sendChatMessage(threadId, text);
+  }
+}
