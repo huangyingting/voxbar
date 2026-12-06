@@ -208,7 +208,8 @@ import UniformTypeIdentifiers
         try? fm.createDirectory(at: inbox, withIntermediateDirectories: true)
         result(inbox.path)
       case "pickLocalFile":
-        self.presentDocumentPicker(result: result)
+        let exts = (args?["extensions"] as? [String]) ?? []
+        self.presentDocumentPicker(extensions: exts, result: result)
       case "shareFileOrText":
         let filePath = (args?["filePath"] as? String) ?? ""
         let text = (args?["text"] as? String) ?? ""
@@ -243,10 +244,21 @@ import UniformTypeIdentifiers
         let ctx = LAContext()
         var authErr: NSError?
         if ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authErr) {
+          let bioMethod: String
+          switch ctx.biometryType {
+          case .faceID:
+            bioMethod = "face-id"
+          case .touchID:
+            bioMethod = "touch-id"
+          default:
+            bioMethod = "ios-biometric"
+          }
           ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, err in
             DispatchQueue.main.async {
               result([
                 "authenticated": ok,
+                "available": true,
+                "method": bioMethod,
                 "message": ok ? "Face ID / Touch ID verified." : (err?.localizedDescription ?? "Authentication cancelled.")
               ])
             }
@@ -254,6 +266,8 @@ import UniformTypeIdentifiers
         } else {
           result([
             "authenticated": false,
+            "available": false,
+            "method": "pin-only",
             "message": authErr?.localizedDescription ?? "Biometrics unavailable on this device."
           ])
         }
@@ -281,16 +295,27 @@ import UniformTypeIdentifiers
       ?? window?.rootViewController
   }
 
-  private func presentDocumentPicker(result: @escaping FlutterResult) {
+  private func presentDocumentPicker(extensions: [String], result: @escaping FlutterResult) {
     DispatchQueue.main.async {
       guard let presenter = self.topViewController() else {
         result(nil)
         return
       }
+      if let prev = self.pendingDocumentPickerResult {
+        self.pendingDocumentPickerResult = nil
+        prev(nil)
+      }
       self.pendingDocumentPickerResult = result
       let picker: UIDocumentPickerViewController
       if #available(iOS 14.0, *) {
-        picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        let types: [UTType] = extensions.compactMap { ext in
+          let clean = ext.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+          return clean.isEmpty ? nil : UTType(filenameExtension: clean)
+        }
+        picker = UIDocumentPickerViewController(
+          forOpeningContentTypes: types.isEmpty ? [.item] : types,
+          asCopy: true
+        )
       } else {
         picker = UIDocumentPickerViewController(documentTypes: ["public.item"], in: .import)
       }
@@ -433,13 +458,23 @@ import UniformTypeIdentifiers
       let engine = AVAudioEngine()
       let input = engine.inputNode
       let inputFormat = input.outputFormat(forBus: 0)
-      let targetFormat = AVAudioFormat(
+      guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+        _ = stopCapture()
+        return false
+      }
+      guard let targetFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16,
         sampleRate: 16000,
         channels: 1,
         interleaved: true
-      )!
-      let converter = AVAudioConverter(from: inputFormat, to: targetFormat)
+      ) else {
+        _ = stopCapture()
+        return false
+      }
+      guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
+        _ = stopCapture()
+        return false
+      }
       let url = URL(fileURLWithPath: outputPath)
       let file = try AVAudioFile(
         forWriting: url,

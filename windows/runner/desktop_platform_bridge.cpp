@@ -173,7 +173,10 @@ void DesktopPlatformBridge::RegisterChannels(
             if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
               title = std::get<std::string>(it->second);
             }
-            it = args->find(flutter::EncodableValue("allowedExtensions"));
+            it = args->find(flutter::EncodableValue("extensions"));
+            if (it == args->end()) {
+              it = args->find(flutter::EncodableValue("allowedExtensions"));
+            }
             if (it != args->end() && std::holds_alternative<flutter::EncodableList>(it->second)) {
               for (const auto& item : std::get<flutter::EncodableList>(it->second)) {
                 if (std::holds_alternative<std::string>(item)) {
@@ -391,16 +394,31 @@ std::string DesktopPlatformBridge::PickLocalFileWin32(
     const std::vector<std::string>& allowed_extensions) {
   wchar_t file_buf[4096]{};
   std::wstring filter;
-  if (!allowed_extensions.empty()) {
-    std::wstring spec;
-    for (size_t i = 0; i < allowed_extensions.size(); ++i) {
-      if (i > 0) spec += L";";
-      spec += L"*." + Utf8ToWide(allowed_extensions[i]);
+  std::wstring spec;
+  for (const auto& raw_ext : allowed_extensions) {
+    std::string clean;
+    clean.reserve(raw_ext.size());
+    for (unsigned char ch : raw_ext) {
+      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9')) {
+        clean.push_back(static_cast<char>(ch));
+      }
     }
-    filter = L"Supported Files\0" + spec + L"\0All Files (*.*)\0*.*\0\0";
-  } else {
-    filter.assign(L"All Files (*.*)\0*.*\0\0", 21);
+    if (clean.empty()) continue;
+    if (!spec.empty()) spec += L";";
+    spec += L"*." + Utf8ToWide(clean);
   }
+  if (!spec.empty()) {
+    filter.append(L"Supported Files");
+    filter.push_back(L'\0');
+    filter.append(spec);
+    filter.push_back(L'\0');
+  }
+  filter.append(L"All Files (*.*)");
+  filter.push_back(L'\0');
+  filter.append(L"*.*");
+  filter.push_back(L'\0');
+  filter.push_back(L'\0');
   std::wstring wtitle = Utf8ToWide(title);
   OPENFILENAMEW ofn{};
   ofn.lStructSize = sizeof(OPENFILENAMEW);
@@ -418,6 +436,9 @@ std::string DesktopPlatformBridge::PickLocalFileWin32(
 
 bool DesktopPlatformBridge::ShareOrRevealFileWin32(const std::string& file_path) {
   if (file_path.empty()) return false;
+  for (unsigned char ch : file_path) {
+    if (ch == '"' || ch < 0x20) return false;
+  }
   std::wstring args = L"/select,\"" + Utf8ToWide(file_path) + L"\"";
   HINSTANCE res = ShellExecuteW(
       hwnd_, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
@@ -513,6 +534,8 @@ void DesktopPlatformBridge::HandleSecurityCall(
   if (call.method_name() == "authenticateBiometric") {
     flutter::EncodableMap map;
     map[flutter::EncodableValue("authenticated")] = flutter::EncodableValue(false);
+    map[flutter::EncodableValue("available")] = flutter::EncodableValue(false);
+    map[flutter::EncodableValue("method")] = flutter::EncodableValue("dpapi-passphrase");
     map[flutter::EncodableValue("message")] =
         flutter::EncodableValue("Use your VoxBar vault passphrase or Windows DPAPI key.");
     result->Success(flutter::EncodableValue(map));

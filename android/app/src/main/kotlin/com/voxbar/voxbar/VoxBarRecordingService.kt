@@ -37,11 +37,35 @@ class VoxBarRecordingService : Service() {
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
-            startForeground(NOTIFICATION_ID, notification, serviceType)
+            try {
+                startForeground(NOTIFICATION_ID, notification, serviceType)
+            } catch (_: SecurityException) {
+                // On Android 14+, MEDIA_PROJECTION type requires an active grant;
+                // gracefully fall back to microphone-only foreground notification.
+                try {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    )
+                } catch (_: Exception) {
+                    stopSelf()
+                }
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
         return START_STICKY
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        super.onDestroy()
     }
 
     private fun ensureNotificationChannel() {

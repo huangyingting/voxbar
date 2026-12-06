@@ -260,6 +260,7 @@ class MainActivity : FlutterActivity() {
                         result.success(inbox.absolutePath)
                     }
                     "pickLocalFile" -> {
+                        pendingPickFileResult?.success(null)
                         pendingPickFileResult = result
                         val pickIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
@@ -278,6 +279,7 @@ class MainActivity : FlutterActivity() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
                             if (mpm != null) {
+                                pendingProjectionResult?.success(false)
                                 pendingProjectionResult = result
                                 @Suppress("DEPRECATION")
                                 startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
@@ -358,8 +360,16 @@ class MainActivity : FlutterActivity() {
                     if (!name.isNullOrBlank()) displayName = name
                 }
             }
-            val safe = displayName.replace(Regex("[^a-zA-Z0-9._\\-\\u4e00-\\u9fff]"), "_")
-            val dest = File(targetDir, safe)
+            val rawSafe = displayName.replace(Regex("[^a-zA-Z0-9._\\-\\u4e00-\\u9fff]"), "_")
+            val safe = if (rawSafe.isBlank() || rawSafe == "." || rawSafe == "..") {
+                "voxbar_${System.currentTimeMillis()}"
+            } else {
+                rawSafe
+            }
+            var dest = File(targetDir, safe)
+            if (dest.exists()) {
+                dest = File(targetDir, "${System.currentTimeMillis()}_$safe")
+            }
             contentResolver.openInputStream(uri)?.use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
             }
@@ -492,7 +502,14 @@ class MainActivity : FlutterActivity() {
                     .setTitle("VoxBar Vault")
                     .setDescription(reason)
                     .setNegativeButton("Use Passcode", mainExecutor) { _, _ ->
-                        result.success(mapOf("authenticated" to false, "message" to "User chose passcode."))
+                        result.success(
+                            mapOf(
+                                "authenticated" to false,
+                                "available" to true,
+                                "method" to "android-biometric",
+                                "message" to "User chose passcode."
+                            )
+                        )
                     }
                     .build()
                 prompt.authenticate(
@@ -500,11 +517,25 @@ class MainActivity : FlutterActivity() {
                     mainExecutor,
                     object : BiometricPrompt.AuthenticationCallback() {
                         override fun onAuthenticationSucceeded(res: BiometricPrompt.AuthenticationResult?) {
-                            result.success(mapOf("authenticated" to true, "message" to "Biometric verified."))
+                            result.success(
+                                mapOf(
+                                    "authenticated" to true,
+                                    "available" to true,
+                                    "method" to "android-biometric",
+                                    "message" to "Biometric verified."
+                                )
+                            )
                         }
 
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                            result.success(mapOf("authenticated" to false, "message" to (errString?.toString() ?: "Cancelled")))
+                            result.success(
+                                mapOf(
+                                    "authenticated" to false,
+                                    "available" to true,
+                                    "method" to "android-biometric",
+                                    "message" to (errString?.toString() ?: "Cancelled")
+                                )
+                            )
                         }
                     }
                 )
@@ -518,6 +549,8 @@ class MainActivity : FlutterActivity() {
         result.success(
             mapOf(
                 "authenticated" to false,
+                "available" to false,
+                "method" to "pin-only",
                 "message" to if (secure) "Enter your VoxBar passphrase." else "No device biometric enrolled."
             )
         )
@@ -774,8 +807,16 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        pendingPickFileResult?.success(null)
+        pendingPickFileResult = null
+        pendingProjectionResult?.success(false)
+        pendingProjectionResult = null
         stopMediaPlayer()
         stopAudioCapture()
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {}
+        mediaProjection = null
         stopService(Intent(this, VoxBarRecordingService::class.java))
         super.onDestroy()
     }

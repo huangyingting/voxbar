@@ -178,31 +178,40 @@ class NativePlatformBridge {
       supportsReplayKitInbox: false,
       supportsNativeFilePicker: true,
       supportsNativeShare: true,
-      supportsSecureKeystore: false,
+      supportsSecureKeystore: true,
       supportsQuickLaunchTrigger: false,
       summary:
-          'Linux desktop runtime: XDG autostart .desktop writer, zenity/kdialog file picker, xdg-open share helper, and in-app hotkey/tray support.',
+          'Linux desktop runtime: XDG autostart .desktop writer, zenity/kdialog file picker, 0600 user keystore, xdg-open share helper, and in-app hotkey/tray support.',
     );
   }
 
+  bool _disposed = false;
+
   /// Starts listening for native global hotkey and tray events.
   void attachEventListeners() {
-    if (_hotkeySub != null) return;
+    if (_disposed || _hotkeySub != null) return;
     if (!Platform.isWindows && !Platform.isMacOS) return;
     try {
       _hotkeySub = _hotkeyEventChannel.receiveBroadcastStream().listen(
         (dynamic event) {
+          if (_disposed) return;
           if (event is Map) {
             final kind = event['kind']?.toString() ?? 'hotkey';
-            final action = event['action']?.toString() ?? '';
+            final action = event['action']?.toString().trim() ?? '';
             if (action.isEmpty) return;
             if (kind == 'tray') {
-              _trayActionController.add(action);
+              if (!_trayActionController.isClosed) {
+                _trayActionController.add(action);
+              }
             } else {
-              _hotkeyActionController.add(action);
+              if (!_hotkeyActionController.isClosed) {
+                _hotkeyActionController.add(action);
+              }
             }
-          } else if (event is String && event.isNotEmpty) {
-            _hotkeyActionController.add(event);
+          } else if (event is String && event.trim().isNotEmpty) {
+            if (!_hotkeyActionController.isClosed) {
+              _hotkeyActionController.add(event.trim());
+            }
           }
         },
         onError: (_) {},
@@ -213,8 +222,10 @@ class NativePlatformBridge {
   /// Triggers an in-app or simulated hotkey action (also used by keyboard
   /// shortcuts widget and automated tests).
   void dispatchHotkeyAction(String actionId) {
+    final clean = actionId.trim();
+    if (_disposed || clean.isEmpty) return;
     if (!_hotkeyActionController.isClosed) {
-      _hotkeyActionController.add(actionId);
+      _hotkeyActionController.add(clean);
     }
   }
 
@@ -321,12 +332,17 @@ class NativePlatformBridge {
         }
         await Directory(dirPath).create(recursive: true);
         final execPath = Platform.resolvedExecutable;
+        final escapedExec = execPath
+            .replaceAll(r'\', r'\\')
+            .replaceAll('"', r'\"')
+            .replaceAll(r'$', r'\$')
+            .replaceAll('`', r'\`');
         await desktopFile.writeAsString(
           '[Desktop Entry]\n'
           'Type=Application\n'
           'Name=VoxBar\n'
           'Comment=Private Local Meeting Intelligence\n'
-          'Exec=$execPath\n'
+          'Exec="$escapedExec"\n'
           'Terminal=false\n'
           'X-GNOME-Autostart-enabled=true\n',
         );
@@ -451,6 +467,17 @@ class NativePlatformBridge {
     );
   }
 
+  static List<String> sanitizeExtensions(List<String> extensions) {
+    final cleaned = <String>[];
+    for (final raw in extensions) {
+      final trimmed = raw.trim().replaceFirst(RegExp(r'^\.+'), '').toLowerCase();
+      if (trimmed.isNotEmpty && RegExp(r'^[a-z0-9]{1,16}$').hasMatch(trimmed)) {
+        if (!cleaned.contains(trimmed)) cleaned.add(trimmed);
+      }
+    }
+    return cleaned;
+  }
+
   /// Opens an OS-native file picker (`ACTION_OPEN_DOCUMENT` on Android,
   /// `UIDocumentPickerViewController` on iOS, `GetOpenFileNameW` on Windows,
   /// `zenity`/`kdialog` on Linux). Returns the selected absolute file path or null.
@@ -458,13 +485,14 @@ class NativePlatformBridge {
     String title = 'Select file',
     List<String> allowedExtensions = const [],
   }) async {
+    final safeExts = sanitizeExtensions(allowedExtensions);
     if (Platform.isAndroid || Platform.isIOS) {
       try {
         final path = await _backgroundChannel.invokeMethod<String>(
           'pickLocalFile',
           {
             'title': title,
-            'extensions': allowedExtensions,
+            'extensions': safeExts,
           },
         );
         if (path != null && path.trim().isNotEmpty) return path.trim();
@@ -477,7 +505,7 @@ class NativePlatformBridge {
           'pickLocalFile',
           {
             'title': title,
-            'extensions': allowedExtensions,
+            'extensions': safeExts,
           },
         );
         if (path != null && path.trim().isNotEmpty) return path.trim();
@@ -487,11 +515,23 @@ class NativePlatformBridge {
     if (Platform.isLinux) {
       try {
         final args = <String>['--file-selection', '--title=$title'];
-        if (allowedExtensions.isNotEmpty) {
-          final filter = allowedExtensions.map((e) => '*.$e').join(' ');
+        if (safeExts.isNotEmpty) {
+          final filter = safeExts.map((e) => '*.$e').join(' ');
           args.add('--file-filter=$filter');
         }
         final res = await Process.run('zenity', args);
+        if (res.exitCode == 0) {
+          final out = res.stdout.toString().trim();
+          if (out.isNotEmpty) return out;
+        }
+      } catch (_) {}
+      try {
+        final kArgs = <String>['--getopenfilename', Platform.environment['HOME'] ?? '.'];
+        if (safeExts.isNotEmpty) {
+          kArgs.add(safeExts.map((e) => '*.$e').join(' '));
+        }
+        kArgs.addAll(['--title', title]);
+        final res = await Process.run('kdialog', kArgs);
         if (res.exitCode == 0) {
           final out = res.stdout.toString().trim();
           if (out.isNotEmpty) return out;
@@ -575,32 +615,49 @@ class NativePlatformBridge {
     }
   }
 
-  File? _linuxKeystoreFile(String key) {
-    final safeKey = key.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    if (safeKey.isEmpty) return null;
+  File? _linuxKeystoreFile(String key, {String? baseDirOverride}) {
+    final trimmed = key.trim();
+    if (trimmed.isEmpty) return null;
+    final safeKey = trimmed.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    if (safeKey.isEmpty || safeKey == '.' || safeKey == '..' || safeKey.startsWith('..')) {
+      return null;
+    }
     final xdg = Platform.environment['XDG_CONFIG_HOME'];
     final home = Platform.environment['HOME'];
-    final baseDir = (xdg != null && xdg.isNotEmpty)
-        ? p.join(xdg, 'voxbar', '.keystore')
-        : (home != null && home.isNotEmpty)
-            ? p.join(home, '.config', 'voxbar', '.keystore')
-            : null;
-    if (baseDir == null) return null;
+    final baseDir = baseDirOverride ??
+        ((xdg != null && xdg.isNotEmpty)
+            ? p.join(xdg, 'voxbar', '.keystore')
+            : (home != null && home.isNotEmpty)
+                ? p.join(home, '.config', 'voxbar', '.keystore')
+                : null);
+    if (baseDir == null || baseDir.isEmpty) return null;
     return File(p.join(baseDir, '$safeKey.key'));
   }
 
   /// Stores a secret string in the OS hardware-backed keystore
   /// (Android KeyStore AES-GCM, iOS Keychain, Windows DPAPI, or user-only
   /// 0600 keystore file on Linux).
-  Future<bool> saveSecureSecret(String key, String value) async {
+  Future<bool> saveSecureSecret(
+    String key,
+    String value, {
+    String? linuxKeystoreDirOverride,
+  }) async {
+    if (key.trim().isEmpty) return false;
     if (Platform.isLinux) {
       try {
-        final file = _linuxKeystoreFile(key);
+        final file = _linuxKeystoreFile(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
         if (file == null) return false;
         await file.parent.create(recursive: true);
-        await file.writeAsString(value, flush: true);
         await Process.run('chmod', ['700', file.parent.path]);
-        await Process.run('chmod', ['600', file.path]);
+        final tmp = File(
+          '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+        );
+        await tmp.writeAsString(value, flush: true);
+        await Process.run('chmod', ['600', tmp.path]);
+        await tmp.rename(file.path);
         return true;
       } catch (_) {
         return false;
@@ -621,10 +678,17 @@ class NativePlatformBridge {
   }
 
   /// Reads a secret string from the OS hardware-backed keystore.
-  Future<String?> readSecureSecret(String key) async {
+  Future<String?> readSecureSecret(
+    String key, {
+    String? linuxKeystoreDirOverride,
+  }) async {
+    if (key.trim().isEmpty) return null;
     if (Platform.isLinux) {
       try {
-        final file = _linuxKeystoreFile(key);
+        final file = _linuxKeystoreFile(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
         if (file == null || !await file.exists()) return null;
         return await file.readAsString();
       } catch (_) {
@@ -646,10 +710,17 @@ class NativePlatformBridge {
   }
 
   /// Deletes a secret string from the OS hardware-backed keystore.
-  Future<bool> deleteSecureSecret(String key) async {
+  Future<bool> deleteSecureSecret(
+    String key, {
+    String? linuxKeystoreDirOverride,
+  }) async {
+    if (key.trim().isEmpty) return false;
     if (Platform.isLinux) {
       try {
-        final file = _linuxKeystoreFile(key);
+        final file = _linuxKeystoreFile(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
         if (file == null) return false;
         if (await file.exists()) {
           await file.delete();
@@ -693,27 +764,44 @@ class NativePlatformBridge {
 
     final items = <SharedInboxImportItem>[];
     const audioExts = {'.wav', '.m4a', '.mp3', '.aac', '.ogg', '.flac', '.mp4', '.caf'};
-    await for (final entity in dir.list(followLinks: false)) {
-      if (entity is! File) continue;
-      final stat = await entity.stat();
-      final ext = p.extension(entity.path).toLowerCase();
-      items.add(
-        SharedInboxImportItem(
-          filePath: entity.path,
-          fileName: p.basename(entity.path),
-          sizeBytes: stat.size,
-          kind: audioExts.contains(ext) ? 'audio' : 'document',
-          modifiedAt: stat.modified,
-        ),
-      );
-    }
+    const ignoredExts = {'.tmp', '.part', '.crdownload'};
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (name.startsWith('.')) continue;
+        final ext = p.extension(name).toLowerCase();
+        if (ignoredExts.contains(ext)) continue;
+        try {
+          final stat = await entity.stat();
+          items.add(
+            SharedInboxImportItem(
+              filePath: entity.path,
+              fileName: name,
+              sizeBytes: stat.size,
+              kind: audioExts.contains(ext) ? 'audio' : 'document',
+              modifiedAt: stat.modified,
+            ),
+          );
+        } catch (_) {
+          // Skip files that disappeared or became unreadable mid-scan.
+        }
+      }
+    } catch (_) {}
     items.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
     return items;
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     await _hotkeySub?.cancel();
-    await _hotkeyActionController.close();
-    await _trayActionController.close();
+    _hotkeySub = null;
+    if (!_hotkeyActionController.isClosed) {
+      await _hotkeyActionController.close();
+    }
+    if (!_trayActionController.isClosed) {
+      await _trayActionController.close();
+    }
   }
 }

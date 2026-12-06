@@ -44,6 +44,7 @@
 #define VOXBAR_CAP_SHERPA  2
 #define VOXBAR_CAP_LLAMA   4
 
+#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_LLAMA)
 /* Safe growable UTF-8 string builder to eliminate unbounded strcat/stack overflows. */
 typedef struct {
   char* data;
@@ -70,7 +71,9 @@ static int voxbar_strbuf_append(voxbar_strbuf* sb, const char* src, size_t n) {
   sb->data[sb->len] = '\0';
   return 1;
 }
+#endif
 
+#ifdef VOXBAR_WITH_SHERPA_ONNX
 static int voxbar_file_exists(const char* path) {
   if (!path || !path[0]) return 0;
   FILE* f = fopen(path, "rb");
@@ -78,6 +81,7 @@ static int voxbar_file_exists(const char* path) {
   fclose(f);
   return 1;
 }
+#endif
 
 VOXBAR_EXPORT int32_t voxbar_shim_capabilities(void) {
   int32_t caps = 0;

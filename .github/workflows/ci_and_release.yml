@@ -8,6 +8,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -40,7 +43,7 @@ jobs:
 
       - name: Verify C FFI shim compiles cleanly
         run: |
-          cc -std=c11 -Wall -Wextra -shared -fPIC native/voxbar_ffi_shim.c -o /tmp/libvoxbar_ai.so
+          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC native/voxbar_ffi_shim.c -o /tmp/libvoxbar_ai.so -ldl
           ls -lh /tmp/libvoxbar_ai.so
 
   build-android:

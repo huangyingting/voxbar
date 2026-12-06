@@ -9,6 +9,8 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
 		<string>zh_CN</string>
 		<string>zh_TW</string>
 		<string>ja</string>
@@ -20,6 +22,8 @@
 	<string>VoxBar uses the microphone to record meetings and transcribe conversations locally on your device. / VoxBar 需要使用麦克风进行本地会议录音与实时语音转写。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>VoxBar uses Face ID to unlock your encrypted meeting vault locally. / VoxBar 使用面容 ID 解锁本地加密会议保险库。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>VoxBar uses the local Wi-Fi network to perform end-to-end encrypted peer sync between your devices without any cloud server. / VoxBar 使用局域网在您的设备间进行端到端加密同步，不经过云端服务器。</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
