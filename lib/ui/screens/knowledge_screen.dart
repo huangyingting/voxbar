@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -12,6 +13,7 @@ class KnowledgeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final pending = state.pendingSuggestions;
 
     return DefaultTabController(
@@ -29,7 +31,7 @@ class KnowledgeScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text('Knowledge & Memory',
+                    Text(strings.knowledgeTitle,
                         style: Theme.of(context).textTheme.headlineMedium),
                     const Spacer(),
                     OutlinedButton.icon(

@@ -1,17 +1,33 @@
-# voxbar
+# VoxBar
 
-Private local-first conversation intelligence app built in Flutter for iOS, Android, and Windows.
+Local-first, privacy-focused cross-platform conversation intelligence app built in Flutter for **iOS, Android, Windows, and Linux**, with full **Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`)**, and 16-locale support.
 
-## Getting Started
+## Highlights
 
-This project is a starting point for a Flutter application.
+- **100% Local-First AI & Private AI Firewall**:
+  - In-process mobile/desktop `dart:ffi` execution (`native/voxbar_ffi_shim.c` + `MobileFfiEngineService`) for `whisper.cpp`, `sherpa-onnx` (SenseVoice Small INT8), and `llama.cpp`, with automatic fallback to local HTTP runtimes (`whisper-server`, `llama-server`, `ollama`, `onnx-worker`) and optional BYOK cloud providers blocked whenever Private AI Mode is enabled.
+  - 22-model local catalog with resumable downloads, SHA-256 verification, and pocket-friendly Chinese presets (SenseVoice Small INT8 + Qwen3 1.7B/4B).
+- **Meeting Capture, Diarization & Audio Workflows**:
+  - Dual-channel VAD + 4D acoustic centroid speaker diarization (`ChannelVadBuffer`), live compact HUD, WAV/M4A import, synced transcript scrubber, translation, and crash-safe recording checkpoint recovery (`recoverable_sessions`).
+  - Native OS integrations: Android Foreground Service + MediaProjection system audio + Quick Settings Tile + Share/Document Picker; iOS ReplayKit Broadcast Extension + Share Extension + AppIntents Action Button + File/Share bridges; Windows WASAPI loopback + System Tray + Global Hotkeys + Win32 File Picker & DPAPI.
+- **Knowledge, Tasks, Calendar, Dictation & Workflows**:
+  - SQLite v6 + FTS5 + CJK substring search + BGE-M3 hybrid RAG over sessions, notes (with rich file/image attachments), ingested DOCX/PDF/MD documents, contacts, and pre-meeting prep briefs.
+  - Kanban tasks board, live ICS/Google/Outlook calendar sync, voice dictation, reusable skills/workflows, local loopback MCP server (JSON-RPC 2.0) with auto-detection of installed AI tools (Claude Desktop, Cursor, Windsurf, Cline, Continue, etc.), and external export connectors (Obsidian, Notion, Slack, Teams, Telegram Bot API).
+- **Security & Zero-Knowledge Sync**:
+  - Hardware-backed OS keystore master key wrapping (Android KeyStore AES-GCM, iOS Keychain, Windows DPAPI, Linux `0600` user keystore) + authenticated `.voxdb.enc` database sealing and `.voxvault` backups.
+  - End-to-end encrypted cross-device sync over self-hosted **WebDAV** or direct **LAN Wi-Fi** peer server (`EncryptedSyncService`).
 
-A few resources to get you started if this is your first Flutter project:
+## Development & Verification
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+flutter analyze
+flutter test
+flutter build linux --debug
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+To cross-compile native mobile FFI shared libraries (`libvoxbar_ffi_shim.so` / `VoxBarFfiShim.xcframework`):
+
+```bash
+./scripts/build_mobile_runtimes.sh
+```
+

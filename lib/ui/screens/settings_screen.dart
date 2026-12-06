@@ -2702,8 +2702,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 18),
 
-              // v5 Card 1: Encrypted Vault, App Lock & .voxvault Backup/Restore
+              // v5/v6 Card 1: Encrypted Vault, OS Keystore Sealing & .voxvault
               _buildVaultSecurityCard(context),
+              const SizedBox(height: 18),
+
+              // v6 Card: Zero-Knowledge Encrypted Sync (WebDAV + LAN Wi-Fi)
+              _buildEncryptedSyncCard(context),
               const SizedBox(height: 18),
 
               // v5 Card 2: Microphone Self-Test
@@ -2718,8 +2722,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _buildMobileFfiCard(context),
               const SizedBox(height: 18),
 
-              // v5 Card 5: External Export Connectors (Obsidian / Notion / Slack / Teams)
+              // v5/v6 Card 5: External Export Connectors (Obsidian / Notion / Slack / Teams / Telegram)
               _buildExternalConnectorsCard(context),
+              const SizedBox(height: 18),
+
+              // v6 Card: Installed AI Tools & One-Click MCP Config
+              _buildInstalledAiToolsCard(context),
             ],
           ),
         ),
@@ -2730,6 +2738,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildVaultSecurityCard(BuildContext context) {
     final c = context.vox;
     final vc = widget.state.vaultConfig;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
+    final hasKeystore = vc.keystoreSealed;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -2749,25 +2759,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        'Encrypted Vault & App Lock',
+                        strings.vaultCardTitle,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                   ],
                 ),
-                Chip(
-                  label: Text(
-                    vc.appLockEnabled
-                        ? 'Locked after ${vc.autoLockMinutes}m idle'
-                        : 'App Lock Off',
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    Chip(
+                      label: Text(
+                        vc.appLockEnabled
+                            ? 'Locked after ${vc.autoLockMinutes}m idle'
+                            : 'App Lock Off',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                    if (hasKeystore)
+                      Chip(
+                        avatar: Icon(Icons.verified_user_outlined,
+                            size: 14, color: c.accent),
+                        label: Text(
+                          strings.vaultKeystoreActive,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
             const SizedBox(height: 6),
             Text(
-              'Protect local transcripts with a PBKDF2-HMAC-SHA256 passphrase + optional OS biometrics, and export/restore tamper-evident encrypted .voxvault archives.',
+              'Protect local transcripts with a PBKDF2-HMAC-SHA256 passphrase + optional OS biometrics, seal SQLite database at rest with an OS Keystore master key, and export/restore tamper-evident encrypted .voxvault archives.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -2795,6 +2820,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
                 FilledButton.tonalIcon(
+                  onPressed: () => widget.state.enableKeystoreVaultSealing(),
+                  icon: const Icon(Icons.vpn_key_outlined, size: 16),
+                  label: Text(strings.vaultKeystoreEnable),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => widget.state.sealDatabaseNow(),
+                  icon: const Icon(Icons.enhanced_encryption_rounded, size: 16),
+                  label: Text(strings.vaultSealDbNow),
+                ),
+                FilledButton.tonalIcon(
                   onPressed: () => _showExportVoxVaultDialog(context),
                   icon: const Icon(Icons.enhanced_encryption_outlined, size: 16),
                   label: const Text('Export .voxvault'),
@@ -2807,6 +2842,469 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEncryptedSyncCard(BuildContext context) {
+    final c = context.vox;
+    final state = widget.state;
+    final cfg = state.syncPeerConfig;
+    final strings = VoxStrings.of(state.settings.uiLocale);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.sync_lock_rounded, size: 18, color: c.accent),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        strings.syncCardTitle,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                Chip(
+                  label: Text(
+                    state.lanSyncServerRunning
+                        ? 'LAN :${state.lanSyncPort} · ${state.lanSyncPairingCode ?? ""}'
+                        : (cfg.lastSyncStatus.isNotEmpty
+                            ? cfg.lastSyncStatus
+                            : 'Idle'),
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              strings.syncCardDesc,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (state.lanSyncServerRunning &&
+                state.lanSyncAddresses.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.elevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.border),
+                ),
+                child: SelectableText(
+                  'LAN Endpoints: ${state.lanSyncAddresses.map((a) => 'http://$a:${state.lanSyncPort}').join('  |  ')}\nPairing Code: ${state.lanSyncPairingCode ?? ''}',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => _showWebDavSyncDialog(context),
+                  icon: const Icon(Icons.cloud_sync_outlined, size: 16),
+                  label: Text(strings.syncWebDavTitle),
+                ),
+                OutlinedButton.icon(
+                  onPressed: state.isBusy
+                      ? null
+                      : () => _showSyncPassphraseDialog(
+                            context,
+                            title: '${strings.syncWebDavTitle} · ${strings.syncPush}',
+                            onSubmit: (pass) =>
+                                state.pushEncryptedSyncToWebDav(
+                                    passphrase: pass),
+                          ),
+                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                  label: Text('${strings.syncPush} (WebDAV)'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: state.isBusy
+                      ? null
+                      : () => _showSyncPassphraseDialog(
+                            context,
+                            title: '${strings.syncWebDavTitle} · ${strings.syncPull}',
+                            onSubmit: (pass) =>
+                                state.pullEncryptedSyncFromWebDav(
+                                    passphrase: pass),
+                          ),
+                  icon: const Icon(Icons.cloud_download_outlined, size: 16),
+                  label: Text('${strings.syncPull} (WebDAV)'),
+                ),
+                FilledButton.icon(
+                  onPressed: state.lanSyncServerRunning
+                      ? () => state.stopLanSyncServer()
+                      : () => _showSyncPassphraseDialog(
+                            context,
+                            title: strings.syncStartLanServer,
+                            onSubmit: (pass) =>
+                                state.startLanSyncServer(passphrase: pass),
+                          ),
+                  icon: Icon(
+                    state.lanSyncServerRunning
+                        ? Icons.stop_circle_outlined
+                        : Icons.wifi_tethering_rounded,
+                    size: 16,
+                  ),
+                  label: Text(state.lanSyncServerRunning
+                      ? strings.syncStopLanServer
+                      : strings.syncStartLanServer),
+                ),
+                OutlinedButton.icon(
+                  onPressed: state.isBusy
+                      ? null
+                      : () => _showLanPeerSyncDialog(context, isPush: true),
+                  icon: const Icon(Icons.send_to_mobile_outlined, size: 16),
+                  label: Text('${strings.syncPush} (${strings.syncLanTitle})'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: state.isBusy
+                      ? null
+                      : () => _showLanPeerSyncDialog(context, isPush: false),
+                  icon: const Icon(Icons.download_for_offline_outlined,
+                      size: 16),
+                  label: Text('${strings.syncPull} (${strings.syncLanTitle})'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showWebDavSyncDialog(BuildContext context) {
+    final cfg = widget.state.syncPeerConfig;
+    final urlCtrl = TextEditingController(text: cfg.webdavUrl);
+    final userCtrl = TextEditingController(text: cfg.webdavUsername);
+    final passCtrl = TextEditingController(text: cfg.webdavPassword);
+    final remoteCtrl = TextEditingController(text: cfg.webdavRemotePath);
+    var enabled = cfg.webdavEnabled;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('WebDAV Encrypted Vault Sync'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Enable WebDAV Sync'),
+                  value: enabled,
+                  onChanged: (v) => setDialogState(() => enabled = v),
+                ),
+                TextField(
+                  controller: urlCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'WebDAV Base URL (Nextcloud / OwnCloud / Nutstore)',
+                    hintText: 'https://cloud.example.com/remote.php/dav/files/user',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: userCtrl,
+                  decoration: const InputDecoration(labelText: 'Username'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'App Password (stored in OS Keystore)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: remoteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Remote Vault File Path',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await widget.state.saveSyncPeerConfig(
+                  cfg.copyWith(
+                    webdavEnabled: enabled,
+                    webdavUrl: urlCtrl.text.trim(),
+                    webdavUsername: userCtrl.text.trim(),
+                    webdavPassword: passCtrl.text,
+                    webdavRemotePath: remoteCtrl.text.trim().isEmpty
+                        ? '/VoxBar/voxbar_sync.voxvault'
+                        : remoteCtrl.text.trim(),
+                  ),
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSyncPassphraseDialog(
+    BuildContext context, {
+    required String title,
+    required Future<Object?> Function(String passphrase) onSubmit,
+  }) {
+    final passCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: passCtrl,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Zero-Knowledge Vault Passphrase (min 4 chars)',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (passCtrl.text.length < 4) return;
+              Navigator.pop(ctx);
+              await onSubmit(passCtrl.text);
+            },
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLanPeerSyncDialog(BuildContext context, {required bool isPush}) {
+    final cfg = widget.state.syncPeerConfig;
+    final parsed = Uri.tryParse(cfg.lanPeerUrl);
+    final hostCtrl = TextEditingController(
+      text: parsed != null && parsed.host.isNotEmpty ? parsed.host : '192.168.1.10',
+    );
+    final portCtrl = TextEditingController(
+      text: (parsed != null && parsed.hasPort ? parsed.port : cfg.lanServerPort)
+          .toString(),
+    );
+    final codeCtrl = TextEditingController(text: cfg.lanPairingCode);
+    final passCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isPush ? 'Push Vault to LAN Peer' : 'Pull Vault from LAN Peer'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: hostCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Peer LAN IP / Hostname',
+                  hintText: '192.168.1.42',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: portCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Peer Port'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: codeCtrl,
+                decoration: const InputDecoration(labelText: '6-Digit Pairing Code'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: passCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Vault Encryption Passphrase',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (hostCtrl.text.trim().isEmpty || passCtrl.text.length < 4) {
+                return;
+              }
+              final port = int.tryParse(portCtrl.text.trim()) ?? 49880;
+              Navigator.pop(ctx);
+              if (isPush) {
+                await widget.state.pushEncryptedSyncToLanPeer(
+                  peerHost: hostCtrl.text.trim(),
+                  peerPort: port,
+                  pairingCode: codeCtrl.text.trim(),
+                  passphrase: passCtrl.text,
+                );
+              } else {
+                await widget.state.pullEncryptedSyncFromLanPeer(
+                  peerHost: hostCtrl.text.trim(),
+                  peerPort: port,
+                  pairingCode: codeCtrl.text.trim(),
+                  passphrase: passCtrl.text,
+                );
+              }
+            },
+            child: Text(isPush ? 'Push' : 'Pull'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInstalledAiToolsCard(BuildContext context) {
+    final c = context.vox;
+    final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
+    final tools = state.installedAiTools;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.extension_outlined, size: 18, color: c.accent),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        strings.aiToolsCardTitle,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => state.refreshInstalledAiTools(),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(strings.aiToolsRefresh),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              strings.aiToolsCardDesc,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            if (tools.isEmpty)
+              Text(
+                'Click "${strings.aiToolsRefresh}" to scan installed local AI tools.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: tools.map((tool) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: tool.installed ? c.accentSoft : c.elevated,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: tool.installed ? c.accent : c.border,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          tool.installed
+                              ? Icons.check_circle_outline
+                              : Icons.radio_button_unchecked,
+                          size: 15,
+                          color: tool.installed ? c.accent : c.inkMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            tool.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (tool.supportsMcp) ...[
+                          const SizedBox(width: 8),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () {
+                              final snippet =
+                                  state.mcpConfigSnippetForTool(tool.id);
+                              Clipboard.setData(ClipboardData(text: snippet));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      'Copied MCP JSON for ${tool.name}'),
+                                ),
+                              );
+                            },
+                            child: Text(strings.aiToolsCopyMcp,
+                                style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
           ],
         ),
       ),
@@ -3348,6 +3846,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final tokenCtrl = TextEditingController();
     final parentCtrl = TextEditingController();
     final folderCtrl = TextEditingController(text: 'VoxBar Meetings');
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
+    String? telegramProbeStatus;
+    var detectedChats = <TelegramChatCandidate>[];
 
     showDialog<void>(
       context: context,
@@ -3355,68 +3856,141 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Add External Export Connector'),
           content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<ExternalConnectorKind>(
-                  initialValue: kind,
-                  decoration: const InputDecoration(labelText: 'Connector Type'),
-                  items: ExternalConnectorKind.values
-                      .map((k) =>
-                          DropdownMenuItem(value: k, child: Text(k.label)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => kind = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Connector Name',
-                    hintText: 'Team Obsidian Vault',
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<ExternalConnectorKind>(
+                    initialValue: kind,
+                    decoration:
+                        const InputDecoration(labelText: 'Connector Type'),
+                    items: ExternalConnectorKind.values
+                        .map((k) =>
+                            DropdownMenuItem(value: k, child: Text(k.label)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => kind = v);
+                    },
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: endpointCtrl,
-                  decoration: InputDecoration(
-                    labelText: kind == ExternalConnectorKind.obsidian
-                        ? 'Local Obsidian Vault Directory Path'
-                        : 'Endpoint / Webhook URL',
-                    hintText: kind == ExternalConnectorKind.obsidian
-                        ? '/home/user/ObsidianVault'
-                        : 'https://hooks.slack.com/services/...',
-                  ),
-                ),
-                if (kind == ExternalConnectorKind.obsidian) ...[
                   const SizedBox(height: 10),
                   TextField(
-                    controller: folderCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Subfolder inside Vault',
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Connector Name',
+                      hintText: kind == ExternalConnectorKind.telegram
+                          ? 'My Telegram Notes'
+                          : 'Team Obsidian Vault',
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: endpointCtrl,
+                    decoration: InputDecoration(
+                      labelText: kind == ExternalConnectorKind.obsidian
+                          ? 'Local Obsidian Vault Directory Path'
+                          : (kind == ExternalConnectorKind.telegram
+                              ? 'Telegram Chat ID (e.g. -1001234567890)'
+                              : 'Endpoint / Webhook URL'),
+                      hintText: kind == ExternalConnectorKind.obsidian
+                          ? '/home/user/ObsidianVault'
+                          : (kind == ExternalConnectorKind.telegram
+                              ? 'Click Auto-Detect Chats or paste numeric chat_id'
+                              : 'https://hooks.slack.com/services/...'),
+                    ),
+                  ),
+                  if (kind == ExternalConnectorKind.obsidian) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: folderCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Subfolder inside Vault',
+                      ),
+                    ),
+                  ],
+                  if (kind == ExternalConnectorKind.notion) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: tokenCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Notion Integration Token',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: parentCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Parent Database or Page ID',
+                      ),
+                    ),
+                  ],
+                  if (kind == ExternalConnectorKind.telegram) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: tokenCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Telegram Bot Token (from @BotFather)',
+                        hintText: '123456789:ABCdef...',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final msg = await widget.state
+                                .probeTelegramBot(tokenCtrl.text.trim());
+                            setDialogState(() => telegramProbeStatus = msg);
+                          },
+                          icon: const Icon(Icons.verified_outlined, size: 15),
+                          label: Text(strings.telegramProbeBot),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final chats = await widget.state
+                                .detectTelegramChats(tokenCtrl.text.trim());
+                            setDialogState(() => detectedChats = chats);
+                          },
+                          icon: const Icon(Icons.search_rounded, size: 15),
+                          label: Text(strings.telegramDetectChats),
+                        ),
+                      ],
+                    ),
+                    if (telegramProbeStatus != null) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          telegramProbeStatus!,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                    if (detectedChats.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: detectedChats
+                            .map((ch) => ActionChip(
+                                  label: Text('${ch.title} (${ch.chatId})'),
+                                  onPressed: () {
+                                    endpointCtrl.text = ch.chatId;
+                                    if (nameCtrl.text.trim().isEmpty) {
+                                      nameCtrl.text = ch.title;
+                                    }
+                                  },
+                                ))
+                            .toList(),
+                      ),
+                    ],
+                  ],
                 ],
-                if (kind == ExternalConnectorKind.notion) ...[
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: tokenCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Notion Integration Token',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: parentCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Parent Database or Page ID',
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
           actions: [

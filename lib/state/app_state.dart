@@ -20,6 +20,7 @@ import '../services/audio_transcode_service.dart';
 import '../services/branded_share_service.dart';
 import '../services/calendar_sync_service.dart';
 import '../services/document_ingest_service.dart';
+import '../services/encrypted_sync_service.dart';
 import '../services/export_service.dart';
 import '../services/external_connectors_service.dart';
 import '../services/hardware_advisor_service.dart';
@@ -36,6 +37,7 @@ import '../services/zip_backup_service.dart';
 
 part 'app_state_parity.dart';
 part 'app_state_v5.dart';
+part 'app_state_v6.dart';
 
 enum AppSection {
   home,
@@ -72,8 +74,8 @@ class AppState extends ChangeNotifier {
     MobileFfiEngineService? mobileFfi,
     CalendarSyncService? calendarSync,
     ExternalConnectorsService? externalConnectors,
-  })  : aiRouter = aiRouter ?? AiRouterService(),
-        audioCapture = audioCapture ?? AudioCaptureService(),
+    EncryptedSyncService? encryptedSync,
+  })  : audioCapture = audioCapture ?? AudioCaptureService(),
         modelDownloader = modelDownloader ?? ModelDownloadService(),
         localRuntime = localRuntime ?? LocalRuntimeService(),
         hardwareAdvisor = hardwareAdvisor ?? HardwareAdvisorService(),
@@ -89,10 +91,21 @@ class AppState extends ChangeNotifier {
         nativePlatform = nativePlatform ?? NativePlatformBridge(),
         mobileFfi = mobileFfi ?? MobileFfiEngineService(),
         calendarSync = calendarSync ?? CalendarSyncService(),
-        externalConnectors = externalConnectors ?? ExternalConnectorsService() {
+        externalConnectors = externalConnectors ?? ExternalConnectorsService(),
+        encryptedSync = encryptedSync ??
+            EncryptedSyncService(
+              vaultSecurity: vaultSecurity ?? const VaultSecurityService(),
+            ) {
+    this.aiRouter = aiRouter ??
+        AiRouterService(
+          ffiEngine: this.mobileFfi,
+          activeLlmModelPathResolver: _resolveInstalledLocalModelPath,
+        );
     this.liveTranscription = liveTranscription ??
         LiveTranscriptionService(
           audioCapture: this.audioCapture,
+          ffiEngine: this.mobileFfi,
+          activeAsrModelPathResolver: _resolveInstalledLocalModelPath,
         );
     this.mcpServer = mcpServer ??
         McpServerService(
@@ -106,12 +119,26 @@ class AppState extends ChangeNotifier {
         );
   }
 
+  String? _resolveInstalledLocalModelPath(String modelId) {
+    final target = modelId.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    for (final m in localModels) {
+      if (!m.isInstalled || (m.localPath ?? '').isEmpty) continue;
+      if (m.id.toLowerCase() == target ||
+          m.fileName.toLowerCase() == target ||
+          m.name.toLowerCase() == target) {
+        return m.localPath;
+      }
+    }
+    return null;
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
   final LocalDatabase db;
-  final AiRouterService aiRouter;
+  late final AiRouterService aiRouter;
   final AudioCaptureService audioCapture;
   final ModelDownloadService modelDownloader;
   final LocalRuntimeService localRuntime;
@@ -130,6 +157,7 @@ class AppState extends ChangeNotifier {
   final MobileFfiEngineService mobileFfi;
   final CalendarSyncService calendarSync;
   final ExternalConnectorsService externalConnectors;
+  final EncryptedSyncService encryptedSync;
   final Uuid _uuid = const Uuid();
 
   bool isInitialized = false;
@@ -177,6 +205,18 @@ class AppState extends ChangeNotifier {
   StreamSubscription<String>? _trayEventSub;
   Timer? _autoPrepTimer;
   Timer? _autoLockTimer;
+
+  // v6 collections & state (Crash Recovery, AI Tools, Telegram, Encrypted Sync)
+  List<RecoverableSessionCheckpoint> recoverableSessions = [];
+  List<InstalledAiTool> installedAiTools = [];
+  List<TelegramChatCandidate> detectedTelegramChats = [];
+  SyncPeerConfig syncPeerConfig = const SyncPeerConfig();
+  SyncTransferResult? lastSyncResult;
+  bool lanSyncServerRunning = false;
+  String? lanSyncPairingCode;
+  List<String> lanSyncAddresses = [];
+  int lanSyncPort = 43120;
+  DateTime? _lastRecoveryCheckpointAt;
 
   // Parity collections (SQLite v3)
   List<WorkspaceRecord> workspaces = [];
@@ -328,6 +368,9 @@ class AppState extends ChangeNotifier {
       unawaited(startMcpServer(port: settings.mcpServerPort));
     }
     unawaited(applyRetentionPolicies());
+    unawaited(refreshInstalledAiTools());
+    unawaited(handlePendingQuickAction());
+    unawaited(ingestSharedInboxFiles(silent: true));
   }
 
   Future<void> _reloadWorkspaceFromDb() async {
@@ -396,6 +439,12 @@ class AppState extends ChangeNotifier {
     calendarAccounts = await db.listCalendarAccounts();
     externalConnectorsList = await db.listExternalConnectors();
     vaultConfig = await db.loadVaultSecurity();
+    recoverableSessions = await db.listRecoverableSessions();
+    final loadedSync = await db.loadSyncPeerConfig();
+    final savedWebDavPass =
+        await nativePlatform.readSecureSecret('voxbar_webdav_password') ?? '';
+    syncPeerConfig = loadedSync.copyWith(webdavPassword: savedWebDavPass);
+    installedAiTools = InstalledAiToolsDetector.detect();
     if (vaultConfig.appLockEnabled && !isInitialized) {
       isVaultLocked = true;
     }
@@ -493,6 +542,9 @@ class AppState extends ChangeNotifier {
         liveMentionedCards = [card, ...liveMentionedCards];
       }
     }
+    unawaited(_saveRecoveryCheckpointForSession(
+      getSessionById(session.id) ?? session,
+    ));
     notifyListeners();
   }
 
@@ -514,6 +566,7 @@ class AppState extends ChangeNotifier {
     audioPlayback.dispose();
     calendarSync.dispose();
     externalConnectors.dispose();
+    unawaited(encryptedSync.dispose());
     liveTranscription.dispose();
     localRuntime.dispose();
     aiRouter.dispose();
@@ -1272,6 +1325,7 @@ class AppState extends ChangeNotifier {
 
     final withAudio = session.copyWith(audioFilePath: handle.filePath);
     await _replaceSession(withAudio);
+    unawaited(_saveRecoveryCheckpointForSession(withAudio));
     unawaited(nativePlatform.setKeepAwake(true));
     unawaited(nativePlatform.startBackgroundRecordingService(
       sessionTitle: session.title,
@@ -1300,6 +1354,12 @@ class AppState extends ChangeNotifier {
         waveform: trimmedWave,
       );
       _updateSessionInMemory(updated);
+      final now = DateTime.now();
+      if (_lastRecoveryCheckpointAt == null ||
+          now.difference(_lastRecoveryCheckpointAt!).inSeconds >= 15) {
+        _lastRecoveryCheckpointAt = now;
+        unawaited(_saveRecoveryCheckpointForSession(updated));
+      }
       notifyListeners();
     });
     notifyListeners();
@@ -1590,6 +1650,7 @@ class AppState extends ChangeNotifier {
     );
     activeLiveSessionId = null;
     await _replaceSession(completed);
+    await clearRecoveryCheckpoint(completed.id);
 
     // Automatically generate summary, action items, extract keywords, run
     // knowledge scan, execute enabled session_stopped workflows, and dispatch

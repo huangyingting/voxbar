@@ -159,6 +159,76 @@ class VoxStrings {
   String get chatClear => t('chat_clear');
   String get moreModulesTitle => t('more_modules_title');
 
+  // v6 Crash Recovery & Shared Inbox
+  String get crashRecoveryTitle => t('crash_recovery_title');
+  String get crashRecoverySubtitle => t('crash_recovery_subtitle');
+  String get recoverSave => t('recover_save');
+  String get recoverResume => t('recover_resume');
+  String get dismiss => t('dismiss');
+  String get importSharedInbox => t('import_shared_inbox');
+
+  // v6 Sessions & Detail
+  String get sessionTrash => t('session_trash');
+  String get trashLabel => t('trash_label');
+  String get emptyTrash => t('empty_trash');
+  String get restoreLabel => t('restore_label');
+  String get projectsLabel => t('projects_label');
+  String get importAudio => t('import_audio');
+  String get pickAudioFile => t('pick_audio_file');
+  String get allTopics => t('all_topics');
+  String get newTopic => t('new_topic');
+  String get askAi => t('ask_ai');
+  String get enhanceTranscript => t('enhance_transcript');
+  String get runSkill => t('run_skill');
+  String get knowledgeScan => t('knowledge_scan');
+  String get exportLabel => t('export_label');
+  String get osShare => t('os_share');
+  String get brandedShare => t('branded_share');
+  String get carryOver => t('carry_over');
+  String get continueRecording => t('continue_recording');
+  String get exportWav => t('export_wav');
+  String get deleteAudio => t('delete_audio');
+  String get publishLabel => t('publish_label');
+
+  // v6 Notes & Attachments
+  String get newNote => t('new_note');
+  String get newVoiceMemo => t('new_voice_memo');
+  String get activeLabel => t('active_label');
+  String get attachFile => t('attach_file');
+  String get attachmentsLabel => t('attachments_label');
+  String get deleteForever => t('delete_forever');
+
+  // v6 Vault Keystore & Encrypted Sync
+  String get vaultCardTitle => t('vault_card_title');
+  String get vaultKeystoreEnable => t('vault_keystore_enable');
+  String get vaultSealDbNow => t('vault_seal_db_now');
+  String get vaultKeystoreActive => t('vault_keystore_active');
+  String get syncCardTitle => t('sync_card_title');
+  String get syncCardDesc => t('sync_card_desc');
+  String get syncWebDavTitle => t('sync_webdav_title');
+  String get syncLanTitle => t('sync_lan_title');
+  String get syncPush => t('sync_push');
+  String get syncPull => t('sync_pull');
+  String get syncSaveConfig => t('sync_save_config');
+  String get syncStartLanServer => t('sync_start_lan_server');
+  String get syncStopLanServer => t('sync_stop_lan_server');
+
+  // v6 Telegram & Installed AI Tools
+  String get aiToolsCardTitle => t('ai_tools_card_title');
+  String get aiToolsCardDesc => t('ai_tools_card_desc');
+  String get aiToolsRefresh => t('ai_tools_refresh');
+  String get aiToolsCopyMcp => t('ai_tools_copy_mcp');
+  String get telegramProbeBot => t('telegram_probe_bot');
+  String get telegramDetectChats => t('telegram_detect_chats');
+
+  // Screen headers
+  String get dictationTitle => t('dictation_title');
+  String get tasksBoardTitle => t('tasks_board_title');
+  String get calendarTitle => t('calendar_title');
+  String get knowledgeTitle => t('knowledge_title');
+  String get workflowsTitle => t('workflows_title');
+  String get startGroundedChat => t('start_grounded_chat');
+
   static const Map<String, String> _en = {
     'app_title': 'VoxBar — Local-First Conversation Intelligence',
     'nav_home': 'Home',
@@ -257,6 +327,66 @@ class VoxStrings {
     'chat_send': 'Send',
     'chat_clear': 'Clear',
     'more_modules_title': 'All Workspace Tools',
+    'crash_recovery_title': 'Interrupted Recording Found',
+    'crash_recovery_subtitle': 'Recover saved local audio & transcript checkpoint',
+    'recover_save': 'Recover & Save',
+    'recover_resume': 'Resume Recording',
+    'dismiss': 'Dismiss',
+    'import_shared_inbox': 'Import Shared Inbox',
+    'session_trash': 'Session Trash',
+    'trash_label': 'Trash',
+    'empty_trash': 'Empty Trash',
+    'restore_label': 'Restore',
+    'projects_label': 'Projects',
+    'import_audio': 'Import Audio',
+    'pick_audio_file': 'Browse File',
+    'all_topics': 'All Topics',
+    'new_topic': 'New Topic',
+    'ask_ai': 'Ask AI',
+    'enhance_transcript': 'Enhance Transcript',
+    'run_skill': 'Run Skill',
+    'knowledge_scan': 'Knowledge Scan',
+    'export_label': 'Export',
+    'os_share': 'Share',
+    'branded_share': 'Branded Share',
+    'carry_over': 'Carry Over',
+    'continue_recording': 'Continue Recording',
+    'export_wav': 'Export WAV',
+    'delete_audio': 'Delete Audio',
+    'publish_label': 'Publish',
+    'new_note': 'New Note',
+    'new_voice_memo': 'Voice Memo',
+    'active_label': 'Active',
+    'attach_file': 'Attach File / Image',
+    'attachments_label': 'Attachments',
+    'delete_forever': 'Delete Forever',
+    'vault_card_title': 'Encrypted Vault, OS Keystore & App Lock',
+    'vault_keystore_enable': 'Enable OS Keystore Sealing',
+    'vault_seal_db_now': 'Seal DB Now (.voxdb.enc)',
+    'vault_keystore_active': 'OS Keystore Active',
+    'sync_card_title': 'Encrypted Phone <-> PC Sync (Zero-Knowledge)',
+    'sync_card_desc':
+        'Sync end-to-end encrypted .voxvault snapshots between your phone and computer via self-hosted WebDAV (Nextcloud / Synology / Jianguoyun) or direct local Wi-Fi LAN.',
+    'sync_webdav_title': 'WebDAV Encrypted Cloud Sync',
+    'sync_lan_title': 'Direct LAN Wi-Fi Peer Sync',
+    'sync_push': 'Push Encrypted',
+    'sync_pull': 'Pull & Restore',
+    'sync_save_config': 'Save Sync Config',
+    'sync_start_lan_server': 'Start LAN Sync Host',
+    'sync_stop_lan_server': 'Stop LAN Host',
+    'ai_tools_card_title': 'Installed AI Tools & MCP Auto-Config',
+    'ai_tools_card_desc':
+        'Auto-detects local AI tools (Claude Desktop, Cursor, Windsurf, VS Code, Codex, Ollama, LM Studio) so you can copy the ready-to-use local MCP server config.',
+    'ai_tools_refresh': 'Rescan Tools',
+    'ai_tools_copy_mcp': 'Copy MCP JSON',
+    'telegram_probe_bot': 'Verify Bot Token',
+    'telegram_detect_chats': 'Auto-Detect Chats',
+    'dictation_title': 'Voice Dictation',
+    'tasks_board_title': 'Tasks & Action Items',
+    'calendar_title': 'Calendar & Meeting Prep',
+    'knowledge_title': 'Knowledge & Memory Graph',
+    'workflows_title': 'Skills, Workflows, Templates & Briefs',
+    'start_grounded_chat': 'Start Grounded Chat',
   };
 
   static const Map<String, Map<String, String>> _tables = {
@@ -452,6 +582,66 @@ class VoxStrings {
       'chat_send': '发送',
       'chat_clear': '清空',
       'more_modules_title': '全部工作区功能',
+      'crash_recovery_title': '发现中断的录音记录',
+      'crash_recovery_subtitle': '已自动保存本地音频与转写断点，可一键恢复或继续录制',
+      'recover_save': '恢复并保存',
+      'recover_resume': '继续录音',
+      'dismiss': '忽略',
+      'import_shared_inbox': '导入系统分享文件',
+      'session_trash': '会议回收站',
+      'trash_label': '回收站',
+      'empty_trash': '清空回收站',
+      'restore_label': '恢复',
+      'projects_label': '项目',
+      'import_audio': '导入音视频',
+      'pick_audio_file': '选择本地文件',
+      'all_topics': '全部主题',
+      'new_topic': '新建主题',
+      'ask_ai': '问 AI',
+      'enhance_transcript': 'AI 润色逐字稿',
+      'run_skill': '运行技能',
+      'knowledge_scan': '提取记忆卡',
+      'export_label': '导出',
+      'os_share': '系统分享',
+      'branded_share': '品牌分享',
+      'carry_over': '流转待办',
+      'continue_recording': '续录',
+      'export_wav': '导出音频',
+      'delete_audio': '删除音频',
+      'publish_label': '发布推送',
+      'new_note': '新建笔记',
+      'new_voice_memo': '语音备忘',
+      'active_label': '正常',
+      'attach_file': '添加图片/附件',
+      'attachments_label': '附件',
+      'delete_forever': '彻底删除',
+      'vault_card_title': '隐私保险库、系统密钥链与应用锁',
+      'vault_keystore_enable': '启用系统密钥链保护',
+      'vault_seal_db_now': '立即加密封存数据库 (.voxdb.enc)',
+      'vault_keystore_active': '密钥链保护已启用',
+      'sync_card_title': '手机 ↔ 电脑端到端加密同步（零知识）',
+      'sync_card_desc':
+          '通过自建 WebDAV（坚果云 / Nextcloud / 群晖）或同一局域网 Wi-Fi 点对点直连，在手机与电脑之间安全同步加密的 .voxvault 数据包，服务端无法解密内容。',
+      'sync_webdav_title': 'WebDAV 加密云同步',
+      'sync_lan_title': '局域网 Wi-Fi 直连同步',
+      'sync_push': '加密推送',
+      'sync_pull': '拉取并恢复',
+      'sync_save_config': '保存同步配置',
+      'sync_start_lan_server': '启动局域网接收端',
+      'sync_stop_lan_server': '停止局域网服务',
+      'ai_tools_card_title': '本机 AI 工具检测与 MCP 一键配置',
+      'ai_tools_card_desc':
+          '自动检测电脑已安装的 AI 工具（Claude Desktop、Cursor、Windsurf、VS Code、Codex、Ollama、LM Studio），一键复制本地 MCP 配置接入你的会议记忆库。',
+      'ai_tools_refresh': '重新扫描',
+      'ai_tools_copy_mcp': '复制 MCP 配置',
+      'telegram_probe_bot': '校验 Bot Token',
+      'telegram_detect_chats': '自动检测群组/会话 ID',
+      'dictation_title': '实时语音听写',
+      'tasks_board_title': '待办与行动项看板',
+      'calendar_title': '日历与会前准备',
+      'knowledge_title': '知识库与本地记忆图谱',
+      'workflows_title': 'AI 技能、工作流、模板与简报',
+      'start_grounded_chat': '开启溯源 AI 对话',
     },
     'zh-TW': {
       'app_title': 'VoxBar — 本地優先隨身對話智慧助手',
@@ -549,6 +739,66 @@ class VoxStrings {
       'chat_send': '傳送',
       'chat_clear': '清空',
       'more_modules_title': '全部工作區功能',
+      'crash_recovery_title': '發現中斷的錄音記錄',
+      'crash_recovery_subtitle': '已自動儲存本地音訊與逐字稿斷點，可一鍵復原或繼續錄製',
+      'recover_save': '復原並儲存',
+      'recover_resume': '繼續錄音',
+      'dismiss': '忽略',
+      'import_shared_inbox': '匯入系統分享檔案',
+      'session_trash': '會議回收桶',
+      'trash_label': '回收桶',
+      'empty_trash': '清空回收桶',
+      'restore_label': '復原',
+      'projects_label': '專案',
+      'import_audio': '匯入音視訊',
+      'pick_audio_file': '選擇本機檔案',
+      'all_topics': '全部主題',
+      'new_topic': '新增主題',
+      'ask_ai': '問 AI',
+      'enhance_transcript': 'AI 潤飾逐字稿',
+      'run_skill': '執行技能',
+      'knowledge_scan': '擷取記憶卡',
+      'export_label': '匯出',
+      'os_share': '系統分享',
+      'branded_share': '品牌分享',
+      'carry_over': '流轉待辦',
+      'continue_recording': '續錄',
+      'export_wav': '匯出音訊',
+      'delete_audio': '刪除音訊',
+      'publish_label': '發佈推送',
+      'new_note': '新增筆記',
+      'new_voice_memo': '語音備忘',
+      'active_label': '正常',
+      'attach_file': '附加圖片/檔案',
+      'attachments_label': '附件',
+      'delete_forever': '永久刪除',
+      'vault_card_title': '隱私保險庫、系統金鑰圈與應用程式鎖',
+      'vault_keystore_enable': '啟用系統金鑰圈保護',
+      'vault_seal_db_now': '立即加密封存資料庫 (.voxdb.enc)',
+      'vault_keystore_active': '金鑰圈保護已啟用',
+      'sync_card_title': '手機 ↔ 電腦端對端加密同步（零知識）',
+      'sync_card_desc':
+          '透過自建 WebDAV（Nextcloud / Synology）或同一區域網路 Wi-Fi 點對點直連，在手機與電腦之間安全同步加密的 .voxvault 資料包。',
+      'sync_webdav_title': 'WebDAV 加密雲端同步',
+      'sync_lan_title': '區域網路 Wi-Fi 直連同步',
+      'sync_push': '加密推送',
+      'sync_pull': '拉取並復原',
+      'sync_save_config': '儲存同步設定',
+      'sync_start_lan_server': '啟動區域網路接收端',
+      'sync_stop_lan_server': '停止區域網路服務',
+      'ai_tools_card_title': '本機 AI 工具偵測與 MCP 一鍵設定',
+      'ai_tools_card_desc':
+          '自動偵測電腦已安裝的 AI 工具（Claude Desktop、Cursor、Windsurf、VS Code、Codex、Ollama、LM Studio），一鍵複製本地 MCP 設定。',
+      'ai_tools_refresh': '重新掃描',
+      'ai_tools_copy_mcp': '複製 MCP 設定',
+      'telegram_probe_bot': '驗證 Bot Token',
+      'telegram_detect_chats': '自動偵測群組/對話 ID',
+      'dictation_title': '即時語音聽寫',
+      'tasks_board_title': '待辦與行動項看板',
+      'calendar_title': '行事曆與會前準備',
+      'knowledge_title': '知識庫與本地記憶圖譜',
+      'workflows_title': 'AI 技能、工作流程、範本與簡報',
+      'start_grounded_chat': '開啟溯源 AI 對話',
     },
     'pt-BR': {
       'nav_home': 'Início',

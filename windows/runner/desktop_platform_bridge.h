@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Native Win32 desktop integration for VoxBar:
 // - System Tray icon & menu (`Shell_NotifyIconW`)
@@ -43,6 +44,16 @@ class DesktopPlatformBridge {
   void HandlePlaybackCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleSecurityCall(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
+  std::string PickLocalFileWin32(const std::wstring& title,
+                                 const std::vector<std::string>& extensions);
+  bool ShareOrRevealFileWin32(const std::string& file_path);
+  bool SaveDpapiSecret(const std::string& key, const std::string& value);
+  bool ReadDpapiSecret(const std::string& key, std::string* out_value);
+  bool DeleteDpapiSecret(const std::string& key);
 
   void EmitEvent(const std::string& kind, const std::string& action);
 
@@ -53,6 +64,7 @@ class DesktopPlatformBridge {
   std::map<std::string, int> action_to_hotkey_id_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> desktop_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> playback_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> security_channel_;
   std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> hotkey_channel_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> event_sink_;
 };

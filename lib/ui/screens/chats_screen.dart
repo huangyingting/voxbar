@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -49,6 +50,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final strings = VoxStrings.of(state.settings.uiLocale);
         final wide = constraints.maxWidth >= 820;
         final threadList = _buildThreadList(context, threads, activeThread);
         final chatPane = activeThread == null
@@ -56,7 +58,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 child: FilledButton.icon(
                   onPressed: () => state.createChatThread(),
                   icon: const Icon(Icons.add),
-                  label: const Text('Start Grounded Chat'),
+                  label: Text(strings.startGroundedChat),
                 ),
               )
             : _buildChatPane(context, activeThread, messages);

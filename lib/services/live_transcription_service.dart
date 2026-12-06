@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 import 'audio_capture_service.dart';
+import 'mobile_ffi_engine_service.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
 
@@ -285,10 +286,17 @@ class ChannelVadBuffer {
   double _peakRms = 0;
   double _zcrSum = 0;
   int _zcrCount = 0;
-  int _systemSpeakerBucket = 0;
+  int maxDiarizedSpeakers = 4;
+  final List<List<double>> _speakerCentroids = [];
+  final List<int> _speakerCounts = [];
 
   bool get isSpeaking => _inSpeech;
   int get activeDurationMs => _inSpeech ? math.max(0, _currentEndMs - _segmentStartMs) : 0;
+
+  void resetSpeakerClusters() {
+    _speakerCentroids.clear();
+    _speakerCounts.clear();
+  }
 
   /// Processes one PCM16 frame and returns a finalized [VadSegment] when a
   /// settled silence tail or overflow duration boundary is reached.
@@ -392,11 +400,12 @@ class ChannelVadBuffer {
     if (channel == AudioChannel.mic) {
       speakerHint = 'You';
     } else if (diarizationEnabled) {
-      // Lightweight voice spectral/ZCR bucket heuristic when offline diarizer
-      // ONNX runtime is not attached; separates low/high vocal registers cleanly.
-      final bucket = avgZcr < 0.08 ? 1 : 2;
-      _systemSpeakerBucket = bucket;
-      speakerHint = 'Speaker $_systemSpeakerBucket';
+      // Multi-feature acoustic centroid clustering (RMS energy, zero-crossing
+      // rate, spectral centroid proxy, and low/high band ratio) supporting up
+      // to 8 speakers offline when no external ONNX diarizer server is running.
+      final features = extractAcousticFeatures(bytes, peak, avgZcr);
+      final speakerIdx = _assignSpeakerCluster(features);
+      speakerHint = 'Speaker ${speakerIdx + 1}';
     } else {
       speakerHint = 'Others';
     }
@@ -412,6 +421,89 @@ class ChannelVadBuffer {
       reason: reason,
       diarizedSpeakerHint: speakerHint,
     );
+  }
+
+  /// Extracts a normalized 4-dimensional acoustic voice signature:
+  /// `[energyLog, zeroCrossingRate, spectralDeltaRatio, lowHighBandRatio]`.
+  static List<double> extractAcousticFeatures(
+    Uint8List pcm16,
+    double peakRms,
+    double avgZcr,
+  ) {
+    final samples = pcm16.length ~/ 2;
+    if (samples < 8) {
+      return [peakRms.clamp(0.0, 1.0), avgZcr.clamp(0.0, 1.0), 0.1, 0.5];
+    }
+    final bd = ByteData.sublistView(pcm16);
+    var deltaSum = 0.0;
+    var lowEnergy = 0.0;
+    var highEnergy = 0.0;
+    var prev = bd.getInt16(0, Endian.little) / 32768.0;
+    var lpState = prev;
+    const alpha = 0.18; // ~500 Hz 1st-order low-pass separator at 16 kHz
+    final step = math.max(1, samples ~/ 4000);
+    var count = 0;
+    for (var i = step; i < samples; i += step) {
+      final cur = bd.getInt16(i * 2, Endian.little) / 32768.0;
+      deltaSum += (cur - prev).abs();
+      lpState = lpState + alpha * (cur - lpState);
+      final hp = cur - lpState;
+      lowEnergy += lpState * lpState;
+      highEnergy += hp * hp;
+      prev = cur;
+      count++;
+    }
+    final avgDelta = count > 0 ? (deltaSum / count).clamp(0.0, 1.0) : 0.1;
+    final totalBand = lowEnergy + highEnergy + 1e-9;
+    final lowRatio = (lowEnergy / totalBand).clamp(0.0, 1.0);
+    final energyLog =
+        (math.log(1.0 + peakRms * 15.0) / math.log(16.0)).clamp(0.0, 1.0);
+    return [
+      energyLog,
+      (avgZcr * 2.5).clamp(0.0, 1.0),
+      (avgDelta * 2.5).clamp(0.0, 1.0),
+      lowRatio,
+    ];
+  }
+
+  int _assignSpeakerCluster(List<double> feat) {
+    if (_speakerCentroids.isEmpty) {
+      _speakerCentroids.add(List<double>.from(feat));
+      _speakerCounts.add(1);
+      return 0;
+    }
+    var bestIdx = 0;
+    var bestDist = double.infinity;
+    for (var i = 0; i < _speakerCentroids.length; i++) {
+      final c = _speakerCentroids[i];
+      var d2 = 0.0;
+      for (var k = 0; k < feat.length; k++) {
+        final diff = feat[k] - c[k];
+        // Weight pitch/spectral cues (ZCR, delta, band ratio) higher than volume
+        final w = k == 0 ? 0.5 : 1.3;
+        d2 += diff * diff * w;
+      }
+      final dist = math.sqrt(d2);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    const newSpeakerThreshold = 0.36;
+    if (bestDist > newSpeakerThreshold &&
+        _speakerCentroids.length < maxDiarizedSpeakers.clamp(2, 8)) {
+      _speakerCentroids.add(List<double>.from(feat));
+      _speakerCounts.add(1);
+      return _speakerCentroids.length - 1;
+    }
+    // Online running centroid mean update
+    final n = _speakerCounts[bestIdx] + 1;
+    _speakerCounts[bestIdx] = n;
+    final c = _speakerCentroids[bestIdx];
+    for (var k = 0; k < feat.length; k++) {
+      c[k] = c[k] + (feat[k] - c[k]) / n;
+    }
+    return bestIdx;
   }
 
   static double computeRms(Uint8List pcm16) {
@@ -454,10 +546,14 @@ class LiveTranscriptionService {
   LiveTranscriptionService({
     required this.audioCapture,
     http.Client? httpClient,
+    this.ffiEngine,
+    this.activeAsrModelPathResolver,
   }) : _client = httpClient ?? http.Client();
 
   final AudioCaptureService audioCapture;
   final http.Client _client;
+  final MobileFfiEngineService? ffiEngine;
+  final String? Function(String modelId)? activeAsrModelPathResolver;
   final _uuid = const Uuid();
 
   StreamSubscription<AudioPcmFrame>? _pcmSub;
@@ -531,7 +627,8 @@ class LiveTranscriptionService {
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
       diarizationEnabled: effectiveSettings.activeDiarizerModelId.isNotEmpty,
-    );
+    )..maxDiarizedSpeakers =
+        effectiveSettings.activeDiarizerModelId.contains('8spk') ? 8 : 4;
 
     _pcmSub = audioCapture.pcmFrames.listen(_handlePcmFrame);
     _inactivityTimer = Timer.periodic(
@@ -718,8 +815,48 @@ class LiveTranscriptionService {
     );
     final language = languageOverride ?? settings.transcriptionLanguage;
 
-    // 0. Local ONNX ASR worker (Parakeet v3, Orukeet, GigaAM v3, Canary 180M/1B)
+    // -1. In-process Mobile/Desktop FFI (sherpa-onnx or whisper.cpp)
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
+    if (ffiEngine != null && segment.pcm16.length >= 2) {
+      final modelPath = activeAsrModelPathResolver?.call(settings.activeAsrModelId);
+      if (modelPath != null && modelPath.isNotEmpty) {
+        final samples = Int16List.sublistView(segment.pcm16);
+        if (activeAsrSpec?.runtimeEngine == 'onnx-asr' &&
+            ffiEngine!.isSherpaFfiReady) {
+          final ffiOut = await ffiEngine!.transcribeSherpaOnnxPcm16(
+            modelDirOrFile: modelPath,
+            pcm16: samples,
+            sampleRate: segment.sampleRate,
+            language: language,
+          );
+          if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+            return TranscriptionResult(
+              text: ffiOut.text,
+              language: ffiOut.language,
+              confidence: 0.94,
+              backend: ffiOut.engine,
+            );
+          }
+        } else if (ffiEngine!.isWhisperFfiReady) {
+          final ffiOut = await ffiEngine!.transcribeWhisperPcm16(
+            modelPath: modelPath,
+            pcm16: samples,
+            sampleRate: segment.sampleRate,
+            language: language,
+          );
+          if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+            return TranscriptionResult(
+              text: ffiOut.text,
+              language: ffiOut.language,
+              confidence: 0.93,
+              backend: ffiOut.engine,
+            );
+          }
+        }
+      }
+    }
+
+    // 0. Local ONNX ASR worker (Parakeet v3, Orukeet, GigaAM v3, Canary 180M/1B)
     final onnxUrl = settings.onnxWorkerUrl.trim();
     if (activeAsrSpec?.runtimeEngine == 'onnx-asr' && onnxUrl.isNotEmpty) {
       final allowed =

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import '../models/domain_models.dart';
+import 'native_platform_bridge.dart';
 
 class EncryptedBackupSummary {
   const EncryptedBackupSummary({
@@ -358,5 +359,84 @@ class VaultSecurityService {
       diff |= a[i] ^ b[i];
     }
     return diff == 0;
+  }
+
+  // =========================================================================
+  // OS Keystore Master Key & Database At-Rest Sealing (.voxdb.enc)
+  // =========================================================================
+
+  static const String keystoreMasterKeyName = 'voxbar_vault_master_key';
+
+  /// Retrieves an existing 256-bit master key from the OS keystore (Android
+  /// KeyStore, iOS Keychain, Windows DPAPI, or Linux user-only keystore) or
+  /// generates and persists a new random 256-bit key if none exists yet.
+  Future<String> ensureKeystoreMasterKey(NativePlatformBridge bridge) async {
+    final existing = await bridge.readSecureSecret(keystoreMasterKeyName);
+    if (existing != null && existing.trim().length >= 32) {
+      return existing.trim();
+    }
+    final raw = randomBytes(32);
+    final hex = raw.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final saved = await bridge.saveSecureSecret(keystoreMasterKeyName, hex);
+    if (!saved) {
+      throw StateError('Failed to store VoxBar master key in OS keystore.');
+    }
+    return hex;
+  }
+
+  Future<String?> readKeystoreMasterKey(NativePlatformBridge bridge) async {
+    final existing = await bridge.readSecureSecret(keystoreMasterKeyName);
+    if (existing == null || existing.trim().isEmpty) return null;
+    return existing.trim();
+  }
+
+  Future<bool> clearKeystoreMasterKey(NativePlatformBridge bridge) {
+    return bridge.deleteSecureSecret(keystoreMasterKeyName);
+  }
+
+  /// Seals the local SQLite database file at rest into a `.voxdb.enc`
+  /// authenticated encrypted container using the OS keystore master key (plus
+  /// optional user passphrase layered via HMAC).
+  Future<EncryptedBackupSummary> sealDatabaseFile({
+    required String databasePath,
+    required NativePlatformBridge bridge,
+    String? extraPassphrase,
+    int iterations = 12000,
+  }) async {
+    final masterKey = await ensureKeystoreMasterKey(bridge);
+    final secret = (extraPassphrase != null && extraPassphrase.isNotEmpty)
+        ? '$masterKey:${extraPassphrase.trim()}'
+        : masterKey;
+    final sealedPath = '$databasePath.voxdb.enc';
+    return encryptFileToVault(
+      sourcePath: databasePath,
+      destinationVaultPath: sealedPath,
+      passphrase: secret,
+      iterations: iterations,
+    );
+  }
+
+  /// Unseals a `.voxdb.enc` database file back into [destinationDatabasePath]
+  /// using the OS keystore master key.
+  Future<File> unsealDatabaseFile({
+    required String sealedPath,
+    required String destinationDatabasePath,
+    required NativePlatformBridge bridge,
+    String? extraPassphrase,
+  }) async {
+    final masterKey = await readKeystoreMasterKey(bridge);
+    if (masterKey == null) {
+      throw const VaultDecryptionException(
+        'OS keystore master key is missing; cannot unseal database.',
+      );
+    }
+    final secret = (extraPassphrase != null && extraPassphrase.isNotEmpty)
+        ? '$masterKey:${extraPassphrase.trim()}'
+        : masterKey;
+    return decryptVaultToFile(
+      vaultPath: sealedPath,
+      destinationPath: destinationDatabasePath,
+      passphrase: secret,
+    );
   }
 }

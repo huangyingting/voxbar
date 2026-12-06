@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/app_catalogs.dart';
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -287,6 +288,7 @@ class _NotesScreenState extends State<NotesScreen> {
   Widget build(BuildContext context) {
     final c = context.vox;
     final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final notes = _showTrash ? state.trashedNotes : state.activeNotes;
     final active = notes.isEmpty
         ? null
@@ -315,12 +317,12 @@ class _NotesScreenState extends State<NotesScreen> {
                             state.createNote();
                           },
                           icon: const Icon(Icons.add, size: 17),
-                          label: const Text('New Note'),
+                          label: Text(strings.newNote),
                         ),
                       ),
                       const SizedBox(width: 6),
                       IconButton.outlined(
-                        tooltip: 'New Voice Memo',
+                        tooltip: strings.newVoiceMemo,
                         onPressed: () => _showVoiceMemoDialog(context),
                         icon: const Icon(Icons.mic_none_rounded, size: 18),
                       ),
@@ -331,11 +333,13 @@ class _NotesScreenState extends State<NotesScreen> {
                     segments: [
                       ButtonSegment(
                         value: false,
-                        label: Text('Active (${state.activeNotes.length})'),
+                        label: Text(
+                            '${strings.activeLabel} (${state.activeNotes.length})'),
                       ),
                       ButtonSegment(
                         value: true,
-                        label: Text('Trash (${state.trashedNotes.length})'),
+                        label: Text(
+                            '${strings.trashLabel} (${state.trashedNotes.length})'),
                       ),
                     ],
                     selected: {_showTrash},
@@ -349,7 +353,7 @@ class _NotesScreenState extends State<NotesScreen> {
                       child: OutlinedButton.icon(
                         onPressed: state.emptyNotesTrash,
                         icon: const Icon(Icons.delete_forever_outlined, size: 16),
-                        label: const Text('Empty Trash'),
+                        label: Text(strings.emptyTrash),
                       ),
                     ),
                   ],
@@ -485,6 +489,12 @@ class _NotesScreenState extends State<NotesScreen> {
                             ],
                           ),
                           IconButton(
+                            tooltip: strings.attachFile,
+                            onPressed: () =>
+                                state.pickAndAttachFileToNote(active.id),
+                            icon: const Icon(Icons.attach_file_rounded),
+                          ),
+                          IconButton(
                             tooltip: 'Move to trash',
                             onPressed: () => state.deleteNote(active.id),
                             icon: const Icon(Icons.delete_outline),
@@ -493,18 +503,53 @@ class _NotesScreenState extends State<NotesScreen> {
                           FilledButton.tonalIcon(
                             onPressed: () => state.restoreNote(active.id),
                             icon: const Icon(Icons.restore_from_trash, size: 16),
-                            label: const Text('Restore'),
+                            label: Text(strings.restoreLabel),
                           ),
                           const SizedBox(width: 8),
                           OutlinedButton.icon(
                             onPressed: () =>
                                 state.deleteNote(active.id, permanent: true),
                             icon: const Icon(Icons.delete_forever, size: 16),
-                            label: const Text('Delete Forever'),
+                            label: Text(strings.deleteForever),
                           ),
                         ],
                       ],
                     ),
+                    if (active.attachments.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Icon(Icons.attachment_rounded,
+                              size: 15, color: c.inkMuted),
+                          Text('${strings.attachmentsLabel}:',
+                              style: Theme.of(context).textTheme.bodySmall),
+                          ...active.attachments.map(
+                            (att) => InputChip(
+                              avatar: Icon(
+                                att.isImage
+                                    ? Icons.image_outlined
+                                    : Icons.insert_drive_file_outlined,
+                                size: 15,
+                                color: c.accent,
+                              ),
+                              label: Text(
+                                '${att.fileName} (${(att.sizeBytes / 1024).toStringAsFixed(1)} KB)',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              onDeleted: _showTrash
+                                  ? null
+                                  : () => state.removeAttachmentFromNote(
+                                        noteId: active.id,
+                                        attachmentId: att.id,
+                                      ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (!_showTrash) ...[
                       const SizedBox(height: 6),
                       Wrap(

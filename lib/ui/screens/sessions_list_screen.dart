@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -308,6 +309,7 @@ class SessionsScreen extends StatelessWidget {
           .toList();
     }
 
+    final strings = VoxStrings.of(state.settings.uiLocale);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       child: Center(
@@ -325,12 +327,13 @@ class SessionsScreen extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(inTrash ? 'Session Trash' : 'Sessions',
+                      Text(inTrash ? strings.sessionTrash : strings.navSessions,
                           style: Theme.of(context).textTheme.headlineMedium),
                       const SizedBox(width: 10),
                       FilterChip(
                         avatar: const Icon(Icons.delete_outline, size: 15),
-                        label: Text('Trash (${state.trashedSessions.length})'),
+                        label: Text(
+                            '${strings.trashLabel} (${state.trashedSessions.length})'),
                         selected: inTrash,
                         onSelected: state.toggleSessionTrashView,
                       ),
@@ -340,7 +343,7 @@ class SessionsScreen extends StatelessWidget {
                           onPressed: state.emptySessionTrash,
                           icon: const Icon(Icons.delete_forever_outlined,
                               size: 16),
-                          label: const Text('Empty Trash'),
+                          label: Text(strings.emptyTrash),
                         ),
                       ],
                     ],
@@ -353,17 +356,22 @@ class SessionsScreen extends StatelessWidget {
                         onPressed: () => _showProjectsManagerDialog(context),
                         icon: const Icon(Icons.folder_outlined, size: 17),
                         label: Text(
-                            'Projects (${state.activeProjects.length})'),
+                            '${strings.projectsLabel} (${state.activeProjects.length})'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => state.pickAndImportAudioFile(),
+                        icon: const Icon(Icons.folder_open_outlined, size: 17),
+                        label: Text(strings.pickAudioFile),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => _showImportWavDialog(context),
                         icon: const Icon(Icons.audio_file_outlined, size: 17),
-                        label: const Text('Import Audio'),
+                        label: Text(strings.importAudio),
                       ),
                       FilledButton.icon(
                         onPressed: () => NewSessionDialog.show(context, state),
                         icon: const Icon(Icons.mic_rounded, size: 18),
-                        label: const Text('New Session'),
+                        label: Text(strings.newSession),
                       ),
                     ],
                   ),
@@ -377,7 +385,7 @@ class SessionsScreen extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     ChoiceChip(
-                      label: const Text('All Topics'),
+                      label: Text(strings.allTopics),
                       selected: state.selectedTopicFilter == null,
                       onSelected: (_) => state.setTopicFilter(null),
                     ),
@@ -391,7 +399,7 @@ class SessionsScreen extends StatelessWidget {
                         )),
                     ActionChip(
                       avatar: const Icon(Icons.add, size: 15),
-                      label: const Text('New Topic'),
+                      label: Text(strings.newTopic),
                       onPressed: () => _showNewTopicDialog(context),
                     ),
                   ],

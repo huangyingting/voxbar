@@ -97,6 +97,13 @@ class ExternalConnectorsService {
           session: session,
           actionItems: actionItems,
         );
+      case ExternalConnectorKind.telegram:
+        return _publishToTelegram(
+          connector: connector,
+          endpoint: endpoint,
+          session: session,
+          actionItems: actionItems,
+        );
       case ExternalConnectorKind.webhook:
         return _publishToCustomWebhook(
           connector: connector,
@@ -116,6 +123,9 @@ class ExternalConnectorsService {
     }
     if (connector.kind == ExternalConnectorKind.notion) {
       return 'https://api.notion.com/v1/pages';
+    }
+    if (connector.kind == ExternalConnectorKind.telegram) {
+      return 'https://api.telegram.org/bot${connector.apiToken.trim()}/sendMessage';
     }
     return connector.endpointOrPath.trim();
   }
@@ -494,4 +504,339 @@ class ExternalConnectorsService {
           ],
         },
       };
+
+  // ---- Telegram Bot Connector (TalkBar telegram_probe / detect_chats / send) ----
+
+  Future<ConnectorPublishResult> _publishToTelegram({
+    required ExternalConnectorRecord connector,
+    required String endpoint,
+    required SessionRecord session,
+    required List<ActionItem> actionItems,
+  }) async {
+    final token = connector.apiToken.trim();
+    final chatId = connector.channelOrFolder.trim();
+    if (token.isEmpty || chatId.isEmpty) {
+      throw StateError(
+        'Telegram connector requires Bot Token (apiToken) and Chat ID (channelOrFolder).',
+      );
+    }
+    final buf = StringBuffer()
+      ..writeln('*${session.title}*')
+      ..writeln();
+    if (session.summary != null && session.summary!.overview.trim().isNotEmpty) {
+      buf.writeln(session.summary!.overview.trim());
+      if (session.summary!.takeaways.isNotEmpty) {
+        buf.writeln();
+        for (final t in session.summary!.takeaways.take(8)) {
+          buf.writeln('• $t');
+        }
+      }
+    } else {
+      buf.writeln('No summary generated yet.');
+    }
+    if (actionItems.isNotEmpty) {
+      buf.writeln();
+      buf.writeln('*Action Items*');
+      for (final a in actionItems.take(12)) {
+        buf.writeln('${a.isDone ? '✅' : '⬜'} ${a.title} (${a.owner})');
+      }
+    }
+    var text = buf.toString();
+    if (text.length > 3900) {
+      text = '${text.substring(0, 3900)}\n...';
+    }
+    final uri = Uri.parse(
+      endpoint.isEmpty
+          ? 'https://api.telegram.org/bot$token/sendMessage'
+          : endpoint,
+    );
+    final resp = await _http.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'chat_id': chatId,
+        'text': text,
+        'parse_mode': 'Markdown',
+        'disable_web_page_preview': true,
+      }),
+    );
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError(
+        'Telegram sendMessage failed (${resp.statusCode}): ${resp.body}',
+      );
+    }
+    return ConnectorPublishResult(
+      connectorId: connector.id,
+      kind: ExternalConnectorKind.telegram,
+      success: true,
+      destinationRef: 'telegram:$chatId',
+      message: 'Sent summary to Telegram chat $chatId.',
+    );
+  }
+
+  /// Verifies a Telegram Bot token via `getMe` (respects Private AI Mode).
+  Future<String> probeTelegramBot({
+    required String botToken,
+    required WorkspaceSettings settings,
+    String? baseUrlOverride,
+  }) async {
+    final token = botToken.trim();
+    if (token.isEmpty) {
+      throw StateError('Telegram Bot Token is empty.');
+    }
+    final endpoint =
+        '${baseUrlOverride ?? 'https://api.telegram.org'}/bot$token/getMe';
+    if (settings.privateAiMode && !_isLoopback(endpoint)) {
+      throw PrivateAiBlockedException('Telegram Bot Probe');
+    }
+    final resp = await _http.get(Uri.parse(endpoint));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError(
+        'Telegram getMe failed (${resp.statusCode}): ${resp.body}',
+      );
+    }
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final result = decoded['result'] as Map<String, dynamic>? ?? const {};
+    final username = (result['username'] as String?) ?? 'bot';
+    final firstName = (result['first_name'] as String?) ?? username;
+    return '@$username ($firstName)';
+  }
+
+  /// Discovers recent chat IDs that messaged the bot via `getUpdates`.
+  Future<List<TelegramChatCandidate>> detectTelegramChats({
+    required String botToken,
+    required WorkspaceSettings settings,
+    String? baseUrlOverride,
+  }) async {
+    final token = botToken.trim();
+    if (token.isEmpty) {
+      return const [];
+    }
+    final endpoint =
+        '${baseUrlOverride ?? 'https://api.telegram.org'}/bot$token/getUpdates';
+    if (settings.privateAiMode && !_isLoopback(endpoint)) {
+      throw PrivateAiBlockedException('Telegram Chat Detection');
+    }
+    final resp = await _http.get(Uri.parse(endpoint));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError(
+        'Telegram getUpdates failed (${resp.statusCode}): ${resp.body}',
+      );
+    }
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final updates = decoded['result'] as List? ?? const [];
+    final seen = <String, TelegramChatCandidate>{};
+    for (final raw in updates) {
+      if (raw is! Map) continue;
+      final msg = raw['message'] ?? raw['channel_post'] ?? raw['edited_message'];
+      if (msg is! Map) continue;
+      final chat = msg['chat'];
+      if (chat is! Map) continue;
+      final id = chat['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      final title = (chat['title'] as String?) ??
+          [chat['first_name'], chat['last_name']]
+              .whereType<String>()
+              .join(' ')
+              .trim();
+      seen[id] = TelegramChatCandidate(
+        chatId: id,
+        title: title.isEmpty ? 'Chat $id' : title,
+        chatType: (chat['type'] as String?) ?? 'private',
+        username: (chat['username'] as String?) ?? '',
+      );
+    }
+    return seen.values.toList();
+  }
 }
+
+/// Local detector for installed desktop AI tools (TalkBar `detect_installed_ai_tools`).
+/// 100% local filesystem/PATH inspection — zero network calls.
+class InstalledAiToolsDetector {
+  static List<InstalledAiTool> detect({
+    String? homeOverride,
+    Map<String, String>? envOverride,
+  }) {
+    final env = envOverride ?? Platform.environment;
+    final home = homeOverride ?? env['HOME'] ?? env['USERPROFILE'] ?? '';
+    final appData = env['APPDATA'] ?? p.join(home, 'AppData', 'Roaming');
+    final localAppData =
+        env['LOCALAPPDATA'] ?? p.join(home, 'AppData', 'Local');
+
+    bool existsAny(List<String> paths) {
+      for (final candidate in paths) {
+        if (candidate.isEmpty) continue;
+        if (File(candidate).existsSync() || Directory(candidate).existsSync()) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    String firstExisting(List<String> paths) {
+      for (final candidate in paths) {
+        if (candidate.isEmpty) continue;
+        if (File(candidate).existsSync() || Directory(candidate).existsSync()) {
+          return candidate;
+        }
+      }
+      return '';
+    }
+
+    final specs = <({
+      String id,
+      String name,
+      String category,
+      bool supportsMcp,
+      String mcpConfig,
+      List<String> paths,
+    })>[
+      (
+        id: 'claude_desktop',
+        name: 'Claude Desktop',
+        category: 'AI Assistant',
+        supportsMcp: true,
+        mcpConfig: Platform.isWindows
+            ? p.join(appData, 'Claude', 'claude_desktop_config.json')
+            : Platform.isMacOS
+                ? p.join(
+                    home,
+                    'Library',
+                    'Application Support',
+                    'Claude',
+                    'claude_desktop_config.json',
+                  )
+                : p.join(home, '.config', 'Claude', 'claude_desktop_config.json'),
+        paths: [
+          '/Applications/Claude.app',
+          p.join(appData, 'Claude'),
+          p.join(home, '.config', 'Claude'),
+          p.join(home, 'Library', 'Application Support', 'Claude'),
+        ],
+      ),
+      (
+        id: 'cursor',
+        name: 'Cursor IDE',
+        category: 'AI Code Editor',
+        supportsMcp: true,
+        mcpConfig: p.join(home, '.cursor', 'mcp.json'),
+        paths: [
+          '/Applications/Cursor.app',
+          p.join(home, '.cursor'),
+          p.join(appData, 'Cursor'),
+          p.join(localAppData, 'Programs', 'cursor'),
+        ],
+      ),
+      (
+        id: 'vscode',
+        name: 'Visual Studio Code',
+        category: 'Code Editor',
+        supportsMcp: true,
+        mcpConfig: p.join(home, '.vscode', 'mcp.json'),
+        paths: [
+          '/Applications/Visual Studio Code.app',
+          '/usr/bin/code',
+          p.join(home, '.vscode'),
+          p.join(appData, 'Code'),
+          p.join(localAppData, 'Programs', 'Microsoft VS Code'),
+        ],
+      ),
+      (
+        id: 'windsurf',
+        name: 'Windsurf',
+        category: 'AI Code Editor',
+        supportsMcp: true,
+        mcpConfig: p.join(home, '.codeium', 'windsurf', 'mcp_config.json'),
+        paths: [
+          '/Applications/Windsurf.app',
+          p.join(home, '.codeium', 'windsurf'),
+          p.join(appData, 'Windsurf'),
+        ],
+      ),
+      (
+        id: 'ollama',
+        name: 'Ollama',
+        category: 'Local LLM Runtime',
+        supportsMcp: false,
+        mcpConfig: '',
+        paths: [
+          '/usr/local/bin/ollama',
+          '/usr/bin/ollama',
+          '/opt/homebrew/bin/ollama',
+          p.join(home, '.ollama'),
+          p.join(localAppData, 'Programs', 'Ollama', 'ollama.exe'),
+        ],
+      ),
+      (
+        id: 'lm_studio',
+        name: 'LM Studio',
+        category: 'Local LLM Runtime',
+        supportsMcp: false,
+        mcpConfig: '',
+        paths: [
+          '/Applications/LM Studio.app',
+          p.join(home, '.lmstudio'),
+          p.join(home, '.cache', 'lm-studio'),
+          p.join(localAppData, 'LM-Studio'),
+        ],
+      ),
+      (
+        id: 'obsidian',
+        name: 'Obsidian',
+        category: 'Knowledge Vault',
+        supportsMcp: false,
+        mcpConfig: '',
+        paths: [
+          '/Applications/Obsidian.app',
+          p.join(home, '.config', 'obsidian'),
+          p.join(appData, 'obsidian'),
+          p.join(localAppData, 'Obsidian'),
+        ],
+      ),
+      (
+        id: 'chatgpt',
+        name: 'ChatGPT Desktop',
+        category: 'AI Assistant',
+        supportsMcp: false,
+        mcpConfig: '',
+        paths: [
+          '/Applications/ChatGPT.app',
+          p.join(localAppData, 'Packages'),
+        ],
+      ),
+    ];
+
+    return specs.map((spec) {
+      final found = firstExisting(spec.paths);
+      final installed = found.isNotEmpty || existsAny([spec.mcpConfig]);
+      return InstalledAiTool(
+        id: spec.id,
+        name: spec.name,
+        category: spec.category,
+        installed: installed,
+        detectedPath: found,
+        mcpConfigPath: spec.mcpConfig,
+        supportsMcp: spec.supportsMcp,
+      );
+    }).toList();
+  }
+
+  /// Generates a ready-to-paste MCP server configuration JSON pointing to
+  /// VoxBar's local MCP endpoint (`http://127.0.0.1:<port>/mcp`).
+  static String buildMcpConfigSnippet({
+    int port = 37419,
+    String? bearerToken,
+  }) {
+    final config = {
+      'mcpServers': {
+        'voxbar': {
+          'url': 'http://127.0.0.1:$port/mcp',
+          if (bearerToken != null && bearerToken.isNotEmpty)
+            'headers': {'Authorization': 'Bearer $bearerToken'},
+        },
+      },
+    };
+    return const JsonEncoder.withIndent('  ').convert(config);
+  }
+}
+

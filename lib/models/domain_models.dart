@@ -1112,6 +1112,54 @@ class ActionItem {
   }
 }
 
+class NoteAttachment {
+  const NoteAttachment({
+    required this.id,
+    required this.fileName,
+    required this.filePath,
+    this.mimeType = 'application/octet-stream',
+    this.sizeBytes = 0,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String fileName;
+  final String filePath;
+  final String mimeType;
+  final int sizeBytes;
+  final DateTime createdAt;
+
+  bool get isImage {
+    final lower = fileName.toLowerCase();
+    return mimeType.startsWith('image/') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif');
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fileName': fileName,
+        'filePath': filePath,
+        'mimeType': mimeType,
+        'sizeBytes': sizeBytes,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+      };
+
+  static NoteAttachment fromJson(Map<String, dynamic> json) => NoteAttachment(
+        id: (json['id'] as String?) ?? '',
+        fileName: (json['fileName'] as String?) ?? 'attachment',
+        filePath: (json['filePath'] as String?) ?? '',
+        mimeType: (json['mimeType'] as String?) ?? 'application/octet-stream',
+        sizeBytes: (json['sizeBytes'] as int?) ?? 0,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(
+          (json['createdAt'] as int?) ?? 0,
+        ),
+      );
+}
+
 class NoteRecord {
   const NoteRecord({
     required this.id,
@@ -1131,6 +1179,7 @@ class NoteRecord {
     int voiceMemoDurationSeconds = 0,
     int? audioDurationSeconds,
     this.tags = const [],
+    this.attachments = const [],
   })  : isTrashed = isDeleted ?? isTrashed,
         voiceMemoPath = audioPath ?? voiceMemoPath,
         voiceMemoDurationSeconds =
@@ -1150,6 +1199,7 @@ class NoteRecord {
   final String? voiceMemoPath;
   final int voiceMemoDurationSeconds;
   final List<String> tags;
+  final List<NoteAttachment> attachments;
 
   bool get isDeleted => isTrashed || deletedAt != null;
   String? get audioPath => voiceMemoPath;
@@ -1173,6 +1223,7 @@ class NoteRecord {
     int? voiceMemoDurationSeconds,
     int? audioDurationSeconds,
     List<String>? tags,
+    List<NoteAttachment>? attachments,
   }) {
     final nextDeletedAt =
         clearDeletedAt ? null : (deletedAt ?? this.deletedAt);
@@ -1194,6 +1245,7 @@ class NoteRecord {
           voiceMemoDurationSeconds ??
           this.voiceMemoDurationSeconds,
       tags: tags ?? this.tags,
+      attachments: attachments ?? this.attachments,
     );
   }
 
@@ -1210,12 +1262,33 @@ class NoteRecord {
         'voice_memo_path': voiceMemoPath,
         'voice_memo_duration': voiceMemoDurationSeconds,
         'tags_json': jsonEncode(tags),
+        'attachments_json': jsonEncode(
+          attachments.map((a) => a.toJson()).toList(),
+        ),
       };
 
   static NoteRecord fromMap(Map<String, Object?> map) {
     final trashed = ((map['is_trashed'] as int?) ?? 0) == 1;
     final memoPath = map['voice_memo_path'] as String?;
     final memoDur = (map['voice_memo_duration'] as int?) ?? 0;
+    final rawAttachments = map['attachments_json'] as String?;
+    final parsedAttachments = <NoteAttachment>[];
+    if (rawAttachments != null && rawAttachments.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawAttachments);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              parsedAttachments.add(NoteAttachment.fromJson(item));
+            } else if (item is Map) {
+              parsedAttachments.add(
+                NoteAttachment.fromJson(Map<String, dynamic>.from(item)),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
     return NoteRecord(
       id: map['id']! as String,
       title: map['title']! as String,
@@ -1241,6 +1314,7 @@ class NoteRecord {
       tags: List<String>.from(
         jsonDecode((map['tags_json'] as String?) ?? '[]') as List,
       ),
+      attachments: parsedAttachments,
     );
   }
 }

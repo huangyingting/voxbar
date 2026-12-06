@@ -17,6 +17,10 @@ class NativePlatformCapabilities {
     required this.supportsAutoStart,
     required this.supportsSendInputPaste,
     required this.supportsReplayKitInbox,
+    this.supportsNativeFilePicker = true,
+    this.supportsNativeShare = true,
+    this.supportsSecureKeystore = false,
+    this.supportsQuickLaunchTrigger = false,
     required this.summary,
   });
 
@@ -29,6 +33,10 @@ class NativePlatformCapabilities {
   final bool supportsAutoStart;
   final bool supportsSendInputPaste;
   final bool supportsReplayKitInbox;
+  final bool supportsNativeFilePicker;
+  final bool supportsNativeShare;
+  final bool supportsSecureKeystore;
+  final bool supportsQuickLaunchTrigger;
   final String summary;
 }
 
@@ -112,8 +120,12 @@ class NativePlatformBridge {
         supportsAutoStart: true,
         supportsSendInputPaste: true,
         supportsReplayKitInbox: false,
+        supportsNativeFilePicker: true,
+        supportsNativeShare: true,
+        supportsSecureKeystore: true,
+        supportsQuickLaunchTrigger: true,
         summary:
-            'Windows native bridge: WASAPI dual-channel loopback, Win32 System Tray, RegisterHotKey global shortcuts, SendInput dictation paste, and Registry autostart.',
+            'Windows native bridge: WASAPI dual-channel loopback, Win32 System Tray, RegisterHotKey global shortcuts, SendInput dictation paste, Win32 File Picker, DPAPI keystore, and Registry autostart.',
       );
     }
     if (Platform.isAndroid) {
@@ -127,8 +139,12 @@ class NativePlatformBridge {
         supportsAutoStart: false,
         supportsSendInputPaste: false,
         supportsReplayKitInbox: false,
+        supportsNativeFilePicker: true,
+        supportsNativeShare: true,
+        supportsSecureKeystore: true,
+        supportsQuickLaunchTrigger: true,
         summary:
-            'Android native bridge: Foreground Recording Service (microphone + Android 10+ MediaProjection AudioPlaybackCapture) and BiometricPrompt unlock.',
+            'Android native bridge: Foreground Recording Service, Android 10+ MediaProjection AudioPlaybackCapture, Quick Settings Tile, Share Target, SAF File Picker, Android KeyStore, and BiometricPrompt.',
       );
     }
     if (Platform.isIOS) {
@@ -142,8 +158,12 @@ class NativePlatformBridge {
         supportsAutoStart: false,
         supportsSendInputPaste: false,
         supportsReplayKitInbox: true,
+        supportsNativeFilePicker: true,
+        supportsNativeShare: true,
+        supportsSecureKeystore: true,
+        supportsQuickLaunchTrigger: true,
         summary:
-            'iOS native bridge: AVAudioSession background recording, ReplayKit Broadcast App Group audio inbox, Share Extension inbox, and Face ID / Touch ID.',
+            'iOS native bridge: AVAudioSession background + Bluetooth HFP, ReplayKit App Group Broadcast Handler, Share Extension, Action Button AppIntents, Document Picker, Share Sheet, Keychain, and Face ID / Touch ID.',
       );
     }
     return const NativePlatformCapabilities(
@@ -156,8 +176,12 @@ class NativePlatformBridge {
       supportsAutoStart: true,
       supportsSendInputPaste: false,
       supportsReplayKitInbox: false,
+      supportsNativeFilePicker: true,
+      supportsNativeShare: true,
+      supportsSecureKeystore: false,
+      supportsQuickLaunchTrigger: false,
       summary:
-          'Linux desktop runtime: XDG autostart .desktop writer, clipboard paste helper, and in-app hotkey/tray simulation.',
+          'Linux desktop runtime: XDG autostart .desktop writer, zenity/kdialog file picker, xdg-open share helper, and in-app hotkey/tray support.',
     );
   }
 
@@ -427,13 +451,236 @@ class NativePlatformBridge {
     );
   }
 
+  /// Opens an OS-native file picker (`ACTION_OPEN_DOCUMENT` on Android,
+  /// `UIDocumentPickerViewController` on iOS, `GetOpenFileNameW` on Windows,
+  /// `zenity`/`kdialog` on Linux). Returns the selected absolute file path or null.
+  Future<String?> pickLocalFile({
+    String title = 'Select file',
+    List<String> allowedExtensions = const [],
+  }) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final path = await _backgroundChannel.invokeMethod<String>(
+          'pickLocalFile',
+          {
+            'title': title,
+            'extensions': allowedExtensions,
+          },
+        );
+        if (path != null && path.trim().isNotEmpty) return path.trim();
+      } catch (_) {}
+      return null;
+    }
+    if (Platform.isWindows) {
+      try {
+        final path = await _desktopChannel.invokeMethod<String>(
+          'pickLocalFile',
+          {
+            'title': title,
+            'extensions': allowedExtensions,
+          },
+        );
+        if (path != null && path.trim().isNotEmpty) return path.trim();
+      } catch (_) {}
+      return null;
+    }
+    if (Platform.isLinux) {
+      try {
+        final args = <String>['--file-selection', '--title=$title'];
+        if (allowedExtensions.isNotEmpty) {
+          final filter = allowedExtensions.map((e) => '*.$e').join(' ');
+          args.add('--file-filter=$filter');
+        }
+        final res = await Process.run('zenity', args);
+        if (res.exitCode == 0) {
+          final out = res.stdout.toString().trim();
+          if (out.isNotEmpty) return out;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Opens the native OS Share Sheet (WeChat/DingTalk/Mail/AirDrop/Files) for a
+  /// file or text snippet, falling back to clipboard + file reveal on desktop.
+  Future<bool> shareFileOrText({
+    String? filePath,
+    String? text,
+    String subject = 'VoxBar Export',
+  }) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final ok = await _backgroundChannel.invokeMethod<bool>(
+          'shareFileOrText',
+          {
+            'filePath': filePath ?? '',
+            'text': text ?? '',
+            'subject': subject,
+          },
+        );
+        if (ok == true) return true;
+      } catch (_) {}
+    }
+    if (Platform.isWindows) {
+      try {
+        final ok = await _desktopChannel.invokeMethod<bool>(
+          'shareFileOrText',
+          {
+            'filePath': filePath ?? '',
+            'text': text ?? '',
+            'subject': subject,
+          },
+        );
+        if (ok == true) return true;
+      } catch (_) {}
+    }
+    if (text != null && text.isNotEmpty) {
+      try {
+        await Clipboard.setData(ClipboardData(text: text));
+      } catch (_) {}
+    }
+    if (Platform.isLinux && filePath != null && filePath.isNotEmpty) {
+      try {
+        await Process.start('xdg-open', [p.dirname(filePath)]);
+        return true;
+      } catch (_) {}
+    }
+    return (text != null && text.isNotEmpty) ||
+        (filePath != null && filePath.isNotEmpty);
+  }
+
+  /// Requests Android 10+ MediaProjection permission so `AudioPlaybackCapture`
+  /// can capture Zoom/Teams/WeChat/Google Meet system audio alongside mic.
+  Future<bool> requestAndroidSystemAudioPermission() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _backgroundChannel
+          .invokeMethod<bool>('requestMediaProjection');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Reads & clears any pending quick-launch action triggered by Android Quick
+  /// Settings Tile, Android Share Intent, or iOS Action Button / AppIntents.
+  Future<Map<String, dynamic>?> consumePendingQuickAction() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return null;
+    try {
+      final res = await _backgroundChannel
+          .invokeMapMethod<String, dynamic>('consumePendingQuickAction');
+      return res;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  File? _linuxKeystoreFile(String key) {
+    final safeKey = key.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    if (safeKey.isEmpty) return null;
+    final xdg = Platform.environment['XDG_CONFIG_HOME'];
+    final home = Platform.environment['HOME'];
+    final baseDir = (xdg != null && xdg.isNotEmpty)
+        ? p.join(xdg, 'voxbar', '.keystore')
+        : (home != null && home.isNotEmpty)
+            ? p.join(home, '.config', 'voxbar', '.keystore')
+            : null;
+    if (baseDir == null) return null;
+    return File(p.join(baseDir, '$safeKey.key'));
+  }
+
+  /// Stores a secret string in the OS hardware-backed keystore
+  /// (Android KeyStore AES-GCM, iOS Keychain, Windows DPAPI, or user-only
+  /// 0600 keystore file on Linux).
+  Future<bool> saveSecureSecret(String key, String value) async {
+    if (Platform.isLinux) {
+      try {
+        final file = _linuxKeystoreFile(key);
+        if (file == null) return false;
+        await file.parent.create(recursive: true);
+        await file.writeAsString(value, flush: true);
+        await Process.run('chmod', ['700', file.parent.path]);
+        await Process.run('chmod', ['600', file.path]);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows) {
+      return false;
+    }
+    try {
+      final ok = await _securityChannel.invokeMethod<bool>(
+        'saveSecureSecret',
+        {'key': key, 'value': value},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Reads a secret string from the OS hardware-backed keystore.
+  Future<String?> readSecureSecret(String key) async {
+    if (Platform.isLinux) {
+      try {
+        final file = _linuxKeystoreFile(key);
+        if (file == null || !await file.exists()) return null;
+        return await file.readAsString();
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows) {
+      return null;
+    }
+    try {
+      final value = await _securityChannel.invokeMethod<String>(
+        'readSecureSecret',
+        {'key': key},
+      );
+      return value;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Deletes a secret string from the OS hardware-backed keystore.
+  Future<bool> deleteSecureSecret(String key) async {
+    if (Platform.isLinux) {
+      try {
+        final file = _linuxKeystoreFile(key);
+        if (file == null) return false;
+        if (await file.exists()) {
+          await file.delete();
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows) {
+      return false;
+    }
+    try {
+      final ok = await _securityChannel.invokeMethod<bool>(
+        'deleteSecureSecret',
+        {'key': key},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Scans an iOS ReplayKit / Share Extension App Group inbox directory (or a
-  /// caller-provided directory for testing) for newly shared recordings/docs.
+  /// Android shared_inbox / caller-provided directory for testing) for newly
+  /// shared recordings/docs.
   Future<List<SharedInboxImportItem>> scanSharedInbox({
     String? inboxDirectoryOverride,
   }) async {
     String? inboxPath = inboxDirectoryOverride;
-    if (inboxPath == null && Platform.isIOS) {
+    if (inboxPath == null && (Platform.isIOS || Platform.isAndroid)) {
       try {
         inboxPath = await _backgroundChannel.invokeMethod<String>(
           'getSharedInboxPath',

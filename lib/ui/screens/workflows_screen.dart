@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_catalogs.dart';
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -14,6 +15,7 @@ class WorkflowsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
+    final strings = VoxStrings.of(state.settings.uiLocale);
 
     return DefaultTabController(
       length: 4,
@@ -27,7 +29,7 @@ class WorkflowsScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Skills, Workflows, Templates & Briefs',
+                      Text(strings.workflowsTitle,
                           style: Theme.of(context).textTheme.headlineMedium),
                       const SizedBox(height: 4),
                       Text(

@@ -313,7 +313,7 @@ class CalendarAccountRecord {
       );
 }
 
-enum ExternalConnectorKind { notion, obsidian, slack, teams, webhook }
+enum ExternalConnectorKind { notion, obsidian, slack, teams, telegram, webhook }
 
 extension ExternalConnectorKindX on ExternalConnectorKind {
   String get label => switch (this) {
@@ -321,6 +321,7 @@ extension ExternalConnectorKindX on ExternalConnectorKind {
         ExternalConnectorKind.obsidian => 'Obsidian Vault Folder',
         ExternalConnectorKind.slack => 'Slack Incoming Webhook',
         ExternalConnectorKind.teams => 'Microsoft Teams Webhook',
+        ExternalConnectorKind.telegram => 'Telegram Bot',
         ExternalConnectorKind.webhook => 'Custom JSON Webhook',
       };
 
@@ -434,6 +435,8 @@ class VaultSecurityConfig {
     this.autoLockMinutes = 15,
     this.sqlcipherKeyFingerprint = '',
     this.encryptedVaultEnabled = false,
+    this.keystoreSealed = false,
+    this.lastSealedAt,
     this.lastUnlockedAt,
   });
 
@@ -444,6 +447,8 @@ class VaultSecurityConfig {
   final int autoLockMinutes;
   final String sqlcipherKeyFingerprint;
   final bool encryptedVaultEnabled;
+  final bool keystoreSealed;
+  final DateTime? lastSealedAt;
   final DateTime? lastUnlockedAt;
 
   bool get hasPin => pinSaltHex.isNotEmpty && pinHashHex.isNotEmpty;
@@ -456,6 +461,8 @@ class VaultSecurityConfig {
     int? autoLockMinutes,
     String? sqlcipherKeyFingerprint,
     bool? encryptedVaultEnabled,
+    bool? keystoreSealed,
+    DateTime? lastSealedAt,
     DateTime? lastUnlockedAt,
   }) =>
       VaultSecurityConfig(
@@ -468,6 +475,8 @@ class VaultSecurityConfig {
             sqlcipherKeyFingerprint ?? this.sqlcipherKeyFingerprint,
         encryptedVaultEnabled:
             encryptedVaultEnabled ?? this.encryptedVaultEnabled,
+        keystoreSealed: keystoreSealed ?? this.keystoreSealed,
+        lastSealedAt: lastSealedAt ?? this.lastSealedAt,
         lastUnlockedAt: lastUnlockedAt ?? this.lastUnlockedAt,
       );
 
@@ -479,6 +488,8 @@ class VaultSecurityConfig {
         'autoLockMinutes': autoLockMinutes,
         'sqlcipherKeyFingerprint': sqlcipherKeyFingerprint,
         'encryptedVaultEnabled': encryptedVaultEnabled,
+        'keystoreSealed': keystoreSealed,
+        'lastSealedAt': lastSealedAt?.millisecondsSinceEpoch,
         'lastUnlockedAt': lastUnlockedAt?.millisecondsSinceEpoch,
       };
 
@@ -493,12 +504,202 @@ class VaultSecurityConfig {
             (json['sqlcipherKeyFingerprint'] as String?) ?? '',
         encryptedVaultEnabled:
             (json['encryptedVaultEnabled'] as bool?) ?? false,
+        keystoreSealed: (json['keystoreSealed'] as bool?) ?? false,
+        lastSealedAt: json['lastSealedAt'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(
+                json['lastSealedAt']! as int,
+              ),
         lastUnlockedAt: json['lastUnlockedAt'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(
                 json['lastUnlockedAt']! as int,
               ),
       );
+}
+
+/// Persisted recording checkpoint for TalkBar-parity crash recovery
+/// (`session_check_recoverable`, `session_recover`, `session_discard_recoverable`).
+class RecoverableSessionCheckpoint {
+  const RecoverableSessionCheckpoint({
+    required this.sessionId,
+    required this.title,
+    this.audioPath,
+    this.durationSeconds = 0,
+    this.turnCount = 0,
+    this.audioMode = 'micAndSystem',
+    required this.savedAt,
+  });
+
+  final String sessionId;
+  final String title;
+  final String? audioPath;
+  final int durationSeconds;
+  final int turnCount;
+  final String audioMode;
+  final DateTime savedAt;
+
+  Map<String, Object?> toMap() => {
+        'session_id': sessionId,
+        'title': title,
+        'audio_path': audioPath,
+        'duration_seconds': durationSeconds,
+        'turn_count': turnCount,
+        'audio_mode': audioMode,
+        'saved_at': savedAt.millisecondsSinceEpoch,
+      };
+
+  static RecoverableSessionCheckpoint fromMap(Map<String, Object?> map) =>
+      RecoverableSessionCheckpoint(
+        sessionId: map['session_id']! as String,
+        title: (map['title'] as String?) ?? 'Interrupted Recording',
+        audioPath: map['audio_path'] as String?,
+        durationSeconds: (map['duration_seconds'] as int?) ?? 0,
+        turnCount: (map['turn_count'] as int?) ?? 0,
+        audioMode: (map['audio_mode'] as String?) ?? 'micAndSystem',
+        savedAt: DateTime.fromMillisecondsSinceEpoch(
+          (map['saved_at'] as int?) ?? 0,
+        ),
+      );
+}
+
+/// Detected desktop AI tool (TalkBar `detect_installed_ai_tools`).
+class InstalledAiTool {
+  const InstalledAiTool({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.installed,
+    this.detectedPath = '',
+    this.mcpConfigPath = '',
+    this.supportsMcp = false,
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final bool installed;
+  final String detectedPath;
+  final String mcpConfigPath;
+  final bool supportsMcp;
+}
+
+/// Telegram chat candidate discovered via Bot API `getUpdates`.
+class TelegramChatCandidate {
+  const TelegramChatCandidate({
+    required this.chatId,
+    required this.title,
+    required this.chatType,
+    this.username = '',
+  });
+
+  final String chatId;
+  final String title;
+  final String chatType;
+  final String username;
+}
+
+/// Encrypted Phone <-> PC sync configuration (WebDAV + LAN Wi-Fi Peer Sync).
+class SyncPeerConfig {
+  const SyncPeerConfig({
+    this.webdavEnabled = false,
+    this.webdavUrl = '',
+    this.webdavUsername = '',
+    this.webdavPassword = '',
+    this.webdavRemotePath = 'voxbar-sync.voxvault',
+    this.lanServerPort = 47892,
+    this.lanPeerUrl = '',
+    this.lanPairingCode = '',
+    this.deviceName = 'VoxBar Device',
+    this.lastSyncedAt,
+    this.lastSyncStatus = 'Not synced yet',
+  });
+
+  final bool webdavEnabled;
+  final String webdavUrl;
+  final String webdavUsername;
+  final String webdavPassword;
+  final String webdavRemotePath;
+  final int lanServerPort;
+  final String lanPeerUrl;
+  final String lanPairingCode;
+  final String deviceName;
+  final DateTime? lastSyncedAt;
+  final String lastSyncStatus;
+
+  SyncPeerConfig copyWith({
+    bool? webdavEnabled,
+    String? webdavUrl,
+    String? webdavUsername,
+    String? webdavPassword,
+    String? webdavRemotePath,
+    int? lanServerPort,
+    String? lanPeerUrl,
+    String? lanPairingCode,
+    String? deviceName,
+    DateTime? lastSyncedAt,
+    String? lastSyncStatus,
+  }) =>
+      SyncPeerConfig(
+        webdavEnabled: webdavEnabled ?? this.webdavEnabled,
+        webdavUrl: webdavUrl ?? this.webdavUrl,
+        webdavUsername: webdavUsername ?? this.webdavUsername,
+        webdavPassword: webdavPassword ?? this.webdavPassword,
+        webdavRemotePath: webdavRemotePath ?? this.webdavRemotePath,
+        lanServerPort: lanServerPort ?? this.lanServerPort,
+        lanPeerUrl: lanPeerUrl ?? this.lanPeerUrl,
+        lanPairingCode: lanPairingCode ?? this.lanPairingCode,
+        deviceName: deviceName ?? this.deviceName,
+        lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+        lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'webdavEnabled': webdavEnabled,
+        'webdavUrl': webdavUrl,
+        'webdavUsername': webdavUsername,
+        'webdavRemotePath': webdavRemotePath,
+        'lanServerPort': lanServerPort,
+        'lanPeerUrl': lanPeerUrl,
+        'lanPairingCode': lanPairingCode,
+        'deviceName': deviceName,
+        'lastSyncedAt': lastSyncedAt?.millisecondsSinceEpoch,
+        'lastSyncStatus': lastSyncStatus,
+      };
+
+  static SyncPeerConfig fromJson(Map<String, dynamic> json) => SyncPeerConfig(
+        webdavEnabled: (json['webdavEnabled'] as bool?) ?? false,
+        webdavUrl: (json['webdavUrl'] as String?) ?? '',
+        webdavUsername: (json['webdavUsername'] as String?) ?? '',
+        webdavRemotePath:
+            (json['webdavRemotePath'] as String?) ?? 'voxbar-sync.voxvault',
+        lanServerPort: (json['lanServerPort'] as int?) ?? 47892,
+        lanPeerUrl: (json['lanPeerUrl'] as String?) ?? '',
+        lanPairingCode: (json['lanPairingCode'] as String?) ?? '',
+        deviceName: (json['deviceName'] as String?) ?? 'VoxBar Device',
+        lastSyncedAt: json['lastSyncedAt'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(
+                json['lastSyncedAt']! as int,
+              ),
+        lastSyncStatus: (json['lastSyncStatus'] as String?) ?? 'Not synced yet',
+      );
+}
+
+class SyncTransferResult {
+  const SyncTransferResult({
+    required this.success,
+    required this.transport,
+    required this.direction,
+    required this.bytesTransferred,
+    required this.message,
+  });
+
+  final bool success;
+  final String transport;
+  final String direction;
+  final int bytesTransferred;
+  final String message;
 }
 
 /// Global OS hotkey registration diagnostic (`app_list_hotkey_registration_failures`).

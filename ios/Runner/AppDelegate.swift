@@ -1,10 +1,12 @@
 import AVFoundation
 import Flutter
 import LocalAuthentication
+import Security
 import UIKit
+import UniformTypeIdentifiers
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, FlutterStreamHandler {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, FlutterStreamHandler, UIDocumentPickerDelegate {
   private var audioEngine: AVAudioEngine?
   private var audioFile: AVAudioFile?
   private var audioPlayer: AVAudioPlayer?
@@ -16,12 +18,49 @@ import UIKit
   private var isPaused: Bool = false
   private var isMicMuted: Bool = false
   private var micEnabled: Bool = true
+  private var pendingDocumentPickerResult: FlutterResult?
+  private let keychainService = "com.voxbar.app.vault"
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleAudioInterruption(_:)),
+      name: AVAudioSession.interruptionNotification,
+      object: AVAudioSession.sharedInstance()
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleAudioRouteChange(_:)),
+      name: AVAudioSession.routeChangeNotification,
+      object: AVAudioSession.sharedInstance()
+    )
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  @objc private func handleAudioInterruption(_ notification: Notification) {
+    guard let info = notification.userInfo,
+          let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+          let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
+    if type == .began {
+      isPaused = true
+      currentLevel = 0.0
+    } else if type == .ended {
+      if let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt,
+         AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume) {
+        try? AVAudioSession.sharedInstance().setActive(true)
+        try? audioEngine?.start()
+        isPaused = false
+      }
+    }
+  }
+
+  @objc private func handleAudioRouteChange(_ notification: Notification) {
+    guard let engine = audioEngine, !engine.isRunning, !isPaused else { return }
+    try? AVAudioSession.sharedInstance().setActive(true)
+    try? engine.start()
   }
 
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
@@ -143,14 +182,19 @@ import UIKit
       name: "com.voxbar.app/background_capture",
       binaryMessenger: messenger
     )
-    backgroundChannel.setMethodCallHandler { call, result in
+    backgroundChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(false)
+        return
+      }
+      let args = call.arguments as? [String: Any]
       switch call.method {
       case "startBackgroundRecording":
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(
           .playAndRecord,
           mode: .spokenAudio,
-          options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
+          options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers]
         )
         try? session.setActive(true)
         result(true)
@@ -163,6 +207,21 @@ import UIKit
         let inbox = base.appendingPathComponent("VoxBarInbox", isDirectory: true)
         try? fm.createDirectory(at: inbox, withIntermediateDirectories: true)
         result(inbox.path)
+      case "pickLocalFile":
+        self.presentDocumentPicker(result: result)
+      case "shareFileOrText":
+        let filePath = (args?["filePath"] as? String) ?? ""
+        let text = (args?["text"] as? String) ?? ""
+        let subject = (args?["subject"] as? String) ?? "VoxBar Export"
+        result(self.presentShareSheet(filePath: filePath, text: text, subject: subject))
+      case "consumePendingQuickAction":
+        let defaults = UserDefaults(suiteName: "group.com.voxbar.app") ?? UserDefaults.standard
+        if let action = defaults.string(forKey: "voxbar_pending_quick_action"), !action.isEmpty {
+          defaults.removeObject(forKey: "voxbar_pending_quick_action")
+          result(["action": action])
+        } else {
+          result(nil)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -172,31 +231,152 @@ import UIKit
       name: "com.voxbar.app/security",
       binaryMessenger: messenger
     )
-    securityChannel.setMethodCallHandler { call, result in
-      guard call.method == "authenticateBiometric" else {
-        result(FlutterMethodNotImplemented)
+    securityChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(false)
         return
       }
       let args = call.arguments as? [String: Any]
-      let reason = (args?["reason"] as? String) ?? "Unlock VoxBar Vault"
-      let ctx = LAContext()
-      var authErr: NSError?
-      if ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authErr) {
-        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, err in
-          DispatchQueue.main.async {
-            result([
-              "authenticated": ok,
-              "message": ok ? "Face ID / Touch ID verified." : (err?.localizedDescription ?? "Authentication cancelled.")
-            ])
+      switch call.method {
+      case "authenticateBiometric":
+        let reason = (args?["reason"] as? String) ?? "Unlock VoxBar Vault"
+        let ctx = LAContext()
+        var authErr: NSError?
+        if ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authErr) {
+          ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, err in
+            DispatchQueue.main.async {
+              result([
+                "authenticated": ok,
+                "message": ok ? "Face ID / Touch ID verified." : (err?.localizedDescription ?? "Authentication cancelled.")
+              ])
+            }
           }
+        } else {
+          result([
+            "authenticated": false,
+            "message": authErr?.localizedDescription ?? "Biometrics unavailable on this device."
+          ])
         }
-      } else {
-        result([
-          "authenticated": false,
-          "message": authErr?.localizedDescription ?? "Biometrics unavailable on this device."
-        ])
+      case "saveSecureSecret":
+        let key = (args?["key"] as? String) ?? ""
+        let value = (args?["value"] as? String) ?? ""
+        result(self.saveKeychainSecret(key: key, value: value))
+      case "readSecureSecret":
+        let key = (args?["key"] as? String) ?? ""
+        result(self.readKeychainSecret(key: key))
+      case "deleteSecureSecret":
+        let key = (args?["key"] as? String) ?? ""
+        result(self.deleteKeychainSecret(key: key))
+      default:
+        result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func topViewController() -> UIViewController? {
+    let scene = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+    return scene?.windows.first { $0.isKeyWindow }?.rootViewController
+      ?? window?.rootViewController
+  }
+
+  private func presentDocumentPicker(result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      guard let presenter = self.topViewController() else {
+        result(nil)
+        return
+      }
+      self.pendingDocumentPickerResult = result
+      let picker: UIDocumentPickerViewController
+      if #available(iOS 14.0, *) {
+        picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+      } else {
+        picker = UIDocumentPickerViewController(documentTypes: ["public.item"], in: .import)
+      }
+      picker.delegate = self
+      picker.allowsMultipleSelection = false
+      presenter.present(picker, animated: true)
+    }
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    let cb = pendingDocumentPickerResult
+    pendingDocumentPickerResult = nil
+    cb?(urls.first?.path)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    let cb = pendingDocumentPickerResult
+    pendingDocumentPickerResult = nil
+    cb?(nil)
+  }
+
+  private func presentShareSheet(filePath: String, text: String, subject: String) -> Bool {
+    guard let presenter = topViewController() else { return false }
+    var items: [Any] = []
+    if !filePath.isEmpty && FileManager.default.fileExists(atPath: filePath) {
+      items.append(URL(fileURLWithPath: filePath))
+    }
+    if !text.isEmpty {
+      items.append(text)
+    }
+    guard !items.isEmpty else { return false }
+    DispatchQueue.main.async {
+      let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+      vc.setValue(subject, forKey: "subject")
+      if let pop = vc.popoverPresentationController {
+        pop.sourceView = presenter.view
+        pop.sourceRect = CGRect(
+          x: presenter.view.bounds.midX,
+          y: presenter.view.bounds.midY,
+          width: 1,
+          height: 1
+        )
+      }
+      presenter.present(vc, animated: true)
+    }
+    return true
+  }
+
+  private func saveKeychainSecret(key: String, value: String) -> Bool {
+    guard !key.isEmpty, let data = value.data(using: .utf8) else { return false }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: key
+    ]
+    SecItemDelete(query as CFDictionary)
+    var attrs = query
+    attrs[kSecValueData as String] = data
+    attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    return SecItemAdd(attrs as CFDictionary, nil) == errSecSuccess
+  }
+
+  private func readKeychainSecret(key: String) -> String? {
+    guard !key.isEmpty else { return nil }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: key,
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  private func deleteKeychainSecret(key: String) -> Bool {
+    guard !key.isEmpty else { return false }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: key
+    ]
+    let status = SecItemDelete(query as CFDictionary)
+    return status == errSecSuccess || status == errSecItemNotFound
   }
 
   private func playAudio(path: String, positionMs: Int, speed: Float) -> Bool {

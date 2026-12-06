@@ -1,7 +1,10 @@
 #include "desktop_platform_bridge.h"
 
+#include <commdlg.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <wincrypt.h>
 
 #include <algorithm>
 #include <cctype>
@@ -18,6 +21,19 @@ std::wstring Utf8ToWide(const std::string& str) {
   MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, &out[0], needed);
   return out;
 }
+
+std::string WideToUtf8(const std::wstring& str) {
+  if (str.empty()) return "";
+  int needed = WideCharToMultiByte(
+      CP_UTF8, 0, str.c_str(), -1, nullptr, 0, nullptr, nullptr);
+  if (needed <= 0) return "";
+  std::string out(static_cast<size_t>(needed - 1), '\0');
+  WideCharToMultiByte(
+      CP_UTF8, 0, str.c_str(), -1, &out[0], needed, nullptr, nullptr);
+  return out;
+}
+
+const wchar_t* kSecretsRegSubkey = L"Software\\VoxBar\\SecureSecrets";
 
 bool ParseShortcut(const std::string& shortcut, UINT* out_mods, UINT* out_vk) {
   UINT mods = 0;
@@ -149,7 +165,54 @@ void DesktopPlatformBridge::RegisterChannels(
           return;
         }
 
+        if (call.method_name() == "pickLocalFile") {
+          std::string title = "Select file";
+          std::vector<std::string> exts;
+          if (args) {
+            auto it = args->find(flutter::EncodableValue("title"));
+            if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+              title = std::get<std::string>(it->second);
+            }
+            it = args->find(flutter::EncodableValue("allowedExtensions"));
+            if (it != args->end() && std::holds_alternative<flutter::EncodableList>(it->second)) {
+              for (const auto& item : std::get<flutter::EncodableList>(it->second)) {
+                if (std::holds_alternative<std::string>(item)) {
+                  exts.push_back(std::get<std::string>(item));
+                }
+              }
+            }
+          }
+          std::string picked = PickLocalFileWin32(title, exts);
+          if (picked.empty()) {
+            result->Success(flutter::EncodableValue());
+          } else {
+            result->Success(flutter::EncodableValue(picked));
+          }
+          return;
+        }
+
+        if (call.method_name() == "shareFileOrText") {
+          std::string file_path;
+          if (args) {
+            auto it = args->find(flutter::EncodableValue("filePath"));
+            if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+              file_path = std::get<std::string>(it->second);
+            }
+          }
+          result->Success(flutter::EncodableValue(ShareOrRevealFileWin32(file_path)));
+          return;
+        }
+
         result->NotImplemented();
+      });
+
+  security_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      messenger, "com.voxbar.app/security",
+      &flutter::StandardMethodCodec::GetInstance());
+  security_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        HandleSecurityCall(call, std::move(result));
       });
 
   playback_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
@@ -321,6 +384,182 @@ bool DesktopPlatformBridge::PasteIntoActiveWindow() {
   inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
 
   return SendInput(4, inputs, sizeof(INPUT)) == 4;
+}
+
+std::string DesktopPlatformBridge::PickLocalFileWin32(
+    const std::string& title,
+    const std::vector<std::string>& allowed_extensions) {
+  wchar_t file_buf[4096]{};
+  std::wstring filter;
+  if (!allowed_extensions.empty()) {
+    std::wstring spec;
+    for (size_t i = 0; i < allowed_extensions.size(); ++i) {
+      if (i > 0) spec += L";";
+      spec += L"*." + Utf8ToWide(allowed_extensions[i]);
+    }
+    filter = L"Supported Files\0" + spec + L"\0All Files (*.*)\0*.*\0\0";
+  } else {
+    filter.assign(L"All Files (*.*)\0*.*\0\0", 21);
+  }
+  std::wstring wtitle = Utf8ToWide(title);
+  OPENFILENAMEW ofn{};
+  ofn.lStructSize = sizeof(OPENFILENAMEW);
+  ofn.hwndOwner = hwnd_;
+  ofn.lpstrFilter = filter.c_str();
+  ofn.lpstrFile = file_buf;
+  ofn.nMaxFile = static_cast<DWORD>(sizeof(file_buf) / sizeof(wchar_t));
+  ofn.lpstrTitle = wtitle.c_str();
+  ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+  if (!GetOpenFileNameW(&ofn)) {
+    return "";
+  }
+  return WideToUtf8(std::wstring(file_buf));
+}
+
+bool DesktopPlatformBridge::ShareOrRevealFileWin32(const std::string& file_path) {
+  if (file_path.empty()) return false;
+  std::wstring args = L"/select,\"" + Utf8ToWide(file_path) + L"\"";
+  HINSTANCE res = ShellExecuteW(
+      hwnd_, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<intptr_t>(res) > 32;
+}
+
+bool DesktopPlatformBridge::SaveDpapiSecret(
+    const std::string& key, const std::string& value) {
+  if (key.empty()) return false;
+  DATA_BLOB in_blob{};
+  in_blob.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(value.data()));
+  in_blob.cbData = static_cast<DWORD>(value.size());
+  DATA_BLOB out_blob{};
+  if (!CryptProtectData(
+          &in_blob, L"VoxBarSecret", nullptr, nullptr, nullptr,
+          CRYPTPROTECT_UI_FORBIDDEN, &out_blob)) {
+    return false;
+  }
+  HKEY hkey = nullptr;
+  bool ok = false;
+  if (RegCreateKeyExW(
+          HKEY_CURRENT_USER, kSecretsRegSubkey, 0, nullptr, 0,
+          KEY_SET_VALUE, nullptr, &hkey, nullptr) == ERROR_SUCCESS) {
+    std::wstring wkey = Utf8ToWide(key);
+    ok = RegSetValueExW(
+             hkey, wkey.c_str(), 0, REG_BINARY,
+             out_blob.pbData, out_blob.cbData) == ERROR_SUCCESS;
+    RegCloseKey(hkey);
+  }
+  LocalFree(out_blob.pbData);
+  return ok;
+}
+
+bool DesktopPlatformBridge::ReadDpapiSecret(
+    const std::string& key, std::string* out_value) {
+  if (key.empty() || !out_value) return false;
+  HKEY hkey = nullptr;
+  if (RegOpenKeyExW(
+          HKEY_CURRENT_USER, kSecretsRegSubkey, 0, KEY_QUERY_VALUE, &hkey) !=
+      ERROR_SUCCESS) {
+    return false;
+  }
+  std::wstring wkey = Utf8ToWide(key);
+  DWORD type = 0;
+  DWORD size = 0;
+  if (RegQueryValueExW(hkey, wkey.c_str(), nullptr, &type, nullptr, &size) !=
+          ERROR_SUCCESS ||
+      type != REG_BINARY || size == 0) {
+    RegCloseKey(hkey);
+    return false;
+  }
+  std::vector<BYTE> enc(size);
+  bool read_ok = RegQueryValueExW(
+                     hkey, wkey.c_str(), nullptr, &type, enc.data(), &size) ==
+                 ERROR_SUCCESS;
+  RegCloseKey(hkey);
+  if (!read_ok) return false;
+
+  DATA_BLOB in_blob{};
+  in_blob.pbData = enc.data();
+  in_blob.cbData = size;
+  DATA_BLOB out_blob{};
+  if (!CryptUnprotectData(
+          &in_blob, nullptr, nullptr, nullptr, nullptr,
+          CRYPTPROTECT_UI_FORBIDDEN, &out_blob)) {
+    return false;
+  }
+  out_value->assign(
+      reinterpret_cast<const char*>(out_blob.pbData), out_blob.cbData);
+  SecureZeroMemory(out_blob.pbData, out_blob.cbData);
+  LocalFree(out_blob.pbData);
+  return true;
+}
+
+bool DesktopPlatformBridge::DeleteDpapiSecret(const std::string& key) {
+  if (key.empty()) return false;
+  HKEY hkey = nullptr;
+  if (RegOpenKeyExW(
+          HKEY_CURRENT_USER, kSecretsRegSubkey, 0, KEY_SET_VALUE, &hkey) !=
+      ERROR_SUCCESS) {
+    return true;
+  }
+  std::wstring wkey = Utf8ToWide(key);
+  LSTATUS st = RegDeleteValueW(hkey, wkey.c_str());
+  RegCloseKey(hkey);
+  return st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND;
+}
+
+void DesktopPlatformBridge::HandleSecurityCall(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+  if (call.method_name() == "authenticateBiometric") {
+    flutter::EncodableMap map;
+    map[flutter::EncodableValue("authenticated")] = flutter::EncodableValue(false);
+    map[flutter::EncodableValue("message")] =
+        flutter::EncodableValue("Use your VoxBar vault passphrase or Windows DPAPI key.");
+    result->Success(flutter::EncodableValue(map));
+    return;
+  }
+  if (call.method_name() == "saveSecureSecret") {
+    std::string key, value;
+    if (args) {
+      auto it = args->find(flutter::EncodableValue("key"));
+      if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+        key = std::get<std::string>(it->second);
+      }
+      it = args->find(flutter::EncodableValue("value"));
+      if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+        value = std::get<std::string>(it->second);
+      }
+    }
+    result->Success(flutter::EncodableValue(SaveDpapiSecret(key, value)));
+    return;
+  }
+  if (call.method_name() == "readSecureSecret") {
+    std::string key, value;
+    if (args) {
+      auto it = args->find(flutter::EncodableValue("key"));
+      if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+        key = std::get<std::string>(it->second);
+      }
+    }
+    if (ReadDpapiSecret(key, &value)) {
+      result->Success(flutter::EncodableValue(value));
+    } else {
+      result->Success(flutter::EncodableValue());
+    }
+    return;
+  }
+  if (call.method_name() == "deleteSecureSecret") {
+    std::string key;
+    if (args) {
+      auto it = args->find(flutter::EncodableValue("key"));
+      if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+        key = std::get<std::string>(it->second);
+      }
+    }
+    result->Success(flutter::EncodableValue(DeleteDpapiSecret(key)));
+    return;
+  }
+  result->NotImplemented();
 }
 
 void DesktopPlatformBridge::HandlePlaybackCall(

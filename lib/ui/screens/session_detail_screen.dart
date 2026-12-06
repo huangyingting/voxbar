@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/app_catalogs.dart';
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
 import '../../state/app_state.dart';
@@ -706,6 +707,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       return card.matchesText(combined) || card.sourceSessionId == session.id;
     }).toList();
 
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final isMobile = MediaQuery.sizeOf(context).width < 700;
     final actionWidgets = <Widget>[
       OutlinedButton.icon(
@@ -715,17 +717,17 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           includeAllKnowledge: true,
         ),
         icon: const Icon(Icons.chat_bubble_outline, size: 16),
-        label: const Text('Ask AI'),
+        label: Text(strings.askAi),
       ),
       OutlinedButton.icon(
         onPressed: state.isBusy
             ? null
             : () => state.enhanceSessionTranscript(session.id),
         icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-        label: const Text('Enhance Transcript'),
+        label: Text(strings.enhanceTranscript),
       ),
       PopupMenuButton<String>(
-        tooltip: 'Run Skill on Session',
+        tooltip: strings.runSkill,
         onSelected: (skillId) async {
           final out = await state.runSkillOnSession(skillId, session.id);
           if (context.mounted) {
@@ -746,7 +748,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text('Close'),
+                    child: Text(strings.close),
                   ),
                 ],
               ),
@@ -765,12 +767,12 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: c.border),
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.bolt_outlined, size: 16),
-              SizedBox(width: 6),
-              Text('Run Skill', style: TextStyle(fontSize: 13)),
+              const Icon(Icons.bolt_outlined, size: 16),
+              const SizedBox(width: 6),
+              Text(strings.runSkill, style: const TextStyle(fontSize: 13)),
             ],
           ),
         ),
@@ -778,17 +780,22 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       OutlinedButton.icon(
         onPressed: () => state.runKnowledgeScan(session.id),
         icon: const Icon(Icons.auto_awesome, size: 16),
-        label: const Text('Knowledge Scan'),
+        label: Text(strings.knowledgeScan),
       ),
       OutlinedButton.icon(
         onPressed: () => _showExportDialog(context),
         icon: const Icon(Icons.ios_share_outlined, size: 16),
-        label: const Text('Export'),
+        label: Text(strings.exportLabel),
+      ),
+      OutlinedButton.icon(
+        onPressed: () => state.shareSessionMarkdown(session.id),
+        icon: const Icon(Icons.share_outlined, size: 16),
+        label: Text(strings.osShare),
       ),
       OutlinedButton.icon(
         onPressed: () => _showBrandedShareDialog(context, session),
         icon: const Icon(Icons.link_rounded, size: 16),
-        label: const Text('Branded Share'),
+        label: Text(strings.brandedShare),
       ),
       if (state.exportRules.isNotEmpty)
         PopupMenuButton<String>(
@@ -828,13 +835,13 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       OutlinedButton.icon(
         onPressed: () => _showCarryOverDialog(context, session),
         icon: const Icon(Icons.forward_to_inbox_outlined, size: 16),
-        label: const Text('Carry Over'),
+        label: Text(strings.carryOver),
       ),
       if (session.status == SessionStatus.completed)
         FilledButton.tonalIcon(
           onPressed: () => state.continueSessionRecording(session.id),
           icon: const Icon(Icons.mic_rounded, size: 16),
-          label: const Text('Continue Recording'),
+          label: Text(strings.continueRecording),
         ),
       if (hasAudioFile) ...[
         OutlinedButton.icon(
@@ -849,17 +856,17 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             }
           },
           icon: const Icon(Icons.audiotrack_outlined, size: 16),
-          label: const Text('Export WAV'),
+          label: Text(strings.exportWav),
         ),
         OutlinedButton.icon(
           onPressed: () => _showDeleteAudioConfirmDialog(context, session),
           icon: const Icon(Icons.music_off_outlined, size: 16),
-          label: const Text('Delete Audio'),
+          label: Text(strings.deleteAudio),
         ),
       ],
       if (state.externalConnectorsList.isNotEmpty)
         PopupMenuButton<String>(
-          tooltip: 'Publish to External Connector',
+          tooltip: strings.publishLabel,
           onSelected: (connectorId) async {
             final conn = state.externalConnectorsList
                 .firstWhere((e) => e.id == connectorId);
@@ -885,7 +892,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
               .map((conn) => PopupMenuItem<String>(
                     value: conn.id,
                     child: Text(
-                      'Publish to ${conn.name} (${conn.kind.label})',
+                      '${strings.publishLabel} → ${conn.name} (${conn.kind.label})',
                     ),
                   ))
               .toList(),
@@ -893,7 +900,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             child: OutlinedButton.icon(
               onPressed: () {},
               icon: const Icon(Icons.publish_outlined, size: 16),
-              label: const Text('Publish'),
+              label: Text(strings.publishLabel),
             ),
           ),
         ),

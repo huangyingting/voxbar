@@ -1,24 +1,36 @@
 package com.voxbar.voxbar
 
 import android.Manifest
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricPrompt
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.PlaybackParams
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -27,11 +39,24 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.KeyStore
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlin.math.min
 import kotlin.math.sqrt
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        const val ACTION_QUICK_RECORD = "com.voxbar.voxbar.ACTION_QUICK_RECORD"
+        private const val REQ_PICK_FILE = 4101
+        private const val REQ_MEDIA_PROJECTION = 4102
+        private const val KEYSTORE_ALIAS = "voxbar_master_aes_gcm"
+        private const val PREFS_SECRETS = "voxbar_secure_secrets"
+    }
+
     private val channelName = "com.voxbar.app/audio_capture"
     private val pcmChannelName = "com.voxbar.app/audio_pcm"
     private val playbackChannelName = "com.voxbar.app/audio_playback"
@@ -42,11 +67,62 @@ class MainActivity : FlutterActivity() {
     private val isPaused = AtomicBoolean(false)
     private val isMicMuted = AtomicBoolean(false)
     private val micEnabled = AtomicBoolean(true)
+    private val systemAudioEnabled = AtomicBoolean(true)
     @Volatile private var currentLevel: Double = 0.0
+    @Volatile private var currentSystemLevel: Double = 0.0
     @Volatile private var currentOutputPath: String = ""
     @Volatile private var pcmSink: EventChannel.EventSink? = null
+    @Volatile private var pendingQuickAction: Map<String, Any>? = null
     private var captureThread: Thread? = null
+    private var systemCaptureThread: Thread? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var mediaProjection: MediaProjection? = null
+    private var pendingPickFileResult: MethodChannel.Result? = null
+    private var pendingProjectionResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == ACTION_QUICK_RECORD) {
+            pendingQuickAction = mapOf("action" to "quick_record")
+            return
+        }
+        if (intent.action == Intent.ACTION_SEND) {
+            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (streamUri != null) {
+                val copied = copyUriToDirectory(streamUri, File(filesDir, "shared_inbox"))
+                if (copied != null) {
+                    pendingQuickAction = mapOf(
+                        "action" to "import_shared_file",
+                        "filePath" to copied.absolutePath
+                    )
+                }
+            } else {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!sharedText.isNullOrBlank()) {
+                    pendingQuickAction = mapOf(
+                        "action" to "import_shared_text",
+                        "text" to sharedText
+                    )
+                }
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -95,7 +171,7 @@ class MainActivity : FlutterActivity() {
                         result.success(currentLevel)
                     }
                     "getAudioLevels" -> {
-                        result.success(mapOf("mic" to currentLevel, "system" to 0.0))
+                        result.success(mapOf("mic" to currentLevel, "system" to currentSystemLevel))
                     }
                     "setMicMuted" -> {
                         val muted = call.argument<Boolean>("muted") ?: false
@@ -109,6 +185,9 @@ class MainActivity : FlutterActivity() {
                         if (ch == "mic") {
                             micEnabled.set(en)
                             if (!en) currentLevel = 0.0
+                        } else if (ch == "system") {
+                            systemAudioEnabled.set(en)
+                            if (!en) currentSystemLevel = 0.0
                         }
                         result.success(en)
                     }
@@ -180,6 +259,40 @@ class MainActivity : FlutterActivity() {
                         inbox.mkdirs()
                         result.success(inbox.absolutePath)
                     }
+                    "pickLocalFile" -> {
+                        pendingPickFileResult = result
+                        val pickIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(pickIntent, REQ_PICK_FILE)
+                    }
+                    "shareFileOrText" -> {
+                        val filePath = call.argument<String>("filePath") ?: ""
+                        val text = call.argument<String>("text") ?: ""
+                        val subject = call.argument<String>("subject") ?: "VoxBar Export"
+                        result.success(shareNativeAndroid(filePath, text, subject))
+                    }
+                    "requestMediaProjection" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                            if (mpm != null) {
+                                pendingProjectionResult = result
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
+                            } else {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    }
+                    "consumePendingQuickAction" -> {
+                        val act = pendingQuickAction
+                        pendingQuickAction = null
+                        result.success(act)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -191,9 +304,155 @@ class MainActivity : FlutterActivity() {
                         val reason = call.argument<String>("reason") ?: "Unlock VoxBar Vault"
                         authenticateBiometric(reason, result)
                     }
+                    "saveSecureSecret" -> {
+                        val key = call.argument<String>("key") ?: ""
+                        val value = call.argument<String>("value") ?: ""
+                        result.success(saveKeystoreSecret(key, value))
+                    }
+                    "readSecureSecret" -> {
+                        val key = call.argument<String>("key") ?: ""
+                        result.success(readKeystoreSecret(key))
+                    }
+                    "deleteSecureSecret" -> {
+                        val key = call.argument<String>("key") ?: ""
+                        result.success(deleteKeystoreSecret(key))
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_FILE) {
+            val cb = pendingPickFileResult
+            pendingPickFileResult = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val copied = copyUriToDirectory(data.data!!, File(cacheDir, "picked_files"))
+                cb?.success(copied?.absolutePath)
+            } else {
+                cb?.success(null)
+            }
+        } else if (requestCode == REQ_MEDIA_PROJECTION) {
+            val cb = pendingProjectionResult
+            pendingProjectionResult = null
+            if (resultCode == Activity.RESULT_OK && data != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                mediaProjection = mpm?.getMediaProjection(resultCode, data)
+                cb?.success(mediaProjection != null)
+            } else {
+                cb?.success(false)
+            }
+        }
+    }
+
+    private fun copyUriToDirectory(uri: Uri, targetDir: File): File? {
+        return try {
+            targetDir.mkdirs()
+            var displayName = "voxbar_${System.currentTimeMillis()}"
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) displayName = name
+                }
+            }
+            val safe = displayName.replace(Regex("[^a-zA-Z0-9._\\-\\u4e00-\\u9fff]"), "_")
+            val dest = File(targetDir, safe)
+            contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            dest
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun shareNativeAndroid(filePath: String, text: String, subject: String): Boolean {
+        return try {
+            val shareIntent = Intent(Intent.ACTION_SEND)
+            if (filePath.isNotBlank() && File(filePath).exists()) {
+                val f = File(filePath)
+                val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
+                shareIntent.type = "*/*"
+                shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (text.isNotBlank()) shareIntent.putExtra(Intent.EXTRA_TEXT, text)
+            } else {
+                shareIntent.type = "text/plain"
+                shareIntent.putExtra(Intent.EXTRA_TEXT, text)
+            }
+            shareIntent.putExtra(Intent.EXTRA_SUBJECT, subject)
+            startActivity(Intent.createChooser(shareIntent, subject))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getOrCreateAesKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            KEYSTORE_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        gen.init(spec)
+        return gen.generateKey()
+    }
+
+    private fun saveKeystoreSecret(key: String, value: String): Boolean {
+        if (key.isBlank()) return false
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateAesKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ct, 0, combined, iv.size, ct.size)
+            val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
+            getSharedPreferences(PREFS_SECRETS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(key, encoded)
+                .apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun readKeystoreSecret(key: String): String? {
+        if (key.isBlank()) return null
+        return try {
+            val encoded = getSharedPreferences(PREFS_SECRETS, Context.MODE_PRIVATE)
+                .getString(key, null) ?: return null
+            val combined = Base64.decode(encoded, Base64.NO_WRAP)
+            if (combined.size <= 12) return null
+            val iv = combined.copyOfRange(0, 12)
+            val ct = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun deleteKeystoreSecret(key: String): Boolean {
+        if (key.isBlank()) return false
+        getSharedPreferences(PREFS_SECRETS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(key)
+            .apply()
+        return true
     }
 
     private fun playAudioFile(path: String, positionMs: Int, speed: Float): Boolean {
@@ -394,14 +653,96 @@ class MainActivity : FlutterActivity() {
             }
         }.also { it.start() }
 
+        // Android 10+ MediaProjection AudioPlaybackCapture for Zoom/Teams/WeChat/Meet system audio
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
+            startAndroidSystemAudioCapture(sampleRate)
+        }
+
         return true
+    }
+
+    private fun startAndroidSystemAudioCapture(sampleRate: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val proj = mediaProjection ?: return
+        try {
+            val config = AudioPlaybackCaptureConfiguration.Builder(proj)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                .build()
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(3200)
+            val sysRecorder = AudioRecord.Builder()
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(minBuf * 2)
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+            if (sysRecorder.state != AudioRecord.STATE_INITIALIZED) {
+                sysRecorder.release()
+                return
+            }
+            sysRecorder.startRecording()
+            systemCaptureThread = Thread {
+                val buf = ShortArray(1600)
+                try {
+                    while (isRecording.get()) {
+                        val read = sysRecorder.read(buf, 0, buf.size)
+                        val active = !isPaused.get() && systemAudioEnabled.get()
+                        if (read > 0 && active) {
+                            var sumSq = 0.0
+                            val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
+                            for (i in 0 until read) {
+                                val s = buf[i]
+                                val norm = s.toDouble() / 32768.0
+                                sumSq += norm * norm
+                                byteBuf.putShort(s)
+                            }
+                            val rms = sqrt(sumSq / read)
+                            currentSystemLevel = min(1.0, (rms * 3.2).coerceAtLeast(0.0))
+                            val sink = pcmSink
+                            if (sink != null) {
+                                val payload = mapOf(
+                                    "channel" to "system",
+                                    "sampleRate" to sampleRate,
+                                    "rms" to rms,
+                                    "timestampMs" to System.currentTimeMillis(),
+                                    "pcm16" to byteBuf.array()
+                                )
+                                mainHandler.post { sink.success(payload) }
+                            }
+                        } else if (!active) {
+                            currentSystemLevel = 0.0
+                            Thread.sleep(40)
+                        }
+                    }
+                } finally {
+                    sysRecorder.stop()
+                    sysRecorder.release()
+                    currentSystemLevel = 0.0
+                }
+            }.also { it.start() }
+        } catch (_: Exception) {
+            currentSystemLevel = 0.0
+        }
     }
 
     private fun stopAudioCapture(): String {
         isRecording.set(false)
         captureThread?.join(1500)
         captureThread = null
+        systemCaptureThread?.join(1500)
+        systemCaptureThread = null
         currentLevel = 0.0
+        currentSystemLevel = 0.0
         return currentOutputPath
     }
 

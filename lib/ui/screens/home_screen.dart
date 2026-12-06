@@ -166,8 +166,95 @@ class _HomeScreenState extends State<HomeScreen> {
                         : 'Dictations (${state.dictations.length})'),
                     onPressed: () => state.navigateTo(AppSection.dictation),
                   ),
+                  ActionChip(
+                    avatar: Icon(Icons.move_to_inbox_outlined,
+                        size: 16, color: c.accent),
+                    label: Text(strings.importSharedInbox),
+                    onPressed: () => state.ingestSharedInboxFiles(),
+                  ),
                 ],
               ),
+
+              // Crash Recovery Banner (v6 TalkBar parity)
+              if (state.recoverableSessions.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                ...state.recoverableSessions.map(
+                  (cp) => Card(
+                    color: c.accentSoft,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.restore_rounded,
+                                  color: c.accent, size: 22),
+                              const SizedBox(width: 10),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 420),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${strings.crashRecoveryTitle}: ${cp.title}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${strings.crashRecoverySubtitle} · ${cp.durationSeconds}s · ${cp.turnCount} turns',
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    state.recoverInterruptedSession(
+                                  cp.sessionId,
+                                  resumeRecording: false,
+                                ),
+                                icon: const Icon(Icons.save_outlined, size: 16),
+                                label: Text(strings.recoverSave),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    state.recoverInterruptedSession(
+                                  cp.sessionId,
+                                  resumeRecording: true,
+                                ),
+                                icon: const Icon(Icons.mic_rounded, size: 16),
+                                label: Text(strings.recoverResume),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    state.discardRecoverableSession(
+                                  cp.sessionId,
+                                ),
+                                child: Text(strings.dismiss),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 18),
 

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 
 import '../models/domain_models.dart';
+import 'mobile_ffi_engine_service.dart';
 
 class PrivateAiBlockedException implements Exception {
   const PrivateAiBlockedException(this.providerName);
@@ -85,10 +86,15 @@ class KnowledgeScanCandidate {
 /// providing a full offline deterministic intelligence engine when no local
 /// inference daemon is reachable.
 class AiRouterService {
-  AiRouterService({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+  AiRouterService({
+    http.Client? httpClient,
+    this.ffiEngine,
+    this.activeLlmModelPathResolver,
+  }) : _http = httpClient ?? http.Client();
 
   final http.Client _http;
+  final MobileFfiEngineService? ffiEngine;
+  final String? Function(String modelId)? activeLlmModelPathResolver;
 
   void dispose() {
     _http.close();
@@ -304,6 +310,23 @@ class AiRouterService {
     final isTrusted = provider.isTrustedWithHosts(trustedLocalHosts);
     if (privateMode && !isTrusted) {
       throw PrivateAiBlockedException(provider.name);
+    }
+
+    // Priority 0: In-process Mobile/Desktop llama.cpp FFI for Built-in Local AI
+    if (provider.type == AiProviderType.builtInLocal &&
+        ffiEngine != null &&
+        ffiEngine!.isLlamaFfiReady) {
+      final modelPath = activeLlmModelPathResolver?.call(provider.modelId);
+      if (modelPath != null && modelPath.isNotEmpty) {
+        final ffiResp = await ffiEngine!.generateLlamaCompletion(
+          modelPath: modelPath,
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+        );
+        if (ffiResp != null && ffiResp.text.trim().isNotEmpty) {
+          return ffiResp.text.trim();
+        }
+      }
     }
 
     final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');

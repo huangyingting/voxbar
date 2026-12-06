@@ -44,7 +44,7 @@ class LocalDatabase {
     final db = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -64,6 +64,9 @@ class LocalDatabase {
           }
           if (oldVersion < 5) {
             await _upgradeToV5(db);
+          }
+          if (oldVersion < 6) {
+            await _upgradeToV6(db);
           }
         },
       ),
@@ -317,6 +320,30 @@ class LocalDatabase {
       'INTEGER NOT NULL DEFAULT 0',
     );
     await _createV5Tables(db);
+  }
+
+  static Future<void> _upgradeToV6(Database db) async {
+    await _addColumnIfMissing(
+      db,
+      'notes',
+      'attachments_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
+    await _createV6Tables(db);
+  }
+
+  static Future<void> _createV6Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS recoverable_sessions (
+        session_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        audio_path TEXT,
+        duration_seconds INTEGER NOT NULL DEFAULT 0,
+        turn_count INTEGER NOT NULL DEFAULT 0,
+        audio_mode TEXT NOT NULL DEFAULT 'micAndSystem',
+        saved_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   static Future<void> _createV5Tables(Database db) async {
@@ -737,7 +764,8 @@ class LocalDatabase {
         is_trashed INTEGER NOT NULL DEFAULT 0,
         voice_memo_path TEXT,
         voice_memo_duration INTEGER NOT NULL DEFAULT 0,
-        tags_json TEXT NOT NULL DEFAULT '[]'
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        attachments_json TEXT NOT NULL DEFAULT '[]'
       )
     ''');
 
@@ -856,6 +884,7 @@ class LocalDatabase {
     await _createV3Tables(db);
     await _createV4Tables(db);
     await _createV5Tables(db);
+    await _createV6Tables(db);
     await _addColumnIfMissing(db, 'calendar_events', 'occurrence_status', "TEXT NOT NULL DEFAULT 'scheduled'");
     await _addColumnIfMissing(db, 'calendar_events', 'snoozed_until', 'INTEGER');
 
@@ -1885,7 +1914,7 @@ class LocalDatabase {
     final vaultSecurity = await loadVaultSecurity();
 
     return {
-      'schema_version': 5,
+      'schema_version': 6,
       'exported_at': DateTime.now().toIso8601String(),
       'app': 'VoxBar',
       'settings': settings.toJson(),
@@ -2072,6 +2101,68 @@ class LocalDatabase {
         'id': 'default',
         'config_json': jsonEncode(config.toJson()),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ---- v6 Crash Recovery Checkpoints & Sync Peer Config ----
+
+  Future<List<RecoverableSessionCheckpoint>> listRecoverableSessions() async {
+    final rows = await _db.query(
+      'recoverable_sessions',
+      orderBy: 'saved_at DESC',
+    );
+    return rows.map(RecoverableSessionCheckpoint.fromMap).toList();
+  }
+
+  Future<void> upsertRecoverableSession(
+    RecoverableSessionCheckpoint checkpoint,
+  ) async {
+    await _db.insert(
+      'recoverable_sessions',
+      checkpoint.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteRecoverableSession(String sessionId) async {
+    await _db.delete(
+      'recoverable_sessions',
+      where: 'session_id = ?',
+      whereArgs: [sessionId],
+    );
+  }
+
+  Future<void> clearRecoverableSessions() async {
+    await _db.delete('recoverable_sessions');
+  }
+
+  Future<SyncPeerConfig> loadSyncPeerConfig() async {
+    final rows = await _db.query(
+      'kv_settings',
+      where: 'key = ?',
+      whereArgs: ['sync_peer_config'],
+    );
+    if (rows.isEmpty) {
+      return const SyncPeerConfig();
+    }
+    try {
+      final raw = rows.first['value'] as String? ?? '{}';
+      return SyncPeerConfig.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return const SyncPeerConfig();
+    }
+  }
+
+  Future<void> saveSyncPeerConfig(SyncPeerConfig config) async {
+    await _db.insert(
+      'kv_settings',
+      {
+        'key': 'sync_peer_config',
+        'value': jsonEncode(config.toJson()),
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );

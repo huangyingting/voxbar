@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
 import '../../state/app_state.dart';
@@ -22,6 +23,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
 
     final allItems = _selectedLabelId == null
         ? state.actionItems
@@ -56,7 +58,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Tasks, Decisions & Questions',
+                        Text(strings.tasksBoardTitle,
                             style: Theme.of(context).textTheme.headlineMedium),
                         const SizedBox(height: 4),
                         Text(

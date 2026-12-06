@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
 import '../../state/app_state.dart';
@@ -43,6 +44,7 @@ class _DictationScreenState extends State<DictationScreen> {
   Widget build(BuildContext context) {
     final c = context.vox;
     final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final list = _onlyStarred
         ? state.dictations.where((d) => d.isStarred).toList()
         : state.dictations;
@@ -59,7 +61,7 @@ class _DictationScreenState extends State<DictationScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Voice Dictation',
+                Text(strings.dictationTitle,
                     style: Theme.of(context).textTheme.headlineMedium),
                 const SizedBox(height: 4),
                 Text(
