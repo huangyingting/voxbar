@@ -38,6 +38,8 @@ class ExternalConnectorsService {
 
   final http.Client _http;
 
+  static const Duration _httpTimeout = Duration(seconds: 20);
+
   void dispose() {
     _http.close();
   }
@@ -47,6 +49,42 @@ class ExternalConnectorsService {
     if (uri == null) return false;
     final h = uri.host.toLowerCase();
     return h == 'localhost' || h == '127.0.0.1' || h == '::1';
+  }
+
+  static Uri _validateHttpUrl(String raw, String label) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError('$label requires a valid http(s) URL.');
+    }
+    return uri;
+  }
+
+  static String _escapeYamlDoubleQuoted(String input) {
+    return input
+        .replaceAll(r'\', r'\\')
+        .replaceAll('"', r'\"')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ');
+  }
+
+  static String _escapeTelegramMarkdown(String input) {
+    return input
+        .replaceAll(r'\', r'\\')
+        .replaceAll('_', r'\_')
+        .replaceAll('*', r'\*')
+        .replaceAll('[', r'\[')
+        .replaceAll('`', r'\`');
+  }
+
+  static String _safeSlug(String input) {
+    final cleaned = input
+        .replaceAll(RegExp(r'[^\w\u4E00-\u9FFF\u3400-\u4DBF\s-]+'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '-');
+    if (cleaned.length > 80) return cleaned.substring(0, 80);
+    return cleaned;
   }
 
   Future<ConnectorPublishResult> publishSession({
@@ -144,16 +182,22 @@ class ExternalConnectorsService {
     final subfolder = connector.channelOrFolder.trim().isEmpty
         ? 'VoxBar Meetings'
         : connector.channelOrFolder.trim();
-    final targetDir = Directory(p.join(vaultRoot, subfolder));
+    final canonicalVault = p.canonicalize(vaultRoot);
+    final canonicalTarget = p.canonicalize(p.join(canonicalVault, subfolder));
+    if (canonicalTarget != canonicalVault &&
+        !p.isWithin(canonicalVault, canonicalTarget)) {
+      throw ArgumentError(
+        'Obsidian subfolder escapes vault root: "$subfolder".',
+      );
+    }
+    final targetDir = Directory(canonicalTarget);
     await targetDir.create(recursive: true);
 
     final datePrefix = session.createdAt.toIso8601String().split('T').first;
-    final slug = session.title
-        .replaceAll(RegExp(r'[^a-zA-Z0-9 _-]+'), '')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), '-');
-    final fileName =
-        '${datePrefix}_${slug.isEmpty ? session.id.substring(0, 8) : slug}.md';
+    final slug = _safeSlug(session.title);
+    final shortId =
+        session.id.length > 8 ? session.id.substring(0, 8) : session.id;
+    final fileName = '${datePrefix}_${slug.isEmpty ? shortId : slug}.md';
     final outFile = File(p.join(targetDir.path, fileName));
 
     final matchedSpeakers = turns.map((t) => t.speakerName.trim()).toSet();
@@ -162,13 +206,18 @@ class ExternalConnectorsService {
         if (matchedSpeakers.any(c.matchesSpeaker)) '[[${c.name}]]',
     };
 
+    final safeTemplateTag = session.templateId
+        .replaceAll(RegExp(r'[^\w-]+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
     final md = StringBuffer()
       ..writeln('---')
-      ..writeln('title: "${session.title.replaceAll('"', r'\"')}"')
+      ..writeln('title: "${_escapeYamlDoubleQuoted(session.title)}"')
       ..writeln('voxbar_session_id: ${session.id}')
       ..writeln('date: ${session.createdAt.toIso8601String()}')
       ..writeln('source: ${session.audioMode.name}')
-      ..writeln('tags: [voxbar, meeting, ${session.templateId}]')
+      ..writeln(
+        'tags: [voxbar, meeting${safeTemplateTag.isEmpty ? '' : ', $safeTemplateTag'}]',
+      )
       ..writeln('---')
       ..writeln()
       ..writeln('# ${session.title}')
@@ -224,7 +273,9 @@ class ExternalConnectorsService {
       }
     }
 
-    await outFile.writeAsString(md.toString(), flush: true);
+    final tmpFile = File('${outFile.path}.tmp.${DateTime.now().microsecondsSinceEpoch}');
+    await tmpFile.writeAsString(md.toString(), flush: true);
+    await tmpFile.rename(outFile.path);
     return ConnectorPublishResult(
       connectorId: connector.id,
       kind: connector.kind,
@@ -280,29 +331,40 @@ class ExternalConnectorsService {
       ],
     ];
 
+    // Notion API enforces a hard maximum of 100 children blocks per create request.
+    final boundedChildren =
+        children.length > 100 ? children.sublist(0, 100) : children;
+
+    final usePageParent = connector.channelOrFolder.trim().toLowerCase() == 'page';
     final payload = {
-      'parent': {'database_id': parentId},
+      'parent': usePageParent ? {'page_id': parentId} : {'database_id': parentId},
       'properties': {
-        'Name': {
+        usePageParent ? 'title' : 'Name': {
           'title': [
             {
-              'text': {'content': session.title},
+              'text': {
+                'content': session.title.length > 1900
+                    ? session.title.substring(0, 1900)
+                    : session.title,
+              },
             },
           ],
         },
       },
-      'children': children,
+      'children': boundedChildren,
     };
 
-    final resp = await _http.post(
-      Uri.parse(endpoint),
-      headers: {
-        'Authorization': 'Bearer ${connector.apiToken}',
-        'Notion-Version': '2022-06-28',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode(payload),
-    );
+    final resp = await _http
+        .post(
+          _validateHttpUrl(endpoint, 'Notion'),
+          headers: {
+            'Authorization': 'Bearer ${connector.apiToken}',
+            'Notion-Version': '2022-06-28',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(payload),
+        )
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Notion API export failed (${resp.statusCode}): ${resp.body}',
@@ -339,16 +401,23 @@ class ExternalConnectorsService {
             .map((a) => '• ${a.isDone ? '✅' : '⬜'} *${a.title}*${a.owner.isEmpty ? '' : ' (${a.owner})'}')
             .join('\n');
 
+    // Slack Block Kit header plain_text is strictly capped at 150 characters.
+    final slackHeader = session.title.length > 148
+        ? '${session.title.substring(0, 145)}...'
+        : session.title;
+    final slackOverview = overview.length > 2900
+        ? '${overview.substring(0, 2897)}...'
+        : overview;
     final payload = {
-      'text': 'VoxBar Summary: ${session.title}',
+      'text': 'VoxBar Summary: $slackHeader',
       'blocks': [
         {
           'type': 'header',
-          'text': {'type': 'plain_text', 'text': session.title},
+          'text': {'type': 'plain_text', 'text': slackHeader},
         },
         {
           'type': 'section',
-          'text': {'type': 'mrkdwn', 'text': overview},
+          'text': {'type': 'mrkdwn', 'text': slackOverview},
         },
         {
           'type': 'section',
@@ -357,11 +426,13 @@ class ExternalConnectorsService {
       ],
     };
 
-    final resp = await _http.post(
-      Uri.parse(endpoint),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(payload),
-    );
+    final resp = await _http
+        .post(
+          _validateHttpUrl(endpoint, 'Slack'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Slack webhook failed (${resp.statusCode}): ${resp.body}',
@@ -405,11 +476,13 @@ class ExternalConnectorsService {
       ],
     };
 
-    final resp = await _http.post(
-      Uri.parse(endpoint),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(payload),
-    );
+    final resp = await _http
+        .post(
+          _validateHttpUrl(endpoint, 'Microsoft Teams'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Microsoft Teams webhook failed (${resp.statusCode}): ${resp.body}',
@@ -443,15 +516,17 @@ class ExternalConnectorsService {
       'actionItems': actionItems.map((a) => a.toMap()).toList(),
       'transcriptTurns': turns.length,
     };
-    final resp = await _http.post(
-      Uri.parse(endpoint),
-      headers: {
-        'Content-Type': 'application/json',
-        if (connector.apiToken.isNotEmpty)
-          'Authorization': 'Bearer ${connector.apiToken}',
-      },
-      body: jsonEncode(payload),
-    );
+    final resp = await _http
+        .post(
+          _validateHttpUrl(endpoint, 'Custom Webhook'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (connector.apiToken.isNotEmpty)
+              'Authorization': 'Bearer ${connector.apiToken}',
+          },
+          body: jsonEncode(payload),
+        )
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Custom webhook failed (${resp.statusCode}): ${resp.body}',
@@ -521,14 +596,14 @@ class ExternalConnectorsService {
       );
     }
     final buf = StringBuffer()
-      ..writeln('*${session.title}*')
+      ..writeln('*${_escapeTelegramMarkdown(session.title)}*')
       ..writeln();
     if (session.summary != null && session.summary!.overview.trim().isNotEmpty) {
-      buf.writeln(session.summary!.overview.trim());
+      buf.writeln(_escapeTelegramMarkdown(session.summary!.overview.trim()));
       if (session.summary!.takeaways.isNotEmpty) {
         buf.writeln();
         for (final t in session.summary!.takeaways.take(8)) {
-          buf.writeln('• $t');
+          buf.writeln('• ${_escapeTelegramMarkdown(t)}');
         }
       }
     } else {
@@ -538,28 +613,36 @@ class ExternalConnectorsService {
       buf.writeln();
       buf.writeln('*Action Items*');
       for (final a in actionItems.take(12)) {
-        buf.writeln('${a.isDone ? '✅' : '⬜'} ${a.title} (${a.owner})');
+        final owner = a.owner.trim().isEmpty
+            ? ''
+            : ' (${_escapeTelegramMarkdown(a.owner)})';
+        buf.writeln(
+          '${a.isDone ? '✅' : '⬜'} ${_escapeTelegramMarkdown(a.title)}$owner',
+        );
       }
     }
     var text = buf.toString();
     if (text.length > 3900) {
       text = '${text.substring(0, 3900)}\n...';
     }
-    final uri = Uri.parse(
+    final uri = _validateHttpUrl(
       endpoint.isEmpty
           ? 'https://api.telegram.org/bot$token/sendMessage'
           : endpoint,
+      'Telegram',
     );
-    final resp = await _http.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'chat_id': chatId,
-        'text': text,
-        'parse_mode': 'Markdown',
-        'disable_web_page_preview': true,
-      }),
-    );
+    final resp = await _http
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'chat_id': chatId,
+            'text': text,
+            'parse_mode': 'Markdown',
+            'disable_web_page_preview': true,
+          }),
+        )
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Telegram sendMessage failed (${resp.statusCode}): ${resp.body}',
@@ -589,7 +672,9 @@ class ExternalConnectorsService {
     if (settings.privateAiMode && !_isLoopback(endpoint)) {
       throw PrivateAiBlockedException('Telegram Bot Probe');
     }
-    final resp = await _http.get(Uri.parse(endpoint));
+    final resp = await _http
+        .get(_validateHttpUrl(endpoint, 'Telegram'))
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Telegram getMe failed (${resp.statusCode}): ${resp.body}',
@@ -617,7 +702,9 @@ class ExternalConnectorsService {
     if (settings.privateAiMode && !_isLoopback(endpoint)) {
       throw PrivateAiBlockedException('Telegram Chat Detection');
     }
-    final resp = await _http.get(Uri.parse(endpoint));
+    final resp = await _http
+        .get(_validateHttpUrl(endpoint, 'Telegram'))
+        .timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(
         'Telegram getUpdates failed (${resp.statusCode}): ${resp.body}',

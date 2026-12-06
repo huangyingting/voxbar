@@ -310,7 +310,7 @@ void main() {
   group('Hardware Benchmark & Full ZIP Backup Round-Trip', () {
     test('runs deterministic hardware benchmark and recommends TalkBar stack',
         () async {
-      final result = await const HardwareAdvisorService()
+      final result = await HardwareAdvisorService()
           .runBenchmark(benchmarkIterations: 25000);
       expect(result.cpuCores, greaterThan(0));
       expect(result.totalRamGb, greaterThan(0));

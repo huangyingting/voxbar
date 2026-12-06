@@ -96,7 +96,21 @@ class AiRouterService {
   final MobileFfiEngineService? ffiEngine;
   final String? Function(String modelId)? activeLlmModelPathResolver;
 
+  static const int _maxEmbeddingCacheEntries = 256;
+  static const int _maxPromptChars = 24000;
+  final Map<String, List<double>> _embeddingCache = {};
+
+  void clearEmbeddingCache() => _embeddingCache.clear();
+
+  static String _truncatePromptContext(String text, {int maxChars = _maxPromptChars}) {
+    if (text.length <= maxChars) return text;
+    final headLen = (maxChars * 0.7).floor();
+    final tailLen = maxChars - headLen - 48;
+    return '${text.substring(0, headLen)}\n\n[... truncated ${text.length - maxChars} chars ...]\n\n${text.substring(text.length - tailLen)}';
+  }
+
   void dispose() {
+    _embeddingCache.clear();
     _http.close();
   }
 
@@ -234,6 +248,28 @@ class AiRouterService {
     if (settings.privateAiMode && !settings.isUrlTrustedLocal(rawBase)) {
       return null;
     }
+    final modelKey = settings.activeEmbeddingModelId;
+    final resolved = List<List<double>?>.filled(inputs.length, null);
+    final missingIndices = <int>[];
+    final missingInputs = <String>[];
+
+    for (var i = 0; i < inputs.length; i++) {
+      final cacheKey = '$modelKey\x00${inputs[i]}';
+      final cached = _embeddingCache.remove(cacheKey);
+      if (cached != null) {
+        // Re-insert at tail to preserve LRU order.
+        _embeddingCache[cacheKey] = cached;
+        resolved[i] = cached;
+      } else {
+        missingIndices.add(i);
+        missingInputs.add(inputs[i]);
+      }
+    }
+
+    if (missingInputs.isEmpty) {
+      return [for (final v in resolved) v!];
+    }
+
     final base = rawBase.replaceAll(RegExp(r'/+$'), '');
     final endpoint = base.endsWith('/embeddings')
         ? base
@@ -246,18 +282,18 @@ class AiRouterService {
             Uri.parse(endpoint),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'model': settings.activeEmbeddingModelId,
-              'input': inputs,
+              'model': modelKey,
+              'input': missingInputs,
             }),
           )
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 6));
       if (resp.statusCode != 200) return null;
       final decoded = jsonDecode(resp.body);
       List<dynamic>? rawData;
       if (decoded is Map<String, dynamic>) {
         rawData = decoded['data'] as List?;
       }
-      if (rawData == null || rawData.length != inputs.length) return null;
+      if (rawData == null || rawData.length != missingInputs.length) return null;
 
       final indexed = <int, List<double>>{};
       for (var i = 0; i < rawData.length; i++) {
@@ -272,11 +308,23 @@ class AiRouterService {
           vecList = rawEmb;
         }
         if (vecList == null || vecList.isEmpty) return null;
-        indexed[idx] = vecList.map((v) => (v as num).toDouble()).toList();
+        final vec = vecList.map((v) => (v as num).toDouble()).toList();
+        if (vec.any((v) => !v.isFinite)) return null;
+        indexed[idx] = vec;
       }
-      if (indexed.length != inputs.length) return null;
+      if (indexed.length != missingInputs.length) return null;
+      for (var i = 0; i < missingInputs.length; i++) {
+        final vec = indexed[i]!;
+        final origIdx = missingIndices[i];
+        resolved[origIdx] = vec;
+        final cacheKey = '$modelKey\x00${missingInputs[i]}';
+        _embeddingCache[cacheKey] = vec;
+        while (_embeddingCache.length > _maxEmbeddingCacheEntries) {
+          _embeddingCache.remove(_embeddingCache.keys.first);
+        }
+      }
       return [
-        for (var i = 0; i < inputs.length; i++) indexed[i]!,
+        for (var i = 0; i < inputs.length; i++) resolved[i]!,
       ];
     } catch (_) {
       return null;
@@ -292,12 +340,42 @@ class AiRouterService {
     for (var i = 0; i < len; i++) {
       final av = a[i];
       final bv = b[i];
+      if (!av.isFinite || !bv.isFinite) return 0.0;
       dot += av * bv;
       normA += av * av;
       normB += bv * bv;
     }
     if (normA <= 0.0 || normB <= 0.0) return 0.0;
-    return dot / (sqrt(normA) * sqrt(normB));
+    final score = dot / (sqrt(normA) * sqrt(normB));
+    return score.isFinite ? score.clamp(-1.0, 1.0) : 0.0;
+  }
+
+  Future<http.Response?> _postWithRetry(
+    Uri uri, {
+    required Map<String, String> headers,
+    required String body,
+    required Duration timeout,
+    int maxAttempts = 2,
+  }) async {
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final resp = await _http
+            .post(uri, headers: headers, body: body)
+            .timeout(timeout);
+        if (resp.statusCode == 429 ||
+            (resp.statusCode >= 500 && resp.statusCode < 600)) {
+          if (attempt < maxAttempts) {
+            await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
+            continue;
+          }
+        }
+        return resp;
+      } catch (_) {
+        if (attempt >= maxAttempts) return null;
+        await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
+      }
+    }
+    return null;
   }
 
   Future<String?> _tryChatCompletion({
@@ -312,6 +390,9 @@ class AiRouterService {
       throw PrivateAiBlockedException(provider.name);
     }
 
+    final safeSystem = _truncatePromptContext(systemPrompt, maxChars: 6000);
+    final safeUser = _truncatePromptContext(userPrompt);
+
     // Priority 0: In-process Mobile/Desktop llama.cpp FFI for Built-in Local AI
     if (provider.type == AiProviderType.builtInLocal &&
         ffiEngine != null &&
@@ -320,8 +401,8 @@ class AiRouterService {
       if (modelPath != null && modelPath.isNotEmpty) {
         final ffiResp = await ffiEngine!.generateLlamaCompletion(
           modelPath: modelPath,
-          systemPrompt: systemPrompt,
-          userPrompt: userPrompt,
+          systemPrompt: safeSystem,
+          userPrompt: safeUser,
         );
         if (ffiResp != null && ffiResp.text.trim().isNotEmpty) {
           return ffiResp.text.trim();
@@ -332,21 +413,20 @@ class AiRouterService {
     final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
     try {
       if (provider.type == AiProviderType.ollama) {
-        final resp = await _http
-            .post(
-              Uri.parse('$base/api/chat'),
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'model': provider.modelId,
-                'stream': false,
-                'messages': [
-                  {'role': 'system', 'content': systemPrompt},
-                  {'role': 'user', 'content': userPrompt},
-                ],
-              }),
-            )
-            .timeout(const Duration(seconds: 15));
-        if (resp.statusCode == 200) {
+        final resp = await _postWithRetry(
+          Uri.parse('$base/api/chat'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'model': provider.modelId,
+            'stream': false,
+            'messages': [
+              {'role': 'system', 'content': safeSystem},
+              {'role': 'user', 'content': safeUser},
+            ],
+          }),
+          timeout: const Duration(seconds: 25),
+        );
+        if (resp != null && resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final message = data['message'] as Map<String, dynamic>?;
           final text = message?['content'] as String?;
@@ -357,25 +437,24 @@ class AiRouterService {
 
       if (provider.type == AiProviderType.anthropic) {
         if (provider.apiKey.isEmpty) return null;
-        final resp = await _http
-            .post(
-              Uri.parse('$base/v1/messages'),
-              headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': provider.apiKey,
-                'anthropic-version': '2023-06-01',
-              },
-              body: jsonEncode({
-                'model': provider.modelId,
-                'max_tokens': 1024,
-                'system': systemPrompt,
-                'messages': [
-                  {'role': 'user', 'content': userPrompt},
-                ],
-              }),
-            )
-            .timeout(const Duration(seconds: 20));
-        if (resp.statusCode == 200) {
+        final resp = await _postWithRetry(
+          Uri.parse('$base/v1/messages'),
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': provider.apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: jsonEncode({
+            'model': provider.modelId,
+            'max_tokens': 1024,
+            'system': safeSystem,
+            'messages': [
+              {'role': 'user', 'content': safeUser},
+            ],
+          }),
+          timeout: const Duration(seconds: 25),
+        );
+        if (resp != null && resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final blocks = (data['content'] as List?) ?? const [];
           final text = blocks
@@ -398,21 +477,20 @@ class AiRouterService {
       if (provider.apiKey.isNotEmpty) {
         headers['Authorization'] = 'Bearer ${provider.apiKey}';
       }
-      final resp = await _http
-          .post(
-            Uri.parse(endpoint),
-            headers: headers,
-            body: jsonEncode({
-              'model': provider.modelId,
-              'temperature': 0.2,
-              'messages': [
-                {'role': 'system', 'content': systemPrompt},
-                {'role': 'user', 'content': userPrompt},
-              ],
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-      if (resp.statusCode == 200) {
+      final resp = await _postWithRetry(
+        Uri.parse(endpoint),
+        headers: headers,
+        body: jsonEncode({
+          'model': provider.modelId,
+          'temperature': 0.2,
+          'messages': [
+            {'role': 'system', 'content': safeSystem},
+            {'role': 'user', 'content': safeUser},
+          ],
+        }),
+        timeout: const Duration(seconds: 25),
+      );
+      if (resp != null && resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         final choices = (data['choices'] as List?) ?? const [];
         if (choices.isNotEmpty) {
@@ -834,12 +912,16 @@ class AiRouterService {
       required String rationale,
       required String quote,
     }) {
+      // Preserve CJK ideographs alongside ASCII alphanumerics so Chinese
+      // candidates are never stripped to empty dedupe keys.
       final norm = title
           .toLowerCase()
-          .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+          .replaceAll(RegExp(r'[^a-z0-9\u4E00-\u9FFF]+'), '-')
           .replaceAll(RegExp(r'^-|-$'), '');
+      final hasCjk = RegExp(r'[\u4E00-\u9FFF]').hasMatch(norm);
+      final minLen = hasCjk ? 3 : 6;
       final key = '${entityType.name}:$norm';
-      if (norm.length < 6 || seen.contains(key)) return;
+      if (norm.length < minLen || seen.contains(key)) return;
       seen.add(key);
       candidates.add(KnowledgeScanCandidate(
         entityType: entityType,
@@ -855,11 +937,16 @@ class AiRouterService {
     }
 
     for (final turn in turns) {
-      final lower = turn.text.toLowerCase();
+      final raw = turn.text;
+      final lower = raw.toLowerCase();
       if (lower.contains('decided') ||
           lower.contains('agreed') ||
           lower.contains('must ') ||
-          lower.contains('default')) {
+          lower.contains('default') ||
+          raw.contains('决定') ||
+          raw.contains('确定') ||
+          raw.contains('默认') ||
+          raw.contains('达成一致')) {
         addCandidate(
           entityType: SuggestionEntityType.memory,
           category: KnowledgeCategory.decision,
@@ -871,7 +958,11 @@ class AiRouterService {
       } else if (lower.contains('prefer') ||
           lower.contains('always') ||
           lower.contains('never') ||
-          lower.contains('standard')) {
+          lower.contains('standard') ||
+          raw.contains('偏好') ||
+          raw.contains('规范') ||
+          raw.contains('始终') ||
+          raw.contains('禁止')) {
         addCandidate(
           entityType: SuggestionEntityType.memory,
           category: KnowledgeCategory.preference,
@@ -883,7 +974,11 @@ class AiRouterService {
       } else if (lower.contains('risk') ||
           lower.contains('block') ||
           lower.contains('limit') ||
-          lower.contains('restrict')) {
+          lower.contains('restrict') ||
+          raw.contains('风险') ||
+          raw.contains('阻塞') ||
+          raw.contains('限制') ||
+          raw.contains('瓶颈')) {
         addCandidate(
           entityType: SuggestionEntityType.memory,
           category: KnowledgeCategory.risk,
@@ -1214,7 +1309,11 @@ class AiRouterService {
         lowerQ.contains('todo') ||
         lowerQ.contains('follow') ||
         lowerA.contains('benchmark') ||
-        lowerA.contains('will ')) {
+        lowerA.contains('will ') ||
+        question.contains('待办') ||
+        question.contains('任务') ||
+        question.contains('跟进') ||
+        answerText.contains('负责')) {
       final excerpt =
           citations.isNotEmpty ? citations.first.excerpt : answerText;
       proposals.add(ChatActionProposal(
@@ -1231,7 +1330,11 @@ class AiRouterService {
         lowerQ.contains('remember') ||
         lowerA.contains('decided') ||
         lowerA.contains('agreed') ||
-        lowerA.contains('default')) {
+        lowerA.contains('default') ||
+        question.contains('决定') ||
+        question.contains('记住') ||
+        question.contains('规范') ||
+        answerText.contains('确定')) {
       final excerpt =
           citations.isNotEmpty ? citations.first.excerpt : answerText;
       proposals.add(ChatActionProposal(
@@ -1246,7 +1349,11 @@ class AiRouterService {
         lowerQ.contains('email') ||
         lowerQ.contains('note') ||
         lowerQ.contains('brief') ||
-        lowerQ.contains('summarize')) {
+        lowerQ.contains('summarize') ||
+        question.contains('草稿') ||
+        question.contains('邮件') ||
+        question.contains('总结') ||
+        question.contains('笔记')) {
       proposals.add(ChatActionProposal(
         id: 'prop_note_$baseId',
         kind: 'create_note',
@@ -1657,15 +1764,23 @@ class AiRouterService {
   }
 
   String _cleanSpokenText(String input) {
-    final filler = RegExp(
+    final enFiller = RegExp(
       r'\b(um+|uh+|like,|you know,|basically,|actually,|sort of|kind of)\b\s*',
       caseSensitive: false,
     );
-    var cleaned = input.replaceAll(filler, '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final zhFiller = RegExp(r'(嗯+|呃+|那个[，,]?|就是说[，,]?|然后呢[，,]?)');
+    var cleaned = input
+        .replaceAll(enFiller, '')
+        .replaceAll(zhFiller, '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     if (cleaned.isEmpty) return input.trim();
-    cleaned = cleaned[0].toUpperCase() + cleaned.substring(1);
-    if (!RegExp(r'[.!?]$').hasMatch(cleaned)) {
-      cleaned = '$cleaned.';
+    final hasCjk = RegExp(r'[\u4E00-\u9FFF]').hasMatch(cleaned);
+    if (!hasCjk && RegExp(r'[a-z]').hasMatch(cleaned[0])) {
+      cleaned = cleaned[0].toUpperCase() + cleaned.substring(1);
+    }
+    if (!RegExp(r'[.!?。！？]$').hasMatch(cleaned)) {
+      cleaned = hasCjk ? '$cleaned。' : '$cleaned.';
     }
     return cleaned;
   }

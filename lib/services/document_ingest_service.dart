@@ -52,16 +52,27 @@ class DocumentIngestService {
     '.log',
   };
 
+  static const int maxIngestBytes = 50 * 1024 * 1024; // 50 MiB file guard
+  static const int maxDocxExpandedBytes = 32 * 1024 * 1024; // 32 MiB ZIP guard
+  static const int maxPdfStreamBytes = 16 * 1024 * 1024; // 16 MiB stream guard
+
   Future<DocumentIngestResult> ingestFile({
     required String filePath,
     String? customTitle,
     String? projectId,
     int chunkSize = 1000,
     int chunkOverlap = 150,
+    int maxFileBytes = maxIngestBytes,
   }) async {
     final file = File(filePath);
     if (!await file.exists()) {
       throw StateError('Document file does not exist: $filePath');
+    }
+    final stat = await file.stat();
+    if (stat.size > maxFileBytes) {
+      throw StateError(
+        'Document file exceeds ${(maxFileBytes / (1024 * 1024)).toStringAsFixed(0)} MiB limit: $filePath',
+      );
     }
     final bytes = await file.readAsBytes();
     final ext = p.extension(filePath).toLowerCase();
@@ -167,11 +178,20 @@ class DocumentIngestService {
       ];
       final buffer = StringBuffer();
       var foundBody = false;
+      var totalExpanded = 0;
 
       for (final name in xmlTargets) {
         final entry = archive.findFile(name);
         if (entry == null) continue;
-        final xml = utf8.decode(entry.content as List<int>, allowMalformed: true);
+        final rawEntry = entry.content as List<int>;
+        totalExpanded += rawEntry.length;
+        if (totalExpanded > maxDocxExpandedBytes) {
+          warnings?.add(
+            'DOCX expanded XML exceeded $maxDocxExpandedBytes byte safety cap; remaining sections skipped.',
+          );
+          break;
+        }
+        final xml = utf8.decode(rawEntry, allowMalformed: true);
         if (name == 'word/document.xml') foundBody = true;
         final extracted = _extractWordXmlText(xml);
         if (extracted.isNotEmpty) {
@@ -191,29 +211,30 @@ class DocumentIngestService {
   }
 
   String _extractWordXmlText(String xml) {
-    // Preserve paragraph and table breaks, then extract <w:t> runs.
+    // Preserve line breaks, tabs, and table cell dividers before paragraph splitting.
     final withBreaks = xml
-        .replaceAll(RegExp(r'</w:p>'), '\n')
         .replaceAll(RegExp(r'<w:br[^>]*/?>'), '\n')
         .replaceAll(RegExp(r'<w:tab[^>]*/?>'), '\t')
         .replaceAll(RegExp(r'</w:tc>'), ' | ');
-    final matches = RegExp(r'<w:t[^>]*>(.*?)</w:t>', dotAll: true)
-        .allMatches(withBreaks);
-    if (matches.isEmpty) {
-      return _decodeXmlEntities(withBreaks.replaceAll(RegExp(r'<[^>]+>'), ' '));
-    }
-    // Reconstruct paragraph-aware text by splitting on </w:p> first.
-    final paragraphs = xml.split(RegExp(r'</w:p>'));
+    final paragraphs = withBreaks.split(RegExp(r'</w:p>'));
     final lines = <String>[];
+    final tReg = RegExp(r'<w:t[^>]*>(.*?)</w:t>', dotAll: true);
     for (final para in paragraphs) {
-      final runs = RegExp(r'<w:t[^>]*>(.*?)</w:t>', dotAll: true)
-          .allMatches(para)
-          .map((m) => _decodeXmlEntities(m.group(1) ?? ''))
-          .join();
-      final trimmed = runs.trim();
+      final buf = StringBuffer();
+      var cursor = 0;
+      for (final m in tReg.allMatches(para)) {
+        final between = para.substring(cursor, m.start);
+        if (between.contains('\n')) buf.write('\n');
+        if (between.contains('\t')) buf.write('\t');
+        if (between.contains(' | ')) buf.write(' | ');
+        buf.write(_decodeXmlEntities(m.group(1) ?? ''));
+        cursor = m.end;
+      }
+      final trimmed = buf.toString().trim();
       if (trimmed.isNotEmpty) lines.add(trimmed);
     }
-    return lines.join('\n');
+    if (lines.isNotEmpty) return lines.join('\n');
+    return _decodeXmlEntities(withBreaks.replaceAll(RegExp(r'<[^>]+>'), ' '));
   }
 
   /// Extracts text from PDF bytes using pure Dart stream parsing (uncompressed
@@ -237,13 +258,13 @@ class DocumentIngestService {
           'pdftotext',
           [filePath, '-'],
           stdoutEncoding: utf8,
-        );
+        ).timeout(const Duration(seconds: 15));
         if (result.exitCode == 0) {
           final out = (result.stdout as String).trim();
           if (out.isNotEmpty) return out;
         }
       } catch (_) {
-        // pdftotext not installed; fall back to pure-Dart result.
+        // pdftotext not installed or timed out; fall back to pure-Dart result.
       }
     }
 
@@ -290,12 +311,18 @@ class DocumentIngestService {
       if (isFlate) {
         try {
           final decoded = const ZLibDecoder().decodeBytes(slice);
-          contentStream = latin1.decode(decoded, allowInvalid: true);
+          final bounded = decoded.length > maxPdfStreamBytes
+              ? decoded.sublist(0, maxPdfStreamBytes)
+              : decoded;
+          contentStream = latin1.decode(bounded, allowInvalid: true);
         } catch (_) {
           // Skip non-text or malformed compressed streams (e.g. images).
         }
       } else {
-        contentStream = latin1.decode(slice, allowInvalid: true);
+        final bounded = slice.length > maxPdfStreamBytes
+            ? slice.sublist(0, maxPdfStreamBytes)
+            : slice;
+        contentStream = latin1.decode(bounded, allowInvalid: true);
       }
 
       if (contentStream != null &&
@@ -327,8 +354,14 @@ class DocumentIngestService {
     for (final m in tjArrayRegex.allMatches(stream)) {
       final inner = m.group(1) ?? '';
       final partBuf = StringBuffer();
-      for (final lit in RegExp(r'\(((?:\\.|[^\\()])*)\)').allMatches(inner)) {
-        partBuf.write(_unescapePdfLiteral(lit.group(1) ?? ''));
+      for (final seg in RegExp(
+        r'\(((?:\\.|[^\\()])*)\)|<([0-9A-Fa-f\s]+)>',
+      ).allMatches(inner)) {
+        if (seg.group(1) != null) {
+          partBuf.write(_unescapePdfLiteral(seg.group(1)!));
+        } else if (seg.group(2) != null) {
+          partBuf.write(_decodePdfHexString(seg.group(2)!));
+        }
       }
       if (partBuf.isNotEmpty) {
         tokens.add((start: m.start, text: partBuf.toString()));
@@ -340,18 +373,9 @@ class DocumentIngestService {
     }
 
     for (final m in hexTjRegex.allMatches(stream)) {
-      final hex = (m.group(1) ?? '').replaceAll(RegExp(r'\s+'), '');
-      if (hex.length >= 2 && hex.length.isEven) {
-        final chars = <int>[];
-        for (var i = 0; i < hex.length; i += 2) {
-          final byte = int.tryParse(hex.substring(i, i + 2), radix: 16);
-          if (byte != null && byte >= 32 && byte <= 126) {
-            chars.add(byte);
-          }
-        }
-        if (chars.isNotEmpty) {
-          tokens.add((start: m.start, text: String.fromCharCodes(chars)));
-        }
+      final decoded = _decodePdfHexString(m.group(1) ?? '');
+      if (decoded.trim().isNotEmpty) {
+        tokens.add((start: m.start, text: decoded));
       }
     }
 
@@ -361,6 +385,27 @@ class DocumentIngestService {
       out.write(token.text);
     }
     return out.toString().trim();
+  }
+
+  String _decodePdfHexString(String rawHex) {
+    final hex = rawHex.replaceAll(RegExp(r'\s+'), '');
+    if (hex.isEmpty) return '';
+    final padded = hex.length.isOdd ? '${hex}0' : hex;
+    final bytes = <int>[];
+    for (var i = 0; i + 1 < padded.length; i += 2) {
+      final b = int.tryParse(padded.substring(i, i + 2), radix: 16);
+      if (b != null) bytes.add(b);
+    }
+    // Support UTF-16BE BOM (<FEFF...>) used by Unicode/CJK PDF text strings.
+    if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      final units = <int>[];
+      for (var i = 2; i + 1 < bytes.length; i += 2) {
+        units.add((bytes[i] << 8) | bytes[i + 1]);
+      }
+      return String.fromCharCodes(units);
+    }
+    final ascii = bytes.where((b) => (b >= 32 && b <= 126) || b == 9 || b == 10);
+    return ascii.isEmpty ? '' : String.fromCharCodes(ascii);
   }
 
   String _unescapePdfLiteral(String input) {
@@ -410,13 +455,23 @@ class DocumentIngestService {
     while (offset < cleaned.length) {
       var end = (offset + safeChunk).clamp(0, cleaned.length);
       if (end < cleaned.length) {
+        final minBreak = offset + safeChunk ~/ 2;
+        var bestBreak = end;
         final newlineBreak = cleaned.lastIndexOf('\n', end);
-        final sentenceBreak = cleaned.lastIndexOf('. ', end);
-        final bestBreak = newlineBreak > offset + safeChunk ~/ 2
-            ? newlineBreak + 1
-            : (sentenceBreak > offset + safeChunk ~/ 2
-                ? sentenceBreak + 2
-                : end);
+        if (newlineBreak > minBreak) {
+          bestBreak = newlineBreak + 1;
+        } else {
+          var sentenceEnd = -1;
+          for (final sep in const ['. ', '。', '！', '？', '；']) {
+            final idx = cleaned.lastIndexOf(sep, end);
+            if (idx > minBreak && idx + sep.length > sentenceEnd) {
+              sentenceEnd = idx + sep.length;
+            }
+          }
+          if (sentenceEnd > minBreak) {
+            bestBreak = sentenceEnd;
+          }
+        }
         end = bestBreak;
       }
 
@@ -441,17 +496,26 @@ class DocumentIngestService {
     return chunks;
   }
 
-  /// Retrieves the top-K relevant document chunks for a natural-language query.
+  /// Retrieves the top-K relevant document chunks for a natural-language query
+  /// (supports both Latin tokens and CJK terms/bigrams).
   List<DocumentChunkRecord> searchChunks({
     required String query,
     required List<DocumentChunkRecord> chunks,
     int limit = 5,
   }) {
-    final terms = query
-        .toLowerCase()
-        .split(RegExp(r'[^a-z0-9]+'))
-        .where((w) => w.length >= 2)
-        .toSet();
+    final terms = <String>{
+      ...query
+          .toLowerCase()
+          .split(RegExp(r'[^a-z0-9]+'))
+          .where((w) => w.length >= 2),
+    };
+    for (final m in RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]{2,}').allMatches(query)) {
+      final run = m.group(0)!;
+      terms.add(run);
+      for (var i = 0; i + 2 <= run.length; i++) {
+        terms.add(run.substring(i, i + 2));
+      }
+    }
     if (terms.isEmpty) return const [];
 
     final scored = <({DocumentChunkRecord chunk, double score})>[];

@@ -60,6 +60,9 @@ typedef _VoxBarLlamaGenerateDart = Pointer<Utf8> Function(
 typedef _VoxBarFreeStringNative = Void Function(Pointer<Utf8> ptr);
 typedef _VoxBarFreeStringDart = void Function(Pointer<Utf8> ptr);
 
+typedef _VoxBarShimCapabilitiesNative = Int32 Function();
+typedef _VoxBarShimCapabilitiesDart = int Function();
+
 // Direct whisper.cpp legacy C-API fallback symbols
 typedef _WhisperInitFromFileNative = Pointer<Void> Function(
   Pointer<Utf8> pathModel,
@@ -323,7 +326,10 @@ class MobileFfiEngineService {
     String language = 'auto',
     int threads = 4,
   }) async {
-    if (pcm16.isEmpty || modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+    if (pcm16.isEmpty ||
+        pcm16.length > maxPcmSamplesPerCall ||
+        modelPath.trim().isEmpty ||
+        !File(modelPath).existsSync()) {
       return null;
     }
     final sw = Stopwatch()..start();
@@ -350,7 +356,7 @@ class MobileFfiEngineService {
           floatBuf,
           pcm16.length,
           langPtr,
-          threads.clamp(1, 16),
+          _normalizeThreads(threads),
         );
         if (outPtr == nullptr) return null;
         try {
@@ -425,6 +431,37 @@ class MobileFfiEngineService {
     return null;
   }
 
+  /// Maximum PCM16 samples accepted in one FFI call (~30 minutes at 16 kHz)
+  /// to avoid OOM native heap allocations on mobile devices.
+  static const int maxPcmSamplesPerCall = 16000 * 60 * 30;
+
+  /// Clears cached dynamic library references (useful for re-probing after
+  /// installing native runtime libraries or tearing down tests).
+  void clearLoadedHandles() {
+    _loadedLibs.clear();
+  }
+
+  /// Queries `voxbar_shim_capabilities()` bitmask from `libvoxbar_ai` when
+  /// loaded (bit 0 = Whisper, bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp).
+  int probeShimCapabilities() {
+    final shim = _loadedLibs['voxbar_ai'];
+    if (shim == null || !shim.providesSymbol('voxbar_shim_capabilities')) {
+      return 0;
+    }
+    try {
+      final fn = shim.lookupFunction<_VoxBarShimCapabilitiesNative,
+          _VoxBarShimCapabilitiesDart>('voxbar_shim_capabilities');
+      return fn();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  int _normalizeThreads(int requested) {
+    final maxCores = Platform.numberOfProcessors.clamp(1, 16);
+    return requested.clamp(1, maxCores);
+  }
+
   /// Executes in-process Sherpa-ONNX (SenseVoice / Paraformer / Parakeet)
   /// speech-to-text over mono PCM16 audio samples.
   Future<FfiTranscriptionOutput?> transcribeSherpaOnnxPcm16({
@@ -433,7 +470,13 @@ class MobileFfiEngineService {
     int sampleRate = 16000,
     String language = 'auto',
   }) async {
-    if (pcm16.isEmpty || modelDirOrFile.trim().isEmpty) return null;
+    if (pcm16.isEmpty ||
+        pcm16.length > maxPcmSamplesPerCall ||
+        sampleRate <= 0 ||
+        sampleRate > 192000 ||
+        modelDirOrFile.trim().isEmpty) {
+      return null;
+    }
     if (!File(modelDirOrFile).existsSync() &&
         !Directory(modelDirOrFile).existsSync()) {
       return null;
@@ -519,7 +562,7 @@ class MobileFfiEngineService {
         sysPtr,
         userPtr,
         maxTokens.clamp(32, 4096),
-        threads.clamp(1, 16),
+        _normalizeThreads(threads),
       );
       if (outPtr == nullptr) return null;
       try {

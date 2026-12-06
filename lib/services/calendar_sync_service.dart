@@ -35,6 +35,7 @@ class CalendarSyncService {
 
   final http.Client _http;
   static const _uuid = Uuid();
+  static const Duration _httpTimeout = Duration(seconds: 20);
 
   void dispose() {
     _http.close();
@@ -45,6 +46,41 @@ class CalendarSyncService {
     if (uri == null) return false;
     final host = uri.host.toLowerCase();
     return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+  }
+
+  static Uri _validateEndpoint(String endpoint, String provider) {
+    final uri = Uri.tryParse(endpoint.trim());
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError('$provider requires a valid http(s) endpoint URL.');
+    }
+    return uri;
+  }
+
+  Future<http.Response> _getWithRetry(
+    Uri uri, {
+    Map<String, String>? headers,
+  }) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final resp = await _http.get(uri, headers: headers).timeout(_httpTimeout);
+        if (attempt == 0 && (resp.statusCode == 429 || resp.statusCode >= 500)) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          continue;
+        }
+        return resp;
+      } catch (e) {
+        lastError = e;
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          continue;
+        }
+        rethrow;
+      }
+    }
+    throw StateError('Calendar HTTP GET failed: $lastError');
   }
 
   /// Syncs upcoming events from [account] within `[now - pastDays, now + futureDays]`.
@@ -126,7 +162,7 @@ class CalendarSyncService {
     required DateTime timeMin,
     required DateTime timeMax,
   }) async {
-    final baseUri = Uri.parse(endpoint);
+    final baseUri = _validateEndpoint(endpoint, 'Google Calendar');
     final uri = baseUri.replace(
       queryParameters: {
         ...baseUri.queryParameters,
@@ -137,7 +173,7 @@ class CalendarSyncService {
         'maxResults': '100',
       },
     );
-    final resp = await _http.get(
+    final resp = await _getWithRetry(
       uri,
       headers: {
         if (account.accessToken.isNotEmpty)
@@ -151,7 +187,11 @@ class CalendarSyncService {
       );
     }
 
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final decodedRaw = jsonDecode(resp.body);
+    if (decodedRaw is! Map) {
+      throw StateError('Google Calendar returned unexpected JSON payload.');
+    }
+    final decoded = Map<String, dynamic>.from(decodedRaw);
     final items = (decoded['items'] as List? ?? const []);
     final out = <CalendarEventRecord>[];
     for (final raw in items) {
@@ -174,8 +214,23 @@ class CalendarSyncService {
                 : a['email'].toString().trim()),
       ];
 
+      var conferenceUri = '';
+      final conf = map['conferenceData'];
+      if (conf is Map && conf['entryPoints'] is List) {
+        for (final ep in (conf['entryPoints'] as List)) {
+          if (ep is Map && ep['uri'] != null) {
+            final candidate = ep['uri'].toString().trim();
+            if (candidate.startsWith('http://') ||
+                candidate.startsWith('https://')) {
+              conferenceUri = candidate;
+              if (ep['entryPointType'] == 'video') break;
+            }
+          }
+        }
+      }
+
       final meetingUrl = _extractMeetingUrl(
-        map['hangoutLink']?.toString() ?? '',
+        map['hangoutLink']?.toString() ?? conferenceUri,
         map['location']?.toString() ?? '',
         map['description']?.toString() ?? '',
       );
@@ -206,7 +261,7 @@ class CalendarSyncService {
     required DateTime timeMin,
     required DateTime timeMax,
   }) async {
-    final baseUri = Uri.parse(endpoint);
+    final baseUri = _validateEndpoint(endpoint, 'Microsoft Outlook');
     final uri = baseUri.replace(
       queryParameters: {
         ...baseUri.queryParameters,
@@ -215,7 +270,7 @@ class CalendarSyncService {
         r'$top': '100',
       },
     );
-    final resp = await _http.get(
+    final resp = await _getWithRetry(
       uri,
       headers: {
         if (account.accessToken.isNotEmpty)
@@ -305,7 +360,7 @@ class CalendarSyncService {
   </C:filter>
 </C:calendar-query>''';
 
-    final req = http.Request('REPORT', Uri.parse(endpoint))
+    final req = http.Request('REPORT', _validateEndpoint(endpoint, 'CalDAV'))
       ..headers['Content-Type'] = 'application/xml; charset=utf-8'
       ..headers['Depth'] = '1'
       ..body = reportBody;
@@ -323,22 +378,25 @@ class CalendarSyncService {
       req.headers['Authorization'] = 'Bearer ${account.accessToken}';
     }
 
-    final streamed = await _http.send(req);
-    final resp = await http.Response.fromStream(streamed);
+    final streamed = await _http.send(req).timeout(_httpTimeout);
+    final resp = await http.Response.fromStream(streamed).timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError('CalDAV REPORT failed (${resp.statusCode}): ${resp.body}');
     }
 
-    // Extract all <calendar-data> blocks (with optional namespace prefix).
+    // Extract all <calendar-data> blocks (with optional namespace prefix and CDATA).
     final calDataRegex = RegExp(
       r'<[^>]*calendar-data[^>]*>(.*?)</[^>]*calendar-data>',
       dotAll: true,
       caseSensitive: false,
     );
-    final blocks = calDataRegex
-        .allMatches(resp.body)
-        .map((m) => _unescapeXml(m.group(1) ?? ''))
-        .toList();
+    final blocks = calDataRegex.allMatches(resp.body).map((m) {
+      var raw = (m.group(1) ?? '').trim();
+      if (raw.startsWith('<![CDATA[') && raw.endsWith(']]>')) {
+        raw = raw.substring(9, raw.length - 3);
+      }
+      return _unescapeXml(raw);
+    }).toList();
 
     if (blocks.isEmpty && resp.body.contains('BEGIN:VEVENT')) {
       return parseIcsEvents(
@@ -367,8 +425,8 @@ class CalendarSyncService {
     required CalendarAccountRecord account,
     required String endpoint,
   }) async {
-    final resp = await _http.get(
-      Uri.parse(endpoint),
+    final resp = await _getWithRetry(
+      _validateEndpoint(endpoint, 'ICS Feed'),
       headers: {
         if (account.accessToken.isNotEmpty)
           'Authorization': 'Bearer ${account.accessToken}',
@@ -383,6 +441,15 @@ class CalendarSyncService {
       providerLabel: 'ics',
       reminderMinutes: account.reminderMinutesBefore,
     );
+  }
+
+  static String _unescapeIcsText(String value) {
+    return value
+        .replaceAll(r'\n', '\n')
+        .replaceAll(r'\N', '\n')
+        .replaceAll(r'\,', ',')
+        .replaceAll(r'\;', ';')
+        .replaceAll(r'\\', r'\');
   }
 
   /// Parses RFC 5545 `VEVENT` blocks from an `.ics` payload.
@@ -405,6 +472,7 @@ class CalendarSyncService {
       String summary = 'Untitled Event';
       String description = '';
       String location = '';
+      String explicitUrl = '';
       DateTime? start;
       DateTime? end;
       final attendees = <String>[];
@@ -419,11 +487,13 @@ class CalendarSyncService {
         if (keyPart == 'UID') {
           uid = value;
         } else if (keyPart.startsWith('SUMMARY')) {
-          summary = value.replaceAll(r'\,', ',').replaceAll(r'\n', ' ');
+          summary = _unescapeIcsText(value).replaceAll('\n', ' ');
         } else if (keyPart.startsWith('DESCRIPTION')) {
-          description = value.replaceAll(r'\n', '\n').replaceAll(r'\,', ',');
+          description = _unescapeIcsText(value);
         } else if (keyPart.startsWith('LOCATION')) {
-          location = value;
+          location = _unescapeIcsText(value);
+        } else if (keyPart == 'URL' || keyPart.startsWith('URL;')) {
+          explicitUrl = value;
         } else if (keyPart.startsWith('DTSTART')) {
           start = _parseIcsDate(value);
         } else if (keyPart.startsWith('DTEND')) {
@@ -437,7 +507,7 @@ class CalendarSyncService {
       }
 
       if (start == null) continue;
-      final meetingUrl = _extractMeetingUrl(location, description, '');
+      final meetingUrl = _extractMeetingUrl(explicitUrl, location, description);
       events.add(
         CalendarEventRecord(
           id: 'ics_${accountId}_${uid ?? _uuid.v4()}',

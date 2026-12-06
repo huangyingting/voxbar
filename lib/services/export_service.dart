@@ -67,13 +67,26 @@ class ExportService {
       RegExp(r'\b(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b'),
       '[redacted-phone]',
     );
+    // Chinese mainland mobile numbers (1[3-9]xxxxxxxxx) and E.164 international numbers.
+    out = out.replaceAll(
+      RegExp(r'(?<!\d)(?:\+?86[\s-]?)?1[3-9]\d{9}(?!\d)'),
+      '[redacted-phone]',
+    );
+    out = out.replaceAll(
+      RegExp(r'(?<!\w)\+[1-9]\d{7,14}\b'),
+      '[redacted-phone]',
+    );
 
     final seenNames = <String>{};
+    List<String> sortLongest(List<String> list) {
+      final copy = list.map((e) => e.trim()).where((e) => e.length >= 2).toList();
+      copy.sort((a, b) => b.length.compareTo(a.length));
+      return copy;
+    }
+
     var spIndex = 1;
-    for (final name in speakerNames) {
-      final clean = name.trim();
-      if (clean.length < 2 ||
-          clean.toLowerCase() == 'you' ||
+    for (final clean in sortLongest(speakerNames)) {
+      if (clean.toLowerCase() == 'you' ||
           clean.toLowerCase() == 'others' ||
           !seenNames.add(clean.toLowerCase())) {
         continue;
@@ -86,9 +99,8 @@ class ExportService {
     }
 
     var personIndex = 1;
-    for (final name in contactNames) {
-      final clean = name.trim();
-      if (clean.length < 2 || !seenNames.add(clean.toLowerCase())) continue;
+    for (final clean in sortLongest(contactNames)) {
+      if (!seenNames.add(clean.toLowerCase())) continue;
       out = out.replaceAll(
         RegExp(RegExp.escape(clean), caseSensitive: false),
         'Person $personIndex',
@@ -97,9 +109,8 @@ class ExportService {
     }
 
     var orgIndex = 1;
-    for (final org in orgNames) {
-      final clean = org.trim();
-      if (clean.length < 2 || !seenNames.add(clean.toLowerCase())) continue;
+    for (final clean in sortLongest(orgNames)) {
+      if (!seenNames.add(clean.toLowerCase())) continue;
       out = out.replaceAll(
         RegExp(RegExp.escape(clean), caseSensitive: false),
         'Org $orgIndex',
@@ -123,28 +134,29 @@ class ExportService {
         .replaceAll(',', '\\,')
         .replaceAll(';', '\\;');
 
-    final buf = StringBuffer()
-      ..writeln('BEGIN:VCALENDAR')
-      ..writeln('VERSION:2.0')
-      ..writeln('PRODID:-//VoxBar//Local Calendar//EN');
+    final buf = StringBuffer();
+    void line(String l) => buf.write('$l\r\n');
+    line('BEGIN:VCALENDAR');
+    line('VERSION:2.0');
+    line('PRODID:-//VoxBar//Local Calendar//EN');
 
     for (final e in events) {
-      buf
-        ..writeln('BEGIN:VEVENT')
-        ..writeln('UID:${e.id}@voxbar.local')
-        ..writeln('DTSTAMP:${fmtUtc(e.createdAt)}')
-        ..writeln('DTSTART:${fmtUtc(e.startsAt)}')
-        ..writeln('DTEND:${fmtUtc(e.endsAt)}')
-        ..writeln('SUMMARY:${esc(e.title)}');
-      if (e.location.isNotEmpty) buf.writeln('LOCATION:${esc(e.location)}');
-      if (e.meetingUrl.isNotEmpty) buf.writeln('URL:${e.meetingUrl}');
-      if (e.notes.isNotEmpty) buf.writeln('DESCRIPTION:${esc(e.notes)}');
+      line('BEGIN:VEVENT');
+      line('UID:${e.id}@voxbar.local');
+      line('DTSTAMP:${fmtUtc(e.createdAt)}');
+      line('DTSTART:${fmtUtc(e.startsAt)}');
+      line('DTEND:${fmtUtc(e.endsAt)}');
+      line('SUMMARY:${esc(e.title)}');
+      if (e.location.isNotEmpty) line('LOCATION:${esc(e.location)}');
+      if (e.meetingUrl.isNotEmpty) line('URL:${e.meetingUrl}');
+      if (e.notes.isNotEmpty) line('DESCRIPTION:${esc(e.notes)}');
       for (final a in e.attendees) {
-        buf.writeln('ATTENDEE;CN=${esc(a)}:mailto:${a.toLowerCase().replaceAll(RegExp(r"[^a-z0-9]+"), ".")}@example.local');
+        final localPart = a.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '.').replaceAll(RegExp(r'^\.+|\.+$'), '');
+        line('ATTENDEE;CN=${esc(a)}:mailto:${localPart.isEmpty ? "attendee" : localPart}@example.local');
       }
-      buf.writeln('END:VEVENT');
+      line('END:VEVENT');
     }
-    buf.writeln('END:VCALENDAR');
+    line('END:VCALENDAR');
     return buf.toString();
   }
 
@@ -218,9 +230,10 @@ class ExportService {
         final value = line.substring(colon + 1);
         final baseKey = keyPart.split(';').first.toUpperCase();
         if (baseKey == 'ATTENDEE') {
-          final cnMatch = RegExp(r'CN=([^;:]+)').firstMatch(keyPart);
-          final name = cnMatch != null
-              ? unesc(cnMatch.group(1)!)
+          final cnMatch = RegExp(r'CN=(?:"([^"]*)"|([^;:]+))').firstMatch(keyPart);
+          final rawCn = cnMatch?.group(1) ?? cnMatch?.group(2);
+          final name = rawCn != null
+              ? unesc(rawCn)
               : value.replaceFirst(RegExp(r'^mailto:', caseSensitive: false), '');
           if (name.trim().isNotEmpty) attendees.add(name.trim());
         } else {

@@ -54,8 +54,32 @@ class LocalRuntimeService {
   final http.Client _http;
   final String? customRuntimesDir;
   final Map<String, _ManagedRuntimeProcess> _processes = {};
+  final Map<String, Future<LocalRuntimeStatus>> _startingRoles = {};
 
   static const List<String> allRoles = ['llm', 'whisper', 'embedding', 'onnx'];
+
+  static bool isLoopbackHost(String host) {
+    final norm = host.trim().toLowerCase();
+    return norm.isEmpty ||
+        norm == '127.0.0.1' ||
+        norm == 'localhost' ||
+        norm == '::1' ||
+        norm == '[::1]';
+  }
+
+  String _resolveBindHost(Uri uri, WorkspaceSettings settings) {
+    final host = uri.host.isEmpty ? '127.0.0.1' : uri.host;
+    if (settings.privateAiMode && !isLoopbackHost(host)) {
+      return '127.0.0.1';
+    }
+    return host;
+  }
+
+  int _clampPort(Uri uri, int fallback) {
+    if (!uri.hasPort) return fallback;
+    final port = uri.port;
+    return (port >= 1024 && port <= 65535) ? port : fallback;
+  }
 
   bool get supportsProcessManagement =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -284,148 +308,184 @@ class LocalRuntimeService {
     required WorkspaceSettings settings,
     required LocalModelSpec model,
     required String modelPath,
-  }) async {
-    if (!supportsProcessManagement) {
-      return inspectRoleStatus('llm', settings);
-    }
-    final binary = await _discoverBinaryForRole('llm', settings);
-    if (binary == null) {
-      return LocalRuntimeStatus(
-        role: 'llm',
-        endpointUrl: settings.llamaServerUrl,
-        running: false,
-        managedByApp: false,
-        activeModelId: model.id,
-        message: _missingBinaryHint('llm'),
-      );
-    }
-    await stopRole('llm');
+  }) =>
+      _serializeRoleStart('llm', () async {
+        if (!supportsProcessManagement) {
+          return inspectRoleStatus('llm', settings);
+        }
+        if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+          return LocalRuntimeStatus(
+            role: 'llm',
+            endpointUrl: settings.llamaServerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: model.id,
+            message: 'Model file not found on disk: $modelPath',
+          );
+        }
+        final binary = await _discoverBinaryForRole('llm', settings);
+        if (binary == null) {
+          return LocalRuntimeStatus(
+            role: 'llm',
+            endpointUrl: settings.llamaServerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: model.id,
+            message: _missingBinaryHint('llm'),
+          );
+        }
+        await stopRole('llm');
 
-    final uri = Uri.parse(settings.llamaServerUrl);
-    final host = uri.host.isEmpty ? '127.0.0.1' : uri.host;
-    final port = uri.hasPort ? uri.port : 8081;
-    final args = <String>[
-      '-m',
-      modelPath,
-      '--host',
-      host,
-      '--port',
-      '$port',
-      '-c',
-      '${settings.localContextSize}',
-      '-ngl',
-      '${settings.localGpuLayers}',
-      '--alias',
-      model.id,
-    ];
+        final uri = Uri.parse(settings.llamaServerUrl);
+        final host = _resolveBindHost(uri, settings);
+        final port = _clampPort(uri, 8081);
+        final ctxSize = settings.localContextSize.clamp(512, 131072);
+        final gpuLayers = settings.localGpuLayers.clamp(0, 999);
+        final args = <String>[
+          '-m',
+          modelPath,
+          '--host',
+          host,
+          '--port',
+          '$port',
+          '-c',
+          '$ctxSize',
+          '-ngl',
+          '$gpuLayers',
+          '--alias',
+          model.id,
+        ];
 
-    return _spawnAndTrack(
-      role: 'llm',
-      binary: binary,
-      args: args,
-      endpointUrl: settings.llamaServerUrl,
-      modelId: model.id,
-      modelPath: modelPath,
-      settings: settings,
-    );
-  }
+        return _spawnAndTrack(
+          role: 'llm',
+          binary: binary,
+          args: args,
+          endpointUrl: settings.llamaServerUrl,
+          modelId: model.id,
+          modelPath: modelPath,
+          settings: settings,
+        );
+      });
 
   /// Starts `llama-server --embeddings` for BGE-M3 vector RAG on loopback.
   Future<LocalRuntimeStatus> startEmbeddingServer({
     required WorkspaceSettings settings,
     required LocalModelSpec model,
     required String modelPath,
-  }) async {
-    if (!supportsProcessManagement) {
-      return inspectRoleStatus('embedding', settings);
-    }
-    final binary = await _discoverBinaryForRole('embedding', settings);
-    if (binary == null) {
-      return LocalRuntimeStatus(
-        role: 'embedding',
-        endpointUrl: settings.embeddingServerUrl,
-        running: false,
-        managedByApp: false,
-        activeModelId: model.id,
-        message: _missingBinaryHint('embedding'),
-      );
-    }
-    await stopRole('embedding');
+  }) =>
+      _serializeRoleStart('embedding', () async {
+        if (!supportsProcessManagement) {
+          return inspectRoleStatus('embedding', settings);
+        }
+        if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+          return LocalRuntimeStatus(
+            role: 'embedding',
+            endpointUrl: settings.embeddingServerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: model.id,
+            message: 'Embedding model file not found on disk: $modelPath',
+          );
+        }
+        final binary = await _discoverBinaryForRole('embedding', settings);
+        if (binary == null) {
+          return LocalRuntimeStatus(
+            role: 'embedding',
+            endpointUrl: settings.embeddingServerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: model.id,
+            message: _missingBinaryHint('embedding'),
+          );
+        }
+        await stopRole('embedding');
 
-    final uri = Uri.parse(settings.embeddingServerUrl);
-    final host = uri.host.isEmpty ? '127.0.0.1' : uri.host;
-    final port = uri.hasPort ? uri.port : 8083;
-    final args = <String>[
-      '-m',
-      modelPath,
-      '--embeddings',
-      '--pooling',
-      'mean',
-      '--host',
-      host,
-      '--port',
-      '$port',
-      '-ngl',
-      '${settings.localGpuLayers}',
-      '--alias',
-      model.id,
-    ];
+        final uri = Uri.parse(settings.embeddingServerUrl);
+        final host = _resolveBindHost(uri, settings);
+        final port = _clampPort(uri, 8083);
+        final gpuLayers = settings.localGpuLayers.clamp(0, 999);
+        final args = <String>[
+          '-m',
+          modelPath,
+          '--embeddings',
+          '--pooling',
+          'mean',
+          '--host',
+          host,
+          '--port',
+          '$port',
+          '-ngl',
+          '$gpuLayers',
+          '--alias',
+          model.id,
+        ];
 
-    return _spawnAndTrack(
-      role: 'embedding',
-      binary: binary,
-      args: args,
-      endpointUrl: settings.embeddingServerUrl,
-      modelId: model.id,
-      modelPath: modelPath,
-      settings: settings,
-    );
-  }
+        return _spawnAndTrack(
+          role: 'embedding',
+          binary: binary,
+          args: args,
+          endpointUrl: settings.embeddingServerUrl,
+          modelId: model.id,
+          modelPath: modelPath,
+          settings: settings,
+        );
+      });
 
   /// Starts `whisper-server` for local GGML Whisper transcription on loopback.
   Future<LocalRuntimeStatus> startWhisperServer({
     required WorkspaceSettings settings,
     required LocalModelSpec model,
     required String modelPath,
-  }) async {
-    if (!supportsProcessManagement) {
-      return inspectRoleStatus('whisper', settings);
-    }
-    final binary = await _discoverBinaryForRole('whisper', settings);
-    if (binary == null) {
-      return LocalRuntimeStatus(
-        role: 'whisper',
-        endpointUrl: settings.whisperServerUrl,
-        running: false,
-        managedByApp: false,
-        activeModelId: model.id,
-        message: _missingBinaryHint('whisper'),
-      );
-    }
-    await stopRole('whisper');
+  }) =>
+      _serializeRoleStart('whisper', () async {
+        if (!supportsProcessManagement) {
+          return inspectRoleStatus('whisper', settings);
+        }
+        if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+          return LocalRuntimeStatus(
+            role: 'whisper',
+            endpointUrl: settings.whisperServerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: model.id,
+            message: 'Whisper model file not found on disk: $modelPath',
+          );
+        }
+        final binary = await _discoverBinaryForRole('whisper', settings);
+        if (binary == null) {
+          return LocalRuntimeStatus(
+            role: 'whisper',
+            endpointUrl: settings.whisperServerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: model.id,
+            message: _missingBinaryHint('whisper'),
+          );
+        }
+        await stopRole('whisper');
 
-    final uri = Uri.parse(settings.whisperServerUrl);
-    final host = uri.host.isEmpty ? '127.0.0.1' : uri.host;
-    final port = uri.hasPort ? uri.port : 8082;
-    final args = <String>[
-      '-m',
-      modelPath,
-      '--host',
-      host,
-      '--port',
-      '$port',
-    ];
+        final uri = Uri.parse(settings.whisperServerUrl);
+        final host = _resolveBindHost(uri, settings);
+        final port = _clampPort(uri, 8082);
+        final args = <String>[
+          '-m',
+          modelPath,
+          '--host',
+          host,
+          '--port',
+          '$port',
+        ];
 
-    return _spawnAndTrack(
-      role: 'whisper',
-      binary: binary,
-      args: args,
-      endpointUrl: settings.whisperServerUrl,
-      modelId: model.id,
-      modelPath: modelPath,
-      settings: settings,
-    );
-  }
+        return _spawnAndTrack(
+          role: 'whisper',
+          binary: binary,
+          args: args,
+          endpointUrl: settings.whisperServerUrl,
+          modelId: model.id,
+          modelPath: modelPath,
+          settings: settings,
+        );
+      });
 
   /// Starts `scripts/voxbar_onnx_worker.py` on loopback for Silero VAD,
   /// Sortformer/WeSpeaker/Nemotron diarization, and Parakeet/Orukeet/GigaAM/
@@ -436,62 +496,100 @@ class LocalRuntimeService {
     String? asrModelPath,
     String? vadModelPath,
     String? diarizerModelPath,
+  }) =>
+      _serializeRoleStart('onnx', () async {
+        if (!supportsProcessManagement) {
+          return inspectRoleStatus('onnx', settings);
+        }
+        final python = await findPythonExecutable();
+        final script = await findOnnxWorkerScript(settings);
+        if (python == null || script == null) {
+          return LocalRuntimeStatus(
+            role: 'onnx',
+            endpointUrl: settings.onnxWorkerUrl,
+            running: false,
+            managedByApp: false,
+            activeModelId: settings.activeAsrModelId,
+            message: _missingBinaryHint('onnx'),
+          );
+        }
+        await stopRole('onnx');
+
+        final uri = Uri.parse(settings.onnxWorkerUrl);
+        final host = _resolveBindHost(uri, settings);
+        final port = _clampPort(uri, 8084);
+        final args = <String>[
+          script,
+          '--host',
+          host,
+          '--port',
+          '$port',
+          '--models-dir',
+          modelsDir,
+          if (asrModelPath != null && asrModelPath.isNotEmpty) ...[
+            '--asr-model',
+            asrModelPath,
+            '--asr-id',
+            settings.activeAsrModelId,
+          ],
+          if (vadModelPath != null && vadModelPath.isNotEmpty) ...[
+            '--vad-model',
+            vadModelPath,
+          ],
+          if (diarizerModelPath != null && diarizerModelPath.isNotEmpty) ...[
+            '--diarizer-model',
+            diarizerModelPath,
+            '--diarizer-id',
+            settings.activeDiarizerModelId,
+          ],
+        ];
+
+        return _spawnAndTrack(
+          role: 'onnx',
+          binary: python,
+          args: args,
+          endpointUrl: settings.onnxWorkerUrl,
+          modelId: settings.activeAsrModelId,
+          modelPath: asrModelPath ?? modelsDir,
+          settings: settings,
+        );
+      });
+
+  Future<LocalRuntimeStatus> _serializeRoleStart(
+    String role,
+    Future<LocalRuntimeStatus> Function() action,
+  ) {
+    final pending = _startingRoles[role];
+    if (pending != null) return pending;
+    final future = action().whenComplete(() {
+      _startingRoles.remove(role);
+    });
+    _startingRoles[role] = future;
+    return future;
+  }
+
+  /// Stops and re-inspects [role], returning the refreshed status.
+  Future<LocalRuntimeStatus> restartRole({
+    required String role,
+    required WorkspaceSettings settings,
+    LocalModelSpec? model,
+    String? modelPath,
+    String? modelsDir,
   }) async {
-    if (!supportsProcessManagement) {
-      return inspectRoleStatus('onnx', settings);
+    await stopRole(role);
+    if (role == 'llm' && model != null && modelPath != null) {
+      return startLlmServer(settings: settings, model: model, modelPath: modelPath);
     }
-    final python = await findPythonExecutable();
-    final script = await findOnnxWorkerScript(settings);
-    if (python == null || script == null) {
-      return LocalRuntimeStatus(
-        role: 'onnx',
-        endpointUrl: settings.onnxWorkerUrl,
-        running: false,
-        managedByApp: false,
-        activeModelId: settings.activeAsrModelId,
-        message: _missingBinaryHint('onnx'),
-      );
+    if (role == 'embedding' && model != null && modelPath != null) {
+      return startEmbeddingServer(settings: settings, model: model, modelPath: modelPath);
     }
-    await stopRole('onnx');
-
-    final uri = Uri.parse(settings.onnxWorkerUrl);
-    final host = uri.host.isEmpty ? '127.0.0.1' : uri.host;
-    final port = uri.hasPort ? uri.port : 8084;
-    final args = <String>[
-      script,
-      '--host',
-      host,
-      '--port',
-      '$port',
-      '--models-dir',
-      modelsDir,
-      if (asrModelPath != null && asrModelPath.isNotEmpty) ...[
-        '--asr-model',
-        asrModelPath,
-        '--asr-id',
-        settings.activeAsrModelId,
-      ],
-      if (vadModelPath != null && vadModelPath.isNotEmpty) ...[
-        '--vad-model',
-        vadModelPath,
-      ],
-      if (diarizerModelPath != null && diarizerModelPath.isNotEmpty) ...[
-        '--diarizer-model',
-        diarizerModelPath,
-        '--diarizer-id',
-        settings.activeDiarizerModelId,
-      ],
-    ];
-
-    return _spawnAndTrack(
-      role: 'onnx',
-      binary: python,
-      args: args,
-      endpointUrl: settings.onnxWorkerUrl,
-      modelId: settings.activeAsrModelId,
-      modelPath: asrModelPath ?? modelsDir,
-      settings: settings,
-    );
+    if (role == 'whisper' && model != null && modelPath != null) {
+      return startWhisperServer(settings: settings, model: model, modelPath: modelPath);
+    }
+    if (role == 'onnx' && modelsDir != null) {
+      return startOnnxWorker(settings: settings, modelsDir: modelsDir);
+    }
+    return inspectRoleStatus(role, settings);
   }
 
   Future<LocalRuntimeStatus> _spawnAndTrack({
@@ -554,15 +652,24 @@ class LocalRuntimeService {
     final managed = _processes.remove(role);
     if (managed == null || managed.exited) return;
     try {
-      managed.process.kill(ProcessSignal.sigterm);
+      if (Platform.isWindows) {
+        managed.process.kill();
+      } else {
+        managed.process.kill(ProcessSignal.sigterm);
+      }
       await managed.process.exitCode.timeout(
-        const Duration(seconds: 2),
+        const Duration(seconds: 3),
         onTimeout: () {
-          managed.process.kill(ProcessSignal.sigkill);
+          try {
+            managed.process.kill(ProcessSignal.sigkill);
+          } catch (_) {
+            managed.process.kill();
+          }
           return -9;
         },
       );
     } catch (_) {}
+    managed.exited = true;
   }
 
   Future<void> stopAll() async {

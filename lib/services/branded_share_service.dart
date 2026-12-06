@@ -71,8 +71,8 @@ class BrandedShareService {
       final handleLine =
           branding.handle.trim().isNotEmpty ? ' · ${branding.handle.trim()}' : '';
       raw = '''---
-brand: "${branding.brandName}"
-date: "$fmtDate"
+brand: "${_escapeYaml(branding.brandName)}"
+date: "${_escapeYaml(fmtDate)}"
 anonymized: $anonymize
 ---
 
@@ -188,10 +188,7 @@ _${branding.footerNote}_
     final dir = Directory(shareDirPath);
     await dir.create(recursive: true);
     final ext = preview.format == 'markdown' ? 'md' : 'html';
-    final safeSlug = preview.title
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-|-$'), '');
+    final safeSlug = _safeSlug(preview.title);
     final fileName =
         '${safeSlug.isEmpty ? entityId : safeSlug}_${id.substring(0, id.length > 8 ? 8 : id.length)}.$ext';
     final file = File(p.join(dir.path, fileName));
@@ -232,13 +229,25 @@ _${branding.footerNote}_
   }) async {
     final isRemote = destination.kind == ExportDestinationKind.webhook ||
         destination.kind == ExportDestinationKind.notionWebhook;
-    if (isRemote && privateAiMode) {
-      return ExportDispatchResult(
-        status: 'blocked',
-        outputLocation: destination.targetPathOrUrl,
-        detail:
-            'Blocked by Private AI Mode firewall: remote export destinations are disabled while Private AI Mode is active.',
-      );
+    if (isRemote) {
+      final parsed = Uri.tryParse(destination.targetPathOrUrl.trim());
+      if (parsed == null ||
+          (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+          parsed.host.isEmpty) {
+        return ExportDispatchResult(
+          status: 'failed',
+          outputLocation: destination.targetPathOrUrl,
+          detail: 'Invalid webhook URL (must be http:// or https://).',
+        );
+      }
+      if (privateAiMode && !_isLoopbackHost(parsed.host)) {
+        return ExportDispatchResult(
+          status: 'blocked',
+          outputLocation: destination.targetPathOrUrl,
+          detail:
+              'Blocked by Private AI Mode firewall: remote export destinations are disabled while Private AI Mode is active.',
+        );
+      }
     }
 
     final exportFormat = ExportFormat.values.firstWhere(
@@ -278,10 +287,7 @@ _${branding.footerNote}_
         final ext = destination.kind == ExportDestinationKind.obsidianVault
             ? 'md'
             : ExportService.extensionFor(exportFormat);
-        final slug = session.title
-            .toLowerCase()
-            .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-            .replaceAll(RegExp(r'^-|-$'), '');
+        final slug = _safeSlug(session.title);
         final ts = DateFormat('yyyyMMdd-HHmmss').format(DateTime.now());
         final outFile = File(p.join(
           targetDir.path,
@@ -349,18 +355,38 @@ _${branding.footerNote}_
 
   String _wrapObsidianFrontmatter(SessionRecord session, String markdown) {
     final tags = session.topics
-        .map((t) => t.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]+'), '-'))
+        .map((t) => _safeSlug(t))
         .where((t) => t.isNotEmpty)
         .toList();
     return '''---
-voxbar_id: "${session.id}"
-title: "${session.title.replaceAll('"', '\\"')}"
+voxbar_id: "${_escapeYaml(session.id)}"
+title: "${_escapeYaml(session.title)}"
 date: "${session.createdAt.toIso8601String()}"
-tags: [${tags.map((t) => '"$t"').join(', ')}]
+tags: [${tags.map((t) => '"${_escapeYaml(t)}"').join(', ')}]
 ---
 
 $markdown
 ''';
+  }
+
+  String _safeSlug(String input) {
+    final cleaned = input
+        .trim()
+        .replaceAll(RegExp(r'[^\w\u4E00-\u9FFF\u3400-\u4DBF-]+'), '-')
+        .replaceAll(RegExp(r'-+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return cleaned.length > 64 ? cleaned.substring(0, 64) : cleaned;
+  }
+
+  String _escapeYaml(String s) => s
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', '\\"')
+      .replaceAll('\r', ' ')
+      .replaceAll('\n', ' ');
+
+  bool _isLoopbackHost(String host) {
+    final h = host.toLowerCase();
+    return h == '127.0.0.1' || h == 'localhost' || h == '::1';
   }
 
   String _sanitizeHex(String hex) =>
@@ -370,7 +396,8 @@ $markdown
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;');
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
 
   String _fmtOffset(int sec) {
     final m = (sec ~/ 60).toString().padLeft(2, '0');

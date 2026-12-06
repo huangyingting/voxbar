@@ -7,17 +7,24 @@ import '../models/domain_models.dart';
 /// arithmetic benchmark to recommend optimal TalkBar 0.3.7 local models and
 /// compute mode (replicates TalkBar's Hardware Benchmark Model Advisor).
 class HardwareAdvisorService {
-  const HardwareAdvisorService();
+  HardwareAdvisorService();
+
+  static const Duration _probeTimeout = Duration(seconds: 3);
+
+  int? _cachedRamGb;
+  String? _cachedGpu;
 
   Future<HardwareBenchmarkResult> runBenchmark({
     int benchmarkIterations = 250000,
     String preferredLanguage = 'auto',
     bool? isMobileOverride,
     int? ramGbOverride,
+    bool forceRefresh = false,
   }) async {
     final cpuCores = Platform.numberOfProcessors;
-    final totalRamGb = ramGbOverride ?? await _detectRamGb();
-    final gpu = await _detectGpuAccelerator();
+    final totalRamGb =
+        ramGbOverride ?? await _detectRamGb(forceRefresh: forceRefresh);
+    final gpu = await _detectGpuAccelerator(forceRefresh: forceRefresh);
     final opsPerSec = _runCpuBenchmark(benchmarkIterations);
     final isMobile = isMobileOverride ?? (Platform.isAndroid || Platform.isIOS);
     final preferChinese = preferredLanguage.toLowerCase().startsWith('zh');
@@ -118,7 +125,20 @@ class HardwareAdvisorService {
     return (iterations * 1000000 ~/ micros);
   }
 
-  Future<int> _detectRamGb() async {
+  Future<ProcessResult?> _runWithTimeout(
+    String executable,
+    List<String> args,
+  ) async {
+    try {
+      return await Process.run(executable, args).timeout(_probeTimeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int> _detectRamGb({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedRamGb != null) return _cachedRamGb!;
+    int? detected;
     try {
       if (Platform.isLinux || Platform.isAndroid) {
         final f = File('/proc/meminfo');
@@ -129,29 +149,55 @@ class HardwareAdvisorService {
               final parts = line.split(RegExp(r'\s+'));
               if (parts.length >= 2) {
                 final kb = int.tryParse(parts[1]) ?? 0;
-                if (kb > 0) return max(1, (kb / (1024 * 1024)).round());
+                if (kb > 0) {
+                  detected = max(1, (kb / (1024 * 1024)).round());
+                  break;
+                }
               }
             }
           }
         }
       } else if (Platform.isMacOS || Platform.isIOS) {
-        if (Platform.isIOS) return 6;
-        final res = await Process.run('sysctl', ['-n', 'hw.memsize']);
-        if (res.exitCode == 0) {
-          final bytes = int.tryParse(res.stdout.toString().trim()) ?? 0;
-          if (bytes > 0) return max(1, (bytes / (1024 * 1024 * 1024)).round());
+        if (Platform.isIOS) {
+          detected = 6;
+        } else {
+          final res = await _runWithTimeout('sysctl', ['-n', 'hw.memsize']);
+          if (res != null && res.exitCode == 0) {
+            final bytes = int.tryParse(res.stdout.toString().trim()) ?? 0;
+            if (bytes > 0) {
+              detected = max(1, (bytes / (1024 * 1024 * 1024)).round());
+            }
+          }
         }
       } else if (Platform.isWindows) {
-        final res = await Process.run(
-          'wmic',
-          ['ComputerSystem', 'get', 'TotalPhysicalMemory'],
-        );
-        if (res.exitCode == 0) {
-          final match = RegExp(r'\d{7,}').firstMatch(res.stdout.toString());
+        // Windows 11 24H2+ removed `wmic`; try PowerShell CIM first, then wmic.
+        final ps = await _runWithTimeout('powershell', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory',
+        ]);
+        if (ps != null && ps.exitCode == 0) {
+          final match = RegExp(r'\d{7,}').firstMatch(ps.stdout.toString());
           if (match != null) {
             final bytes = int.tryParse(match.group(0)!) ?? 0;
             if (bytes > 0) {
-              return max(1, (bytes / (1024 * 1024 * 1024)).round());
+              detected = max(1, (bytes / (1024 * 1024 * 1024)).round());
+            }
+          }
+        }
+        if (detected == null) {
+          final res = await _runWithTimeout(
+            'wmic',
+            ['ComputerSystem', 'get', 'TotalPhysicalMemory'],
+          );
+          if (res != null && res.exitCode == 0) {
+            final match = RegExp(r'\d{7,}').firstMatch(res.stdout.toString());
+            if (match != null) {
+              final bytes = int.tryParse(match.group(0)!) ?? 0;
+              if (bytes > 0) {
+                detected = max(1, (bytes / (1024 * 1024 * 1024)).round());
+              }
             }
           }
         }
@@ -159,39 +205,64 @@ class HardwareAdvisorService {
     } catch (_) {
       // Fall back to safe default.
     }
-    return (Platform.isAndroid || Platform.isIOS) ? 6 : 16;
+    final resolved = detected ?? ((Platform.isAndroid || Platform.isIOS) ? 6 : 16);
+    _cachedRamGb = resolved;
+    return resolved;
   }
 
-  Future<String> _detectGpuAccelerator() async {
+  Future<String> _detectGpuAccelerator({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedGpu != null) return _cachedGpu!;
+    String resolved = 'CPU only (no dedicated GPU detected)';
     try {
       if (Platform.isIOS) {
-        return 'Apple Neural Engine / Metal';
-      }
-      if (Platform.isAndroid) {
-        return 'Mobile SoC (NNAPI / Vulkan)';
-      }
-      if (Platform.isMacOS) {
-        return 'Apple Metal (Unified Memory)';
-      }
-      final nvidia = await Process.run(
-        'nvidia-smi',
-        ['--query-gpu=name,memory.total', '--format=csv,noheader'],
-      );
-      if (nvidia.exitCode == 0) {
-        final first = nvidia.stdout.toString().trim().split('\n').first.trim();
-        if (first.isNotEmpty) return 'CUDA / $first';
-      }
-      if (Platform.isLinux) {
-        final lspci = await Process.run('lspci', []);
-        if (lspci.exitCode == 0) {
-          final lines = lspci.stdout.toString().split('\n');
-          for (final l in lines) {
-            if (l.contains('VGA') || l.contains('3D controller')) {
-              if (l.toLowerCase().contains('nvidia') ||
-                  l.toLowerCase().contains('amd') ||
-                  l.toLowerCase().contains('radeon') ||
-                  l.toLowerCase().contains('intel arc')) {
-                return l.split(':').last.trim();
+        resolved = 'Apple Neural Engine / Metal';
+      } else if (Platform.isAndroid) {
+        resolved = 'Mobile SoC (NNAPI / Vulkan)';
+      } else if (Platform.isMacOS) {
+        resolved = 'Apple Metal (Unified Memory)';
+      } else {
+        final nvidia = await _runWithTimeout(
+          'nvidia-smi',
+          ['--query-gpu=name,memory.total', '--format=csv,noheader'],
+        );
+        if (nvidia != null && nvidia.exitCode == 0) {
+          final first =
+              nvidia.stdout.toString().trim().split('\n').first.trim();
+          if (first.isNotEmpty) {
+            resolved = 'CUDA / $first';
+          }
+        }
+        if (resolved.startsWith('CPU only') && Platform.isLinux) {
+          final rocm = await _runWithTimeout(
+            'rocm-smi',
+            ['--showproductname', '--csv'],
+          );
+          if (rocm != null && rocm.exitCode == 0) {
+            final lines = rocm.stdout
+                .toString()
+                .split('\n')
+                .map((l) => l.trim())
+                .where((l) => l.isNotEmpty)
+                .toList();
+            if (lines.length >= 2) {
+              resolved = 'ROCm / ${lines[1].split(',').last.trim()}';
+            }
+          }
+        }
+        if (resolved.startsWith('CPU only') && Platform.isLinux) {
+          final lspci = await _runWithTimeout('lspci', []);
+          if (lspci != null && lspci.exitCode == 0) {
+            final lines = lspci.stdout.toString().split('\n');
+            for (final l in lines) {
+              if (l.contains('VGA') || l.contains('3D controller')) {
+                final low = l.toLowerCase();
+                if (low.contains('nvidia') ||
+                    low.contains('amd') ||
+                    low.contains('radeon') ||
+                    low.contains('intel arc')) {
+                  resolved = l.split(':').last.trim();
+                  break;
+                }
               }
             }
           }
@@ -200,6 +271,7 @@ class HardwareAdvisorService {
     } catch (_) {
       // No GPU probe binary installed.
     }
-    return 'CPU only (no dedicated GPU detected)';
+    _cachedGpu = resolved;
+    return resolved;
   }
 }

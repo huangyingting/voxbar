@@ -41,7 +41,16 @@ class NotificationDeliveryService {
       case NotificationChannelKind.desktop:
         return _sendDesktop(title, body);
       case NotificationChannelKind.webhook:
-        if (privateAiMode) {
+        final parsed = Uri.tryParse(channel.endpointOrChatId.trim());
+        if (parsed == null ||
+            (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+            parsed.host.isEmpty) {
+          return const NotificationResult(
+            ok: false,
+            statusMessage: 'Invalid webhook URL (must be http:// or https://)',
+          );
+        }
+        if (privateAiMode && !_isLoopbackHost(parsed.host)) {
           return const NotificationResult(
             ok: false,
             statusMessage:
@@ -115,21 +124,28 @@ class NotificationDeliveryService {
   Future<NotificationResult> _sendDesktop(String title, String body) async {
     try {
       if (Platform.isLinux) {
-        final which = await Process.run('which', ['notify-send']);
+        final which = await Process.run('which', ['notify-send'])
+            .timeout(const Duration(seconds: 5));
         if (which.exitCode == 0) {
-          await Process.run('notify-send', ['VoxBar: $title', body]);
-          return NotificationResult(
+          await Process.run('notify-send', ['VoxBar: $title', body])
+              .timeout(const Duration(seconds: 5));
+          return const NotificationResult(
             ok: true,
             statusMessage: 'Sent desktop notification via notify-send',
           );
         }
       } else if (Platform.isMacOS) {
-        final safeTitle = title.replaceAll('"', '\\"');
-        final safeBody = body.replaceAll('"', '\\"');
+        String escAppleScript(String s) => s
+            .replaceAll('\\', '\\\\')
+            .replaceAll('"', '\\"')
+            .replaceAll('\r', ' ')
+            .replaceAll('\n', ' ');
+        final safeTitle = escAppleScript(title);
+        final safeBody = escAppleScript(body);
         await Process.run('osascript', [
           '-e',
           'display notification "$safeBody" with title "$safeTitle"',
-        ]);
+        ]).timeout(const Duration(seconds: 5));
         return const NotificationResult(
           ok: true,
           statusMessage: 'Sent macOS desktop notification',
@@ -209,17 +225,33 @@ class NotificationDeliveryService {
       );
     }
     try {
-      final resp = await _client
+      final escapedTitle = _escapeTelegramMarkdown(title);
+      final escapedBody = _escapeTelegramMarkdown(body);
+      final url = Uri.parse('https://api.telegram.org/bot$token/sendMessage');
+      var resp = await _client
           .post(
-            Uri.parse('https://api.telegram.org/bot$token/sendMessage'),
+            url,
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'chat_id': chatId,
-              'text': '*$title*\n$body',
+              'text': '*$escapedTitle*\n$escapedBody',
               'parse_mode': 'Markdown',
             }),
           )
           .timeout(const Duration(seconds: 12));
+      // Fallback to plain text if Telegram rejects Markdown formatting with HTTP 400.
+      if (resp.statusCode == 400) {
+        resp = await _client
+            .post(
+              url,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'chat_id': chatId,
+                'text': '$title\n$body',
+              }),
+            )
+            .timeout(const Duration(seconds: 12));
+      }
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         return const NotificationResult(
           ok: true,
@@ -236,6 +268,18 @@ class NotificationDeliveryService {
         statusMessage: 'Telegram send error: $e',
       );
     }
+  }
+
+  String _escapeTelegramMarkdown(String input) => input
+      .replaceAll('\\', '\\\\')
+      .replaceAll('_', '\\_')
+      .replaceAll('*', '\\*')
+      .replaceAll('[', '\\[')
+      .replaceAll('`', '\\`');
+
+  bool _isLoopbackHost(String host) {
+    final h = host.toLowerCase();
+    return h == '127.0.0.1' || h == 'localhost' || h == '::1';
   }
 
   void dispose() => _client.close();

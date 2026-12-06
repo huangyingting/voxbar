@@ -145,6 +145,13 @@ class MeetingPrepService {
       'system',
       'host',
       'guest',
+      '我',
+      '你',
+      '对方',
+      '说话人',
+      '发言人',
+      '未知',
+      '系统',
     };
 
     void maybeAdd(String rawName, {String email = '', String note = ''}) {
@@ -224,11 +231,20 @@ class MeetingPrepService {
       }
     }
 
-    final titleWords = event.title
-        .toLowerCase()
-        .split(RegExp(r'[^a-z0-9]+'))
-        .where((w) => w.length >= 4)
-        .toSet();
+    final titleWords = <String>{
+      ...event.title
+          .toLowerCase()
+          .split(RegExp(r'[^a-z0-9]+'))
+          .where((w) => w.length >= 4),
+    };
+    for (final m
+        in RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]{2,}').allMatches(event.title)) {
+      final run = m.group(0)!;
+      titleWords.add(run);
+      for (var i = 0; i + 2 <= run.length; i++) {
+        titleWords.add(run.substring(i, i + 2));
+      }
+    }
 
     final relatedSessions = <SessionRecord>[];
     for (final s in sessions) {

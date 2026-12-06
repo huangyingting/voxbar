@@ -359,6 +359,38 @@ class ModelDownloadService {
     );
   }
 
+  /// Re-verifies every currently installed model from [catalog] and returns
+  /// per-model verification outcomes.
+  Future<Map<String, ModelVerificationResult>> verifyAllInstalledModels(
+    List<LocalModelSpec> catalog,
+  ) async {
+    final results = <String, ModelVerificationResult>{};
+    for (final spec in catalog) {
+      final quick = await _inspectSingleModel(spec);
+      if (quick.installed) {
+        results[spec.id] = await verifyModel(spec);
+      }
+    }
+    return results;
+  }
+
+  static const Duration _requestTimeout = Duration(seconds: 45);
+  static const Duration _chunkStallTimeout = Duration(seconds: 45);
+  static const Duration _progressEmitInterval = Duration(milliseconds: 120);
+  static const int _maxDownloadAttempts = 3;
+  static const int _maxArchiveEntries = 2048;
+  static const int _maxArchiveExtractedBytes = 4 * 1024 * 1024 * 1024; // 4 GiB
+
+  static bool _isRetryableStatus(int code) =>
+      code == 408 || code == 429 || (code >= 500 && code < 600);
+
+  static bool _matchesContentRangeStart(String? contentRange, int expectedStart) {
+    if (contentRange == null || contentRange.trim().isEmpty) return true;
+    final match = RegExp(r'bytes\s+(\d+)-').firstMatch(contentRange);
+    if (match == null) return false;
+    return int.tryParse(match.group(1)!) == expectedStart;
+  }
+
   Future<void> downloadModel({
     required LocalModelSpec spec,
     required void Function(ModelDownloadProgress progress) onProgress,
@@ -406,58 +438,66 @@ class ModelDownloadService {
           }
         }
 
-        var existingPartBytes = 0;
-        if (await partFile.exists()) {
-          existingPartBytes = await partFile.length();
-        }
-
-        final client = _clientFactory();
-        _activeClients[spec.id] = client;
-        try {
-          final uri = Uri.parse(art.downloadUrl);
-          final request = http.Request('GET', uri);
-          if (existingPartBytes > 0) {
-            request.headers['Range'] = 'bytes=$existingPartBytes-';
+        final uri = Uri.parse(art.downloadUrl);
+        var fileReceived = 0;
+        var attempt = 0;
+        while (true) {
+          attempt++;
+          if (_cancelledIds.contains(spec.id)) {
+            throw StateError('Download cancelled by user');
           }
-          final response = await client.send(request);
+          var existingPartBytes = 0;
+          if (await partFile.exists()) {
+            existingPartBytes = await partFile.length();
+          }
 
-          final isResumed = response.statusCode == 206 && existingPartBytes > 0;
-          if (response.statusCode < 200 || response.statusCode >= 300) {
+          final client = _clientFactory();
+          _activeClients[spec.id] = client;
+          try {
+            final request = http.Request('GET', uri);
+            if (existingPartBytes > 0) {
+              request.headers['Range'] = 'bytes=$existingPartBytes-';
+            }
+            final response = await client.send(request).timeout(_requestTimeout);
+
             if (response.statusCode == 416 && await partFile.exists()) {
               await partFile.delete();
-            }
-            throw HttpException(
-              'Download failed for ${art.fileName} with HTTP ${response.statusCode}',
-              uri: uri,
-            );
-          }
-
-          final fileStartBytes = isResumed ? existingPartBytes : 0;
-          final remoteRemaining = response.contentLength ?? art.sizeBytes;
-          final effectiveTotal = expectedTotal > 0
-              ? expectedTotal
-              : (completedBytes + fileStartBytes + remoteRemaining);
-          var fileReceived = fileStartBytes;
-
-          final sink = partFile.openWrite(
-            mode: isResumed ? FileMode.append : FileMode.write,
-          );
-          try {
-            onProgress(ModelDownloadProgress(
-              modelId: spec.id,
-              receivedBytes: completedBytes + fileReceived,
-              totalBytes: effectiveTotal,
-              isDownloading: true,
-              stage: 'downloading',
-              currentFileName: art.fileName,
-            ));
-
-            await for (final chunk in response.stream) {
-              if (_cancelledIds.contains(spec.id)) {
-                throw StateError('Download cancelled by user');
+              if (attempt < _maxDownloadAttempts) {
+                continue;
               }
-              sink.add(chunk);
-              fileReceived += chunk.length;
+            }
+
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              final retryable = _isRetryableStatus(response.statusCode);
+              if (retryable && attempt < _maxDownloadAttempts) {
+                await Future<void>.delayed(
+                  Duration(milliseconds: 500 * (1 << (attempt - 1))),
+                );
+                continue;
+              }
+              throw HttpException(
+                'Download failed for ${art.fileName} with HTTP ${response.statusCode}',
+                uri: uri,
+              );
+            }
+
+            final contentRange = response.headers['content-range'];
+            final isResumed = response.statusCode == 206 &&
+                existingPartBytes > 0 &&
+                _matchesContentRangeStart(contentRange, existingPartBytes);
+
+            final fileStartBytes = isResumed ? existingPartBytes : 0;
+            final remoteRemaining = response.contentLength ?? art.sizeBytes;
+            final effectiveTotal = expectedTotal > 0
+                ? expectedTotal
+                : (completedBytes + fileStartBytes + remoteRemaining);
+            fileReceived = fileStartBytes;
+
+            final sink = partFile.openWrite(
+              mode: isResumed ? FileMode.append : FileMode.write,
+            );
+            try {
+              var lastEmit = DateTime.now();
               onProgress(ModelDownloadProgress(
                 modelId: spec.id,
                 receivedBytes: completedBytes + fileReceived,
@@ -466,37 +506,80 @@ class ModelDownloadService {
                 stage: 'downloading',
                 currentFileName: art.fileName,
               ));
+
+              final timedStream = response.stream.timeout(
+                _chunkStallTimeout,
+                onTimeout: (s) {
+                  s.addError(
+                    TimeoutException(
+                      'Download stalled for ${art.fileName} after ${_chunkStallTimeout.inSeconds}s',
+                    ),
+                  );
+                },
+              );
+              await for (final chunk in timedStream) {
+                if (_cancelledIds.contains(spec.id)) {
+                  throw StateError('Download cancelled by user');
+                }
+                sink.add(chunk);
+                fileReceived += chunk.length;
+                final now = DateTime.now();
+                if (now.difference(lastEmit) >= _progressEmitInterval) {
+                  lastEmit = now;
+                  onProgress(ModelDownloadProgress(
+                    modelId: spec.id,
+                    receivedBytes: completedBytes + fileReceived,
+                    totalBytes: effectiveTotal,
+                    isDownloading: true,
+                    stage: 'downloading',
+                    currentFileName: art.fileName,
+                  ));
+                }
+              }
+              await sink.flush();
+            } finally {
+              await sink.close();
             }
-            await sink.flush();
-          } finally {
-            await sink.close();
-          }
 
-          // Verify SHA-256 before moving into place.
-          onProgress(ModelDownloadProgress(
-            modelId: spec.id,
-            receivedBytes: completedBytes + fileReceived,
-            totalBytes: effectiveTotal,
-            isDownloading: true,
-            stage: 'verifying',
-            currentFileName: art.fileName,
-          ));
-          final actualHash = await computeFileSha256(partFile);
-          if (art.sha256.isNotEmpty &&
-              actualHash.toLowerCase() != art.sha256.toLowerCase()) {
-            if (await partFile.exists()) await partFile.delete();
-            throw ModelIntegrityException(
-              'SHA-256 verification failed for ${art.fileName}: expected ${art.sha256}, got $actualHash',
+            // Emit final byte count for this artifact before verification.
+            onProgress(ModelDownloadProgress(
+              modelId: spec.id,
+              receivedBytes: completedBytes + fileReceived,
+              totalBytes: effectiveTotal,
+              isDownloading: true,
+              stage: 'verifying',
+              currentFileName: art.fileName,
+            ));
+            final actualHash = await computeFileSha256(partFile);
+            if (art.sha256.isNotEmpty &&
+                actualHash.toLowerCase() != art.sha256.toLowerCase()) {
+              if (await partFile.exists()) await partFile.delete();
+              throw ModelIntegrityException(
+                'SHA-256 verification failed for ${art.fileName}: expected ${art.sha256}, got $actualHash',
+              );
+            }
+            verifiedDigests[art.fileName] = actualHash;
+
+            if (await target.exists()) await target.delete();
+            await partFile.rename(target.path);
+            completedBytes += fileReceived;
+            downloadedFiles.add((art, target));
+            break;
+          } on ModelIntegrityException {
+            rethrow;
+          } on StateError {
+            rethrow;
+          } catch (_) {
+            if (_cancelledIds.contains(spec.id) ||
+                attempt >= _maxDownloadAttempts) {
+              rethrow;
+            }
+            await Future<void>.delayed(
+              Duration(milliseconds: 500 * (1 << (attempt - 1))),
             );
+          } finally {
+            _activeClients.remove(spec.id)?.close();
           }
-          verifiedDigests[art.fileName] = actualHash;
-
-          if (await target.exists()) await target.delete();
-          await partFile.rename(target.path);
-          completedBytes += fileReceived;
-          downloadedFiles.add((art, target));
-        } finally {
-          _activeClients.remove(spec.id)?.close();
         }
       }
 
@@ -553,44 +636,95 @@ class ModelDownloadService {
     }
   }
 
-  /// Extracts a `.tar.gz` archive into [destinationDir] while preventing
-  /// path-traversal ("Zip-Slip") escapes outside [destinationDir].
+  /// Extracts a `.tar.gz` archive into [destinationDir] via an atomic staging
+  /// directory while preventing path-traversal ("Zip-Slip"), symlink/hardlink
+  /// escapes, Windows drive-letter paths, and archive-bomb expansion.
   static Future<int> extractTarGzSafely({
     required File archiveFile,
     required Directory destinationDir,
+    int maxEntries = _maxArchiveEntries,
+    int maxTotalBytes = _maxArchiveExtractedBytes,
   }) async {
-    await destinationDir.create(recursive: true);
-    final canonicalDest = p.canonicalize(destinationDir.path);
+    await destinationDir.parent.create(recursive: true);
+    final stagingDir = Directory(
+      '${destinationDir.path}.staging_${DateTime.now().microsecondsSinceEpoch}',
+    );
+    await stagingDir.create(recursive: true);
+    final canonicalStaging = p.canonicalize(stagingDir.path);
     final gzBytes = await archiveFile.readAsBytes();
     final tarBytes = GZipDecoder().decodeBytes(gzBytes);
     final archive = TarDecoder().decodeBytes(tarBytes);
 
     var extractedFiles = 0;
-    for (final entry in archive) {
-      final rawName = entry.name.replaceAll('\\', '/');
-      if (rawName.isEmpty ||
-          rawName.startsWith('/') ||
-          rawName.split('/').contains('..')) {
+    var totalExtractedBytes = 0;
+    try {
+      if (archive.length > maxEntries) {
         throw ModelIntegrityException(
-          'Archive entry rejected due to unsafe path: ${entry.name}',
+          'Archive exceeds maximum entry limit ($maxEntries entries)',
         );
       }
-      final outPath = p.canonicalize(p.join(canonicalDest, rawName));
-      if (!p.isWithin(canonicalDest, outPath) && outPath != canonicalDest) {
-        throw ModelIntegrityException(
-          'Archive entry escapes target directory: ${entry.name}',
-        );
+      for (final entry in archive) {
+        if (entry.isSymbolicLink) {
+          throw ModelIntegrityException(
+            'Archive symbolic link entry rejected: ${entry.name}',
+          );
+        }
+        final rawName = entry.name.replaceAll('\\', '/');
+        if (rawName.isEmpty ||
+            rawName.startsWith('/') ||
+            rawName.contains(':') ||
+            rawName.contains('\x00') ||
+            rawName.split('/').contains('..')) {
+          throw ModelIntegrityException(
+            'Archive entry rejected due to unsafe path: ${entry.name}',
+          );
+        }
+        final outPath = p.canonicalize(p.join(canonicalStaging, rawName));
+        if (!p.isWithin(canonicalStaging, outPath) &&
+            outPath != canonicalStaging) {
+          throw ModelIntegrityException(
+            'Archive entry escapes target directory: ${entry.name}',
+          );
+        }
+        if (entry.isFile) {
+          final bytes = entry.content as List<int>;
+          totalExtractedBytes += bytes.length;
+          if (totalExtractedBytes > maxTotalBytes) {
+            throw ModelIntegrityException(
+              'Archive exceeds maximum extracted size ($maxTotalBytes bytes)',
+            );
+          }
+          final outFile = File(outPath);
+          await outFile.parent.create(recursive: true);
+          await outFile.writeAsBytes(bytes, flush: true);
+          extractedFiles += 1;
+        } else {
+          await Directory(outPath).create(recursive: true);
+        }
       }
-      if (entry.isFile) {
-        final outFile = File(outPath);
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(entry.content as List<int>, flush: true);
-        extractedFiles += 1;
-      } else {
-        await Directory(outPath).create(recursive: true);
+
+      // Move staged files into destinationDir (preserving existing sibling files
+      // such as verification markers or other artifacts in the same folder).
+      await destinationDir.create(recursive: true);
+      await for (final entity in stagingDir.list(recursive: true)) {
+        final rel = p.relative(entity.path, from: stagingDir.path);
+        final destPath = p.join(destinationDir.path, rel);
+        if (entity is Directory) {
+          await Directory(destPath).create(recursive: true);
+        } else if (entity is File) {
+          await File(destPath).parent.create(recursive: true);
+          if (await File(destPath).exists()) {
+            await File(destPath).delete();
+          }
+          await entity.rename(destPath);
+        }
+      }
+      return extractedFiles;
+    } finally {
+      if (await stagingDir.exists()) {
+        await stagingDir.delete(recursive: true);
       }
     }
-    return extractedFiles;
   }
 
   void cancelDownload(String modelId) {
