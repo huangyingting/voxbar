@@ -44,7 +44,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         LocalModelKind.diarizer => 'Diarization',
       };
 
-  void _openRuntimeConfigDialog(BuildContext context) {
+  Future<bool> _confirmAction(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String confirmLabel = 'Delete',
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Text(message),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _openRuntimeConfigDialog(BuildContext context) async {
     final s = widget.state.settings;
     final llmUrlCtrl = TextEditingController(text: s.llamaServerUrl);
     final whisperUrlCtrl = TextEditingController(text: s.whisperServerUrl);
@@ -55,203 +84,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ctxCtrl = TextEditingController(text: '${s.localContextSize}');
     final gpuCtrl = TextEditingController(text: '${s.localGpuLayers}');
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Local Runtime Endpoints & Binaries'),
-        content: SizedBox(
-          width: 540,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: llmUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'llama-server URL (Local LLM)',
-                    hintText: 'http://127.0.0.1:8081',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: whisperUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'whisper-server URL (Local Whisper ASR)',
-                    hintText: 'http://127.0.0.1:8082',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: embedUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'BGE-M3 Embedding Server URL',
-                    hintText: 'http://127.0.0.1:8083',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: onnxUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'ONNX Speech Worker URL (VAD/Diarization/Parakeet)',
-                    hintText: 'http://127.0.0.1:8084',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: llamaBinCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'llama-server binary path (optional override)',
-                    hintText: 'Leave empty for auto-discovery',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: whisperBinCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'whisper-server binary path (optional override)',
-                    hintText: 'Leave empty for auto-discovery',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: ctxCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Context Size (-c)',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: gpuCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'GPU Layers (-ngl)',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final updated = s.copyWith(
-                llamaServerUrl: llmUrlCtrl.text.trim().isEmpty
-                    ? s.llamaServerUrl
-                    : llmUrlCtrl.text.trim(),
-                whisperServerUrl: whisperUrlCtrl.text.trim().isEmpty
-                    ? s.whisperServerUrl
-                    : whisperUrlCtrl.text.trim(),
-                embeddingServerUrl: embedUrlCtrl.text.trim().isEmpty
-                    ? s.embeddingServerUrl
-                    : embedUrlCtrl.text.trim(),
-                onnxWorkerUrl: onnxUrlCtrl.text.trim().isEmpty
-                    ? s.onnxWorkerUrl
-                    : onnxUrlCtrl.text.trim(),
-                llamaServerPath: llamaBinCtrl.text.trim(),
-                whisperServerPath: whisperBinCtrl.text.trim(),
-                localContextSize:
-                    int.tryParse(ctxCtrl.text.trim()) ?? s.localContextSize,
-                localGpuLayers:
-                    int.tryParse(gpuCtrl.text.trim()) ?? s.localGpuLayers,
-              );
-              await widget.state.updateSettings(updated);
-              await widget.state.refreshRuntimeStatuses();
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _openProviderDialog(
-    BuildContext context, {
-    AiProviderProfile? existing,
-  }) {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final urlCtrl = TextEditingController(
-      text: existing?.baseUrl ?? 'http://127.0.0.1:11434',
-    );
-    final modelCtrl = TextEditingController(text: existing?.modelId ?? '');
-    final keyCtrl = TextEditingController(text: existing?.apiKey ?? '');
-    var selectedType = existing?.type ?? AiProviderType.openAiCompatible;
-    var isLocal = existing?.isLocal ?? false;
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add AI Provider' : 'Edit Provider'),
-          content: SizedBox(
-            width: 480,
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Local Runtime Endpoints & Binaries'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Provider Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<AiProviderType>(
-                    initialValue: selectedType,
-                    decoration: const InputDecoration(labelText: 'Protocol Type'),
-                    items: AiProviderType.values
-                        .map((t) => DropdownMenuItem(
-                              value: t,
-                              child: Text(t.name),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setDialogState(() {
-                          selectedType = v;
-                          if (v == AiProviderType.builtInLocal ||
-                              v == AiProviderType.ollama) {
-                            isLocal = true;
-                          }
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: urlCtrl,
-                    decoration: const InputDecoration(labelText: 'Base URL'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: modelCtrl,
-                    decoration: const InputDecoration(labelText: 'Model ID'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: keyCtrl,
-                    obscureText: true,
+                    controller: llmUrlCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'API Key (optional for local)',
+                      labelText: 'llama-server URL (Local LLM)',
+                      hintText: 'http://127.0.0.1:8081',
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: isLocal,
-                    onChanged: (v) => setDialogState(() => isLocal = v),
-                    title: const Text('Local / Trusted LAN Provider'),
+                  TextField(
+                    controller: whisperUrlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'whisper-server URL (Local Whisper ASR)',
+                      hintText: 'http://127.0.0.1:8082',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: embedUrlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'BGE-M3 Embedding Server URL',
+                      hintText: 'http://127.0.0.1:8083',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: onnxUrlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'ONNX Speech Worker URL (VAD/Diarization/Parakeet)',
+                      hintText: 'http://127.0.0.1:8084',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: llamaBinCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'llama-server binary path (optional override)',
+                      hintText: 'Leave empty for auto-discovery',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: whisperBinCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'whisper-server binary path (optional override)',
+                      hintText: 'Leave empty for auto-discovery',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: ctxCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Context Size (-c)',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: gpuCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'GPU Layers (-ngl)',
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -264,43 +177,180 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             FilledButton(
               onPressed: () async {
-                final name = nameCtrl.text.trim();
-                final baseUrl = urlCtrl.text.trim();
-                if (name.isEmpty || baseUrl.isEmpty) return;
-                final profile = AiProviderProfile(
-                  id: existing?.id ??
-                      'custom_${DateTime.now().millisecondsSinceEpoch}',
-                  name: name,
-                  type: selectedType,
-                  baseUrl: baseUrl,
-                  modelId: modelCtrl.text.trim().isEmpty
-                      ? 'default'
-                      : modelCtrl.text.trim(),
-                  apiKey: keyCtrl.text.trim(),
-                  isLocal: isLocal,
-                  enabled: existing?.enabled ?? true,
+                final parsedCtx = int.tryParse(ctxCtrl.text.trim());
+                final parsedGpu = int.tryParse(gpuCtrl.text.trim());
+                final updated = s.copyWith(
+                  llamaServerUrl: llmUrlCtrl.text.trim().isEmpty
+                      ? s.llamaServerUrl
+                      : llmUrlCtrl.text.trim(),
+                  whisperServerUrl: whisperUrlCtrl.text.trim().isEmpty
+                      ? s.whisperServerUrl
+                      : whisperUrlCtrl.text.trim(),
+                  embeddingServerUrl: embedUrlCtrl.text.trim().isEmpty
+                      ? s.embeddingServerUrl
+                      : embedUrlCtrl.text.trim(),
+                  onnxWorkerUrl: onnxUrlCtrl.text.trim().isEmpty
+                      ? s.onnxWorkerUrl
+                      : onnxUrlCtrl.text.trim(),
+                  llamaServerPath: llamaBinCtrl.text.trim(),
+                  whisperServerPath: whisperBinCtrl.text.trim(),
+                  localContextSize: parsedCtx != null && parsedCtx >= 256
+                      ? parsedCtx.clamp(256, 131072)
+                      : s.localContextSize,
+                  localGpuLayers: parsedGpu != null && parsedGpu >= 0
+                      ? parsedGpu.clamp(0, 999)
+                      : s.localGpuLayers,
                 );
-                await widget.state.upsertProvider(profile);
+                await widget.state.updateSettings(updated);
+                await widget.state.refreshRuntimeStatuses();
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: Text(existing == null ? 'Add' : 'Save'),
+              child: const Text('Save'),
             ),
           ],
         ),
-      ),
+      );
+    } finally {
+      llmUrlCtrl.dispose();
+      whisperUrlCtrl.dispose();
+      embedUrlCtrl.dispose();
+      onnxUrlCtrl.dispose();
+      llamaBinCtrl.dispose();
+      whisperBinCtrl.dispose();
+      ctxCtrl.dispose();
+      gpuCtrl.dispose();
+    }
+  }
+
+  Future<void> _openProviderDialog(
+    BuildContext context, {
+    AiProviderProfile? existing,
+  }) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final urlCtrl = TextEditingController(
+      text: existing?.baseUrl ?? 'http://127.0.0.1:11434',
     );
+    final modelCtrl = TextEditingController(text: existing?.modelId ?? '');
+    final keyCtrl = TextEditingController(text: existing?.apiKey ?? '');
+    var selectedType = existing?.type ?? AiProviderType.openAiCompatible;
+    var isLocal = existing?.isLocal ?? false;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(existing == null ? 'Add AI Provider' : 'Edit Provider'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Provider Name'),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<AiProviderType>(
+                      initialValue: selectedType,
+                      decoration: const InputDecoration(labelText: 'Protocol Type'),
+                      items: AiProviderType.values
+                          .map((t) => DropdownMenuItem(
+                                value: t,
+                                child: Text(t.name),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setDialogState(() {
+                            selectedType = v;
+                            if (v == AiProviderType.builtInLocal ||
+                                v == AiProviderType.ollama) {
+                              isLocal = true;
+                            }
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: urlCtrl,
+                      decoration: const InputDecoration(labelText: 'Base URL'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: modelCtrl,
+                      decoration: const InputDecoration(labelText: 'Model ID'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: keyCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'API Key (optional for local)',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: isLocal,
+                      onChanged: (v) => setDialogState(() => isLocal = v),
+                      title: const Text('Local / Trusted LAN Provider'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final name = nameCtrl.text.trim();
+                  final baseUrl = urlCtrl.text.trim();
+                  if (name.isEmpty || baseUrl.isEmpty) return;
+                  final profile = AiProviderProfile(
+                    id: existing?.id ??
+                        'custom_${DateTime.now().millisecondsSinceEpoch}',
+                    name: name,
+                    type: selectedType,
+                    baseUrl: baseUrl,
+                    modelId: modelCtrl.text.trim().isEmpty
+                        ? 'default'
+                        : modelCtrl.text.trim(),
+                    apiKey: keyCtrl.text.trim(),
+                    isLocal: isLocal,
+                    enabled: existing?.enabled ?? true,
+                  );
+                  await widget.state.upsertProvider(profile);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: Text(existing == null ? 'Add' : 'Save'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      urlCtrl.dispose();
+      modelCtrl.dispose();
+      keyCtrl.dispose();
+    }
   }
 
   Future<void> _exportBackupDialog(BuildContext context) async {
     final json = await widget.state.exportWorkspaceBackupJson();
     if (!context.mounted) return;
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Workspace JSON Backup'),
-        content: SizedBox(
-          width: 560,
-          height: 360,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 360),
           child: SingleChildScrollView(
             child: SelectableText(
               json,
@@ -318,10 +368,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               await Clipboard.setData(ClipboardData(text: json));
               if (ctx.mounted) {
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                      content: Text('Copied workspace backup JSON to clipboard.')),
-                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Copied workspace backup JSON to clipboard.')),
+                  );
+                }
               }
             },
             icon: const Icon(Icons.copy, size: 16),
@@ -332,108 +384,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _importBackupDialog(BuildContext context) {
+  Future<void> _importBackupDialog(BuildContext context) async {
     final ctrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restore Workspace Backup'),
-        content: SizedBox(
-          width: 520,
-          child: TextField(
-            controller: ctrl,
-            maxLines: 8,
-            decoration: const InputDecoration(
-              labelText: 'Paste exported VoxBar JSON backup',
-              alignLabelWithHint: true,
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (ctrl.text.trim().isEmpty) return;
-              try {
-                await widget.state.importWorkspaceBackupJson(ctrl.text.trim());
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              } catch (e) {
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Restore failed: $e')),
-                  );
-                }
-              }
-            },
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _openIdentityDialog(
-    BuildContext context, {
-    IdentityProfile? existing,
-  }) {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final roleCtrl = TextEditingController(text: existing?.role ?? '');
-    final emailCtrl = TextEditingController(text: existing?.email ?? '');
-    final orgCtrl = TextEditingController(text: existing?.organization ?? '');
-    final bioCtrl = TextEditingController(text: existing?.bio ?? '');
-    var makeDefault = existing?.isDefault ?? widget.state.identityProfiles.isEmpty;
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null
-              ? 'Add Identity Profile'
-              : 'Edit Identity Profile'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Full Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: roleCtrl,
-                    decoration: const InputDecoration(labelText: 'Role / Title'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: emailCtrl,
-                    decoration: const InputDecoration(labelText: 'Email'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: orgCtrl,
-                    decoration: const InputDecoration(labelText: 'Organization'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: bioCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Context Bio (used in AI summaries & chat)',
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: makeDefault,
-                    onChanged: (v) => setDialogState(() => makeDefault = v),
-                    title: const Text('Set as Active Default Identity'),
-                  ),
-                ],
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Restore Workspace Backup'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: TextField(
+              controller: ctrl,
+              maxLines: 8,
+              decoration: const InputDecoration(
+                labelText: 'Paste exported VoxBar JSON backup',
+                alignLabelWithHint: true,
               ),
             ),
           ),
@@ -444,29 +409,130 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             FilledButton(
               onPressed: () async {
-                await widget.state.saveIdentityProfile(
-                  id: existing?.id,
-                  name: nameCtrl.text,
-                  role: roleCtrl.text,
-                  email: emailCtrl.text,
-                  organization: orgCtrl.text,
-                  bio: bioCtrl.text,
-                  makeDefault: makeDefault,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
+                final payload = ctrl.text.trim();
+                if (payload.isEmpty) return;
+                try {
+                  await widget.state.importWorkspaceBackupJson(payload);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Restore failed: $e')),
+                    );
+                  }
+                }
               },
-              child: const Text('Save'),
+              child: const Text('Restore'),
             ),
           ],
         ),
-      ),
-    );
+      );
+    } finally {
+      ctrl.dispose();
+    }
   }
 
-  void _openExportDestinationDialog(
+  Future<void> _openIdentityDialog(
+    BuildContext context, {
+    IdentityProfile? existing,
+  }) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final roleCtrl = TextEditingController(text: existing?.role ?? '');
+    final emailCtrl = TextEditingController(text: existing?.email ?? '');
+    final orgCtrl = TextEditingController(text: existing?.organization ?? '');
+    final bioCtrl = TextEditingController(text: existing?.bio ?? '');
+    var makeDefault = existing?.isDefault ?? widget.state.identityProfiles.isEmpty;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(existing == null
+                ? 'Add Identity Profile'
+                : 'Edit Identity Profile'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Full Name'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: roleCtrl,
+                      decoration: const InputDecoration(labelText: 'Role / Title'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: emailCtrl,
+                      decoration: const InputDecoration(labelText: 'Email'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: orgCtrl,
+                      decoration: const InputDecoration(labelText: 'Organization'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: bioCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Context Bio (used in AI summaries & chat)',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: makeDefault,
+                      onChanged: (v) => setDialogState(() => makeDefault = v),
+                      title: const Text('Set as Active Default Identity'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  await widget.state.saveIdentityProfile(
+                    id: existing?.id,
+                    name: nameCtrl.text.trim(),
+                    role: roleCtrl.text.trim(),
+                    email: emailCtrl.text.trim(),
+                    organization: orgCtrl.text.trim(),
+                    bio: bioCtrl.text.trim(),
+                    makeDefault: makeDefault,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      roleCtrl.dispose();
+      emailCtrl.dispose();
+      orgCtrl.dispose();
+      bioCtrl.dispose();
+    }
+  }
+
+  Future<void> _openExportDestinationDialog(
     BuildContext context, {
     ExportDestination? existing,
-  }) {
+  }) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final targetCtrl = TextEditingController(
       text: existing?.targetPathOrUrl ?? '',
@@ -475,89 +541,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var kind = existing?.kind ?? ExportDestinationKind.localFolder;
     var enabled = existing?.enabled ?? true;
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null
-              ? 'Add Export Destination'
-              : 'Edit Export Destination'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<ExportDestinationKind>(
-                    initialValue: kind,
-                    decoration: const InputDecoration(labelText: 'Destination Kind'),
-                    items: ExportDestinationKind.values
-                        .map((k) => DropdownMenuItem(
-                              value: k,
-                              child: Text(k.name),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => kind = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: targetCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Local Folder Path or Webhook/API URL',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(existing == null
+                ? 'Add Export Destination'
+                : 'Edit Export Destination'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Name'),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: authCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Authorization Header / Token (optional)',
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<ExportDestinationKind>(
+                      initialValue: kind,
+                      decoration: const InputDecoration(labelText: 'Destination Kind'),
+                      items: ExportDestinationKind.values
+                          .map((k) => DropdownMenuItem(
+                                value: k,
+                                child: Text(k.name),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => kind = v);
+                      },
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: enabled,
-                    onChanged: (v) => setDialogState(() => enabled = v),
-                    title: const Text('Enabled'),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: targetCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Local Folder Path or Webhook/API URL',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: authCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Authorization Header / Token (optional)',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: enabled,
+                      onChanged: (v) => setDialogState(() => enabled = v),
+                      title: const Text('Enabled'),
+                    ),
+                  ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty ||
+                      targetCtrl.text.trim().isEmpty) {
+                    return;
+                  }
+                  await widget.state.saveExportDestination(
+                    id: existing?.id,
+                    name: nameCtrl.text.trim(),
+                    kind: kind,
+                    targetPathOrUrl: targetCtrl.text.trim(),
+                    authHeader: authCtrl.text.trim(),
+                    enabled: enabled,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.state.saveExportDestination(
-                  id: existing?.id,
-                  name: nameCtrl.text,
-                  kind: kind,
-                  targetPathOrUrl: targetCtrl.text,
-                  authHeader: authCtrl.text,
-                  enabled: enabled,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      targetCtrl.dispose();
+      authCtrl.dispose();
+    }
   }
 
-  void _openExportRuleDialog(BuildContext context, {ExportRule? existing}) {
+  Future<void> _openExportRuleDialog(BuildContext context, {ExportRule? existing}) async {
     final dests = widget.state.exportDestinations;
     if (dests.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -569,103 +645,111 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var destId = existing != null && dests.any((d) => d.id == existing.destinationId)
         ? existing.destinationId
         : dests.first.id;
-    var format = existing?.format ?? 'markdown';
+    const formats = ['markdown', 'html', 'json', 'srt', 'vtt', 'txt'];
+    var format = existing != null && formats.contains(existing.format)
+        ? existing.format
+        : 'markdown';
     var anonymize = existing?.anonymize ?? false;
     var autoOnEnd = existing?.autoOnSessionEnd ?? true;
     var enabled = existing?.enabled ?? true;
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add Export Rule' : 'Edit Export Rule'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Rule Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: destId,
-                    decoration: const InputDecoration(labelText: 'Destination'),
-                    items: dests
-                        .map((d) => DropdownMenuItem(
-                              value: d.id,
-                              child: Text('${d.name} (${d.kind.name})'),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => destId = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: format,
-                    decoration: const InputDecoration(labelText: 'Format'),
-                    items: const ['markdown', 'html', 'json', 'srt', 'vtt', 'txt']
-                        .map((f) => DropdownMenuItem(
-                              value: f,
-                              child: Text(f.toUpperCase()),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => format = v);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: anonymize,
-                    onChanged: (v) => setDialogState(() => anonymize = v),
-                    title: const Text('Anonymize PII (redact names/emails)'),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: autoOnEnd,
-                    onChanged: (v) => setDialogState(() => autoOnEnd = v),
-                    title: const Text('Auto-run when session finishes'),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: enabled,
-                    onChanged: (v) => setDialogState(() => enabled = v),
-                    title: const Text('Enabled'),
-                  ),
-                ],
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(existing == null ? 'Add Export Rule' : 'Edit Export Rule'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Rule Name'),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: destId,
+                      decoration: const InputDecoration(labelText: 'Destination'),
+                      items: dests
+                          .map((d) => DropdownMenuItem(
+                                value: d.id,
+                                child: Text('${d.name} (${d.kind.name})'),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => destId = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: format,
+                      decoration: const InputDecoration(labelText: 'Format'),
+                      items: formats
+                          .map((f) => DropdownMenuItem(
+                                value: f,
+                                child: Text(f.toUpperCase()),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => format = v);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: anonymize,
+                      onChanged: (v) => setDialogState(() => anonymize = v),
+                      title: const Text('Anonymize PII (redact names/emails)'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: autoOnEnd,
+                      onChanged: (v) => setDialogState(() => autoOnEnd = v),
+                      title: const Text('Auto-run when session finishes'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: enabled,
+                      onChanged: (v) => setDialogState(() => enabled = v),
+                      title: const Text('Enabled'),
+                    ),
+                  ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  await widget.state.saveExportRule(
+                    id: existing?.id,
+                    name: nameCtrl.text.trim(),
+                    destinationId: destId,
+                    format: format,
+                    anonymize: anonymize,
+                    autoOnSessionEnd: autoOnEnd,
+                    enabled: enabled,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.state.saveExportRule(
-                  id: existing?.id,
-                  name: nameCtrl.text,
-                  destinationId: destId,
-                  format: format,
-                  anonymize: anonymize,
-                  autoOnSessionEnd: autoOnEnd,
-                  enabled: enabled,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
   }
 
-  void _openShareBrandingDialog(BuildContext context) {
+  Future<void> _openShareBrandingDialog(BuildContext context) async {
     final b = widget.state.settings.shareBranding;
     final brandCtrl = TextEditingController(text: b.brandName);
     final handleCtrl = TextEditingController(text: b.handle);
@@ -673,85 +757,92 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final footerCtrl = TextEditingController(text: b.footerNote);
     var hideNames = b.hideParticipantNames;
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Branded Share Settings'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: brandCtrl,
-                    decoration: const InputDecoration(labelText: 'Brand Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: handleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Handle / Domain (optional)',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Branded Share Settings'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: brandCtrl,
+                      decoration: const InputDecoration(labelText: 'Brand Name'),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: accentCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Accent Hex (e.g. #D97706)',
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: handleCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Handle / Domain (optional)',
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: footerCtrl,
-                    decoration: const InputDecoration(labelText: 'Footer Note'),
-                  ),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: hideNames,
-                    onChanged: (v) => setDialogState(() => hideNames = v),
-                    title: const Text('Anonymize / Hide Participant Names by Default'),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: accentCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Accent Hex (e.g. #D97706)',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: footerCtrl,
+                      decoration: const InputDecoration(labelText: 'Footer Note'),
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: hideNames,
+                      onChanged: (v) => setDialogState(() => hideNames = v),
+                      title: const Text('Anonymize / Hide Participant Names by Default'),
+                    ),
+                  ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  await widget.state.updateShareBranding(
+                    b.copyWith(
+                      brandName: brandCtrl.text.trim().isEmpty
+                          ? 'VoxBar'
+                          : brandCtrl.text.trim(),
+                      handle: handleCtrl.text.trim(),
+                      accentHex: accentCtrl.text.trim().isEmpty
+                          ? '#D97706'
+                          : accentCtrl.text.trim(),
+                      footerNote: footerCtrl.text.trim(),
+                      hideParticipantNames: hideNames,
+                    ),
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.state.updateShareBranding(
-                  b.copyWith(
-                    brandName: brandCtrl.text.trim().isEmpty
-                        ? 'VoxBar'
-                        : brandCtrl.text.trim(),
-                    handle: handleCtrl.text.trim(),
-                    accentHex: accentCtrl.text.trim().isEmpty
-                        ? '#D97706'
-                        : accentCtrl.text.trim(),
-                    footerNote: footerCtrl.text.trim(),
-                    hideParticipantNames: hideNames,
-                  ),
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      brandCtrl.dispose();
+      handleCtrl.dispose();
+      accentCtrl.dispose();
+      footerCtrl.dispose();
+    }
   }
 
-  void _openNotificationChannelDialog(
+  Future<void> _openNotificationChannelDialog(
     BuildContext context, {
     NotificationChannel? existing,
-  }) {
+  }) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final endpointCtrl =
         TextEditingController(text: existing?.endpointOrChatId ?? '');
@@ -762,77 +853,129 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var onBrief = existing?.notifyOnBrief ?? true;
     var onReminder = existing?.notifyOnCalendarReminder ?? true;
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null
-              ? 'Add Notification Channel'
-              : 'Edit Notification Channel'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Channel Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<NotificationChannelKind>(
-                    initialValue: kind,
-                    decoration: const InputDecoration(labelText: 'Channel Type'),
-                    items: NotificationChannelKind.values
-                        .map((k) => DropdownMenuItem(
-                              value: k,
-                              child: Text(k.name),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => kind = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: endpointCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Webhook URL or Telegram Chat ID',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(existing == null
+                ? 'Add Notification Channel'
+                : 'Edit Notification Channel'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Channel Name'),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: tokenCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Bot Token / Auth Secret (optional)',
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<NotificationChannelKind>(
+                      initialValue: kind,
+                      decoration: const InputDecoration(labelText: 'Channel Type'),
+                      items: NotificationChannelKind.values
+                          .map((k) => DropdownMenuItem(
+                                value: k,
+                                child: Text(k.name),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => kind = v);
+                      },
                     ),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: onSummary,
-                    onChanged: (v) => setDialogState(() => onSummary = v),
-                    title: const Text('Notify on Session Summary'),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: onBrief,
-                    onChanged: (v) => setDialogState(() => onBrief = v),
-                    title: const Text('Notify on Brief Generated'),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: onReminder,
-                    onChanged: (v) => setDialogState(() => onReminder = v),
-                    title: const Text('Notify on Calendar Reminders'),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: enabled,
-                    onChanged: (v) => setDialogState(() => enabled = v),
-                    title: const Text('Enabled'),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: endpointCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Webhook URL or Telegram Chat ID',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: tokenCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Bot Token / Auth Secret (optional)',
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: onSummary,
+                      onChanged: (v) => setDialogState(() => onSummary = v),
+                      title: const Text('Notify on Session Summary'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: onBrief,
+                      onChanged: (v) => setDialogState(() => onBrief = v),
+                      title: const Text('Notify on Brief Generated'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: onReminder,
+                      onChanged: (v) => setDialogState(() => onReminder = v),
+                      title: const Text('Notify on Calendar Reminders'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: enabled,
+                      onChanged: (v) => setDialogState(() => enabled = v),
+                      title: const Text('Enabled'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  await widget.state.saveNotificationChannel(
+                    id: existing?.id,
+                    name: nameCtrl.text.trim(),
+                    kind: kind,
+                    endpointOrChatId: endpointCtrl.text.trim(),
+                    secretToken: tokenCtrl.text.trim(),
+                    enabled: enabled,
+                    notifyOnSessionSummary: onSummary,
+                    notifyOnBrief: onBrief,
+                    notifyOnCalendarReminder: onReminder,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      endpointCtrl.dispose();
+      tokenCtrl.dispose();
+    }
+  }
+
+  Future<void> _importZipBackupDialog(BuildContext context) async {
+    final pathCtrl = TextEditingController();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Restore Full ZIP Backup'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: TextField(
+              controller: pathCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Path to voxbar_backup_*.zip',
+                hintText: '/path/to/voxbar_backup.zip',
               ),
             ),
           ),
@@ -843,106 +986,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             FilledButton(
               onPressed: () async {
-                await widget.state.saveNotificationChannel(
-                  id: existing?.id,
-                  name: nameCtrl.text,
-                  kind: kind,
-                  endpointOrChatId: endpointCtrl.text,
-                  secretToken: tokenCtrl.text,
-                  enabled: enabled,
-                  notifyOnSessionSummary: onSummary,
-                  notifyOnBrief: onBrief,
-                  notifyOnCalendarReminder: onReminder,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
+                final path = pathCtrl.text.trim();
+                if (path.isEmpty) return;
+                try {
+                  await widget.state.importFullZipBackup(path);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('ZIP restore failed: $e')),
+                    );
+                  }
+                }
               },
-              child: const Text('Save'),
+              child: const Text('Restore ZIP'),
             ),
           ],
         ),
-      ),
-    );
+      );
+    } finally {
+      pathCtrl.dispose();
+    }
   }
 
-  void _importZipBackupDialog(BuildContext context) {
-    final pathCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restore Full ZIP Backup'),
-        content: SizedBox(
-          width: 480,
-          child: TextField(
-            controller: pathCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Path to voxbar_backup_*.zip',
-              hintText: '/path/to/voxbar_backup.zip',
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final path = pathCtrl.text.trim();
-              if (path.isEmpty) return;
-              try {
-                await widget.state.importFullZipBackup(path);
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              } catch (e) {
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('ZIP restore failed: $e')),
-                  );
-                }
-              }
-            },
-            child: const Text('Restore ZIP'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _openMcpPortDialog(BuildContext context) {
+  Future<void> _openMcpPortDialog(BuildContext context) async {
     final portCtrl = TextEditingController(
       text: '${widget.state.settings.mcpServerPort}',
     );
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Configure Local MCP Port'),
-        content: TextField(
-          controller: portCtrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Loopback Port (127.0.0.1)',
-            hintText: '41892',
+    String? errorText;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Configure Local MCP Port'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: TextField(
+                controller: portCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Loopback Port (127.0.0.1)',
+                  hintText: '41892',
+                  errorText: errorText,
+                ),
+                onChanged: (_) {
+                  if (errorText != null) {
+                    setDialogState(() => errorText = null);
+                  }
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final port = int.tryParse(portCtrl.text.trim());
+                  if (port == null || port < 1 || port > 65535) {
+                    setDialogState(
+                        () => errorText = 'Enter a valid port (1–65535).');
+                    return;
+                  }
+                  await widget.state.updateSettings(
+                    widget.state.settings.copyWith(mcpServerPort: port),
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final port = int.tryParse(portCtrl.text.trim());
-              if (port != null && port > 0 && port < 65536) {
-                await widget.state.updateSettings(
-                  widget.state.settings.copyWith(mcpServerPort: port),
-                );
-              }
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      portCtrl.dispose();
+    }
   }
 
   @override
@@ -1124,7 +1245,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     size: 16),
                               ),
                             ],
-                            selected: {settings.themeMode},
+                            selected: {
+                              const {'light', 'dark', 'system'}
+                                      .contains(settings.themeMode)
+                                  ? settings.themeMode
+                                  : 'system'
+                            },
                             onSelectionChanged: (sel) =>
                                 state.setThemeMode(sel.first),
                           ),
@@ -1202,7 +1328,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 isDense: true,
                               ),
                               onSubmitted: (v) {
-                                state.addTrustedLocalHost(v);
+                                final host = v.trim();
+                                if (host.isEmpty) return;
+                                state.addTrustedLocalHost(host);
                                 _hostCtrl.clear();
                               },
                             ),
@@ -1210,7 +1338,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           const SizedBox(width: 8),
                           OutlinedButton(
                             onPressed: () {
-                              state.addTrustedLocalHost(_hostCtrl.text);
+                              final host = _hostCtrl.text.trim();
+                              if (host.isEmpty) return;
+                              state.addTrustedLocalHost(host);
                               _hostCtrl.clear();
                             },
                             child: Text(strings.isChinese ? '添加' : 'Add Host'),
@@ -1395,8 +1525,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                                 IconButton(
                                   tooltip: 'Delete Identity',
-                                  onPressed: () =>
-                                      state.deleteIdentityProfile(profile.id),
+                                  onPressed: state.isBusy
+                                      ? null
+                                      : () async {
+                                          final ok = await _confirmAction(
+                                            context,
+                                            title: 'Delete Identity Profile',
+                                            message:
+                                                'Delete "${profile.name}"? Existing sessions keep their transcript text.',
+                                          );
+                                          if (ok) {
+                                            await state.deleteIdentityProfile(
+                                                profile.id);
+                                          }
+                                        },
                                   icon: const Icon(Icons.delete_outline,
                                       size: 18),
                                 ),
@@ -1879,8 +2021,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         child: const Text('Verify SHA-256'),
                                       ),
                                       OutlinedButton(
-                                        onPressed: () =>
-                                            state.deleteLocalModel(model),
+                                        onPressed: state.isBusy
+                                            ? null
+                                            : () async {
+                                                final ok = await _confirmAction(
+                                                  context,
+                                                  title: 'Remove Local Model',
+                                                  message:
+                                                      'Remove downloaded files for "${model.name}" from disk?',
+                                                  confirmLabel: 'Remove',
+                                                );
+                                                if (ok) {
+                                                  await state
+                                                      .deleteLocalModel(model);
+                                                }
+                                              },
                                         child: const Text('Remove'),
                                       ),
                                     ] else ...[
@@ -2019,8 +2174,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               if (provider.id != 'builtin-local')
                                 IconButton(
                                   tooltip: 'Remove Provider',
-                                  onPressed: () =>
-                                      state.deleteProvider(provider.id),
+                                  onPressed: state.isBusy
+                                      ? null
+                                      : () async {
+                                          final ok = await _confirmAction(
+                                            context,
+                                            title: 'Remove AI Provider',
+                                            message:
+                                                'Remove provider "${provider.name}"? Operations routed to it will fall back to the default local engine.',
+                                            confirmLabel: 'Remove',
+                                          );
+                                          if (ok) {
+                                            await state
+                                                .deleteProvider(provider.id);
+                                          }
+                                        },
                                   icon: const Icon(Icons.delete_outline,
                                       size: 18),
                                 ),
@@ -2155,8 +2323,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                   IconButton(
                                     tooltip: 'Delete Destination',
-                                    onPressed: () =>
-                                        state.deleteExportDestination(d.id),
+                                    onPressed: state.isBusy
+                                        ? null
+                                        : () async {
+                                            final ok = await _confirmAction(
+                                              context,
+                                              title: 'Delete Export Destination',
+                                              message:
+                                                  'Delete export destination "${d.name}"?',
+                                            );
+                                            if (ok) {
+                                              await state
+                                                  .deleteExportDestination(d.id);
+                                            }
+                                          },
                                     icon: const Icon(Icons.delete_outline,
                                         size: 18),
                                   ),
@@ -2198,8 +2378,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                   IconButton(
                                     tooltip: 'Delete Rule',
-                                    onPressed: () =>
-                                        state.deleteExportRule(r.id),
+                                    onPressed: state.isBusy
+                                        ? null
+                                        : () async {
+                                            final ok = await _confirmAction(
+                                              context,
+                                              title: 'Delete Export Rule',
+                                              message:
+                                                  'Delete export rule "${r.name}"?',
+                                            );
+                                            if (ok) {
+                                              await state.deleteExportRule(r.id);
+                                            }
+                                          },
                                     icon: const Icon(Icons.delete_outline,
                                         size: 18),
                                   ),
@@ -2219,7 +2410,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           const SizedBox(width: 8),
                           if (state.exportHistory.isNotEmpty)
                             TextButton(
-                              onPressed: state.clearExportHistory,
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () async {
+                                      final ok = await _confirmAction(
+                                        context,
+                                        title: 'Clear Export History',
+                                        message:
+                                            'Clear all ${state.exportHistory.length} recorded export log entries? Already exported files remain on disk.',
+                                        confirmLabel: 'Clear',
+                                      );
+                                      if (ok) {
+                                        await state.clearExportHistory();
+                                      }
+                                    },
                               child: const Text('Clear History'),
                             ),
                         ],
@@ -2330,8 +2534,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           style: TextStyle(fontSize: 11)),
                                     )
                                   : OutlinedButton(
-                                      onPressed: () =>
-                                          state.revokeShareLink(link.id),
+                                      onPressed: state.isBusy
+                                          ? null
+                                          : () async {
+                                              final ok = await _confirmAction(
+                                                context,
+                                                title: 'Revoke Share File',
+                                                message:
+                                                    'Revoke "${link.title}" and delete its local shared file?',
+                                                confirmLabel: 'Revoke',
+                                              );
+                                              if (ok) {
+                                                await state
+                                                    .revokeShareLink(link.id);
+                                              }
+                                            },
                                       child: const Text('Revoke'),
                                     ),
                             )),
@@ -2410,8 +2627,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                   IconButton(
                                     tooltip: 'Delete Channel',
-                                    onPressed: () =>
-                                        state.deleteNotificationChannel(ch.id),
+                                    onPressed: state.isBusy
+                                        ? null
+                                        : () async {
+                                            final ok = await _confirmAction(
+                                              context,
+                                              title: 'Delete Notification Channel',
+                                              message:
+                                                  'Delete notification channel "${ch.name}"?',
+                                            );
+                                            if (ok) {
+                                              await state
+                                                  .deleteNotificationChannel(
+                                                      ch.id);
+                                            }
+                                          },
                                     icon: const Icon(Icons.delete_outline,
                                         size: 18),
                                   ),
@@ -2661,19 +2891,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         runSpacing: 8,
                         children: [
                           FilledButton.icon(
-                            onPressed: () async {
-                              final summary =
-                                  await state.exportFullZipBackup();
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'ZIP backup written (${summary.mediaFilesCount} media files, ${(summary.totalBytes / 1024).toStringAsFixed(1)} KB): ${summary.archivePath}',
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
+                            onPressed: state.isBusy
+                                ? null
+                                : () async {
+                                    try {
+                                      final summary =
+                                          await state.exportFullZipBackup();
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'ZIP backup written (${summary.mediaFilesCount} media files, ${(summary.totalBytes / 1024).toStringAsFixed(1)} KB): ${summary.archivePath}',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content:
+                                                Text('ZIP export failed: $e'),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
                             icon: const Icon(Icons.folder_zip_outlined,
                                 size: 17),
                             label: const Text('Export Full ZIP Backup'),
@@ -2814,7 +3059,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: const Text('Lock Now'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => widget.state.disableVaultPassphrase(),
+                    onPressed: widget.state.isBusy
+                        ? null
+                        : () async {
+                            final ok = await _confirmAction(
+                              context,
+                              title: 'Disable Vault App Lock',
+                              message:
+                                  'Disable passphrase app lock? The app will open without prompting for your passphrase.',
+                              confirmLabel: 'Disable Lock',
+                            );
+                            if (ok) {
+                              await widget.state.disableVaultPassphrase();
+                            }
+                          },
                     icon: const Icon(Icons.lock_open_outlined, size: 16),
                     label: const Text('Disable Lock'),
                   ),
@@ -2990,127 +3248,167 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showWebDavSyncDialog(BuildContext context) {
+  Future<void> _showWebDavSyncDialog(BuildContext context) async {
     final cfg = widget.state.syncPeerConfig;
     final urlCtrl = TextEditingController(text: cfg.webdavUrl);
     final userCtrl = TextEditingController(text: cfg.webdavUsername);
     final passCtrl = TextEditingController(text: cfg.webdavPassword);
     final remoteCtrl = TextEditingController(text: cfg.webdavRemotePath);
     var enabled = cfg.webdavEnabled;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('WebDAV Encrypted Vault Sync'),
-          content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Enable WebDAV Sync'),
-                  value: enabled,
-                  onChanged: (v) => setDialogState(() => enabled = v),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('WebDAV Encrypted Vault Sync'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Enable WebDAV Sync'),
+                      value: enabled,
+                      onChanged: (v) => setDialogState(() => enabled = v),
+                    ),
+                    TextField(
+                      controller: urlCtrl,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'WebDAV Base URL (Nextcloud / OwnCloud / Nutstore)',
+                        hintText:
+                            'https://cloud.example.com/remote.php/dav/files/user',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: userCtrl,
+                      decoration: const InputDecoration(labelText: 'Username'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'App Password (stored in OS Keystore)',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: remoteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Remote Vault File Path',
+                      ),
+                    ),
+                  ],
                 ),
-                TextField(
-                  controller: urlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'WebDAV Base URL (Nextcloud / OwnCloud / Nutstore)',
-                    hintText: 'https://cloud.example.com/remote.php/dav/files/user',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: userCtrl,
-                  decoration: const InputDecoration(labelText: 'Username'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: passCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'App Password (stored in OS Keystore)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: remoteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Remote Vault File Path',
-                  ),
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  await widget.state.saveSyncPeerConfig(
+                    cfg.copyWith(
+                      webdavEnabled: enabled,
+                      webdavUrl: urlCtrl.text.trim(),
+                      webdavUsername: userCtrl.text.trim(),
+                      webdavPassword: passCtrl.text,
+                      webdavRemotePath: remoteCtrl.text.trim().isEmpty
+                          ? '/VoxBar/voxbar_sync.voxvault'
+                          : remoteCtrl.text.trim(),
+                    ),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.state.saveSyncPeerConfig(
-                  cfg.copyWith(
-                    webdavEnabled: enabled,
-                    webdavUrl: urlCtrl.text.trim(),
-                    webdavUsername: userCtrl.text.trim(),
-                    webdavPassword: passCtrl.text,
-                    webdavRemotePath: remoteCtrl.text.trim().isEmpty
-                        ? '/VoxBar/voxbar_sync.voxvault'
-                        : remoteCtrl.text.trim(),
-                  ),
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      urlCtrl.dispose();
+      userCtrl.dispose();
+      passCtrl.dispose();
+      remoteCtrl.dispose();
+    }
   }
 
-  void _showSyncPassphraseDialog(
+  Future<void> _showSyncPassphraseDialog(
     BuildContext context, {
     required String title,
     required Future<Object?> Function(String passphrase) onSubmit,
-  }) {
+  }) async {
     final passCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: passCtrl,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Zero-Knowledge Vault Passphrase (min 4 chars)',
+    String? errorText;
+    String? submittedPassphrase;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(title),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: TextField(
+                controller: passCtrl,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: 'Zero-Knowledge Vault Passphrase (min 4 chars)',
+                  errorText: errorText,
+                ),
+                onChanged: (_) {
+                  if (errorText != null) {
+                    setDialogState(() => errorText = null);
+                  }
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (passCtrl.text.length < 4) {
+                    setDialogState(
+                        () => errorText = 'Passphrase must be at least 4 characters.');
+                    return;
+                  }
+                  submittedPassphrase = passCtrl.text;
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Continue'),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (passCtrl.text.length < 4) return;
-              Navigator.pop(ctx);
-              await onSubmit(passCtrl.text);
-            },
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      passCtrl.dispose();
+    }
+    if (submittedPassphrase != null) {
+      await onSubmit(submittedPassphrase!);
+    }
   }
 
-  void _showLanPeerSyncDialog(BuildContext context, {required bool isPush}) {
+  Future<void> _showLanPeerSyncDialog(
+    BuildContext context, {
+    required bool isPush,
+  }) async {
     final cfg = widget.state.syncPeerConfig;
     final parsed = Uri.tryParse(cfg.lanPeerUrl);
     final hostCtrl = TextEditingController(
-      text: parsed != null && parsed.host.isNotEmpty ? parsed.host : '192.168.1.10',
+      text: parsed != null && parsed.host.isNotEmpty
+          ? parsed.host
+          : '192.168.1.10',
     );
     final portCtrl = TextEditingController(
       text: (parsed != null && parsed.hasPort ? parsed.port : cfg.lanServerPort)
@@ -3118,77 +3416,123 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     final codeCtrl = TextEditingController(text: cfg.lanPairingCode);
     final passCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isPush ? 'Push Vault to LAN Peer' : 'Pull Vault from LAN Peer'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: hostCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Peer LAN IP / Hostname',
-                  hintText: '192.168.1.42',
+    String? errorText;
+    String? host;
+    int? port;
+    String? code;
+    String? passphrase;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(
+                isPush ? 'Push Vault to LAN Peer' : 'Pull Vault from LAN Peer'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: hostCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Peer LAN IP / Hostname',
+                        hintText: '192.168.1.42',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: portCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Peer Port'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: codeCtrl,
+                      decoration:
+                          const InputDecoration(labelText: '6-Digit Pairing Code'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Vault Encryption Passphrase',
+                        errorText: errorText,
+                      ),
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setDialogState(() => errorText = null);
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: portCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Peer Port'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: codeCtrl,
-                decoration: const InputDecoration(labelText: '6-Digit Pairing Code'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Vault Encryption Passphrase',
-                ),
+              FilledButton(
+                onPressed: () {
+                  final trimmedHost = hostCtrl.text.trim();
+                  final parsedPort = int.tryParse(portCtrl.text.trim());
+                  if (trimmedHost.isEmpty) {
+                    setDialogState(() => errorText = 'Enter a peer LAN host.');
+                    return;
+                  }
+                  if (parsedPort == null ||
+                      parsedPort < 1 ||
+                      parsedPort > 65535) {
+                    setDialogState(
+                        () => errorText = 'Enter a valid port (1–65535).');
+                    return;
+                  }
+                  if (passCtrl.text.length < 4) {
+                    setDialogState(
+                        () => errorText = 'Passphrase must be at least 4 characters.');
+                    return;
+                  }
+                  host = trimmedHost;
+                  port = parsedPort;
+                  code = codeCtrl.text.trim();
+                  passphrase = passCtrl.text;
+                  Navigator.pop(ctx);
+                },
+                child: Text(isPush ? 'Push' : 'Pull'),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (hostCtrl.text.trim().isEmpty || passCtrl.text.length < 4) {
-                return;
-              }
-              final port = int.tryParse(portCtrl.text.trim()) ?? 49880;
-              Navigator.pop(ctx);
-              if (isPush) {
-                await widget.state.pushEncryptedSyncToLanPeer(
-                  peerHost: hostCtrl.text.trim(),
-                  peerPort: port,
-                  pairingCode: codeCtrl.text.trim(),
-                  passphrase: passCtrl.text,
-                );
-              } else {
-                await widget.state.pullEncryptedSyncFromLanPeer(
-                  peerHost: hostCtrl.text.trim(),
-                  peerPort: port,
-                  pairingCode: codeCtrl.text.trim(),
-                  passphrase: passCtrl.text,
-                );
-              }
-            },
-            child: Text(isPush ? 'Push' : 'Pull'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      hostCtrl.dispose();
+      portCtrl.dispose();
+      codeCtrl.dispose();
+      passCtrl.dispose();
+    }
+
+    if (host != null && port != null && passphrase != null) {
+      if (isPush) {
+        await widget.state.pushEncryptedSyncToLanPeer(
+          peerHost: host!,
+          peerPort: port!,
+          pairingCode: code ?? '',
+          passphrase: passphrase!,
+        );
+      } else {
+        await widget.state.pullEncryptedSyncFromLanPeer(
+          peerHost: host!,
+          peerPort: port!,
+          pairingCode: code ?? '',
+          passphrase: passphrase!,
+        );
+      }
+    }
   }
 
   Widget _buildInstalledAiToolsCard(BuildContext context) {
@@ -3311,190 +3655,271 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showConfigureVaultDialog(BuildContext context) {
+  Future<void> _showConfigureVaultDialog(BuildContext context) async {
     final passCtrl = TextEditingController();
     final minCtrl = TextEditingController(
       text: widget.state.vaultConfig.autoLockMinutes.toString(),
     );
     var biometric = widget.state.vaultConfig.biometricEnabled;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Configure Local Vault Lock'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: passCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Vault Passphrase (min 4 characters)',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: minCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Auto-lock after idle minutes (0 = manual only)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Allow Biometric Unlock'),
-                  subtitle: const Text('Windows Hello / Face ID / BiometricPrompt'),
-                  value: biometric,
-                  onChanged: (v) => setDialogState(() => biometric = v),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (passCtrl.text.length < 4) return;
-                final mins = int.tryParse(minCtrl.text.trim()) ?? 15;
-                await widget.state.enableVaultPassphrase(
-                  passphrase: passCtrl.text,
-                  biometricEnabled: biometric,
-                  autoLockMinutes: mins.clamp(0, 1440),
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Save Passphrase'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showExportVoxVaultDialog(BuildContext context) {
-    final pathCtrl = TextEditingController(
-      text: '/tmp/voxbar_backup.voxvault',
-    );
-    final passCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Export Encrypted .voxvault Backup'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: pathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Destination .voxvault path',
+    String? errorText;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Configure Local Vault Lock'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Vault Passphrase (min 4 characters)',
+                        errorText: errorText,
+                      ),
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setDialogState(() => errorText = null);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: minCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Auto-lock after idle minutes (0 = manual only)',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Allow Biometric Unlock'),
+                      subtitle: const Text(
+                          'Windows Hello / Face ID / BiometricPrompt'),
+                      value: biometric,
+                      onChanged: (v) => setDialogState(() => biometric = v),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Encryption passphrase',
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (passCtrl.text.length < 4) {
+                    setDialogState(
+                        () => errorText = 'Passphrase must be at least 4 characters.');
+                    return;
+                  }
+                  final mins = int.tryParse(minCtrl.text.trim()) ?? 15;
+                  await widget.state.enableVaultPassphrase(
+                    passphrase: passCtrl.text,
+                    biometricEnabled: biometric,
+                    autoLockMinutes: mins.clamp(0, 1440),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Save Passphrase'),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (pathCtrl.text.trim().isEmpty || passCtrl.text.isEmpty) return;
-              Navigator.pop(ctx);
-              try {
-                await widget.state.exportEncryptedVaultBackupFile(
-                  destinationVaultPath: pathCtrl.text.trim(),
-                  passphrase: passCtrl.text,
-                );
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Export failed: $e')),
-                  );
-                }
-              }
-            },
-            child: const Text('Encrypt & Export'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      passCtrl.dispose();
+      minCtrl.dispose();
+    }
   }
 
-  void _showImportVoxVaultDialog(BuildContext context) {
+  Future<void> _showExportVoxVaultDialog(BuildContext context) async {
     final pathCtrl = TextEditingController(
       text: '/tmp/voxbar_backup.voxvault',
     );
     final passCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restore Encrypted .voxvault Backup'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: pathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Source .voxvault path',
+    String? errorText;
+    String? destinationPath;
+    String? passphrase;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Export Encrypted .voxvault Backup'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: pathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Destination .voxvault path',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Encryption passphrase (min 4 chars)',
+                        errorText: errorText,
+                      ),
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setDialogState(() => errorText = null);
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Decryption passphrase',
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final path = pathCtrl.text.trim();
+                  if (path.isEmpty) {
+                    setDialogState(() => errorText = 'Enter a destination path.');
+                    return;
+                  }
+                  if (passCtrl.text.length < 4) {
+                    setDialogState(
+                        () => errorText = 'Passphrase must be at least 4 characters.');
+                    return;
+                  }
+                  destinationPath = path;
+                  passphrase = passCtrl.text;
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Encrypt & Export'),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (pathCtrl.text.trim().isEmpty || passCtrl.text.isEmpty) return;
-              Navigator.pop(ctx);
-              try {
-                await widget.state.importEncryptedVaultBackupFile(
-                  vaultPath: pathCtrl.text.trim(),
-                  passphrase: passCtrl.text,
-                );
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Restore failed: $e')),
-                  );
-                }
-              }
-            },
-            child: const Text('Decrypt & Restore'),
-          ),
-        ],
-      ),
+      );
+    } finally {
+      pathCtrl.dispose();
+      passCtrl.dispose();
+    }
+    if (destinationPath != null && passphrase != null) {
+      try {
+        await widget.state.exportEncryptedVaultBackupFile(
+          destinationVaultPath: destinationPath!,
+          passphrase: passphrase!,
+        );
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Export failed: $e')),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _showImportVoxVaultDialog(BuildContext context) async {
+    final pathCtrl = TextEditingController(
+      text: '/tmp/voxbar_backup.voxvault',
     );
+    final passCtrl = TextEditingController();
+    String? errorText;
+    String? vaultPath;
+    String? passphrase;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Restore Encrypted .voxvault Backup'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: pathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Source .voxvault path',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Decryption passphrase',
+                        errorText: errorText,
+                      ),
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setDialogState(() => errorText = null);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final path = pathCtrl.text.trim();
+                  if (path.isEmpty) {
+                    setDialogState(() => errorText = 'Enter a source path.');
+                    return;
+                  }
+                  if (passCtrl.text.isEmpty) {
+                    setDialogState(() => errorText = 'Enter the decryption passphrase.');
+                    return;
+                  }
+                  vaultPath = path;
+                  passphrase = passCtrl.text;
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Decrypt & Restore'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      pathCtrl.dispose();
+      passCtrl.dispose();
+    }
+    if (vaultPath != null && passphrase != null) {
+      try {
+        await widget.state.importEncryptedVaultBackupFile(
+          vaultPath: vaultPath!,
+          passphrase: passphrase!,
+        );
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Restore failed: $e')),
+          );
+        }
+      }
+    }
   }
 
   Widget _buildMicSelfTestCard(BuildContext context) {
@@ -3732,30 +4157,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 10),
-            ...engines.map(
-              (eng) => ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  eng.libraryLoaded
-                      ? Icons.check_circle_outline
-                      : Icons.info_outline,
-                  size: 18,
-                  color: eng.libraryLoaded ? c.decisionGreen : c.inkMuted,
-                ),
-                title: Text(
-                  '${eng.engineName} (${eng.platform})',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(eng.message),
-                trailing: Text(
-                  eng.libraryLoaded
-                      ? '${eng.verifiedSymbols.length} symbol(s)'
-                      : 'Not Bundled',
-                  style: Theme.of(context).textTheme.bodySmall,
+            if (engines.isEmpty)
+              Text(
+                'No FFI engines probed yet. Tap "Re-Probe FFI" to check bundled native libraries.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              ...engines.map(
+                (eng) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    eng.libraryLoaded
+                        ? Icons.check_circle_outline
+                        : Icons.info_outline,
+                    size: 18,
+                    color: eng.libraryLoaded ? c.decisionGreen : c.inkMuted,
+                  ),
+                  title: Text(
+                    '${eng.engineName} (${eng.platform})',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(eng.message),
+                  trailing: Text(
+                    eng.libraryLoaded
+                        ? '${eng.verifiedSymbols.length} symbol(s)'
+                        : 'Not Bundled',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -3802,8 +4233,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Publish meeting summaries & action items to a local Obsidian vault (works offline in Private AI Mode) or to Notion, Slack, Teams, or a custom webhook.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (connectors.isNotEmpty) ...[
-              const SizedBox(height: 10),
+            const SizedBox(height: 10),
+            if (connectors.isEmpty)
+              Text(
+                'No external connectors configured yet. Add an Obsidian vault, Notion, Slack, Teams, or Telegram connector above.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
               ...connectors.map(
                 (conn) => ListTile(
                   dense: true,
@@ -3826,20 +4262,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   trailing: IconButton(
                     tooltip: 'Delete Connector',
-                    onPressed: () =>
-                        widget.state.deleteExternalConnector(conn.id),
+                    onPressed: widget.state.isBusy
+                        ? null
+                        : () async {
+                            final ok = await _confirmAction(
+                              context,
+                              title: 'Delete External Connector',
+                              message:
+                                  'Delete connector "${conn.name}"? Existing exported notes remain untouched.',
+                            );
+                            if (ok) {
+                              await widget.state
+                                  .deleteExternalConnector(conn.id);
+                            }
+                          },
                     icon: const Icon(Icons.delete_outline, size: 18),
                   ),
                 ),
               ),
-            ],
           ],
         ),
       ),
     );
   }
 
-  void _showAddConnectorDialog(BuildContext context) {
+  Future<void> _showAddConnectorDialog(BuildContext context) async {
     var kind = ExternalConnectorKind.obsidian;
     final nameCtrl = TextEditingController();
     final endpointCtrl = TextEditingController();
@@ -3850,178 +4297,188 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? telegramProbeStatus;
     var detectedChats = <TelegramChatCandidate>[];
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add External Export Connector'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<ExternalConnectorKind>(
-                    initialValue: kind,
-                    decoration:
-                        const InputDecoration(labelText: 'Connector Type'),
-                    items: ExternalConnectorKind.values
-                        .map((k) =>
-                            DropdownMenuItem(value: k, child: Text(k.label)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => kind = v);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Connector Name',
-                      hintText: kind == ExternalConnectorKind.telegram
-                          ? 'My Telegram Notes'
-                          : 'Team Obsidian Vault',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Add External Export Connector'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<ExternalConnectorKind>(
+                      initialValue: kind,
+                      decoration:
+                          const InputDecoration(labelText: 'Connector Type'),
+                      items: ExternalConnectorKind.values
+                          .map((k) =>
+                              DropdownMenuItem(value: k, child: Text(k.label)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => kind = v);
+                      },
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: endpointCtrl,
-                    decoration: InputDecoration(
-                      labelText: kind == ExternalConnectorKind.obsidian
-                          ? 'Local Obsidian Vault Directory Path'
-                          : (kind == ExternalConnectorKind.telegram
-                              ? 'Telegram Chat ID (e.g. -1001234567890)'
-                              : 'Endpoint / Webhook URL'),
-                      hintText: kind == ExternalConnectorKind.obsidian
-                          ? '/home/user/ObsidianVault'
-                          : (kind == ExternalConnectorKind.telegram
-                              ? 'Click Auto-Detect Chats or paste numeric chat_id'
-                              : 'https://hooks.slack.com/services/...'),
-                    ),
-                  ),
-                  if (kind == ExternalConnectorKind.obsidian) ...[
                     const SizedBox(height: 10),
                     TextField(
-                      controller: folderCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Subfolder inside Vault',
-                      ),
-                    ),
-                  ],
-                  if (kind == ExternalConnectorKind.notion) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: tokenCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Notion Integration Token',
+                      controller: nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Connector Name',
+                        hintText: kind == ExternalConnectorKind.telegram
+                            ? 'My Telegram Notes'
+                            : 'Team Obsidian Vault',
                       ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
-                      controller: parentCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Parent Database or Page ID',
+                      controller: endpointCtrl,
+                      decoration: InputDecoration(
+                        labelText: kind == ExternalConnectorKind.obsidian
+                            ? 'Local Obsidian Vault Directory Path'
+                            : (kind == ExternalConnectorKind.telegram
+                                ? 'Telegram Chat ID (e.g. -1001234567890)'
+                                : 'Endpoint / Webhook URL'),
+                        hintText: kind == ExternalConnectorKind.obsidian
+                            ? '/home/user/ObsidianVault'
+                            : (kind == ExternalConnectorKind.telegram
+                                ? 'Click Auto-Detect Chats or paste numeric chat_id'
+                                : 'https://hooks.slack.com/services/...'),
                       ),
                     ),
-                  ],
-                  if (kind == ExternalConnectorKind.telegram) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: tokenCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Telegram Bot Token (from @BotFather)',
-                        hintText: '123456789:ABCdef...',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final msg = await widget.state
-                                .probeTelegramBot(tokenCtrl.text.trim());
-                            setDialogState(() => telegramProbeStatus = msg);
-                          },
-                          icon: const Icon(Icons.verified_outlined, size: 15),
-                          label: Text(strings.telegramProbeBot),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            final chats = await widget.state
-                                .detectTelegramChats(tokenCtrl.text.trim());
-                            setDialogState(() => detectedChats = chats);
-                          },
-                          icon: const Icon(Icons.search_rounded, size: 15),
-                          label: Text(strings.telegramDetectChats),
-                        ),
-                      ],
-                    ),
-                    if (telegramProbeStatus != null) ...[
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          telegramProbeStatus!,
-                          style: Theme.of(context).textTheme.bodySmall,
+                    if (kind == ExternalConnectorKind.obsidian) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: folderCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Subfolder inside Vault',
                         ),
                       ),
                     ],
-                    if (detectedChats.isNotEmpty) ...[
+                    if (kind == ExternalConnectorKind.notion) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: tokenCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Notion Integration Token',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: parentCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Parent Database or Page ID',
+                        ),
+                      ),
+                    ],
+                    if (kind == ExternalConnectorKind.telegram) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: tokenCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Telegram Bot Token (from @BotFather)',
+                          hintText: '123456789:ABCdef...',
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       Wrap(
-                        spacing: 6,
+                        spacing: 8,
                         runSpacing: 6,
-                        children: detectedChats
-                            .map((ch) => ActionChip(
-                                  label: Text('${ch.title} (${ch.chatId})'),
-                                  onPressed: () {
-                                    endpointCtrl.text = ch.chatId;
-                                    if (nameCtrl.text.trim().isEmpty) {
-                                      nameCtrl.text = ch.title;
-                                    }
-                                  },
-                                ))
-                            .toList(),
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final msg = await widget.state
+                                  .probeTelegramBot(tokenCtrl.text.trim());
+                              if (!ctx.mounted) return;
+                              setDialogState(() => telegramProbeStatus = msg);
+                            },
+                            icon: const Icon(Icons.verified_outlined, size: 15),
+                            label: Text(strings.telegramProbeBot),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () async {
+                              final chats = await widget.state
+                                  .detectTelegramChats(tokenCtrl.text.trim());
+                              if (!ctx.mounted) return;
+                              setDialogState(() => detectedChats = chats);
+                            },
+                            icon: const Icon(Icons.search_rounded, size: 15),
+                            label: Text(strings.telegramDetectChats),
+                          ),
+                        ],
                       ),
+                      if (telegramProbeStatus != null) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            telegramProbeStatus!,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                      if (detectedChats.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: detectedChats
+                              .map((ch) => ActionChip(
+                                    label: Text('${ch.title} (${ch.chatId})'),
+                                    onPressed: () {
+                                      endpointCtrl.text = ch.chatId;
+                                      if (nameCtrl.text.trim().isEmpty) {
+                                        nameCtrl.text = ch.title;
+                                      }
+                                    },
+                                  ))
+                              .toList(),
+                        ),
+                      ],
                     ],
                   ],
-                ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty ||
+                      endpointCtrl.text.trim().isEmpty) {
+                    return;
+                  }
+                  final conn = ExternalConnectorRecord(
+                    id: 'conn_${DateTime.now().millisecondsSinceEpoch}',
+                    kind: kind,
+                    name: nameCtrl.text.trim(),
+                    endpointOrPath: endpointCtrl.text.trim(),
+                    apiToken: tokenCtrl.text.trim(),
+                    databaseOrParentId: parentCtrl.text.trim(),
+                    channelOrFolder: folderCtrl.text.trim(),
+                    createdAt: DateTime.now(),
+                  );
+                  await widget.state.saveExternalConnector(conn);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Save Connector'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty ||
-                    endpointCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                final conn = ExternalConnectorRecord(
-                  id: 'conn_${DateTime.now().millisecondsSinceEpoch}',
-                  kind: kind,
-                  name: nameCtrl.text.trim(),
-                  endpointOrPath: endpointCtrl.text.trim(),
-                  apiToken: tokenCtrl.text.trim(),
-                  databaseOrParentId: parentCtrl.text.trim(),
-                  channelOrFolder: folderCtrl.text.trim(),
-                  createdAt: DateTime.now(),
-                );
-                await widget.state.saveExternalConnector(conn);
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Save Connector'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      endpointCtrl.dispose();
+      tokenCtrl.dispose();
+      parentCtrl.dispose();
+      folderCtrl.dispose();
+    }
   }
 }

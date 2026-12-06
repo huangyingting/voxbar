@@ -45,6 +45,20 @@ class _DictationScreenState extends State<DictationScreen> {
     final c = context.vox;
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
+    const languageLockOptions = <String>[
+      'auto',
+      'en',
+      'zh',
+      'ja',
+      'ko',
+      'es',
+      'fr',
+      'de',
+    ];
+    final selectedLanguageLock =
+        languageLockOptions.contains(state.settings.dictationLanguageLock)
+            ? state.settings.dictationLanguageLock
+            : 'auto';
     final list = _onlyStarred
         ? state.dictations.where((d) => d.isStarred).toList()
         : state.dictations;
@@ -177,7 +191,7 @@ class _DictationScreenState extends State<DictationScreen> {
                         DropdownButton<String>(
                           isDense: true,
                           underline: const SizedBox.shrink(),
-                          value: state.settings.dictationLanguageLock,
+                          value: selectedLanguageLock,
                           items: const [
                             DropdownMenuItem(value: 'auto', child: Text('Auto')),
                             DropdownMenuItem(value: 'en', child: Text('English')),
@@ -224,7 +238,7 @@ class _DictationScreenState extends State<DictationScreen> {
                   children: [
                     if (!state.isDictating)
                       OutlinedButton.icon(
-                        onPressed: state.startDictation,
+                        onPressed: state.isBusy ? null : state.startDictation,
                         icon: const Icon(Icons.mic_rounded, size: 18),
                         label: const Text('Start Mic Dictation'),
                       )
@@ -234,7 +248,7 @@ class _DictationScreenState extends State<DictationScreen> {
                           foregroundColor: c.liveRed,
                           side: BorderSide(color: c.liveRed),
                         ),
-                        onPressed: _saveAndPolish,
+                        onPressed: state.isBusy ? null : _saveAndPolish,
                         icon: const Icon(Icons.stop_rounded, size: 18),
                         label: const Text('Stop & Polish'),
                       ),
@@ -318,7 +332,19 @@ class _DictationScreenState extends State<DictationScreen> {
                             IconButton(
                               tooltip: 'Save as Note',
                               visualDensity: VisualDensity.compact,
-                              onPressed: () => state.sendDictationToNote(entry.id),
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () async {
+                                      await state.sendDictationToNote(entry.id);
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text('Saved dictation as a Note.'),
+                                          ),
+                                        );
+                                      }
+                                    },
                               icon: const Icon(Icons.note_add_outlined,
                                   size: 18),
                             ),
@@ -336,6 +362,7 @@ class _DictationScreenState extends State<DictationScreen> {
                               ),
                             ),
                             PopupMenuButton<DictationStyle>(
+                              enabled: !state.isBusy,
                               tooltip: 'Re-polish in style',
                               icon: const Icon(Icons.auto_fix_normal, size: 18),
                               onSelected: (s) =>
@@ -350,7 +377,9 @@ class _DictationScreenState extends State<DictationScreen> {
                             IconButton(
                               tooltip: 'Delete',
                               visualDensity: VisualDensity.compact,
-                              onPressed: () => state.deleteDictation(entry.id),
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () => state.deleteDictation(entry.id),
                               icon: const Icon(Icons.delete_outline, size: 18),
                             ),
                           ],
@@ -384,38 +413,42 @@ class _DictationScreenState extends State<DictationScreen> {
     final ctrl = TextEditingController(
       text: widget.state.settings.dictationCustomPolishPrompt,
     );
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Custom Dictation Polish Prompt'),
-        content: SizedBox(
-          width: 440,
-          child: TextField(
-            controller: ctrl,
-            minLines: 3,
-            maxLines: 6,
-            decoration: const InputDecoration(
-              hintText:
-                  'e.g. Keep technical terms verbatim, remove filler words, format bullet points cleanly.',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Custom Dictation Polish Prompt'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: TextField(
+              controller: ctrl,
+              minLines: 3,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                hintText:
+                    'e.g. Keep technical terms verbatim, remove filler words, format bullet points cleanly.',
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await widget.state.updateDictationPreferences(
+                  customPolishPrompt: ctrl.text,
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await widget.state.updateDictationPreferences(
-                customPolishPrompt: ctrl.text,
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      ctrl.dispose();
+    }
   }
 }

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -22,6 +25,9 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
   final _turnController = TextEditingController();
   late TextEditingController _notesController;
   late String _selectedSpeakerId;
+  Timer? _notesDebounce;
+  String? _pendingNotesSessionId;
+  bool _stopping = false;
 
   @override
   void initState() {
@@ -36,6 +42,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
   void didUpdateWidget(covariant LiveSessionScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session.id != widget.session.id) {
+      _flushNotesSave();
       _notesController.text = widget.session.liveNotes;
       _selectedSpeakerId = widget.session.speakers.isNotEmpty
           ? widget.session.speakers.first.id
@@ -43,8 +50,28 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     }
   }
 
+  void _scheduleNotesSave(String sessionId, String value) {
+    _pendingNotesSessionId = sessionId;
+    _notesDebounce?.cancel();
+    _notesDebounce = Timer(const Duration(milliseconds: 400), () {
+      _pendingNotesSessionId = null;
+      widget.state.updateSessionLiveNotes(sessionId, value);
+    });
+  }
+
+  void _flushNotesSave() {
+    final pendingId = _pendingNotesSessionId;
+    _notesDebounce?.cancel();
+    _notesDebounce = null;
+    _pendingNotesSessionId = null;
+    if (pendingId != null) {
+      widget.state.updateSessionLiveNotes(pendingId, _notesController.text);
+    }
+  }
+
   @override
   void dispose() {
+    _flushNotesSave();
     _turnController.dispose();
     _notesController.dispose();
     super.dispose();
@@ -60,132 +87,175 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     );
   }
 
-  Future<void> _promptDropMarker(BuildContext context, SessionRecord session) async {
+  Future<void> _stopLiveSession() async {
+    if (_stopping || widget.state.isBusy) return;
+    setState(() => _stopping = true);
+    try {
+      _flushNotesSave();
+      await widget.state.stopLiveSession();
+    } finally {
+      if (mounted) setState(() => _stopping = false);
+    }
+  }
+
+  Future<void> _promptDropMarker(
+      BuildContext context, SessionRecord session) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final ctrl = TextEditingController();
-    final label = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Drop Session Marker'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Marker label',
-            hintText: 'e.g. Pricing decision, Architecture risk',
+    String? label;
+    try {
+      label = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.isChinese ? '添加会话标记' : 'Drop Session Marker'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: strings.isChinese ? '标记名称' : 'Marker label',
+                hintText: strings.isChinese
+                    ? '例如：定价决定、架构风险'
+                    : 'e.g. Pricing decision, Architecture risk',
+              ),
+              onSubmitted: (v) => Navigator.of(ctx).pop(v),
+            ),
           ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+              child: Text(strings.isChinese ? '添加标记' : 'Drop Marker'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Drop Marker'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
+      );
+    } finally {
+      ctrl.dispose();
+    }
     if (label != null && label.trim().isNotEmpty) {
       await widget.state.addSessionMarker(session.id, label: label.trim());
     }
   }
 
   Future<void> _showNewLayoutDialog(BuildContext context) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final nameCtrl = TextEditingController();
     var showTranscript = true;
     var showTimeline = true;
     var showNotes = true;
     var showKnowledgeCues = true;
     var compactHeader = false;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Save Custom Live Layout'),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Preset name',
-                    hintText: 'e.g. Transcript + Notes Focus',
-                  ),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(strings.isChinese
+                ? '保存自定义实时布局'
+                : 'Save Custom Live Layout'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText:
+                            strings.isChinese ? '预设名称' : 'Preset name',
+                        hintText: strings.isChinese
+                            ? '例如：转写 + 笔记专注模式'
+                            : 'e.g. Transcript + Notes Focus',
+                      ),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(strings.isChinese
+                          ? '显示实时转写面板'
+                          : 'Show Transcript pane'),
+                      value: showTranscript,
+                      onChanged: (v) =>
+                          setDialogState(() => showTranscript = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(strings.isChinese
+                          ? '显示时间线面板'
+                          : 'Show Timeline pane'),
+                      value: showTimeline,
+                      onChanged: (v) =>
+                          setDialogState(() => showTimeline = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(strings.isChinese
+                          ? '显示实时笔记面板'
+                          : 'Show Live Notes pane'),
+                      value: showNotes,
+                      onChanged: (v) =>
+                          setDialogState(() => showNotes = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(strings.isChinese
+                          ? '显示记忆卡提示面板'
+                          : 'Show Knowledge Cues pane'),
+                      value: showKnowledgeCues,
+                      onChanged: (v) =>
+                          setDialogState(() => showKnowledgeCues = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title:
+                          Text(strings.isChinese ? '紧凑顶部栏' : 'Compact header'),
+                      value: compactHeader,
+                      onChanged: (v) =>
+                          setDialogState(() => compactHeader = v ?? false),
+                    ),
+                  ],
                 ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Show Transcript pane'),
-                  value: showTranscript,
-                  onChanged: (v) =>
-                      setDialogState(() => showTranscript = v ?? true),
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Show Timeline pane'),
-                  value: showTimeline,
-                  onChanged: (v) =>
-                      setDialogState(() => showTimeline = v ?? true),
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Show Live Notes pane'),
-                  value: showNotes,
-                  onChanged: (v) =>
-                      setDialogState(() => showNotes = v ?? true),
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Show Knowledge Cues pane'),
-                  value: showKnowledgeCues,
-                  onChanged: (v) =>
-                      setDialogState(() => showKnowledgeCues = v ?? true),
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Compact header'),
-                  value: compactHeader,
-                  onChanged: (v) =>
-                      setDialogState(() => compactHeader = v ?? false),
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final trimmed = nameCtrl.text.trim();
+                  if (trimmed.isEmpty) return;
+                  await widget.state.saveCustomLiveLayout(
+                    name: trimmed,
+                    showTranscript: showTranscript,
+                    showTimeline: showTimeline,
+                    showNotes: showNotes,
+                    showKnowledgeCues: showKnowledgeCues,
+                    compactHeader: compactHeader,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: Text(strings.isChinese ? '保存预设' : 'Save Preset'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                await widget.state.saveCustomLiveLayout(
-                  name: nameCtrl.text,
-                  showTranscript: showTranscript,
-                  showTimeline: showTimeline,
-                  showNotes: showNotes,
-                  showKnowledgeCues: showKnowledgeCues,
-                  compactHeader: compactHeader,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Save Preset'),
-            ),
-          ],
         ),
-      ),
-    );
-    nameCtrl.dispose();
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
   }
 
   @override
@@ -193,6 +263,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     final c = context.vox;
     final state = widget.state;
     final session = widget.session;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final turns = state.turnsForSession(session.id);
     final isRecording = session.status == SessionStatus.recording;
     final layout = state.activeLiveLayout;
@@ -336,45 +407,61 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                       ),
                     ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _promptDropMarker(context, session),
-                    icon: const Icon(Icons.flag_outlined, size: 16),
-                    label: Text('Marker (${session.markers.length})'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        state.setCompactBarVisible(!state.compactBarVisible),
-                    icon: Icon(
-                      state.compactBarVisible
-                          ? Icons.picture_in_picture_alt
-                          : Icons.picture_in_picture_alt_outlined,
-                      size: 16,
+                  Tooltip(
+                    message: strings.isChinese ? '在当前时间戳添加标记' : 'Drop marker at current timestamp',
+                    child: OutlinedButton.icon(
+                      onPressed: () => _promptDropMarker(context, session),
+                      icon: const Icon(Icons.flag_outlined, size: 16),
+                      label: Text(strings.isChinese
+                          ? '标记 (${session.markers.length})'
+                          : 'Marker (${session.markers.length})'),
                     ),
-                    label: Text(state.compactBarVisible ? 'Hide HUD' : 'HUD'),
+                  ),
+                  Tooltip(
+                    message: strings.isChinese ? '切换悬浮录制条' : 'Toggle floating compact HUD',
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          state.setCompactBarVisible(!state.compactBarVisible),
+                      icon: Icon(
+                        state.compactBarVisible
+                            ? Icons.picture_in_picture_alt
+                            : Icons.picture_in_picture_alt_outlined,
+                        size: 16,
+                      ),
+                      label: Text(state.compactBarVisible
+                          ? (strings.isChinese ? '隐藏浮条' : 'Hide HUD')
+                          : (strings.isChinese ? '悬浮条' : 'HUD')),
+                    ),
                   ),
                   OutlinedButton.icon(
                     onPressed: state.simulateNextDemoTurn,
                     icon: const Icon(Icons.record_voice_over_outlined, size: 16),
-                    label: const Text('Simulate Speech'),
+                    label: Text(strings.isChinese ? '模拟语音' : 'Simulate Speech'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: state.pauseOrResumeLiveSession,
+                    onPressed: (_stopping || state.isBusy)
+                        ? null
+                        : state.pauseOrResumeLiveSession,
                     icon: Icon(
                       isRecording
                           ? Icons.pause_rounded
                           : Icons.play_arrow_rounded,
                       size: 18,
                     ),
-                    label: Text(isRecording ? 'Pause' : 'Resume'),
+                    label: Text(isRecording
+                        ? (strings.isChinese ? '暂停' : 'Pause')
+                        : (strings.isChinese ? '继续' : 'Resume')),
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: c.liveRed,
                       foregroundColor: Colors.white,
                     ),
-                    onPressed: state.stopLiveSession,
+                    onPressed:
+                        (_stopping || state.isBusy) ? null : _stopLiveSession,
                     icon: const Icon(Icons.stop_rounded, size: 18),
-                    label: const Text('End & Summarize'),
+                    label: Text(
+                        strings.isChinese ? '结束并总结' : 'End & Summarize'),
                   ),
                 ],
               ),
@@ -642,35 +729,43 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
             padding: const EdgeInsets.all(10),
             child: Row(
               children: [
-                DropdownButton<String>(
-                  value: session.speakers.any((s) => s.id == _selectedSpeakerId)
-                      ? _selectedSpeakerId
-                      : session.speakers.first.id,
-                  underline: const SizedBox.shrink(),
-                  items: session.speakers
-                      .map((s) => DropdownMenuItem(
-                            value: s.id,
-                            child: Text(s.name,
-                                style: const TextStyle(fontSize: 13)),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedSpeakerId = v);
-                  },
-                ),
+                if (session.speakers.isNotEmpty)
+                  DropdownButton<String>(
+                    value: session.speakers.any((s) => s.id == _selectedSpeakerId)
+                        ? _selectedSpeakerId
+                        : session.speakers.first.id,
+                    underline: const SizedBox.shrink(),
+                    items: session.speakers
+                        .map((s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text(s.name,
+                                  style: const TextStyle(fontSize: 13)),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedSpeakerId = v);
+                    },
+                  ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _turnController,
                     onSubmitted: (_) => _sendTurn(),
-                    decoration: const InputDecoration(
-                      hintText: 'Add live transcript turn...',
+                    decoration: InputDecoration(
+                      hintText: VoxStrings.of(widget.state.settings.uiLocale)
+                              .isChinese
+                          ? '手动补充一条转写...'
+                          : 'Add live transcript turn...',
                       isDense: true,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 IconButton.filled(
+                  tooltip: VoxStrings.of(widget.state.settings.uiLocale)
+                          .isChinese
+                      ? '发送转写'
+                      : 'Send turn',
                   onPressed: _sendTurn,
                   icon: const Icon(Icons.send_rounded, size: 18),
                 ),
@@ -684,6 +779,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
 
   Widget _buildTimelinePane(BuildContext context, SessionRecord session) {
     final c = context.vox;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -694,71 +790,86 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
               children: [
                 Icon(Icons.timeline_rounded, size: 17, color: c.accent),
                 const SizedBox(width: 8),
-                Text('Rolling Timeline',
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  strings.isChinese ? '实时时间线' : 'Rolling Timeline',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ],
             ),
           ),
           Divider(height: 1, color: c.border),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(14),
-              children: [
-                if (session.markers.isNotEmpty) ...[
-                  Text('Markers',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: session.markers
-                        .map(
-                          (m) => Chip(
-                            avatar: Icon(Icons.flag_rounded,
-                                size: 14, color: c.accent),
-                            label: Text('${m.timestampLabel} · ${m.label}',
-                                style: const TextStyle(fontSize: 12)),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                ...session.timeline.map((beat) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: c.accentSoft,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              beat.timestampLabel,
-                              style: TextStyle(
-                                color: c.accent,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(beat.text,
-                                style: const TextStyle(fontSize: 13)),
-                          ),
-                        ],
+            child: session.markers.isEmpty && session.timeline.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        strings.isChinese
+                            ? '随着会议进行，时间线节点与标记会实时出现在这里。'
+                            : 'Timeline beats and dropped markers will appear here as the session progresses.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    )),
-              ],
-            ),
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      if (session.markers.isNotEmpty) ...[
+                        Text(strings.isChinese ? '标记' : 'Markers',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: session.markers
+                              .map(
+                                (m) => Chip(
+                                  avatar: Icon(Icons.flag_rounded,
+                                      size: 14, color: c.accent),
+                                  label: Text('${m.timestampLabel} · ${m.label}',
+                                      style: const TextStyle(fontSize: 12)),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      ...session.timeline.map((beat) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: c.accentSoft,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    beat.timestampLabel,
+                                    style: TextStyle(
+                                      color: c.accent,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(beat.text,
+                                      style: const TextStyle(fontSize: 13)),
+                                ),
+                              ],
+                            ),
+                          )),
+                    ],
+                  ),
           ),
         ],
       ),
@@ -767,6 +878,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
 
   Widget _buildLiveNotesPane(BuildContext context, SessionRecord session) {
     final c = context.vox;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -777,7 +889,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
               children: [
                 Icon(Icons.edit_note_rounded, size: 18, color: c.accent),
                 const SizedBox(width: 8),
-                Text('Live Notes',
+                Text(strings.isChinese ? '实时笔记' : 'Live Notes',
                     style: Theme.of(context).textTheme.titleMedium),
               ],
             ),
@@ -791,10 +903,11 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                 expands: true,
                 maxLines: null,
                 textAlignVertical: TextAlignVertical.top,
-                onChanged: (v) =>
-                    widget.state.updateSessionLiveNotes(session.id, v),
-                decoration: const InputDecoration(
-                  hintText: 'Jot down private cues, questions, or decisions...',
+                onChanged: (v) => _scheduleNotesSave(session.id, v),
+                decoration: InputDecoration(
+                  hintText: strings.isChinese
+                      ? '随时记录私有备注、问题或决策...'
+                      : 'Jot down private cues, questions, or decisions...',
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -810,6 +923,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
 
   Widget _buildKnowledgeCuesPane(BuildContext context, AppState state) {
     final c = context.vox;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final cards = state.liveMentionedCards.isNotEmpty
         ? state.liveMentionedCards
         : state.knowledgeCards.take(3).toList();
@@ -827,7 +941,9 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                     size: 17, color: c.accent),
                 const SizedBox(width: 8),
                 Text(
-                  isMatched ? 'Mentioned Knowledge' : 'Workspace Knowledge',
+                  isMatched
+                      ? (strings.isChinese ? '提及的记忆卡' : 'Mentioned Knowledge')
+                      : (strings.isChinese ? '工作区记忆卡' : 'Workspace Knowledge'),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ],
@@ -835,40 +951,55 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
           ),
           Divider(height: 1, color: c.border),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: cards.length,
-              itemBuilder: (_, idx) {
-                final card = cards[idx];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isMatched ? c.accentSoft : c.elevated,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                        color: isMatched ? c.accent.withAlpha(110) : c.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        card.title,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        card.body,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+            child: cards.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        strings.isChinese
+                            ? '暂无本地记忆卡。结束会话后会自动沉淀关键事实。'
+                            : 'No local memory cards yet. Key facts are extracted after sessions.',
+                        textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ],
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: cards.length,
+                    itemBuilder: (_, idx) {
+                      final card = cards[idx];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: isMatched ? c.accentSoft : c.elevated,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: isMatched
+                                  ? c.accent.withAlpha(110)
+                                  : c.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              card.title,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              card.body,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         ],
       ),

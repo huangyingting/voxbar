@@ -47,240 +47,321 @@ class SessionsScreen extends StatelessWidget {
     return bytes.buffer.asUint8List();
   }
 
-  void _showImportWavDialog(BuildContext context) {
+  Future<void> _showImportWavDialog(BuildContext context) async {
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final pathCtrl = TextEditingController();
     final titleCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import Audio / Video'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Supports WAV, MP3, M4A, OGG, FLAC, Opus, MP4, MKV, WebM, MOV. Non-WAV files are automatically transcoded to 16 kHz mono PCM via ffmpeg before VAD + STT.',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Session title (optional)',
-                  hintText: 'Customer Discovery Recording',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.isChinese ? '导入音频 / 视频' : 'Import Audio / Video'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  strings.isChinese
+                      ? '支持 WAV、MP3、M4A、OGG、FLAC、Opus、MP4、MKV、WebM、MOV。非 WAV 文件会自动通过 ffmpeg 转码为 16 kHz 单声道 PCM 进行 VAD 与转写。'
+                      : 'Supports WAV, MP3, M4A, OGG, FLAC, Opus, MP4, MKV, WebM, MOV. Non-WAV files are automatically transcoded to 16 kHz mono PCM via ffmpeg before VAD + STT.',
+                  style: const TextStyle(fontSize: 13),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: pathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Local audio/video file path',
-                  hintText: '/path/to/meeting.m4a (or .wav / .mp3 / .mp4)',
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese
+                        ? '会话标题（可选）'
+                        : 'Session title (optional)',
+                    hintText: strings.isChinese
+                        ? '客户访谈录音'
+                        : 'Customer Discovery Recording',
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: pathCtrl,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese
+                        ? '本地音频/视频文件路径'
+                        : 'Local audio/video file path',
+                    hintText: '/path/to/meeting.m4a (or .wav / .mp3 / .mp4)',
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          OutlinedButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await state.importAudioWavBytes(
-                wavBytes: _buildSyntheticDemoWav(),
-                fileName: 'demo_meeting_clip.wav',
-                title: titleCtrl.text.trim().isNotEmpty
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            OutlinedButton(
+              onPressed: () async {
+                final title = titleCtrl.text.trim().isNotEmpty
                     ? titleCtrl.text.trim()
-                    : 'Imported Audio Clip',
-              );
-            },
-            child: const Text('Import Demo WAV'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final p = pathCtrl.text.trim();
-              if (p.isEmpty) return;
-              final f = File(p);
-              if (!f.existsSync()) {
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('File not found: $p')),
-                  );
+                    : (strings.isChinese ? '导入示例音频' : 'Imported Audio Clip');
+                Navigator.of(ctx).pop();
+                await state.importAudioWavBytes(
+                  wavBytes: _buildSyntheticDemoWav(),
+                  fileName: 'demo_meeting_clip.wav',
+                  title: title,
+                );
+              },
+              child: Text(strings.isChinese ? '导入示例 WAV' : 'Import Demo WAV'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final p = pathCtrl.text.trim();
+                if (p.isEmpty) return;
+                final f = File(p);
+                final exists = await f.exists();
+                if (!exists) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(strings.isChinese
+                            ? '文件不存在：$p'
+                            : 'File not found: $p'),
+                      ),
+                    );
+                  }
+                  return;
                 }
-                return;
-              }
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              await state.importMultiFormatAudioFile(
-                inputPath: p,
-                title: titleCtrl.text.trim().isNotEmpty
+                final title = titleCtrl.text.trim().isNotEmpty
                     ? titleCtrl.text.trim()
-                    : null,
-              );
-            },
-            child: const Text('Import File'),
-          ),
-        ],
-      ),
-    );
+                    : null;
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                await state.importMultiFormatAudioFile(
+                  inputPath: p,
+                  title: title,
+                );
+              },
+              child: Text(strings.isChinese ? '导入文件' : 'Import File'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      pathCtrl.dispose();
+      titleCtrl.dispose();
+    }
   }
 
-  void _showNewTopicDialog(BuildContext context) {
+  Future<void> _showNewTopicDialog(BuildContext context) async {
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Topic'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Topic name',
-                  hintText: 'e.g. Q3 Pricing, Enterprise Security',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.newTopic),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese ? '话题名称' : 'Topic name',
+                    hintText: strings.isChinese
+                        ? '例如：Q3 定价、企业安全'
+                        : 'e.g. Q3 Pricing, Enterprise Security',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Description (optional)',
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  decoration: InputDecoration(
+                    labelText:
+                        strings.isChinese ? '描述（可选）' : 'Description (optional)',
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                await state.createTopic(
+                  name: nameCtrl.text,
+                  description: descCtrl.text,
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text(strings.isChinese ? '创建话题' : 'Create Topic'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              await state.createTopic(
-                name: nameCtrl.text,
-                description: descCtrl.text,
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Create Topic'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+    }
   }
 
-  void _showProjectsManagerDialog(BuildContext context) {
+  Future<void> _showProjectsManagerDialog(BuildContext context) async {
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final nameCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final active = state.activeProjects;
-          final trashed = state.trashedProjects;
-          return AlertDialog(
-            title: const Text('Manage Projects & Trash'),
-            content: SizedBox(
-              width: 480,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'New project name',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: () async {
-                            if (nameCtrl.text.trim().isEmpty) return;
-                            await state.createProject(name: nameCtrl.text);
-                            nameCtrl.clear();
-                            setDialogState(() {});
-                          },
-                          child: const Text('Add'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text('Active Projects (${active.length})',
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 6),
-                    ...active.map((p) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(p.name),
-                          trailing: IconButton(
-                            tooltip: 'Move project to Trash',
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () async {
-                              await state.trashProject(p.id);
-                              setDialogState(() {});
-                            },
-                          ),
-                        )),
-                    if (trashed.isNotEmpty) ...[
-                      const Divider(),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final active = state.activeProjects;
+            final trashed = state.trashedProjects;
+            return AlertDialog(
+              title: Text(strings.isChinese
+                  ? '管理项目与回收站'
+                  : 'Manage Projects & Trash'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Row(
                         children: [
-                          Text('Trashed Projects (${trashed.length})',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                          const Spacer(),
-                          TextButton(
+                          Expanded(
+                            child: TextField(
+                              controller: nameCtrl,
+                              decoration: InputDecoration(
+                                labelText: strings.isChinese
+                                    ? '新项目名称'
+                                    : 'New project name',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
                             onPressed: () async {
-                              await state.emptyProjectTrash();
+                              if (nameCtrl.text.trim().isEmpty) return;
+                              await state.createProject(name: nameCtrl.text);
+                              nameCtrl.clear();
                               setDialogState(() {});
                             },
-                            child: const Text('Empty Trash'),
+                            child: Text(strings.isChinese ? '添加' : 'Add'),
                           ),
                         ],
                       ),
-                      ...trashed.map((p) => ListTile(
+                      const SizedBox(height: 14),
+                      Text(
+                        strings.isChinese
+                            ? '进行中的项目 (${active.length})'
+                            : 'Active Projects (${active.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      ...active.map((p) => ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(p.name),
-                            trailing: TextButton(
+                            trailing: IconButton(
+                              tooltip: strings.isChinese
+                                  ? '移至回收站'
+                                  : 'Move project to Trash',
+                              icon: const Icon(Icons.delete_outline, size: 18),
                               onPressed: () async {
-                                await state.restoreProject(p.id);
+                                await state.trashProject(p.id);
                                 setDialogState(() {});
                               },
-                              child: const Text('Restore'),
                             ),
                           )),
+                      if (trashed.isNotEmpty) ...[
+                        const Divider(),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                strings.isChinese
+                                    ? '回收站中的项目 (${trashed.length})'
+                                    : 'Trashed Projects (${trashed.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () async {
+                                await state.emptyProjectTrash();
+                                setDialogState(() {});
+                              },
+                              child: Text(strings.emptyTrash),
+                            ),
+                          ],
+                        ),
+                        ...trashed.map((p) => ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(p.name),
+                              trailing: TextButton(
+                                onPressed: () async {
+                                  await state.restoreProject(p.id);
+                                  setDialogState(() {});
+                                },
+                                child:
+                                    Text(strings.isChinese ? '恢复' : 'Restore'),
+                              ),
+                            )),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Close'),
-              ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(strings.close),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
+  }
+
+  Future<void> _confirmEmptySessionTrash(
+    BuildContext context,
+    VoxStrings strings,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(strings.emptyTrash),
+        content: Text(
+          strings.isChinese
+              ? '确定永久删除回收站中的 ${state.trashedSessions.length} 条会话吗？此操作无法撤销。'
+              : 'Permanently delete ${state.trashedSessions.length} trashed sessions? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(strings.emptyTrash),
+          ),
+        ],
       ),
     );
+    if (confirmed == true) {
+      await state.emptySessionTrash();
+    }
   }
 
   @override
@@ -340,7 +421,10 @@ class SessionsScreen extends StatelessWidget {
                       if (inTrash && state.trashedSessions.isNotEmpty) ...[
                         const SizedBox(width: 8),
                         OutlinedButton.icon(
-                          onPressed: state.emptySessionTrash,
+                          onPressed: state.isBusy
+                              ? null
+                              : () =>
+                                  _confirmEmptySessionTrash(context, strings),
                           icon: const Icon(Icons.delete_forever_outlined,
                               size: 16),
                           label: Text(strings.emptyTrash),
@@ -359,12 +443,16 @@ class SessionsScreen extends StatelessWidget {
                             '${strings.projectsLabel} (${state.activeProjects.length})'),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => state.pickAndImportAudioFile(),
+                        onPressed: state.isBusy
+                            ? null
+                            : () => state.pickAndImportAudioFile(),
                         icon: const Icon(Icons.folder_open_outlined, size: 17),
                         label: Text(strings.pickAudioFile),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => _showImportWavDialog(context),
+                        onPressed: state.isBusy
+                            ? null
+                            : () => _showImportWavDialog(context),
                         icon: const Icon(Icons.audio_file_outlined, size: 17),
                         label: Text(strings.importAudio),
                       ),
@@ -411,8 +499,12 @@ class SessionsScreen extends StatelessWidget {
                     ? Center(
                         child: Text(
                           inTrash
-                              ? 'Session Trash is empty.'
-                              : 'No sessions match the current workspace/topic filter.',
+                              ? (strings.isChinese
+                                  ? '会话回收站为空。'
+                                  : 'Session Trash is empty.')
+                              : (strings.isChinese
+                                  ? '当前工作区/话题下暂无匹配会话。'
+                                  : 'No sessions match the current workspace/topic filter.'),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       )
@@ -492,14 +584,17 @@ class SessionsScreen extends StatelessWidget {
                                       onPressed: () =>
                                           state.restoreSession(s.id),
                                       icon: const Icon(Icons.restore, size: 16),
-                                      label: const Text('Restore'),
+                                      label: Text(
+                                          strings.isChinese ? '恢复' : 'Restore'),
                                     )
                                   : Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         if (state.topics.isNotEmpty)
                                           PopupMenuButton<String>(
-                                            tooltip: 'Assign topics',
+                                            tooltip: strings.isChinese
+                                                ? '分配话题'
+                                                : 'Assign topics',
                                             icon: const Icon(
                                                 Icons.label_outline,
                                                 size: 18),
@@ -517,7 +612,9 @@ class SessionsScreen extends StatelessWidget {
                                                 .toList(),
                                           ),
                                         IconButton(
-                                          tooltip: 'Move to Trash',
+                                          tooltip: strings.isChinese
+                                              ? '移至回收站'
+                                              : 'Move to Trash',
                                           icon: const Icon(Icons.delete_outline,
                                               size: 18),
                                           onPressed: () =>

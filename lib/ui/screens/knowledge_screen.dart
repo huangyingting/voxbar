@@ -167,22 +167,30 @@ class KnowledgeScreen extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     FilledButton.icon(
-                      onPressed: () => state.approveSuggestion(s),
+                      onPressed: state.isBusy
+                          ? null
+                          : () => state.approveSuggestion(s),
                       icon: const Icon(Icons.check, size: 16),
                       label: const Text('Approve'),
                     ),
                     OutlinedButton.icon(
-                      onPressed: () => _showEditApproveDialog(context, s),
+                      onPressed: state.isBusy
+                          ? null
+                          : () => _showEditApproveDialog(context, s),
                       icon: const Icon(Icons.edit_outlined, size: 16),
                       label: const Text('Edit & Approve'),
                     ),
                     OutlinedButton.icon(
-                      onPressed: () => state.snoozeSuggestion(s),
+                      onPressed: state.isBusy
+                          ? null
+                          : () => state.snoozeSuggestion(s),
                       icon: const Icon(Icons.snooze_outlined, size: 16),
                       label: const Text('Snooze 24h'),
                     ),
                     TextButton(
-                      onPressed: () => state.dismissSuggestion(s),
+                      onPressed: state.isBusy
+                          ? null
+                          : () => state.dismissSuggestion(s),
                       child: const Text('Dismiss'),
                     ),
                   ],
@@ -195,49 +203,61 @@ class KnowledgeScreen extends StatelessWidget {
     );
   }
 
-  void _showEditApproveDialog(BuildContext context, KnowledgeSuggestion s) {
+  Future<void> _showEditApproveDialog(
+    BuildContext context,
+    KnowledgeSuggestion s,
+  ) async {
     final titleCtrl = TextEditingController(text: s.title);
     final detailCtrl = TextEditingController(text: s.detail);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit & Approve Suggestion'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Edit & Approve Suggestion'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: detailCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(labelText: 'Detail'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: detailCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Detail'),
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final title = titleCtrl.text.trim();
+                if (title.isEmpty) return;
+                state.approveSuggestion(
+                  s,
+                  editedTitle: title,
+                  editedDetail: detailCtrl.text.trim(),
+                );
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Approve'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              state.approveSuggestion(
-                s,
-                editedTitle: titleCtrl.text,
-                editedDetail: detailCtrl.text,
-              );
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Approve'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      titleCtrl.dispose();
+      detailCtrl.dispose();
+    }
   }
 
   Widget _buildMemoryCards(BuildContext context) {
@@ -263,6 +283,16 @@ class KnowledgeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
+        if (state.knowledgeCards.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'No memory cards yet. Approve items in the Review Inbox or create a New Memory Card.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
         ...state.knowledgeCards.map((card) {
           final customCat = card.customCategoryId != null
               ? catMap[card.customCategoryId]
@@ -323,15 +353,19 @@ class KnowledgeScreen extends StatelessWidget {
                         icon: const Icon(Icons.more_horiz, size: 18),
                         onSelected: (val) {
                           if (val.startsWith('life:')) {
-                            final st = MemoryLifecycleStatus.values
-                                .firstWhere((e) => e.name == val.substring(5));
+                            final st = MemoryLifecycleStatus.values.firstWhere(
+                              (e) => e.name == val.substring(5),
+                              orElse: () => card.lifecycleStatus,
+                            );
                             state.updateKnowledgeCardLifecycle(
                               cardId: card.id,
                               lifecycleStatus: st,
                             );
                           } else if (val.startsWith('scope:')) {
-                            final sc = MemoryScope.values
-                                .firstWhere((e) => e.name == val.substring(6));
+                            final sc = MemoryScope.values.firstWhere(
+                              (e) => e.name == val.substring(6),
+                              orElse: () => card.scope,
+                            );
                             state.updateKnowledgeCardLifecycle(
                               cardId: card.id,
                               scope: sc,
@@ -560,56 +594,63 @@ class KnowledgeScreen extends StatelessWidget {
     );
   }
 
-  void _showAddCategoryDialog(BuildContext context) {
+  Future<void> _showAddCategoryDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Custom Memory Category'),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Category name',
-                  hintText: 'e.g. Architecture Decisions',
-                ),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('New Custom Memory Category'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Category name',
+                      hintText: 'e.g. Architecture Decisions',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (nameCtrl.text.trim().isNotEmpty) {
+                  state.createMemoryCategory(
+                    name: nameCtrl.text.trim(),
+                    description: descCtrl.text.trim(),
+                  );
+                }
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Create'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (nameCtrl.text.trim().isNotEmpty) {
-                state.createMemoryCategory(
-                  name: nameCtrl.text,
-                  description: descCtrl.text,
-                );
-              }
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Create'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+    }
   }
 
-  void _showAddRelationDialog(BuildContext context) {
+  Future<void> _showAddRelationDialog(BuildContext context) async {
     final srcCtrl = TextEditingController(
       text: state.knowledgeCards.firstOrNull?.title ?? '',
     );
@@ -623,172 +664,217 @@ class KnowledgeScreen extends StatelessWidget {
     var relType = 'relates_to';
     var tgtType = 'person';
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Create Knowledge Relation'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: srcType,
-                  decoration: const InputDecoration(labelText: 'Source type'),
-                  items: const ['memory', 'person', 'organization', 'session', 'note', 'topic']
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => srcType = v);
-                  },
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('Create Knowledge Relation'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: srcType,
+                      decoration:
+                          const InputDecoration(labelText: 'Source type'),
+                      items: const [
+                        'memory',
+                        'person',
+                        'organization',
+                        'session',
+                        'note',
+                        'topic'
+                      ]
+                          .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => srcType = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: srcCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Source entity'),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: relType,
+                      decoration: const InputDecoration(labelText: 'Relation'),
+                      items: const [
+                        'relates_to',
+                        'mentions',
+                        'works_at',
+                        'decides',
+                        'blocks',
+                        'supersedes',
+                        'owned_by',
+                      ]
+                          .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => relType = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: tgtType,
+                      decoration:
+                          const InputDecoration(labelText: 'Target type'),
+                      items: const [
+                        'person',
+                        'organization',
+                        'memory',
+                        'session',
+                        'note',
+                        'topic'
+                      ]
+                          .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => tgtType = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: tgtCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Target entity'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Optional note'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: srcCtrl,
-                  decoration: const InputDecoration(labelText: 'Source entity'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: relType,
-                  decoration: const InputDecoration(labelText: 'Relation'),
-                  items: const [
-                    'relates_to',
-                    'mentions',
-                    'works_at',
-                    'decides',
-                    'blocks',
-                    'supersedes',
-                    'owned_by',
-                  ]
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => relType = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: tgtType,
-                  decoration: const InputDecoration(labelText: 'Target type'),
-                  items: const ['person', 'organization', 'memory', 'session', 'note', 'topic']
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => tgtType = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: tgtCtrl,
-                  decoration: const InputDecoration(labelText: 'Target entity'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'Optional note'),
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (srcCtrl.text.trim().isNotEmpty &&
+                      tgtCtrl.text.trim().isNotEmpty) {
+                    state.createKnowledgeRelation(
+                      sourceType: srcType,
+                      sourceId: srcCtrl.text.trim().toLowerCase(),
+                      sourceLabel: srcCtrl.text.trim(),
+                      relationType: relType,
+                      targetType: tgtType,
+                      targetId: tgtCtrl.text.trim().toLowerCase(),
+                      targetLabel: tgtCtrl.text.trim(),
+                      note: noteCtrl.text.trim(),
+                    );
+                  }
+                  Navigator.of(ctx).pop();
+                },
+                child: const Text('Link'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (srcCtrl.text.trim().isNotEmpty &&
-                    tgtCtrl.text.trim().isNotEmpty) {
-                  state.createKnowledgeRelation(
-                    sourceType: srcType,
-                    sourceId: srcCtrl.text.trim().toLowerCase(),
-                    sourceLabel: srcCtrl.text.trim(),
-                    relationType: relType,
-                    targetType: tgtType,
-                    targetId: tgtCtrl.text.trim().toLowerCase(),
-                    targetLabel: tgtCtrl.text.trim(),
-                    note: noteCtrl.text,
-                  );
-                }
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Link'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      srcCtrl.dispose();
+      tgtCtrl.dispose();
+      noteCtrl.dispose();
+    }
   }
 
-  void _showAddBriefPresetDialog(BuildContext context) {
+  Future<void> _showAddBriefPresetDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
     final promptCtrl = TextEditingController(
       text:
           'Summarize key decisions, blockers, and next week action items across all workspace sessions.',
     );
     var scope = 'workspace';
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('New Custom Brief Preset'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Preset name',
-                    hintText: 'e.g. Friday Leadership Rollup',
-                  ),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('New Custom Brief Preset'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Preset name',
+                        hintText: 'e.g. Friday Leadership Rollup',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: scope,
+                      decoration: const InputDecoration(labelText: 'Scope'),
+                      items: const [
+                        'daily',
+                        'weekly',
+                        'pre_meeting',
+                        'workspace',
+                        'project'
+                      ]
+                          .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => scope = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: promptCtrl,
+                      minLines: 3,
+                      maxLines: 6,
+                      decoration:
+                          const InputDecoration(labelText: 'Prompt template'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: scope,
-                  decoration: const InputDecoration(labelText: 'Scope'),
-                  items: const ['daily', 'weekly', 'pre_meeting', 'workspace', 'project']
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => scope = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: promptCtrl,
-                  minLines: 3,
-                  maxLines: 6,
-                  decoration: const InputDecoration(labelText: 'Prompt template'),
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (nameCtrl.text.trim().isNotEmpty &&
+                      promptCtrl.text.trim().isNotEmpty) {
+                    state.saveCustomBriefPreset(
+                      name: nameCtrl.text.trim(),
+                      scope: scope,
+                      promptTemplate: promptCtrl.text.trim(),
+                    );
+                  }
+                  Navigator.of(ctx).pop();
+                },
+                child: const Text('Save Preset'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isNotEmpty &&
-                    promptCtrl.text.trim().isNotEmpty) {
-                  state.saveCustomBriefPreset(
-                    name: nameCtrl.text,
-                    scope: scope,
-                    promptTemplate: promptCtrl.text,
-                  );
-                }
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Save Preset'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      promptCtrl.dispose();
+    }
   }
 
   Widget _buildDocuments(BuildContext context) {
@@ -815,7 +901,9 @@ class KnowledgeScreen extends StatelessWidget {
                   label: const Text('Search Chunks'),
                 ),
                 FilledButton.icon(
-                  onPressed: () => _showIngestDocumentDialog(context),
+                  onPressed: state.isBusy
+                      ? null
+                      : () => _showIngestDocumentDialog(context),
                   icon: const Icon(Icons.upload_file_rounded, size: 16),
                   label: const Text('Ingest PDF / DOCX / MD'),
                 ),
@@ -864,157 +952,179 @@ class KnowledgeScreen extends StatelessWidget {
     );
   }
 
-  void _showIngestDocumentDialog(BuildContext context) {
+  Future<void> _showIngestDocumentDialog(BuildContext context) async {
     final pathCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     final textCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ingest Document for Local RAG'),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Provide a local file path (.pdf, .docx, .md, .txt, .csv, .json) or paste raw text directly.',
-                style: TextStyle(fontSize: 12.5),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: pathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Local file path (optional)',
-                  hintText: '/path/to/spec.pdf or /path/to/brief.docx',
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Divider(),
-              const SizedBox(height: 6),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Or paste document title',
-                  hintText: 'Q3 Architecture Spec.md',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: textCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Pasted text content',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final path = pathCtrl.text.trim();
-              if (path.isNotEmpty) {
-                Navigator.pop(ctx);
-                await state.ingestDocumentFromPath(filePath: path);
-              } else if (nameCtrl.text.trim().isNotEmpty &&
-                  textCtrl.text.trim().isNotEmpty) {
-                Navigator.pop(ctx);
-                await state.ingestDocumentText(
-                  fileName: nameCtrl.text.trim(),
-                  text: textCtrl.text.trim(),
-                );
-              }
-            },
-            child: const Text('Ingest & Chunk'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showChunkRagSearchDialog(BuildContext context) {
-    final queryCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final matches = queryCtrl.text.trim().isEmpty
-              ? const <DocumentChunkRecord>[]
-              : state.searchDocumentChunks(queryCtrl.text.trim(), limit: 8);
-          return AlertDialog(
-            title: const Text('Document Chunk RAG Search'),
-            content: SizedBox(
-              width: 560,
-              height: 400,
+    String? pendingPath;
+    String? pendingName;
+    String? pendingText;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ingest Document for Local RAG'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SingleChildScrollView(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text(
+                    'Provide a local file path (.pdf, .docx, .md, .txt, .csv, .json) or paste raw text directly.',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
-                    controller: queryCtrl,
-                    autofocus: true,
-                    onChanged: (_) => setDialogState(() {}),
+                    controller: pathCtrl,
                     decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search, size: 18),
-                      hintText: 'Search ingested PDF/DOCX/MD chunks...',
+                      labelText: 'Local file path (optional)',
+                      hintText: '/path/to/spec.pdf or /path/to/brief.docx',
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: matches.isEmpty
-                        ? Center(
-                            child: Text(
-                              queryCtrl.text.trim().isEmpty
-                                  ? 'Type a query to score chunks by BM25-style keyword relevance.'
-                                  : 'No matching chunks found.',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          )
-                        : ListView.builder(
-                            itemCount: matches.length,
-                            itemBuilder: (_, i) {
-                              final chunk = matches[i];
-                              final docTitle = state.documents
-                                      .where((d) => d.id == chunk.documentId)
-                                      .firstOrNull
-                                      ?.title ??
-                                  chunk.documentId;
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                child: ListTile(
-                                  title: Text(
-                                    '$docTitle · chunk #${chunk.chunkIndex + 1} (${chunk.tokenEstimate} tok)',
-                                    style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                  subtitle: Text(
-                                    chunk.content,
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                  const SizedBox(height: 10),
+                  const Divider(),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Or paste document title',
+                      hintText: 'Q3 Architecture Spec.md',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: textCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Pasted text content',
+                    ),
                   ),
                 ],
               ),
             ),
-            actions: [
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Close'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final path = pathCtrl.text.trim();
+                final name = nameCtrl.text.trim();
+                final text = textCtrl.text.trim();
+                if (path.isNotEmpty) {
+                  pendingPath = path;
+                  Navigator.pop(ctx);
+                } else if (name.isNotEmpty && text.isNotEmpty) {
+                  pendingName = name;
+                  pendingText = text;
+                  Navigator.pop(ctx);
+                }
+              },
+              child: const Text('Ingest & Chunk'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      pathCtrl.dispose();
+      nameCtrl.dispose();
+      textCtrl.dispose();
+    }
+    if (pendingPath != null) {
+      await state.ingestDocumentFromPath(filePath: pendingPath!);
+    } else if (pendingName != null && pendingText != null) {
+      await state.ingestDocumentText(
+        fileName: pendingName!,
+        text: pendingText!,
+      );
+    }
+  }
+
+  Future<void> _showChunkRagSearchDialog(BuildContext context) async {
+    final queryCtrl = TextEditingController();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final matches = queryCtrl.text.trim().isEmpty
+                ? const <DocumentChunkRecord>[]
+                : state.searchDocumentChunks(queryCtrl.text.trim(), limit: 8);
+            return AlertDialog(
+              title: const Text('Document Chunk RAG Search'),
+              content: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 560, maxHeight: 400),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: queryCtrl,
+                      autofocus: true,
+                      onChanged: (_) => setDialogState(() {}),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        hintText: 'Search ingested PDF/DOCX/MD chunks...',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: matches.isEmpty
+                          ? Center(
+                              child: Text(
+                                queryCtrl.text.trim().isEmpty
+                                    ? 'Type a query to score chunks by BM25-style keyword relevance.'
+                                    : 'No matching chunks found.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: matches.length,
+                              itemBuilder: (_, i) {
+                                final chunk = matches[i];
+                                final docTitle = state.documents
+                                        .where((d) => d.id == chunk.documentId)
+                                        .firstOrNull
+                                        ?.title ??
+                                    chunk.documentId;
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  child: ListTile(
+                                    title: Text(
+                                      '$docTitle · chunk #${chunk.chunkIndex + 1} (${chunk.tokenEstimate} tok)',
+                                      style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                    subtitle: Text(
+                                      chunk.content,
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          );
-        },
-      ),
-    );
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      queryCtrl.dispose();
+    }
   }
 
   Widget _buildPeople(BuildContext context) {
@@ -1036,7 +1146,9 @@ class KnowledgeScreen extends StatelessWidget {
               spacing: 8,
               children: [
                 OutlinedButton.icon(
-                  onPressed: () => state.discoverContactsFromHistory(),
+                  onPressed: state.isBusy
+                      ? null
+                      : () => state.discoverContactsFromHistory(),
                   icon: const Icon(Icons.person_search_outlined, size: 16),
                   label: const Text('Auto-Discover'),
                 ),
@@ -1097,71 +1209,82 @@ class KnowledgeScreen extends StatelessWidget {
     );
   }
 
-  void _showAddContactDialog(BuildContext context) {
+  Future<void> _showAddContactDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final roleCtrl = TextEditingController();
     final companyCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Contact'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Full Name'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Add Contact'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Full Name'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: emailCtrl,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: roleCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Role / Title'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: companyCtrl,
+                    decoration: const InputDecoration(labelText: 'Company'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Notes'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: emailCtrl,
-                decoration: const InputDecoration(labelText: 'Email'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: roleCtrl,
-                decoration: const InputDecoration(labelText: 'Role / Title'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: companyCtrl,
-                decoration: const InputDecoration(labelText: 'Company'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: notesCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Notes'),
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                await state.addContact(
+                  name: nameCtrl.text.trim(),
+                  email: emailCtrl.text.trim(),
+                  role: roleCtrl.text.trim(),
+                  company: companyCtrl.text.trim(),
+                  notes: notesCtrl.text.trim(),
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              await state.addContact(
-                name: nameCtrl.text.trim(),
-                email: emailCtrl.text.trim(),
-                role: roleCtrl.text.trim(),
-                company: companyCtrl.text.trim(),
-                notes: notesCtrl.text.trim(),
-              );
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      emailCtrl.dispose();
+      roleCtrl.dispose();
+      companyCtrl.dispose();
+      notesCtrl.dispose();
+    }
   }
 
   void _showContactTimelineDialog(
@@ -1173,77 +1296,84 @@ class KnowledgeScreen extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('${person.name} — Meeting History'),
-        content: SizedBox(
-          width: 560,
-          height: 440,
-          child: ListView(
-            children: [
-              if (person.role.isNotEmpty ||
-                  person.company.isNotEmpty ||
-                  person.email.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    [person.role, person.company, person.email]
-                        .where((e) => e.isNotEmpty)
-                        .join(' · '),
-                    style: Theme.of(context).textTheme.bodySmall,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 440),
+          child: SizedBox(
+            width: 560,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                if (person.role.isNotEmpty ||
+                    person.company.isNotEmpty ||
+                    person.email.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      [person.role, person.company, person.email]
+                          .where((e) => e.isNotEmpty)
+                          .join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
-                ),
-              Text('Open Action Items (${tl.openActionItems.length})',
-                  style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
-              if (tl.openActionItems.isEmpty)
-                Text('No open action items.',
-                    style: Theme.of(context).textTheme.bodySmall)
-              else
-                ...tl.openActionItems.map((it) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.check_box_outline_blank,
-                          size: 16),
-                      title: Text(it.title, style: const TextStyle(fontSize: 13)),
-                      subtitle: Text('${it.kind.label} · ${it.owner}'),
-                    )),
-              const Divider(height: 22),
-              Text('Past Meetings (${tl.sessions.length})',
-                  style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
-              if (tl.sessions.isEmpty)
-                Text('No linked sessions yet.',
-                    style: Theme.of(context).textTheme.bodySmall)
-              else
-                ...tl.sessions.map((s) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.graphic_eq_rounded, size: 16),
-                      title: Text(s.title, style: const TextStyle(fontSize: 13)),
-                      subtitle: Text(
-                        (s.summary?.overview ?? '').isNotEmpty
-                            ? s.summary!.overview
-                            : s.durationLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        state.openSessionDetail(s.id);
-                      },
-                    )),
-              if (tl.upcomingEvents.isNotEmpty) ...[
-                const Divider(height: 22),
-                Text('Upcoming Meetings (${tl.upcomingEvents.length})',
+                Text('Open Action Items (${tl.openActionItems.length})',
                     style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 6),
-                ...tl.upcomingEvents.map((e) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.event_outlined, size: 16),
-                      title: Text(e.title, style: const TextStyle(fontSize: 13)),
-                      subtitle: Text(e.location),
-                    )),
+                if (tl.openActionItems.isEmpty)
+                  Text('No open action items.',
+                      style: Theme.of(context).textTheme.bodySmall)
+                else
+                  ...tl.openActionItems.map((it) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.check_box_outline_blank,
+                            size: 16),
+                        title: Text(it.title,
+                            style: const TextStyle(fontSize: 13)),
+                        subtitle: Text('${it.kind.label} · ${it.owner}'),
+                      )),
+                const Divider(height: 22),
+                Text('Past Meetings (${tl.sessions.length})',
+                    style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 6),
+                if (tl.sessions.isEmpty)
+                  Text('No linked sessions yet.',
+                      style: Theme.of(context).textTheme.bodySmall)
+                else
+                  ...tl.sessions.map((s) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading:
+                            const Icon(Icons.graphic_eq_rounded, size: 16),
+                        title: Text(s.title,
+                            style: const TextStyle(fontSize: 13)),
+                        subtitle: Text(
+                          (s.summary?.overview ?? '').isNotEmpty
+                              ? s.summary!.overview
+                              : s.durationLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          state.openSessionDetail(s.id);
+                        },
+                      )),
+                if (tl.upcomingEvents.isNotEmpty) ...[
+                  const Divider(height: 22),
+                  Text('Upcoming Meetings (${tl.upcomingEvents.length})',
+                      style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 6),
+                  ...tl.upcomingEvents.map((e) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.event_outlined, size: 16),
+                        title: Text(e.title,
+                            style: const TextStyle(fontSize: 13)),
+                        subtitle: Text(e.location),
+                      )),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         actions: [
@@ -1257,6 +1387,17 @@ class KnowledgeScreen extends StatelessWidget {
   }
 
   Widget _buildCompanies(BuildContext context) {
+    if (state.organizations.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No companies tracked yet. Run Knowledge Scan on a session to extract organizations.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      );
+    }
     return ListView.builder(
       padding: const EdgeInsets.all(20),
       itemCount: state.organizations.length,
@@ -1279,6 +1420,17 @@ class KnowledgeScreen extends StatelessWidget {
   }
 
   Widget _buildActionItems(BuildContext context) {
+    if (state.actionItems.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No action items captured yet. Summarize a session or run Knowledge Scan to populate follow-ups.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      );
+    }
     return ListView.builder(
       padding: const EdgeInsets.all(20),
       itemCount: state.actionItems.length,
@@ -1299,64 +1451,71 @@ class KnowledgeScreen extends StatelessWidget {
     );
   }
 
-  void _showAddCardDialog(BuildContext context) {
+  Future<void> _showAddCardDialog(BuildContext context) async {
     final titleCtrl = TextEditingController();
     final bodyCtrl = TextEditingController();
     var category = KnowledgeCategory.fact;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('New Memory Card'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<KnowledgeCategory>(
-                  initialValue: category,
-                  items: KnowledgeCategory.values
-                      .map((k) =>
-                          DropdownMenuItem(value: k, child: Text(k.label)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => category = v);
-                  },
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('New Memory Card'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<KnowledgeCategory>(
+                      initialValue: category,
+                      items: KnowledgeCategory.values
+                          .map((k) =>
+                              DropdownMenuItem(value: k, child: Text(k.label)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => category = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(labelText: 'Title'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: bodyCtrl,
+                      maxLines: 4,
+                      decoration: const InputDecoration(labelText: 'Content'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Title'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: bodyCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(labelText: 'Content'),
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  if (titleCtrl.text.trim().isNotEmpty) {
+                    state.addKnowledgeCard(
+                      title: titleCtrl.text.trim(),
+                      body: bodyCtrl.text.trim(),
+                      category: category,
+                    );
+                  }
+                  Navigator.of(ctx).pop();
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                if (titleCtrl.text.trim().isNotEmpty) {
-                  state.addKnowledgeCard(
-                    title: titleCtrl.text,
-                    body: bodyCtrl.text,
-                    category: category,
-                  );
-                }
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      titleCtrl.dispose();
+      bodyCtrl.dispose();
+    }
   }
 }

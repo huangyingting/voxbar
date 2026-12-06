@@ -273,60 +273,69 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
       '#7C3AED',
       '#0D9488',
     ];
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('New Task Label'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Label name'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('New Task Label'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Label name'),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: swatches
+                        .map((hex) => InkWell(
+                              onTap: () => setModal(() => colorHex = hex),
+                              child: Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: parseHexColor(hex),
+                                  shape: BoxShape.circle,
+                                  border: colorHex == hex
+                                      ? Border.all(
+                                          color: ctx.vox.ink, width: 2.5)
+                                      : null,
+                                ),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: swatches
-                    .map((hex) => InkWell(
-                          onTap: () => setModal(() => colorHex = hex),
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: parseHexColor(hex),
-                              shape: BoxShape.circle,
-                              border: colorHex == hex
-                                  ? Border.all(
-                                      color: ctx.vox.ink, width: 2.5)
-                                  : null,
-                            ),
-                          ),
-                        ))
-                    .toList(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final trimmed = nameCtrl.text.trim();
+                  if (trimmed.isEmpty) return;
+                  await widget.state.addTaskLabel(
+                    name: trimmed,
+                    colorHex: colorHex,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Create'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.state.addTaskLabel(
-                  name: nameCtrl.text,
-                  colorHex: colorHex,
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Create'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
   }
 
   Future<void> _showAddTaskDialog(BuildContext context) async {
@@ -335,77 +344,86 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
     var kind = ActionItemKind.task;
     var priority = TaskPriority.medium;
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('New Action Item'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Title'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('New Action Item'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(labelText: 'Title'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: ownerCtrl,
+                      decoration: const InputDecoration(labelText: 'Owner'),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<ActionItemKind>(
+                      initialValue: kind,
+                      decoration: const InputDecoration(labelText: 'Kind'),
+                      items: ActionItemKind.values
+                          .map((k) => DropdownMenuItem(
+                                value: k,
+                                child: Text(k.label),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => kind = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<TaskPriority>(
+                      initialValue: priority,
+                      decoration: const InputDecoration(labelText: 'Priority'),
+                      items: TaskPriority.values
+                          .map((p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(p.label),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => priority = v);
+                      },
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: ownerCtrl,
-                  decoration: const InputDecoration(labelText: 'Owner'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<ActionItemKind>(
-                  initialValue: kind,
-                  decoration: const InputDecoration(labelText: 'Kind'),
-                  items: ActionItemKind.values
-                      .map((k) => DropdownMenuItem(
-                            value: k,
-                            child: Text(k.label),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => kind = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<TaskPriority>(
-                  initialValue: priority,
-                  decoration: const InputDecoration(labelText: 'Priority'),
-                  items: TaskPriority.values
-                      .map((p) => DropdownMenuItem(
-                            value: p,
-                            child: Text(p.label),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => priority = v);
-                  },
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final title = titleCtrl.text.trim();
+                  if (title.isEmpty) return;
+                  await widget.state.addActionItem(
+                    kind: kind,
+                    title: title,
+                    owner: ownerCtrl.text.trim(),
+                    priority: priority,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Add'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.state.addActionItem(
-                  kind: kind,
-                  title: titleCtrl.text,
-                  owner: ownerCtrl.text,
-                  priority: priority,
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Add'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      titleCtrl.dispose();
+      ownerCtrl.dispose();
+    }
   }
   Future<void> _showCarryOverDialog(BuildContext context) async {
     final sessions = widget.state.activeSessions;
@@ -417,8 +435,8 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => AlertDialog(
           title: const Text('Carry Over Pending Tasks'),
-          content: SizedBox(
-            width: 420,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -458,15 +476,15 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () async {
-                if (fromId != toId) {
-                  await widget.state.carryOverPendingTasks(
-                    fromSessionId: fromId,
-                    toSessionId: toId,
-                  );
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
+              onPressed: fromId == toId
+                  ? null
+                  : () async {
+                      await widget.state.carryOverPendingTasks(
+                        fromSessionId: fromId,
+                        toSessionId: toId,
+                      );
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
               child: const Text('Carry Over'),
             ),
           ],
@@ -529,15 +547,20 @@ class _TaskCard extends StatelessWidget {
                   ),
                 ),
                 PopupMenuButton<String>(
+                  tooltip: 'Task options',
                   iconSize: 18,
                   onSelected: (val) {
                     if (val.startsWith('col:')) {
-                      final col = TaskBoardColumn.values
-                          .firstWhere((e) => e.name == val.substring(4));
+                      final col = TaskBoardColumn.values.firstWhere(
+                        (e) => e.name == val.substring(4),
+                        orElse: () => item.boardColumn,
+                      );
                       state.moveActionItemColumn(item, col);
                     } else if (val.startsWith('pri:')) {
-                      final p = TaskPriority.values
-                          .firstWhere((e) => e.name == val.substring(4));
+                      final p = TaskPriority.values.firstWhere(
+                        (e) => e.name == val.substring(4),
+                        orElse: () => item.priority,
+                      );
                       state.setActionItemPriority(item, p);
                     } else if (val == 'delete') {
                       state.deleteActionItem(item.id);

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -21,6 +24,9 @@ class SessionPrepScreen extends StatefulWidget {
 
 class _SessionPrepScreenState extends State<SessionPrepScreen> {
   late TextEditingController _prepController;
+  Timer? _saveDebounce;
+  String? _pendingSessionId;
+  bool _starting = false;
 
   @override
   void initState() {
@@ -32,14 +38,49 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
   void didUpdateWidget(covariant SessionPrepScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session.id != widget.session.id) {
+      _flushPendingSave();
       _prepController.text = widget.session.prepNotes;
+    }
+  }
+
+  void _scheduleSave(String sessionId, String value) {
+    _pendingSessionId = sessionId;
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 400), () {
+      _pendingSessionId = null;
+      widget.state.updateSessionPrepNotes(sessionId, value);
+    });
+  }
+
+  void _flushPendingSave() {
+    final pendingId = _pendingSessionId;
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    _pendingSessionId = null;
+    if (pendingId != null) {
+      widget.state.updateSessionPrepNotes(pendingId, _prepController.text);
     }
   }
 
   @override
   void dispose() {
+    _flushPendingSave();
     _prepController.dispose();
     super.dispose();
+  }
+
+  Future<void> _startRecording() async {
+    if (_starting || widget.state.isBusy) return;
+    setState(() => _starting = true);
+    try {
+      _saveDebounce?.cancel();
+      _pendingSessionId = null;
+      await widget.state
+          .updateSessionPrepNotes(widget.session.id, _prepController.text);
+      await widget.state.startRecordingFromPrep(widget.session.id);
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
   }
 
   @override
@@ -47,6 +88,7 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
     final c = context.vox;
     final state = widget.state;
     final session = widget.session;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     final relatedCards = state.knowledgeCards
         .where((k) =>
             session.projectId == null ||
@@ -66,7 +108,11 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
               Row(
                 children: [
                   IconButton(
-                    onPressed: state.closeSessionSubView,
+                    tooltip: strings.isChinese ? '返回' : 'Back',
+                    onPressed: () {
+                      _flushPendingSave();
+                      state.closeSessionSubView();
+                    },
                     icon: const Icon(Icons.arrow_back),
                   ),
                   const SizedBox(width: 4),
@@ -80,21 +126,24 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
                         ),
                         Text(
                           session.scheduledFor != null
-                              ? 'Scheduled for ${DateFormat('EEE, MMM d · HH:mm').format(session.scheduledFor!)} · ${session.audioMode.label}'
-                              : 'Session Prep · ${session.audioMode.label}',
+                              ? (strings.isChinese
+                                  ? '日程：${DateFormat('MM/dd HH:mm').format(session.scheduledFor!)} · ${session.audioMode.label}'
+                                  : 'Scheduled for ${DateFormat('EEE, MMM d · HH:mm').format(session.scheduledFor!)} · ${session.audioMode.label}')
+                              : (strings.isChinese
+                                  ? '会前准备 · ${session.audioMode.label}'
+                                  : 'Session Prep · ${session.audioMode.label}'),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
                   FilledButton.icon(
-                    onPressed: () async {
-                      await state.updateSessionPrepNotes(
-                          session.id, _prepController.text);
-                      await state.startRecordingFromPrep(session.id);
-                    },
+                    onPressed:
+                        (_starting || state.isBusy) ? null : _startRecording,
                     icon: const Icon(Icons.fiber_manual_record, size: 14),
-                    label: const Text('Start Recording'),
+                    label: Text(
+                      strings.isChinese ? '开始录制' : 'Start Recording',
+                    ),
                   ),
                 ],
               ),
@@ -110,15 +159,22 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
                         children: [
                           Row(
                             children: [
-                              Text('Agenda & Prep Notes',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
+                              Text(
+                                strings.isChinese
+                                    ? '议程与会前备注'
+                                    : 'Agenda & Prep Notes',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
                               const Spacer(),
                               TextButton.icon(
-                                onPressed: () => state.updateSessionPrepNotes(
-                                    session.id, _prepController.text),
+                                onPressed: () {
+                                  _saveDebounce?.cancel();
+                                  _pendingSessionId = null;
+                                  state.updateSessionPrepNotes(
+                                      session.id, _prepController.text);
+                                },
                                 icon: const Icon(Icons.save_outlined, size: 16),
-                                label: const Text('Save'),
+                                label: Text(strings.save),
                               ),
                             ],
                           ),
@@ -126,11 +182,11 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
                           TextField(
                             controller: _prepController,
                             maxLines: 14,
-                            onChanged: (v) =>
-                                state.updateSessionPrepNotes(session.id, v),
-                            decoration: const InputDecoration(
-                              hintText:
-                                  '- Review Q3 milestones\n- Confirm local LLM defaults\n- Open questions...',
+                            onChanged: (v) => _scheduleSave(session.id, v),
+                            decoration: InputDecoration(
+                              hintText: strings.isChinese
+                                  ? '- 回顾 Q3 里程碑\n- 确认本地大模型默认配置\n- 待讨论问题...'
+                                  : '- Review Q3 milestones\n- Confirm local LLM defaults\n- Open questions...',
                             ),
                           ),
                         ],
@@ -144,14 +200,30 @@ class _SessionPrepScreenState extends State<SessionPrepScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Relevant Local Knowledge',
-                              style: Theme.of(context).textTheme.titleMedium),
+                          Text(
+                            strings.isChinese
+                                ? '相关本地记忆卡'
+                                : 'Relevant Local Knowledge',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
                           const SizedBox(height: 4),
                           Text(
-                            'These cards will auto-surface live when mentioned.',
+                            strings.isChinese
+                                ? '会议中提及相关话题时会自动在实时面板浮现。'
+                                : 'These cards will auto-surface live when mentioned.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           const SizedBox(height: 12),
+                          if (relatedCards.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                strings.isChinese
+                                    ? '当前项目暂无记忆卡，录音后会自动提取。'
+                                    : 'No related memory cards yet. They will populate from sessions.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
                           ...relatedCards.map((card) => Container(
                                 width: double.infinity,
                                 margin: const EdgeInsets.only(bottom: 10),

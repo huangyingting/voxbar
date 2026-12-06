@@ -33,6 +33,8 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
   bool _initializedViewportDefault = false;
   String? _projectId;
   bool _privateAiOnly = true;
+  bool _submitting = false;
+  int _nextSpeakerSeq = 3;
   late List<SessionSpeaker> _speakers;
 
   static const _speakerPalette = [
@@ -94,13 +96,20 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
   void _addSpeaker() {
     final name = _speakerController.text.trim();
     if (name.isEmpty) return;
+    final duplicate =
+        _speakers.any((s) => s.name.toLowerCase() == name.toLowerCase());
+    if (duplicate) {
+      _speakerController.clear();
+      return;
+    }
+    final seq = _nextSpeakerSeq++;
     setState(() {
       _speakers = [
         ..._speakers,
         SessionSpeaker(
-          id: 'sp_${_speakers.length + 1}',
+          id: 'sp_$seq',
           name: name,
-          colorHex: _speakerPalette[_speakers.length % _speakerPalette.length],
+          colorHex: _speakerPalette[(seq - 1) % _speakerPalette.length],
           role: 'Participant',
         ),
       ];
@@ -109,23 +118,29 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
   }
 
   Future<void> _submit({required bool startImmediately}) async {
-    final tpl = widget.state.templateById(_templateId);
-    final title = _titleController.text.trim().isEmpty
-        ? '${tpl.name} — ${_formattedToday()}'
-        : _titleController.text.trim();
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final tpl = widget.state.templateById(_templateId);
+      final title = _titleController.text.trim().isEmpty
+          ? '${tpl.name} — ${_formattedToday()}'
+          : _titleController.text.trim();
 
-    final session = await widget.state.createSession(
-      title: title,
-      templateId: _templateId,
-      audioMode: _audioMode,
-      speakers: _speakers,
-      projectId: _projectId,
-      seriesName: _seriesController.text.trim(),
-      privateAiOnly: _privateAiOnly,
-      startImmediately: startImmediately,
-      prepNotes: _prepController.text.trim(),
-    );
-    if (mounted) Navigator.of(context).pop(session);
+      final session = await widget.state.createSession(
+        title: title,
+        templateId: _templateId,
+        audioMode: _audioMode,
+        speakers: _speakers,
+        projectId: _projectId,
+        seriesName: _seriesController.text.trim(),
+        privateAiOnly: _privateAiOnly,
+        startImmediately: startImmediately,
+        prepNotes: _prepController.text.trim(),
+      );
+      if (mounted) Navigator.of(context).pop(session);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   String _formattedToday() {
@@ -453,12 +468,16 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => _submit(startImmediately: false),
+                    onPressed: _submitting
+                        ? null
+                        : () => _submit(startImmediately: false),
                     icon: const Icon(Icons.event_note_outlined, size: 18),
                     label: Text(strings.createWithoutRecording),
                   ),
                   FilledButton.icon(
-                    onPressed: () => _submit(startImmediately: true),
+                    onPressed: _submitting
+                        ? null
+                        : () => _submit(startImmediately: true),
                     icon: const Icon(Icons.fiber_manual_record, size: 14),
                     label: Text(strings.startLiveCapture),
                   ),

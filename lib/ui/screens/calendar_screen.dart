@@ -163,15 +163,26 @@ class CalendarScreen extends StatelessWidget {
                                   : () async {
                                       try {
                                         await state.syncCalendarAccount(acc);
-                                      } catch (_) {}
+                                      } catch (e) {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                  'Calendar sync failed: $e'),
+                                            ),
+                                          );
+                                        }
+                                      }
                                     },
                               icon: const Icon(Icons.refresh_rounded, size: 15),
                               label: const Text('Sync'),
                             ),
                             IconButton(
                               tooltip: 'Remove Account',
-                              onPressed: () =>
-                                  state.deleteCalendarAccount(acc.id),
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () => state.deleteCalendarAccount(acc.id),
                               icon:
                                   const Icon(Icons.delete_outline, size: 18),
                             ),
@@ -353,24 +364,45 @@ class CalendarScreen extends StatelessWidget {
                           ),
                           if (state.activeSessions.length >= 2)
                             OutlinedButton.icon(
-                              onPressed: () => state.carryOverPendingTasks(
-                                fromSessionId: ev.linkedSessionId ??
-                                    state.activeSessions[1].id,
-                                toSessionId: state.activeSessions.first.id,
-                              ),
+                              onPressed: state.isBusy
+                                  ? null
+                                  : () {
+                                      final fromId = ev.linkedSessionId ??
+                                          state.activeSessions[1].id;
+                                      final toId =
+                                          state.activeSessions.first.id;
+                                      if (fromId == toId) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                                'Event is already linked to the latest session.'),
+                                          ),
+                                        );
+                                        return;
+                                      }
+                                      state.carryOverPendingTasks(
+                                        fromSessionId: fromId,
+                                        toSessionId: toId,
+                                      );
+                                    },
                               icon: const Icon(Icons.forward_to_inbox_outlined,
                                   size: 16),
                               label: const Text('Carry Over'),
                             ),
                           OutlinedButton.icon(
-                            onPressed: () async {
-                              final existing = state.prepBriefForEvent(ev.id);
-                              final brief = existing ??
-                                  await state.generateMeetingPrepForEvent(ev);
-                              if (context.mounted) {
-                                _showPrepBriefDialog(context, ev, brief);
-                              }
-                            },
+                            onPressed: state.isBusy
+                                ? null
+                                : () async {
+                                    final existing =
+                                        state.prepBriefForEvent(ev.id);
+                                    final brief = existing ??
+                                        await state
+                                            .generateMeetingPrepForEvent(ev);
+                                    if (context.mounted) {
+                                      _showPrepBriefDialog(context, ev, brief);
+                                    }
+                                  },
                             icon: Icon(
                               state.prepBriefForEvent(ev.id) != null
                                   ? Icons.auto_awesome_rounded
@@ -382,27 +414,31 @@ class CalendarScreen extends StatelessWidget {
                                 : 'Prep Brief'),
                           ),
                           OutlinedButton.icon(
-                            onPressed: () =>
-                                state.startSessionFromCalendarEvent(
-                              ev.id,
-                              startImmediately: false,
-                            ),
+                            onPressed: state.isBusy
+                                ? null
+                                : () => state.startSessionFromCalendarEvent(
+                                      ev.id,
+                                      startImmediately: false,
+                                    ),
                             icon: const Icon(Icons.assignment_outlined,
                                 size: 16),
                             label: const Text('Prep Session'),
                           ),
                           FilledButton.icon(
-                            onPressed: () =>
-                                state.startSessionFromCalendarEvent(
-                              ev.id,
-                              startImmediately: true,
-                            ),
+                            onPressed: state.isBusy
+                                ? null
+                                : () => state.startSessionFromCalendarEvent(
+                                      ev.id,
+                                      startImmediately: true,
+                                    ),
                             icon: const Icon(Icons.mic_rounded, size: 16),
                             label: const Text('Record Now'),
                           ),
                           IconButton(
                             tooltip: 'Delete Event',
-                            onPressed: () => state.deleteCalendarEvent(ev.id),
+                            onPressed: state.isBusy
+                                ? null
+                                : () => state.deleteCalendarEvent(ev.id),
                             icon: const Icon(Icons.delete_outline, size: 18),
                           ),
                         ],
@@ -421,174 +457,42 @@ class CalendarScreen extends StatelessWidget {
     final attCtrl = TextEditingController(text: 'Maya Chen, Daniel Brooks');
     final notesCtrl = TextEditingController();
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Calendar Event'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Meeting title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: locCtrl,
-                decoration: const InputDecoration(labelText: 'Location / Link'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: attCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Attendees (comma-separated)'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: notesCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Prep notes'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (titleCtrl.text.trim().isEmpty) return;
-              final start = DateTime.now().add(const Duration(hours: 1));
-              await state.addCalendarEvent(
-                title: titleCtrl.text,
-                startsAt: start,
-                endsAt: start.add(const Duration(minutes: 45)),
-                location: locCtrl.text,
-                attendees: attCtrl.text
-                    .split(',')
-                    .map((s) => s.trim())
-                    .where((s) => s.isNotEmpty)
-                    .toList(),
-                notes: notesCtrl.text,
-              );
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showImportIcsDialog(BuildContext context) async {
-    final ctrl = TextEditingController(
-      text:
-          'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Architecture Review\nDTSTART:20260601T150000Z\nDTEND:20260601T154500Z\nLOCATION:Meet\nEND:VEVENT\nEND:VCALENDAR',
-    );
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import iCalendar (.ics)'),
-        content: SizedBox(
-          width: 460,
-          child: TextField(
-            controller: ctrl,
-            minLines: 6,
-            maxLines: 10,
-            decoration: const InputDecoration(
-              hintText: 'Paste VCALENDAR / VEVENT content...',
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await state.importIcsContent(ctrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Import'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showAddCalendarAccountDialog(BuildContext context) async {
-    var provider = CalendarSyncProvider.icsUrl;
-    final nameCtrl = TextEditingController();
-    final urlCtrl = TextEditingController();
-    final tokenCtrl = TextEditingController();
-    final userCtrl = TextEditingController();
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Connect Live Calendar Account'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<CalendarSyncProvider>(
-                  initialValue: provider,
-                  decoration: const InputDecoration(labelText: 'Provider'),
-                  items: CalendarSyncProvider.values
-                      .map((p) =>
-                          DropdownMenuItem(value: p, child: Text(p.label)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => provider = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Display Name',
-                    hintText: 'Work Calendar',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: urlCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Endpoint / Feed URL',
-                    hintText: provider == CalendarSyncProvider.google
-                        ? 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
-                        : provider == CalendarSyncProvider.outlook
-                            ? 'https://graph.microsoft.com/v1.0/me/calendarView'
-                            : 'https://calendar.example.com/feed.ics',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (provider == CalendarSyncProvider.caldav) ...[
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('New Calendar Event'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   TextField(
-                    controller: userCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Username (optional)',
-                    ),
+                    controller: titleCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Meeting title'),
                   ),
                   const SizedBox(height: 10),
-                ],
-                TextField(
-                  controller: tokenCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: provider == CalendarSyncProvider.caldav
-                        ? 'Password / App Password'
-                        : 'OAuth Bearer Token (optional for public ICS)',
+                  TextField(
+                    controller: locCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Location / Link'),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: attCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Attendees (comma-separated)'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Prep notes'),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -598,28 +502,186 @@ class CalendarScreen extends StatelessWidget {
             ),
             FilledButton(
               onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty ||
-                    urlCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                final account = CalendarAccountRecord(
-                  id: 'cal_acc_${DateTime.now().millisecondsSinceEpoch}',
-                  provider: provider,
-                  displayName: nameCtrl.text.trim(),
-                  serverUrl: urlCtrl.text.trim(),
-                  accessToken: tokenCtrl.text.trim(),
-                  username: userCtrl.text.trim(),
-                  createdAt: DateTime.now(),
+                if (titleCtrl.text.trim().isEmpty) return;
+                final start = DateTime.now().add(const Duration(hours: 1));
+                await state.addCalendarEvent(
+                  title: titleCtrl.text.trim(),
+                  startsAt: start,
+                  endsAt: start.add(const Duration(minutes: 45)),
+                  location: locCtrl.text.trim(),
+                  attendees: attCtrl.text
+                      .split(',')
+                      .map((s) => s.trim())
+                      .where((s) => s.isNotEmpty)
+                      .toList(),
+                  notes: notesCtrl.text.trim(),
                 );
-                await state.saveCalendarAccount(account);
                 if (ctx.mounted) Navigator.pop(ctx);
               },
-              child: const Text('Save Account'),
+              child: const Text('Save'),
             ),
           ],
         ),
-      ),
+      );
+    } finally {
+      titleCtrl.dispose();
+      locCtrl.dispose();
+      attCtrl.dispose();
+      notesCtrl.dispose();
+    }
+  }
+
+  Future<void> _showImportIcsDialog(BuildContext context) async {
+    final ctrl = TextEditingController(
+      text:
+          'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Architecture Review\nDTSTART:20260601T150000Z\nDTEND:20260601T154500Z\nLOCATION:Meet\nEND:VEVENT\nEND:VCALENDAR',
     );
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Import iCalendar (.ics)'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: TextField(
+              controller: ctrl,
+              minLines: 6,
+              maxLines: 10,
+              decoration: const InputDecoration(
+                hintText: 'Paste VCALENDAR / VEVENT content...',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final text = ctrl.text.trim();
+                if (text.isEmpty) return;
+                await state.importIcsContent(text);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      ctrl.dispose();
+    }
+  }
+
+  Future<void> _showAddCalendarAccountDialog(BuildContext context) async {
+    var provider = CalendarSyncProvider.icsUrl;
+    final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final tokenCtrl = TextEditingController();
+    final userCtrl = TextEditingController();
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Connect Live Calendar Account'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<CalendarSyncProvider>(
+                      initialValue: provider,
+                      decoration: const InputDecoration(labelText: 'Provider'),
+                      items: CalendarSyncProvider.values
+                          .map((p) =>
+                              DropdownMenuItem(value: p, child: Text(p.label)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => provider = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Display Name',
+                        hintText: 'Work Calendar',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: urlCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Endpoint / Feed URL',
+                        hintText: provider == CalendarSyncProvider.google
+                            ? 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
+                            : provider == CalendarSyncProvider.outlook
+                                ? 'https://graph.microsoft.com/v1.0/me/calendarView'
+                                : 'https://calendar.example.com/feed.ics',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (provider == CalendarSyncProvider.caldav) ...[
+                      TextField(
+                        controller: userCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Username (optional)',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    TextField(
+                      controller: tokenCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: provider == CalendarSyncProvider.caldav
+                            ? 'Password / App Password'
+                            : 'OAuth Bearer Token (optional for public ICS)',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty ||
+                      urlCtrl.text.trim().isEmpty) {
+                    return;
+                  }
+                  final account = CalendarAccountRecord(
+                    id: 'cal_acc_${DateTime.now().millisecondsSinceEpoch}',
+                    provider: provider,
+                    displayName: nameCtrl.text.trim(),
+                    serverUrl: urlCtrl.text.trim(),
+                    accessToken: tokenCtrl.text.trim(),
+                    username: userCtrl.text.trim(),
+                    createdAt: DateTime.now(),
+                  );
+                  await state.saveCalendarAccount(account);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Save Account'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      urlCtrl.dispose();
+      tokenCtrl.dispose();
+      userCtrl.dispose();
+    }
   }
 
   void _showPrepBriefDialog(
@@ -642,9 +704,8 @@ class CalendarScreen extends StatelessWidget {
             ),
           ],
         ),
-        content: SizedBox(
-          width: 600,
-          height: 460,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 460),
           child: SingleChildScrollView(
             child: SelectableText(
               brief.summaryMarkdown,

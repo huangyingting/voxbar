@@ -205,8 +205,29 @@ class WorkflowsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Generated Brief',
-                      style: Theme.of(context).textTheme.titleMedium),
+                  Row(
+                    children: [
+                      Text('Generated Brief',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Copy brief markdown',
+                        icon: const Icon(Icons.copy_outlined, size: 18),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: state.lastBriefMarkdown!),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Copied brief to clipboard.'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 10),
                   SelectableText(state.lastBriefMarkdown!),
                 ],
@@ -303,71 +324,82 @@ class WorkflowsScreen extends StatelessWidget {
   Future<void> _showNewSessionTemplateDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    final sectionsCtrl =
-        TextEditingController(text: 'Executive Summary, Key Decisions, Risks, Next Steps');
+    final sectionsCtrl = TextEditingController(
+      text: 'Executive Summary, Key Decisions, Risks, Next Steps',
+    );
     final promptCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Custom Session Template'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Template name'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('New Custom Session Template'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Template name'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: sectionsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Sections (comma-separated)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: promptCtrl,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration:
+                        const InputDecoration(labelText: 'AI prompt hint'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: sectionsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Sections (comma-separated)',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: promptCtrl,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'AI prompt hint'),
-              ),
-            ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isNotEmpty) {
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
                 await state.saveCustomTemplate(
                   kind: 'session',
-                  name: nameCtrl.text,
-                  description: descCtrl.text,
+                  name: nameCtrl.text.trim(),
+                  description: descCtrl.text.trim(),
                   sections: sectionsCtrl.text
                       .split(',')
                       .map((e) => e.trim())
                       .where((e) => e.isNotEmpty)
                       .toList(),
-                  promptHint: promptCtrl.text,
+                  promptHint: promptCtrl.text.trim(),
                 );
-              }
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save Template'),
-          ),
-        ],
-      ),
-    );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Save Template'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+      sectionsCtrl.dispose();
+      promptCtrl.dispose();
+    }
   }
 
   Widget _buildSkillsTab(BuildContext context, VoxbarColors c) {
@@ -382,17 +414,29 @@ class WorkflowsScreen extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleLarge),
             const Spacer(),
             OutlinedButton.icon(
-              onPressed: () => _showImportJsonDialog(
-                context,
-                title: 'Import Skill JSON',
-                onImport: (raw) => state.importSkillJson(raw),
-              ),
+              onPressed: state.isBusy
+                  ? null
+                  : () => _showImportJsonDialog(
+                        context,
+                        title: 'Import Skill JSON',
+                        onImport: (raw) => state.importSkillJson(raw),
+                      ),
               icon: const Icon(Icons.file_upload_outlined, size: 17),
               label: const Text('Import JSON'),
             ),
           ],
         ),
         const SizedBox(height: 12),
+        if (state.skills.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'No AI skills configured yet. Create a custom skill or import one from JSON.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
         ...state.skills.map((skill) => Card(
               margin: const EdgeInsets.only(bottom: 12),
               child: Padding(
@@ -441,7 +485,10 @@ class WorkflowsScreen extends StatelessWidget {
                         ),
                         if (!skill.isBuiltIn)
                           IconButton(
-                            onPressed: () => state.deleteSkill(skill.id),
+                            tooltip: 'Delete skill',
+                            onPressed: state.isBusy
+                                ? null
+                                : () => state.deleteSkill(skill.id),
                             icon: const Icon(Icons.delete_outline, size: 18),
                           ),
                       ],
@@ -469,8 +516,32 @@ class WorkflowsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Skill Output · ${state.lastSkillName ?? ""}',
-                      style: Theme.of(context).textTheme.titleMedium),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                            'Skill Output · ${state.lastSkillName ?? ""}',
+                            style: Theme.of(context).textTheme.titleMedium),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy skill output',
+                        icon: const Icon(Icons.copy_outlined, size: 18),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: state.lastSkillOutput!),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content:
+                                    Text('Copied skill output to clipboard.'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 10),
                   SelectableText(state.lastSkillOutput!),
                 ],
@@ -489,12 +560,24 @@ class WorkflowsScreen extends StatelessWidget {
         Align(
           alignment: Alignment.centerRight,
           child: OutlinedButton.icon(
-            onPressed: () => _showNewWorkflowDialog(context),
+            onPressed: state.isBusy
+                ? null
+                : () => _showNewWorkflowDialog(context),
             icon: const Icon(Icons.add_rounded, size: 17),
             label: const Text('New Workflow Rule'),
           ),
         ),
         const SizedBox(height: 12),
+        if (state.workflows.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'No workflow rules yet. Automate post-session skills and note creation when recordings finish.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
         ...state.workflows.map((wf) => Card(
               margin: const EdgeInsets.only(bottom: 12),
               child: ListTile(
@@ -509,10 +592,15 @@ class WorkflowsScreen extends StatelessWidget {
                   children: [
                     Switch(
                       value: wf.enabled,
-                      onChanged: (_) => state.toggleWorkflowEnabled(wf.id),
+                      onChanged: state.isBusy
+                          ? null
+                          : (_) => state.toggleWorkflowEnabled(wf.id),
                     ),
                     IconButton(
-                      onPressed: () => state.deleteWorkflow(wf.id),
+                      tooltip: 'Delete workflow',
+                      onPressed: state.isBusy
+                          ? null
+                          : () => state.deleteWorkflow(wf.id),
                       icon: const Icon(Icons.delete_outline, size: 18),
                     ),
                   ],
@@ -528,110 +616,36 @@ class WorkflowsScreen extends StatelessWidget {
     final descCtrl = TextEditingController();
     final promptCtrl = TextEditingController();
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create AI Skill'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Skill name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: promptCtrl,
-                minLines: 3,
-                maxLines: 5,
-                decoration: const InputDecoration(labelText: 'Prompt instructions'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              await state.saveSkill(
-                name: nameCtrl.text,
-                description: descCtrl.text,
-                promptTemplate: promptCtrl.text,
-              );
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showNewWorkflowDialog(BuildContext context) async {
-    final nameCtrl = TextEditingController();
-    var trigger = WorkflowTrigger.sessionStopped;
-    String? skillId = state.skills.isNotEmpty ? state.skills.first.id : null;
-    var autoNote = true;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('New Workflow Rule'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Rule name'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<WorkflowTrigger>(
-                  initialValue: trigger,
-                  decoration: const InputDecoration(labelText: 'Trigger'),
-                  items: WorkflowTrigger.values
-                      .map((t) => DropdownMenuItem(
-                            value: t,
-                            child: Text(t.label),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => trigger = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                if (state.skills.isNotEmpty)
-                  DropdownButtonFormField<String>(
-                    initialValue: skillId,
-                    decoration: const InputDecoration(labelText: 'Run Skill'),
-                    items: state.skills
-                        .map((s) => DropdownMenuItem(
-                              value: s.id,
-                              child: Text(s.name),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setModal(() => skillId = v),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Create AI Skill'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Skill name'),
                   ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Auto-save output as Note'),
-                  value: autoNote,
-                  onChanged: (v) => setModal(() => autoNote = v),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: promptCtrl,
+                    minLines: 3,
+                    maxLines: 5,
+                    decoration:
+                        const InputDecoration(labelText: 'Prompt instructions'),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -641,21 +655,114 @@ class WorkflowsScreen extends StatelessWidget {
             ),
             FilledButton(
               onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                await state.saveWorkflow(
-                  name: nameCtrl.text,
-                  trigger: trigger,
-                  skillId: skillId,
-                  autoSaveNote: autoNote,
+                if (nameCtrl.text.trim().isEmpty ||
+                    promptCtrl.text.trim().isEmpty) {
+                  return;
+                }
+                await state.saveSkill(
+                  name: nameCtrl.text.trim(),
+                  description: descCtrl.text.trim(),
+                  promptTemplate: promptCtrl.text.trim(),
                 );
                 if (ctx.mounted) Navigator.pop(ctx);
               },
-              child: const Text('Create'),
+              child: const Text('Save'),
             ),
           ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+      promptCtrl.dispose();
+    }
+  }
+
+  Future<void> _showNewWorkflowDialog(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    var trigger = WorkflowTrigger.sessionStopped;
+    String? skillId = state.skills.isNotEmpty ? state.skills.first.id : null;
+    var autoNote = true;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('New Workflow Rule'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Rule name'),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<WorkflowTrigger>(
+                      initialValue: trigger,
+                      decoration: const InputDecoration(labelText: 'Trigger'),
+                      items: WorkflowTrigger.values
+                          .map((t) => DropdownMenuItem(
+                                value: t,
+                                child: Text(t.label),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => trigger = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    if (state.skills.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: skillId,
+                        decoration:
+                            const InputDecoration(labelText: 'Run Skill'),
+                        items: state.skills
+                            .map((s) => DropdownMenuItem(
+                                  value: s.id,
+                                  child: Text(s.name),
+                                ))
+                            .toList(),
+                        onChanged: (v) => setModal(() => skillId = v),
+                      ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Auto-save output as Note'),
+                      value: autoNote,
+                      onChanged: (v) => setModal(() => autoNote = v),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  await state.saveWorkflow(
+                    name: nameCtrl.text.trim(),
+                    trigger: trigger,
+                    skillId: skillId,
+                    autoSaveNote: autoNote,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Create'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
   }
 
   Future<void> _showImportJsonDialog(
@@ -664,36 +771,59 @@ class WorkflowsScreen extends StatelessWidget {
     required Future<Object?> Function(String raw) onImport,
   }) async {
     final ctrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: SizedBox(
-          width: 460,
-          child: TextField(
-            controller: ctrl,
-            minLines: 6,
-            maxLines: 12,
-            decoration: const InputDecoration(
-              hintText: 'Paste exported JSON payload here...',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: TextField(
+              controller: ctrl,
+              minLines: 6,
+              maxLines: 12,
+              decoration: const InputDecoration(
+                hintText: 'Paste exported JSON payload here...',
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final raw = ctrl.text.trim();
+                if (raw.isEmpty) return;
+                try {
+                  final imported = await onImport(raw);
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                    if (imported == null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                              'Import failed: JSON payload could not be parsed.'),
+                        ),
+                      );
+                    }
+                  }
+                } catch (e) {
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(content: Text('Import failed: $e')),
+                    );
+                  }
+                }
+              },
+              child: const Text('Import'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (ctrl.text.trim().isEmpty) return;
-              await onImport(ctrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Import'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      ctrl.dispose();
+    }
   }
 }

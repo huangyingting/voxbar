@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
@@ -21,79 +23,173 @@ class _NotesScreenState extends State<NotesScreen> {
   final _bodyController = TextEditingController();
   String? _boundNoteId;
   bool _showTrash = false;
+  Timer? _saveDebounce;
+  NoteRecord? _pendingSaveNote;
 
   @override
   void dispose() {
+    _flushPendingSave();
     _titleController.dispose();
     _bodyController.dispose();
     super.dispose();
   }
 
+  void _scheduleSave(NoteRecord note) {
+    _pendingSaveNote = note;
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 400), () {
+      _flushPendingSave();
+    });
+  }
+
+  void _flushPendingSave() {
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    final pending = _pendingSaveNote;
+    _pendingSaveNote = null;
+    if (pending != null) {
+      unawaited(widget.state.saveNote(pending));
+    }
+  }
+
   void _syncControllers(NoteRecord? note) {
     if (note == null) {
+      _flushPendingSave();
       _boundNoteId = null;
       return;
     }
     if (_boundNoteId != note.id) {
+      _flushPendingSave();
       _boundNoteId = note.id;
       _titleController.text = note.title;
       _bodyController.text = note.content;
-    } else if (_bodyController.text != note.content &&
+    } else if (_pendingSaveNote == null &&
+        _bodyController.text != note.content &&
         !(FocusManager.instance.primaryFocus?.hasFocus ?? false)) {
       _bodyController.text = note.content;
     }
   }
 
-  void _showVoiceMemoDialog(BuildContext context) {
+  Future<void> _showVoiceMemoDialog(BuildContext context) async {
     final titleCtrl = TextEditingController(text: 'Quick Voice Memo');
     final transcriptCtrl = TextEditingController();
-    showDialog<void>(
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('New Voice Memo Note'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: transcriptCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Voice memo transcript',
+                      hintText: 'Spoken memo captured locally...',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final text = transcriptCtrl.text.trim().isNotEmpty
+                    ? transcriptCtrl.text.trim()
+                    : 'Captured a quick local voice memo for follow-up.';
+                final title = titleCtrl.text.trim().isNotEmpty
+                    ? titleCtrl.text.trim()
+                    : 'Quick Voice Memo';
+                await widget.state.addVoiceMemoNote(
+                  title: title,
+                  transcript: text,
+                  durationSeconds: 18,
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('Save Memo'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      titleCtrl.dispose();
+      transcriptCtrl.dispose();
+    }
+  }
+
+  Future<void> _confirmEmptyNotesTrash(BuildContext context) async {
+    final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('New Voice Memo Note'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: transcriptCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Voice memo transcript',
-                  hintText: 'Spoken memo captured locally...',
-                ),
-              ),
-            ],
-          ),
+        title: Text(isZh ? '清空笔记回收站？' : 'Empty Notes Trash?'),
+        content: Text(
+          isZh
+              ? '这将永久删除 ${widget.state.trashedNotes.length} 篇已删除笔记，无法恢复。'
+              : 'This permanently deletes ${widget.state.trashedNotes.length} trashed note(s) and cannot be undone.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(isZh ? '取消' : 'Cancel'),
           ),
           FilledButton(
-            onPressed: () async {
-              final text = transcriptCtrl.text.trim().isNotEmpty
-                  ? transcriptCtrl.text.trim()
-                  : 'Captured a quick local voice memo for follow-up.';
-              await widget.state.addVoiceMemoNote(
-                title: titleCtrl.text.trim(),
-                transcript: text,
-                durationSeconds: 18,
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save Memo'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(isZh ? '永久清空' : 'Empty Trash'),
           ),
         ],
       ),
     );
+    if (confirmed == true) {
+      await widget.state.emptyNotesTrash();
+    }
+  }
+
+  Future<void> _confirmPermanentDeleteNote(
+    BuildContext context,
+    NoteRecord note,
+  ) async {
+    final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isZh ? '永久删除笔记？' : 'Delete Note Permanently?'),
+        content: Text(
+          isZh
+              ? '确定要永久删除 “${note.title.isEmpty ? '无标题笔记' : note.title}” 吗？此操作无法撤销。'
+              : 'Permanently delete "${note.title.isEmpty ? 'Untitled Note' : note.title}"? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(isZh ? '取消' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(isZh ? '永久删除' : 'Delete Forever'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      _flushPendingSave();
+      await widget.state.deleteNote(note.id, permanent: true);
+    }
   }
 
   Future<void> _runAiAction(NoteRecord note, NotesAiAction action) async {
@@ -121,167 +217,177 @@ class _NotesScreenState extends State<NotesScreen> {
     final bodyCtrl = TextEditingController(
       text: '# Custom Note\n\n## Summary\n-\n\n## Action Items\n- [ ] ',
     );
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Custom Note Templates'),
-          content: SizedBox(
-            width: 500,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.state.customNoteTemplates.isNotEmpty) ...[
-                    ...widget.state.customNoteTemplates.map(
-                      (tpl) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(tpl.name),
-                        subtitle: Text(
-                          tpl.bodyTemplate.replaceAll('\n', ' '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () async {
-                            await widget.state.deleteCustomTemplate(tpl.id);
-                            setModal(() {});
-                          },
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('Custom Note Templates'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.state.customNoteTemplates.isNotEmpty) ...[
+                      ...widget.state.customNoteTemplates.map(
+                        (tpl) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(tpl.name),
+                          subtitle: Text(
+                            tpl.bodyTemplate.replaceAll('\n', ' '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () async {
+                              await widget.state.deleteCustomTemplate(tpl.id);
+                              if (ctx.mounted) setModal(() {});
+                            },
+                          ),
                         ),
                       ),
+                      const Divider(),
+                    ],
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'New template name',
+                        hintText: 'e.g. Incident Postmortem',
+                      ),
                     ),
-                    const Divider(),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: bodyCtrl,
+                      minLines: 4,
+                      maxLines: 7,
+                      decoration: const InputDecoration(
+                        labelText: 'Markdown starter body',
+                      ),
+                    ),
                   ],
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'New template name',
-                      hintText: 'e.g. Incident Postmortem',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: bodyCtrl,
-                    minLines: 4,
-                    maxLines: 7,
-                    decoration: const InputDecoration(
-                      labelText: 'Markdown starter body',
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  await widget.state.saveCustomTemplate(
+                    kind: 'note',
+                    name: nameCtrl.text,
+                    bodyTemplate: bodyCtrl.text,
+                  );
+                  nameCtrl.clear();
+                  if (ctx.mounted) setModal(() {});
+                },
+                child: const Text('Save Template'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Close'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                await widget.state.saveCustomTemplate(
-                  kind: 'note',
-                  name: nameCtrl.text,
-                  bodyTemplate: bodyCtrl.text,
-                );
-                nameCtrl.clear();
-                setModal(() {});
-              },
-              child: const Text('Save Template'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      bodyCtrl.dispose();
+    }
   }
 
   Future<void> _showCustomAiCommandDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
     final instrCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Custom Note AI Commands'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.state.noteAiCommands.isNotEmpty) ...[
-                    ...widget.state.noteAiCommands.map(
-                      (cmd) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(cmd.name),
-                        subtitle: Text(
-                          cmd.instruction,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () async {
-                            await widget.state.deleteNoteAiCommand(cmd.id);
-                            setModal(() {});
-                          },
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => AlertDialog(
+            title: const Text('Custom Note AI Commands'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.state.noteAiCommands.isNotEmpty) ...[
+                      ...widget.state.noteAiCommands.map(
+                        (cmd) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(cmd.name),
+                          subtitle: Text(
+                            cmd.instruction,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () async {
+                              await widget.state.deleteNoteAiCommand(cmd.id);
+                              if (ctx.mounted) setModal(() {});
+                            },
+                          ),
                         ),
                       ),
+                      const Divider(),
+                    ],
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Command label',
+                        hintText: 'e.g. Executive TL;DR',
+                      ),
                     ),
-                    const Divider(),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: instrCtrl,
+                      minLines: 3,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Prompt instruction',
+                        hintText:
+                            'Rewrite this note into 3 crisp bullet points for leadership...',
+                      ),
+                    ),
                   ],
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Command label',
-                      hintText: 'e.g. Executive TL;DR',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: instrCtrl,
-                    minLines: 3,
-                    maxLines: 5,
-                    decoration: const InputDecoration(
-                      labelText: 'Prompt instruction',
-                      hintText:
-                          'Rewrite this note into 3 crisp bullet points for leadership...',
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty ||
+                      instrCtrl.text.trim().isEmpty) {
+                    return;
+                  }
+                  await widget.state.saveNoteAiCommand(
+                    name: nameCtrl.text,
+                    instruction: instrCtrl.text,
+                  );
+                  nameCtrl.clear();
+                  instrCtrl.clear();
+                  if (ctx.mounted) setModal(() {});
+                },
+                child: const Text('Add Command'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Close'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty ||
-                    instrCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                await widget.state.saveNoteAiCommand(
-                  name: nameCtrl.text,
-                  instruction: instrCtrl.text,
-                );
-                nameCtrl.clear();
-                instrCtrl.clear();
-                setModal(() {});
-              },
-              child: const Text('Add Command'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      instrCtrl.dispose();
+    }
   }
 
   @override
@@ -343,15 +449,19 @@ class _NotesScreenState extends State<NotesScreen> {
                       ),
                     ],
                     selected: {_showTrash},
-                    onSelectionChanged: (sel) =>
-                        setState(() => _showTrash = sel.first),
+                    onSelectionChanged: (sel) {
+                      _flushPendingSave();
+                      setState(() => _showTrash = sel.first);
+                    },
                   ),
                   if (_showTrash && state.trashedNotes.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
-                        onPressed: state.emptyNotesTrash,
+                        onPressed: state.isBusy
+                            ? null
+                            : () => _confirmEmptyNotesTrash(context),
                         icon: const Icon(Icons.delete_forever_outlined, size: 16),
                         label: Text(strings.emptyTrash),
                       ),
@@ -362,7 +472,24 @@ class _NotesScreenState extends State<NotesScreen> {
             ),
             Divider(height: 1, color: c.border),
             Expanded(
-              child: ListView.builder(
+              child: notes.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          _showTrash
+                              ? (strings.isChinese
+                                  ? '回收站为空'
+                                  : 'Trash is empty.')
+                              : (strings.isChinese
+                                  ? '暂无笔记，点击上方新建。'
+                                  : 'No notes yet.'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
                 padding: const EdgeInsets.all(8),
                 itemCount: notes.length,
                 itemBuilder: (_, idx) {
@@ -431,7 +558,7 @@ class _NotesScreenState extends State<NotesScreen> {
                               focusedBorder: InputBorder.none,
                               filled: false,
                             ),
-                            onChanged: (v) => state.saveNote(
+                            onChanged: (v) => _scheduleSave(
                               active.copyWith(
                                   title: v, content: _bodyController.text),
                             ),
@@ -457,6 +584,8 @@ class _NotesScreenState extends State<NotesScreen> {
                                 return;
                               }
                               final body = _starterForTemplate(tplName);
+                              _saveDebounce?.cancel();
+                              _pendingSaveNote = null;
                               _bodyController.text = body;
                               state.saveNote(active.copyWith(
                                 title: _titleController.text.trim().isEmpty
@@ -496,19 +625,30 @@ class _NotesScreenState extends State<NotesScreen> {
                           ),
                           IconButton(
                             tooltip: 'Move to trash',
-                            onPressed: () => state.deleteNote(active.id),
+                            onPressed: state.isBusy
+                                ? null
+                                : () {
+                                    _flushPendingSave();
+                                    state.deleteNote(active.id);
+                                  },
                             icon: const Icon(Icons.delete_outline),
                           ),
                         ] else ...[
                           FilledButton.tonalIcon(
-                            onPressed: () => state.restoreNote(active.id),
+                            onPressed: state.isBusy
+                                ? null
+                                : () => state.restoreNote(active.id),
                             icon: const Icon(Icons.restore_from_trash, size: 16),
                             label: Text(strings.restoreLabel),
                           ),
                           const SizedBox(width: 8),
                           OutlinedButton.icon(
-                            onPressed: () =>
-                                state.deleteNote(active.id, permanent: true),
+                            onPressed: state.isBusy
+                                ? null
+                                : () => _confirmPermanentDeleteNote(
+                                      context,
+                                      active,
+                                    ),
                             icon: const Icon(Icons.delete_forever, size: 16),
                             label: Text(strings.deleteForever),
                           ),
@@ -617,7 +757,7 @@ class _NotesScreenState extends State<NotesScreen> {
                           focusedBorder: InputBorder.none,
                           filled: false,
                         ),
-                        onChanged: (v) => state.saveNote(
+                        onChanged: (v) => _scheduleSave(
                           active.copyWith(
                               title: _titleController.text, content: v),
                         ),

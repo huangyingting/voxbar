@@ -77,7 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${_greeting(strings)}，${state.settings.userName}',
+                        '${_greeting(strings)}${strings.isChinese ? '，' : ', '}${state.settings.userName}',
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: 4),
@@ -209,7 +209,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '${strings.crashRecoverySubtitle} · ${cp.durationSeconds}s · ${cp.turnCount} turns',
+                                      strings.isChinese
+                                          ? '${strings.crashRecoverySubtitle} · ${cp.durationSeconds}秒 · ${cp.turnCount} 条发言'
+                                          : '${strings.crashRecoverySubtitle} · ${cp.durationSeconds}s · ${cp.turnCount} turns',
                                       style:
                                           Theme.of(context).textTheme.bodySmall,
                                     ),
@@ -223,28 +225,31 @@ class _HomeScreenState extends State<HomeScreen> {
                             runSpacing: 6,
                             children: [
                               FilledButton.icon(
-                                onPressed: () =>
-                                    state.recoverInterruptedSession(
-                                  cp.sessionId,
-                                  resumeRecording: false,
-                                ),
+                                onPressed: state.isBusy
+                                    ? null
+                                    : () => state.recoverInterruptedSession(
+                                          cp.sessionId,
+                                          resumeRecording: false,
+                                        ),
                                 icon: const Icon(Icons.save_outlined, size: 16),
                                 label: Text(strings.recoverSave),
                               ),
                               OutlinedButton.icon(
-                                onPressed: () =>
-                                    state.recoverInterruptedSession(
-                                  cp.sessionId,
-                                  resumeRecording: true,
-                                ),
+                                onPressed: state.isBusy
+                                    ? null
+                                    : () => state.recoverInterruptedSession(
+                                          cp.sessionId,
+                                          resumeRecording: true,
+                                        ),
                                 icon: const Icon(Icons.mic_rounded, size: 16),
                                 label: Text(strings.recoverResume),
                               ),
                               TextButton(
-                                onPressed: () =>
-                                    state.discardRecoverableSession(
-                                  cp.sessionId,
-                                ),
+                                onPressed: state.isBusy
+                                    ? null
+                                    : () => state.discardRecoverableSession(
+                                          cp.sessionId,
+                                        ),
                                 child: Text(strings.dismiss),
                               ),
                             ],
@@ -398,8 +403,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                               : 'Prepare'),
                                         ),
                                         FilledButton.icon(
-                                          onPressed: () => state
-                                              .startRecordingFromPrep(s.id),
+                                          onPressed: state.isBusy
+                                              ? null
+                                              : () => state
+                                                  .startRecordingFromPrep(s.id),
                                           icon: const Icon(
                                               Icons.fiber_manual_record,
                                               size: 12),
@@ -500,8 +507,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                         ),
                                         child: Text(
                                           s.status == SessionStatus.recording
-                                              ? 'LIVE'
-                                              : 'PAUSED',
+                                              ? (strings.isChinese
+                                                  ? '录制中'
+                                                  : 'LIVE')
+                                              : (strings.isChinese
+                                                  ? '已暂停'
+                                                  : 'PAUSED'),
                                           style: TextStyle(
                                             color: c.liveRed,
                                             fontSize: 11,
@@ -519,7 +530,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                     if (s.privateAiOnly)
                                       Tooltip(
-                                        message: 'Private AI Only',
+                                        message: strings.privateSessionOnly,
                                         child: Icon(
                                           Icons.shield_outlined,
                                           size: 16,
@@ -572,7 +583,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                     if (itemCount > 0)
                                       _MetaPill(
-                                        label: '$itemCount open items',
+                                        label: strings.isChinese
+                                            ? '$itemCount 项待办'
+                                            : '$itemCount open items',
                                         color: c.accentSoft,
                                         textColor: c.accent,
                                       ),
@@ -705,6 +718,7 @@ class _OpenActionItemsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = VoxStrings.of(state.settings.uiLocale);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -715,14 +729,14 @@ class _OpenActionItemsCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Open Action Items',
+                    strings.isChinese ? '待办行动项' : 'Open Action Items',
                     style: Theme.of(context).textTheme.titleMedium,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 TextButton(
-                  onPressed: () => state.navigateTo(AppSection.knowledge),
-                  child: const Text('View all'),
+                  onPressed: () => state.navigateTo(AppSection.tasks),
+                  child: Text(strings.isChinese ? '查看全部' : 'View all'),
                 ),
               ],
             ),
@@ -731,7 +745,9 @@ class _OpenActionItemsCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'All caught up — no open tasks or questions.',
+                  strings.isChinese
+                      ? '暂无未完成的待办或问题。'
+                      : 'All caught up — no open tasks or questions.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               )
@@ -771,6 +787,7 @@ class _PinnedKnowledgeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
+    final strings = VoxStrings.of(state.settings.uiLocale);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -781,18 +798,28 @@ class _PinnedKnowledgeCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Local Memory Cards',
+                    strings.isChinese ? '本地记忆卡' : 'Local Memory Cards',
                     style: Theme.of(context).textTheme.titleMedium,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 TextButton(
                   onPressed: () => state.navigateTo(AppSection.knowledge),
-                  child: const Text('Knowledge'),
+                  child: Text(strings.navKnowledge),
                 ),
               ],
             ),
             const SizedBox(height: 8),
+            if (cards.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  strings.isChinese
+                      ? '暂无本地记忆卡。录制会话后可自动提取关键知识。'
+                      : 'No local memory cards yet. Record a session to extract knowledge.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             ...cards.map((card) => Container(
                   width: double.infinity,
                   margin: const EdgeInsets.only(bottom: 10),

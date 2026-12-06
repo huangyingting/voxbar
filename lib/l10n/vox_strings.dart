@@ -33,8 +33,10 @@ class VoxStrings {
   }
 
   static String normalizeLocale(String raw) {
-    if (_tables.containsKey(raw)) return raw;
-    final lower = raw.toLowerCase().replaceAll('_', '-');
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'en';
+    if (_tables.containsKey(trimmed)) return trimmed;
+    final lower = trimmed.toLowerCase().replaceAll('_', '-');
     for (final key in _tables.keys) {
       if (key.toLowerCase() == lower) return key;
     }
@@ -427,7 +429,7 @@ class VoxStrings {
       'private_ai_on': 'IA Privée Active',
       'private_ai_hybrid': 'IA Hybride',
       'assistant_drawer': 'Assistant',
-      'workspaces': 'Espacios',
+      'workspaces': 'Espaces',
     },
     'de': {
       'nav_home': 'Start',

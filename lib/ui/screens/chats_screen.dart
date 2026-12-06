@@ -25,10 +25,39 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Future<void> _send(ChatThread thread) async {
+    if (widget.state.isBusy) return;
     final text = _inputController.text.trim();
     if (text.isEmpty) return;
     _inputController.clear();
     await widget.state.sendChatMessage(thread.id, text);
+  }
+
+  Future<void> _confirmEmptyChatTrash(BuildContext context) async {
+    final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isZh ? '清空对话回收站？' : 'Empty Chat Trash?'),
+        content: Text(
+          isZh
+              ? '这将永久删除回收站中的 ${widget.state.trashedChatThreads.length} 个对话，无法恢复。'
+              : 'This permanently deletes ${widget.state.trashedChatThreads.length} trashed chat thread(s) and cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(isZh ? '取消' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(isZh ? '永久清空' : 'Empty Trash'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.state.emptyChatTrash();
+    }
   }
 
   @override
@@ -197,9 +226,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton.icon(
-                    onPressed: () => widget.state.emptyChatTrash(),
+                    onPressed: widget.state.isBusy
+                        ? null
+                        : () => _confirmEmptyChatTrash(context),
                     icon: const Icon(Icons.delete_forever_outlined, size: 16),
-                    label: const Text('Empty Trash'),
+                    label: Text(
+                      VoxStrings.of(widget.state.settings.uiLocale).emptyTrash,
+                    ),
                   ),
                 ),
               ],
@@ -208,7 +241,26 @@ class _ChatsScreenState extends State<ChatsScreen> {
         ),
         Divider(height: 1, color: c.border),
         Expanded(
-          child: ListView.builder(
+          child: threads.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      widget.state.showChatTrash
+                          ? (VoxStrings.of(widget.state.settings.uiLocale)
+                                  .isChinese
+                              ? '回收站为空'
+                              : 'Trash is empty.')
+                          : (VoxStrings.of(widget.state.settings.uiLocale)
+                                  .isChinese
+                              ? '暂无对话，点击上方新建。'
+                              : 'No chats yet. Start one above.'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                )
+              : ListView.builder(
             padding: const EdgeInsets.all(8),
             itemCount: threads.length,
             itemBuilder: (_, idx) {
@@ -240,12 +292,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         tooltip: 'Restore chat',
                         icon: const Icon(Icons.restore_from_trash_outlined,
                             size: 17),
-                        onPressed: () => widget.state.restoreChatThread(t.id),
+                        onPressed: widget.state.isBusy
+                            ? null
+                            : () => widget.state.restoreChatThread(t.id),
                       )
                     : IconButton(
                         tooltip: 'Move to trash',
                         icon: const Icon(Icons.delete_outline, size: 17),
-                        onPressed: () => widget.state.trashChatThread(t.id),
+                        onPressed: widget.state.isBusy
+                            ? null
+                            : () => widget.state.trashChatThread(t.id),
                       ),
                 onTap: () => widget.state.selectChatThread(t.id),
               );
@@ -388,7 +444,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       DropdownButton<String?>(
                         isDense: true,
                         underline: const SizedBox.shrink(),
-                        value: thread.modelOverrideId,
+                        value: widget.state.providers
+                                .any((p) => p.id == thread.modelOverrideId)
+                            ? thread.modelOverrideId
+                            : null,
                         items: [
                           const DropdownMenuItem<String?>(
                             value: null,
@@ -420,7 +479,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       DropdownButton<String?>(
                         isDense: true,
                         underline: const SizedBox.shrink(),
-                        value: thread.activeSkillId,
+                        value: widget.state.skills
+                                .any((sk) => sk.id == thread.activeSkillId)
+                            ? thread.activeSkillId
+                            : null,
                         items: [
                           const DropdownMenuItem<String?>(
                             value: null,
@@ -644,22 +706,26 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                       ),
                                       if (isPending) ...[
                                         FilledButton.tonal(
-                                          onPressed: () => widget.state
-                                              .approveChatProposal(
-                                            thread.id,
-                                            m.id,
-                                            prop.id,
-                                          ),
+                                          onPressed: widget.state.isBusy
+                                              ? null
+                                              : () => widget.state
+                                                  .approveChatProposal(
+                                                    thread.id,
+                                                    m.id,
+                                                    prop.id,
+                                                  ),
                                           child: const Text('Approve'),
                                         ),
                                         const SizedBox(width: 4),
                                         TextButton(
-                                          onPressed: () => widget.state
-                                              .dismissChatProposal(
-                                            thread.id,
-                                            m.id,
-                                            prop.id,
-                                          ),
+                                          onPressed: widget.state.isBusy
+                                              ? null
+                                              : () => widget.state
+                                                  .dismissChatProposal(
+                                                    thread.id,
+                                                    m.id,
+                                                    prop.id,
+                                                  ),
                                           child: const Text('Dismiss'),
                                         ),
                                       ] else
@@ -792,15 +858,19 @@ class _CitationInspector extends StatelessWidget {
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: c.elevated,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: c.border),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.elevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.border),
+                ),
+                child: SelectableText(citation.excerpt),
+              ),
             ),
-            child: SelectableText(citation.excerpt),
           ),
         ],
       ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -28,6 +30,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   bool _onlyBookmarked = false;
   double _playbackPosition = 0.25;
   late TextEditingController _notesController;
+  final _transcriptSearchCtrl = TextEditingController();
+  Timer? _notesDebounce;
+  String? _pendingNotesSessionId;
 
   @override
   void initState() {
@@ -39,13 +44,35 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   void didUpdateWidget(covariant SessionDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session.id != widget.session.id) {
+      _flushNotesSave();
       _notesController.text = widget.session.liveNotes;
+    }
+  }
+
+  void _scheduleNotesSave(String sessionId, String value) {
+    _pendingNotesSessionId = sessionId;
+    _notesDebounce?.cancel();
+    _notesDebounce = Timer(const Duration(milliseconds: 400), () {
+      _pendingNotesSessionId = null;
+      widget.state.updateSessionLiveNotes(sessionId, value);
+    });
+  }
+
+  void _flushNotesSave() {
+    final pendingId = _pendingNotesSessionId;
+    _notesDebounce?.cancel();
+    _notesDebounce = null;
+    _pendingNotesSessionId = null;
+    if (pendingId != null) {
+      widget.state.updateSessionLiveNotes(pendingId, _notesController.text);
     }
   }
 
   @override
   void dispose() {
+    _flushNotesSave();
     _notesController.dispose();
+    _transcriptSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -135,18 +162,24 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                       const SizedBox(height: 14),
                       Row(
                         children: [
-                          Text(
-                            'Suggested filename: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
-                            style: Theme.of(ctx).textTheme.bodySmall,
+                          Expanded(
+                            child: Text(
+                              'Suggested filename: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
+                              style: Theme.of(ctx).textTheme.bodySmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 12),
                           FilledButton.icon(
                             onPressed: () async {
                               await Clipboard.setData(
                                   ClipboardData(text: output));
                               if (ctx.mounted) {
                                 Navigator.of(ctx).pop();
-                                ScaffoldMessenger.of(context).showSnackBar(
+                              }
+                              if (mounted) {
+                                ScaffoldMessenger.of(this.context).showSnackBar(
                                   SnackBar(
                                     content: Text(
                                       'Copied ${anonymize ? 'anonymized ' : ''}${selected.name.toUpperCase()} export to clipboard.',
@@ -252,22 +285,27 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Text(
-                          'Brand: ${widget.state.settings.shareBranding.brandName}',
-                          style: Theme.of(ctx).textTheme.bodySmall,
+                        Expanded(
+                          child: Text(
+                            'Brand: ${widget.state.settings.shareBranding.brandName}',
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 10),
                         OutlinedButton.icon(
                           onPressed: preview == null
                               ? null
                               : () async {
                                   await Clipboard.setData(
                                       ClipboardData(text: preview.content));
-                                  if (ctx.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
                                       const SnackBar(
-                                        content:
-                                            Text('Copied branded share output.'),
+                                        content: Text(
+                                            'Copied branded share output.'),
                                       ),
                                     );
                                   }
@@ -286,14 +324,14 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                             );
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop();
-                              if (record != null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                        'Published share link: ${record.filePath}'),
-                                  ),
-                                );
-                              }
+                            }
+                            if (mounted && record != null) {
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      'Published share link: ${record.filePath}'),
+                                ),
+                              );
                             }
                           },
                           icon: const Icon(Icons.link_rounded, size: 16),
@@ -368,55 +406,70 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     );
   }
 
-  void _showRenameSpeakerDialog(
+  Future<void> _showRenameSpeakerDialog(
     BuildContext context,
     SessionRecord session,
     SessionSpeaker speaker,
-  ) {
+  ) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final nameCtrl = TextEditingController(text: speaker.name);
     final roleCtrl = TextEditingController(text: speaker.role);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Rename Speaker "${speaker.name}"'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Speaker name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: roleCtrl,
-                decoration: const InputDecoration(labelText: 'Role (optional)'),
-              ),
-            ],
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.isChinese
+              ? '重命名发言人「${speaker.name}」'
+              : 'Rename Speaker "${speaker.name}"'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese ? '发言人姓名' : 'Speaker name',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: roleCtrl,
+                  decoration: InputDecoration(
+                    labelText:
+                        strings.isChinese ? '角色（可选）' : 'Role (optional)',
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final trimmed = nameCtrl.text.trim();
+                if (trimmed.isEmpty) return;
+                await widget.state.renameSpeakerInSession(
+                  sessionId: session.id,
+                  speakerId: speaker.id,
+                  newName: trimmed,
+                  newRole: roleCtrl.text.trim(),
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text(strings.isChinese ? '重命名' : 'Rename'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await widget.state.renameSpeakerInSession(
-                sessionId: session.id,
-                speakerId: speaker.id,
-                newName: nameCtrl.text,
-                newRole: roleCtrl.text,
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Rename'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      roleCtrl.dispose();
+    }
   }
 
   void _showMergeSpeakerDialog(
@@ -548,62 +601,76 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     );
   }
 
-  void _showEditTurnDialog(
+  Future<void> _showEditTurnDialog(
     BuildContext context,
     SessionRecord session,
     TranscriptTurn turn,
-  ) {
+  ) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final speakerCtrl = TextEditingController(text: turn.speakerName);
     final textCtrl = TextEditingController(text: turn.text);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Edit Turn (${turn.timestampLabel})'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: speakerCtrl,
-                decoration: const InputDecoration(labelText: 'Speaker name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: textCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Transcript text'),
-              ),
-            ],
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.isChinese
+              ? '编辑转写 (${turn.timestampLabel})'
+              : 'Edit Turn (${turn.timestampLabel})'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: speakerCtrl,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese ? '发言人姓名' : 'Speaker name',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: textCtrl,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    labelText:
+                        strings.isChinese ? '转写内容' : 'Transcript text',
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await widget.state.editTranscriptTurn(
+                  session.id,
+                  turn.id,
+                  speakerName: speakerCtrl.text,
+                  text: textCtrl.text,
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text(strings.isChinese ? '保存' : 'Save Turn'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await widget.state.editTranscriptTurn(
-                session.id,
-                turn.id,
-                speakerName: speakerCtrl.text,
-                text: textCtrl.text,
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save Turn'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      speakerCtrl.dispose();
+      textCtrl.dispose();
+    }
   }
 
-  void _showEditSummarySectionDialog(
+  Future<void> _showEditSummarySectionDialog(
     BuildContext context,
     SessionRecord session,
     String section,
-  ) {
+  ) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final summary = session.summary;
     final initialText = switch (section) {
       'overview' => summary?.overview ?? '',
@@ -612,54 +679,65 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
       _ => '',
     };
     final title = switch (section) {
-      'overview' => 'Edit Executive Summary',
-      'takeaways' => 'Edit Key Takeaways (one per line)',
-      'decisions' => 'Edit Decisions Made (one per line)',
-      _ => 'Edit Summary Section',
+      'overview' =>
+        strings.isChinese ? '编辑执行摘要' : 'Edit Executive Summary',
+      'takeaways' => strings.isChinese
+          ? '编辑核心要点（每行一条）'
+          : 'Edit Key Takeaways (one per line)',
+      'decisions' => strings.isChinese
+          ? '编辑关键决策（每行一条）'
+          : 'Edit Decisions Made (one per line)',
+      _ => strings.isChinese ? '编辑摘要分段' : 'Edit Summary Section',
     };
     final ctrl = TextEditingController(text: initialText);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: SizedBox(
-          width: 520,
-          child: TextField(
-            controller: ctrl,
-            autofocus: true,
-            minLines: 4,
-            maxLines: 10,
-            decoration: const InputDecoration(
-              hintText: 'Enter updated content...',
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: TextField(
+              controller: ctrl,
+              autofocus: true,
+              minLines: 4,
+              maxLines: 10,
+              decoration: InputDecoration(
+                hintText: strings.isChinese
+                    ? '输入更新后的内容...'
+                    : 'Enter updated content...',
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final raw = ctrl.text.trim();
+                final lines = raw
+                    .split('\n')
+                    .map((l) => l.replaceFirst(RegExp(r'^[-*•]\s*'), '').trim())
+                    .where((l) => l.isNotEmpty)
+                    .toList();
+                await widget.state.updateSessionSummarySection(
+                  session.id,
+                  overview: section == 'overview' ? raw : null,
+                  takeaways: section == 'takeaways' ? lines : null,
+                  decisions: section == 'decisions' ? lines : null,
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text(strings.save),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final raw = ctrl.text.trim();
-              final lines = raw
-                  .split('\n')
-                  .map((l) => l.replaceFirst(RegExp(r'^[-*•]\s*'), '').trim())
-                  .where((l) => l.isNotEmpty)
-                  .toList();
-              await widget.state.updateSessionSummarySection(
-                session.id,
-                overview: section == 'overview' ? raw : null,
-                takeaways: section == 'takeaways' ? lines : null,
-                decisions: section == 'decisions' ? lines : null,
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      ctrl.dispose();
+    }
   }
 
   void _showDeleteAudioConfirmDialog(
@@ -868,21 +946,23 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         PopupMenuButton<String>(
           tooltip: strings.publishLabel,
           onSelected: (connectorId) async {
-            final conn = state.externalConnectorsList
-                .firstWhere((e) => e.id == connectorId);
+            final matches = state.externalConnectorsList
+                .where((e) => e.id == connectorId);
+            if (matches.isEmpty) return;
+            final conn = matches.first;
             try {
               final res = await state.publishSessionToConnector(
                 connector: conn,
                 session: session,
               );
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
+              if (mounted) {
+                ScaffoldMessenger.of(this.context).showSnackBar(
                   SnackBar(content: Text(res.message)),
                 );
               }
             } catch (e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
+              if (mounted) {
+                ScaffoldMessenger.of(this.context).showSnackBar(
                   SnackBar(content: Text('Export failed: $e')),
                 );
               }
@@ -905,8 +985,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           ),
         ),
       IconButton(
-        tooltip: 'Move session to Trash',
+        tooltip: strings.isChinese ? '移至回收站' : 'Move session to Trash',
         onPressed: () async {
+          _flushNotesSave();
           await state.trashSession(session.id);
           state.closeSessionSubView();
         },
@@ -932,7 +1013,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   Row(
                     children: [
                       IconButton(
-                        onPressed: state.closeSessionSubView,
+                        tooltip: strings.isChinese ? '返回' : 'Back',
+                        onPressed: () {
+                          _flushNotesSave();
+                          state.closeSessionSubView();
+                        },
                         icon: const Icon(Icons.arrow_back),
                         visualDensity: VisualDensity.compact,
                       ),
@@ -977,7 +1062,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       IconButton(
-                        onPressed: state.closeSessionSubView,
+                        tooltip: strings.isChinese ? '返回' : 'Back',
+                        onPressed: () {
+                          _flushNotesSave();
+                          state.closeSessionSubView();
+                        },
                         icon: const Icon(Icons.arrow_back),
                       ),
                       Column(
@@ -1087,12 +1176,28 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   tabs: [
-                    const Tab(text: 'Overview'),
-                    Tab(text: 'Action Items (${items.length})'),
-                    Tab(text: 'Transcript (${turns.length})'),
-                    const Tab(text: 'Notes'),
-                    Tab(text: 'Documents (${docs.length})'),
-                    Tab(text: 'Knowledge (${mentionedCards.length})'),
+                    Tab(text: strings.isChinese ? '概览' : 'Overview'),
+                    Tab(
+                      text: strings.isChinese
+                          ? '行动项 (${items.length})'
+                          : 'Action Items (${items.length})',
+                    ),
+                    Tab(
+                      text: strings.isChinese
+                          ? '转写 (${turns.length})'
+                          : 'Transcript (${turns.length})',
+                    ),
+                    Tab(text: strings.isChinese ? '笔记' : 'Notes'),
+                    Tab(
+                      text: strings.isChinese
+                          ? '文档 (${docs.length})'
+                          : 'Documents (${docs.length})',
+                    ),
+                    Tab(
+                      text: strings.isChinese
+                          ? '记忆卡 (${mentionedCards.length})'
+                          : 'Knowledge (${mentionedCards.length})',
+                    ),
                   ],
                 ),
               ],
@@ -1908,62 +2013,80 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     );
   }
 
-  void _showAddActionItemDialog(BuildContext context, SessionRecord session) {
+  Future<void> _showAddActionItemDialog(
+      BuildContext context, SessionRecord session) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final titleCtrl = TextEditingController();
     final ownerCtrl = TextEditingController();
     var kind = ActionItemKind.task;
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add Action Item'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<ActionItemKind>(
-                initialValue: kind,
-                items: ActionItemKind.values
-                    .map((k) => DropdownMenuItem(value: k, child: Text(k.label)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => kind = v);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(strings.isChinese ? '添加行动项' : 'Add Action Item'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<ActionItemKind>(
+                    initialValue: kind,
+                    items: ActionItemKind.values
+                        .map((k) =>
+                            DropdownMenuItem(value: k, child: Text(k.label)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => kind = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: titleCtrl,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: strings.isChinese ? '标题' : 'Title',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ownerCtrl,
+                    decoration: InputDecoration(
+                      labelText:
+                          strings.isChinese ? '负责人（可选）' : 'Owner (optional)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (titleCtrl.text.trim().isEmpty) return;
+                  widget.state.addActionItem(
+                    sessionId: session.id,
+                    projectId: session.projectId,
+                    kind: kind,
+                    title: titleCtrl.text.trim(),
+                    owner: ownerCtrl.text.trim(),
+                  );
+                  Navigator.of(ctx).pop();
                 },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ownerCtrl,
-                decoration: const InputDecoration(labelText: 'Owner (optional)'),
+                child: Text(strings.isChinese ? '添加' : 'Add'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                widget.state.addActionItem(
-                  sessionId: session.id,
-                  projectId: session.projectId,
-                  kind: kind,
-                  title: titleCtrl.text,
-                  owner: ownerCtrl.text,
-                );
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Add'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      titleCtrl.dispose();
+      ownerCtrl.dispose();
+    }
   }
 
   Widget _buildTranscriptTab(
@@ -1972,9 +2095,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     List<TranscriptTurn> turns,
   ) {
     final c = context.vox;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final speakerColors = {
       for (final sp in session.speakers) sp.id: parseHexColor(sp.colorHex),
     };
+    final isFiltered = _onlyBookmarked || _transcriptFilter.trim().isNotEmpty;
     final filtered = turns.where((t) {
       if (_onlyBookmarked && !t.isBookmarked) return false;
       if (_transcriptFilter.trim().isEmpty) return true;
@@ -1998,16 +2123,19 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
               SizedBox(
                 width: 280,
                 child: TextField(
+                  controller: _transcriptSearchCtrl,
                   onChanged: (v) => setState(() => _transcriptFilter = v),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search, size: 18),
-                    hintText: 'Search transcript turns or speakers...',
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    hintText: strings.isChinese
+                        ? '搜索转写内容或发言人...'
+                        : 'Search transcript turns or speakers...',
                     isDense: true,
                   ),
                 ),
               ),
               FilterChip(
-                label: const Text('Bookmarked'),
+                label: Text(strings.isChinese ? '已加书签' : 'Bookmarked'),
                 selected: _onlyBookmarked,
                 onSelected: (v) => setState(() => _onlyBookmarked = v),
               ),
@@ -2068,9 +2196,44 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
-            itemCount: filtered.length,
+          child: filtered.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.subtitles_off_outlined,
+                          size: 36, color: c.inkMuted),
+                      const SizedBox(height: 10),
+                      Text(
+                        turns.isEmpty
+                            ? (strings.isChinese
+                                ? '暂无转写记录。'
+                                : 'No transcript turns recorded yet.')
+                            : (strings.isChinese
+                                ? '没有匹配的转写条目。'
+                                : 'No transcript turns match your filter.'),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      if (isFiltered) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton(
+                          onPressed: () {
+                            _transcriptSearchCtrl.clear();
+                            setState(() {
+                              _transcriptFilter = '';
+                              _onlyBookmarked = false;
+                            });
+                          },
+                          child: Text(
+                              strings.isChinese ? '清除筛选' : 'Clear Filter'),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+                  itemCount: filtered.length,
             itemBuilder: (_, idx) {
               final turn = filtered[idx];
               final color = speakerColors[turn.speakerId] ?? c.accent;
@@ -2208,9 +2371,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                                   icon: Icon(Icons.call_split_rounded,
                                       color: c.inkMuted),
                                 ),
-                                if (idx + 1 < filtered.length)
+                                if (!isFiltered && idx + 1 < filtered.length)
                                   IconButton(
-                                    tooltip: 'Merge with next turn',
+                                    tooltip: strings.isChinese
+                                        ? '与下一条合并'
+                                        : 'Merge with next turn',
                                     iconSize: 17,
                                     visualDensity: VisualDensity.compact,
                                     onPressed: () => widget.state
@@ -2221,7 +2386,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                                         color: c.inkMuted),
                                   ),
                                 IconButton(
-                                  tooltip: 'Delete turn',
+                                  tooltip: strings.isChinese
+                                      ? '删除该条转写'
+                                      : 'Delete turn',
                                   iconSize: 17,
                                   visualDensity: VisualDensity.compact,
                                   onPressed: () => widget.state
@@ -2232,6 +2399,13 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                                       color: c.liveRed),
                                 ),
                                 IconButton(
+                                  tooltip: turn.isBookmarked
+                                      ? (strings.isChinese
+                                          ? '取消书签'
+                                          : 'Remove bookmark')
+                                      : (strings.isChinese
+                                          ? '添加书签'
+                                          : 'Bookmark turn'),
                                   iconSize: 18,
                                   visualDensity: VisualDensity.compact,
                                   onPressed: () => widget.state
@@ -2282,6 +2456,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   }
 
   Widget _buildNotesTab(BuildContext context, SessionRecord session) {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Card(
@@ -2290,7 +2465,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Session Notes',
+              Text(strings.isChinese ? '会话笔记' : 'Session Notes',
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 10),
               Expanded(
@@ -2299,10 +2474,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   maxLines: null,
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
-                  onChanged: (v) =>
-                      widget.state.updateSessionLiveNotes(session.id, v),
-                  decoration: const InputDecoration(
-                    hintText: 'Write or refine session notes...',
+                  onChanged: (v) => _scheduleNotesSave(session.id, v),
+                  decoration: InputDecoration(
+                    hintText: strings.isChinese
+                        ? '撰写或整理会话笔记...'
+                        : 'Write or refine session notes...',
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -2377,53 +2553,67 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     );
   }
 
-  void _showAttachDocDialog(BuildContext context, SessionRecord session) {
+  Future<void> _showAttachDocDialog(
+      BuildContext context, SessionRecord session) async {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Attach Document'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: contentCtrl,
-                maxLines: 5,
-                decoration:
-                    const InputDecoration(labelText: 'Document content / excerpt'),
-              ),
-            ],
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.isChinese ? '附加文档' : 'Attach Document'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese ? '标题' : 'Title',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: contentCtrl,
+                  maxLines: 5,
+                  decoration: InputDecoration(
+                    labelText: strings.isChinese
+                        ? '文档正文 / 摘录'
+                        : 'Document content / excerpt',
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
+          actions: [
+            TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              if (titleCtrl.text.trim().isNotEmpty) {
-                widget.state.addDocument(
-                  title: titleCtrl.text,
-                  content: contentCtrl.text,
-                  projectId: session.projectId,
-                  sessionId: session.id,
-                );
-              }
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Attach'),
-          ),
-        ],
-      ),
-    );
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (titleCtrl.text.trim().isNotEmpty) {
+                  widget.state.addDocument(
+                    title: titleCtrl.text.trim(),
+                    content: contentCtrl.text,
+                    projectId: session.projectId,
+                    sessionId: session.id,
+                  );
+                }
+                Navigator.of(ctx).pop();
+              },
+              child: Text(strings.isChinese ? '附加' : 'Attach'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      titleCtrl.dispose();
+      contentCtrl.dispose();
+    }
   }
 
   Widget _buildKnowledgeTab(
@@ -2431,6 +2621,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     SessionRecord session,
     List<KnowledgeCard> cards,
   ) {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -2438,48 +2629,66 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         children: [
           Row(
             children: [
-              Text('Referenced Knowledge',
+              Text(strings.isChinese ? '关联记忆卡' : 'Referenced Knowledge',
                   style: Theme.of(context).textTheme.titleMedium),
               const Spacer(),
               FilledButton.icon(
-                onPressed: () => widget.state.runKnowledgeScan(session.id),
+                onPressed: widget.state.isBusy
+                    ? null
+                    : () => widget.state.runKnowledgeScan(session.id),
                 icon: const Icon(Icons.auto_awesome, size: 16),
-                label: const Text('Run Knowledge Scan'),
+                label: Text(
+                    strings.isChinese ? '运行记忆扫描' : 'Run Knowledge Scan'),
               ),
             ],
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: ListView.builder(
-              itemCount: cards.length,
-              itemBuilder: (_, idx) {
-                final card = cards[idx];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          card.category.label.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: context.vox.accent,
+            child: cards.isEmpty
+                ? Center(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          strings.isChinese
+                              ? '本会话暂未关联记忆卡。点击「运行记忆扫描」以自动提炼关键事实。'
+                              : 'No knowledge cards linked to this session yet. Click "Run Knowledge Scan" to extract key facts.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: cards.length,
+                    itemBuilder: (_, idx) {
+                      final card = cards[idx];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                card.category.label.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: context.vox.accent,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(card.title,
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
+                              const SizedBox(height: 4),
+                              Text(card.body),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(card.title,
-                            style: Theme.of(context).textTheme.titleMedium),
-                        const SizedBox(height: 4),
-                        Text(card.body),
-                      ],
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         ],
       ),
@@ -2510,6 +2719,15 @@ class _KanbanItemCardState extends State<_KanbanItemCard> {
   void initState() {
     super.initState();
     _answerCtrl = TextEditingController(text: widget.item.answer);
+  }
+
+  @override
+  void didUpdateWidget(covariant _KanbanItemCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id ||
+        (!_answering && oldWidget.item.answer != widget.item.answer)) {
+      _answerCtrl.text = widget.item.answer;
+    }
   }
 
   @override
@@ -2668,6 +2886,7 @@ class _WaveformStrip extends StatelessWidget {
       child: Row(
         children: [
           IconButton.filled(
+            tooltip: isPlaying ? 'Pause' : 'Play',
             style: IconButton.styleFrom(
               backgroundColor: c.ink,
               foregroundColor: c.surface,
@@ -2682,13 +2901,16 @@ class _WaveformStrip extends StatelessWidget {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
+                void seekAt(double dx) {
+                  if (constraints.maxWidth > 0) {
+                    onSeek((dx / constraints.maxWidth).clamp(0.0, 1.0));
+                  }
+                }
+
                 return GestureDetector(
-                  onTapDown: (d) {
-                    if (constraints.maxWidth > 0) {
-                      onSeek((d.localPosition.dx / constraints.maxWidth)
-                          .clamp(0.0, 1.0));
-                    }
-                  },
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => seekAt(d.localPosition.dx),
+                  onHorizontalDragUpdate: (d) => seekAt(d.localPosition.dx),
                   child: SizedBox(
                     height: 30,
                     child: Row(
@@ -2718,16 +2940,19 @@ class _WaveformStrip extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           if (onCycleSpeed != null)
-            TextButton(
-              onPressed: onCycleSpeed,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(44, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-              ),
-              child: Text(
-                '${speed.toStringAsFixed(speed == speed.roundToDouble() ? 1 : 2)}x',
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            Tooltip(
+              message: 'Cycle playback speed',
+              child: TextButton(
+                onPressed: onCycleSpeed,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                child: Text(
+                  '${speed.toStringAsFixed(speed == speed.roundToDouble() ? 1 : 2)}x',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700),
+                ),
               ),
             ),
           const SizedBox(width: 6),
