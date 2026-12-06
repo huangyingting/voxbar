@@ -26,13 +26,20 @@ class CompactSessionBar extends StatelessWidget {
     final isRecording = session.status == SessionStatus.recording;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isNarrow = screenWidth < 460;
-    final maxWidth = math.min(520.0, math.max(260.0, screenWidth - 24));
+    final maxWidth = math.min(520.0, math.max(200.0, screenWidth - 24));
+    final micPct = (state.liveMicLevel.clamp(0.0, 1.0) * 100).round();
+    final sysPct = (state.liveSystemLevel.clamp(0.0, 1.0) * 100).round();
     final btnConstraints = isNarrow
         ? const BoxConstraints(minWidth: 32, minHeight: 32)
         : null;
     final btnPadding = isNarrow ? const EdgeInsets.all(6) : null;
 
-    return Material(
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label:
+          '${session.title}, ${isRecording ? strings.compactRecording : strings.compactPaused}, ${session.durationLabel}',
+      child: Material(
       elevation: 10,
       borderRadius: BorderRadius.circular(20),
       color: c.ink,
@@ -81,7 +88,7 @@ class CompactSessionBar extends StatelessWidget {
                         Text(
                           isNarrow
                               ? '${isRecording ? strings.compactRecording : strings.compactPaused} · ${session.durationLabel}'
-                              : '${isRecording ? strings.compactRecording : strings.compactPaused} · ${session.durationLabel} · Mic ${(state.liveMicLevel * 100).round()}% / Sys ${(state.liveSystemLevel * 100).round()}%',
+                              : '${isRecording ? strings.compactRecording : strings.compactPaused} · ${session.durationLabel} · Mic $micPct% / Sys $sysPct%',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -180,6 +187,7 @@ class CompactSessionBar extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

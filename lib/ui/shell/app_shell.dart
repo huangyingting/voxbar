@@ -35,6 +35,8 @@ class _AppShellState extends State<AppShell> {
   final _searchController = TextEditingController();
   bool _sidebarCollapsed = false;
   bool _onboardingDialogShowing = false;
+  bool _commandPaletteShowing = false;
+  bool _newSessionDialogShowing = false;
 
   @override
   void dispose() {
@@ -58,8 +60,35 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
-  void _openCommandPalette(BuildContext context, AppState state) {
-    CommandPaletteDialog.show(context, state);
+  Future<void> _openCommandPalette(BuildContext context, AppState state) async {
+    if (_commandPaletteShowing) return;
+    _commandPaletteShowing = true;
+    try {
+      await CommandPaletteDialog.show(context, state);
+    } finally {
+      _commandPaletteShowing = false;
+    }
+  }
+
+  Future<void> _openNewSession(BuildContext context, AppState state) async {
+    if (_newSessionDialogShowing) return;
+    _newSessionDialogShowing = true;
+    try {
+      await NewSessionDialog.show(context, state);
+    } finally {
+      _newSessionDialogShowing = false;
+    }
+  }
+
+  void _handleEscape(AppState state) {
+    if (state.searchQuery.isNotEmpty) {
+      _searchController.clear();
+      state.updateSearch('');
+    } else if (state.globalChatDrawerOpen) {
+      state.toggleGlobalChatDrawer(false);
+    } else if (state.dictationOverlayVisible) {
+      state.toggleDictationOverlay(false);
+    }
   }
 
   @override
@@ -69,6 +98,9 @@ class _AppShellState extends State<AppShell> {
       builder: (context, _) {
         final state = widget.state;
         _maybeShowOnboarding(state);
+        if (state.searchQuery.isEmpty && _searchController.text.isNotEmpty) {
+          _searchController.clear();
+        }
         final strings = VoxStrings.of(state.settings.uiLocale);
         final c = context.vox;
         final width = MediaQuery.sizeOf(context).width;
@@ -83,14 +115,16 @@ class _AppShellState extends State<AppShell> {
           onPointerDown: (_) => state.recordUserActivity(),
           child: CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                _handleEscape(state),
             const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
                 _openCommandPalette(context, state),
             const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
                 _openCommandPalette(context, state),
             const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
-                NewSessionDialog.show(context, state),
+                _openNewSession(context, state),
             const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () =>
-                NewSessionDialog.show(context, state),
+                _openNewSession(context, state),
             const SingleActivator(LogicalKeyboardKey.keyD,
                 control: true, shift: true): () => state.toggleDictationOverlay(),
             const SingleActivator(LogicalKeyboardKey.keyD,
@@ -144,6 +178,7 @@ class _AppShellState extends State<AppShell> {
                                   ),
                                 ),
                                 IconButton(
+                                  tooltip: strings.close,
                                   iconSize: 16,
                                   visualDensity: VisualDensity.compact,
                                   onPressed: state.clearBanner,
@@ -735,6 +770,9 @@ class _DesktopSidebar extends StatelessWidget {
                   ),
                 ],
                 IconButton(
+                  tooltip: collapsed
+                      ? (strings.isChinese ? '展开侧边栏' : 'Expand sidebar')
+                      : (strings.isChinese ? '收起侧边栏' : 'Collapse sidebar'),
                   iconSize: 18,
                   visualDensity: VisualDensity.compact,
                   onPressed: onToggleCollapse,
@@ -753,6 +791,7 @@ class _DesktopSidebar extends StatelessWidget {
               width: double.infinity,
               child: collapsed
                   ? IconButton.filled(
+                      tooltip: strings.newSession,
                       onPressed: () => NewSessionDialog.show(context, state),
                       icon: const Icon(Icons.mic_rounded, size: 18),
                     )
@@ -774,64 +813,77 @@ class _DesktopSidebar extends StatelessWidget {
                     : item.$1 == AppSection.tasks
                         ? state.openTasksCount
                         : 0;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => state.navigateTo(item.$1),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: collapsed ? 0 : 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: active ? c.accentSoft : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: collapsed
-                            ? MainAxisAlignment.center
-                            : MainAxisAlignment.start,
-                        children: [
-                          Icon(
-                            item.$2,
-                            size: 19,
-                            color: active ? c.accent : c.inkSecondary,
+                final navRow = InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => state.navigateTo(item.$1),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: collapsed ? 0 : 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: active ? c.accentSoft : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: collapsed
+                          ? MainAxisAlignment.center
+                          : MainAxisAlignment.start,
+                      children: [
+                        Icon(
+                          item.$2,
+                          size: 19,
+                          color: active ? c.accent : c.inkSecondary,
+                        ),
+                        if (!collapsed) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              item.$3,
+                              style: TextStyle(
+                                fontWeight: active
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: active ? c.accent : c.ink,
+                              ),
+                            ),
                           ),
-                          if (!collapsed) ...[
-                            const SizedBox(width: 10),
-                            Expanded(
+                          if (badgeCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: c.accent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                               child: Text(
-                                item.$3,
-                                style: TextStyle(
-                                  fontWeight: active
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: active ? c.accent : c.ink,
+                                '$badgeCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
-                            if (badgeCount > 0)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: c.accent,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '$badgeCount',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                          ],
                         ],
-                      ),
+                      ],
                     ),
+                  ),
+                );
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Semantics(
+                    button: true,
+                    selected: active,
+                    label: badgeCount > 0 ? '${item.$3} ($badgeCount)' : item.$3,
+                    child: collapsed
+                        ? Tooltip(
+                            message: badgeCount > 0
+                                ? '${item.$3} ($badgeCount)'
+                                : item.$3,
+                            child: navRow,
+                          )
+                        : navRow,
                   ),
                 );
               }).toList(),
@@ -929,6 +981,7 @@ class _TopBar extends StatelessWidget {
                   prefixIcon: const Icon(Icons.search, size: 18),
                   suffixIcon: state.searchQuery.isNotEmpty
                       ? IconButton(
+                          tooltip: strings.isChinese ? '清除搜索' : 'Clear search',
                           icon: const Icon(Icons.close, size: 16),
                           onPressed: () {
                             searchController.clear();
@@ -967,11 +1020,19 @@ class _TopBar extends StatelessWidget {
               icon: Icon(Icons.lock_outline_rounded, size: 18, color: c.accent),
             ),
           if (isDesktop)
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () =>
-                  state.setPrivateAiMode(!state.settings.privateAiMode),
-              child: Container(
+            Tooltip(
+              message: state.settings.privateAiMode
+                  ? (strings.isChinese
+                      ? '隐私 AI 模式已开启：点击切换为混合 AI'
+                      : 'Private AI Mode active: click to switch to Hybrid AI')
+                  : (strings.isChinese
+                      ? '混合 AI 模式：点击开启 100% 本地隐私 AI 模式'
+                      : 'Hybrid AI Mode: click to enable 100% local Private AI Mode'),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () =>
+                    state.setPrivateAiMode(!state.settings.privateAiMode),
+                child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
@@ -1013,6 +1074,7 @@ class _TopBar extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           if (isDesktop) ...[
             const SizedBox(width: 6),
@@ -1079,6 +1141,7 @@ class CommandPaletteDialog extends StatefulWidget {
 class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   final _ctrl = TextEditingController();
   String _query = '';
+  int _selectedIndex = 0;
 
   @override
   void dispose() {
@@ -1089,14 +1152,16 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
+    final zh = strings.isChinese;
     final c = context.vox;
     final q = _query.trim().toLowerCase();
 
     final entries = <_PaletteEntry>[
       _PaletteEntry(
         icon: Icons.mic_rounded,
-        title: 'Start New Recording Session',
-        subtitle: 'Action · Ctrl/Cmd+N',
+        title: zh ? '开始新录制会话' : 'Start New Recording Session',
+        subtitle: zh ? '操作 · Ctrl/Cmd+N' : 'Action · Ctrl/Cmd+N',
         onRun: () {
           Navigator.pop(context);
           NewSessionDialog.show(context, state);
@@ -1104,8 +1169,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ),
       _PaletteEntry(
         icon: Icons.keyboard_voice_rounded,
-        title: 'Toggle Floating Dictation HUD',
-        subtitle: 'Action · Ctrl/Cmd+Shift+D',
+        title: zh ? '切换语音听写浮窗' : 'Toggle Floating Dictation HUD',
+        subtitle: zh ? '操作 · Ctrl/Cmd+Shift+D' : 'Action · Ctrl/Cmd+Shift+D',
         onRun: () {
           Navigator.pop(context);
           state.toggleDictationOverlay();
@@ -1113,8 +1178,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ),
       _PaletteEntry(
         icon: Icons.auto_awesome_rounded,
-        title: 'Toggle Workspace Assistant Drawer',
-        subtitle: 'Action · Ctrl/Cmd+Shift+A',
+        title: zh ? '切换工作区 AI 助手抽屉' : 'Toggle Workspace Assistant Drawer',
+        subtitle: zh ? '操作 · Ctrl/Cmd+Shift+A' : 'Action · Ctrl/Cmd+Shift+A',
         onRun: () {
           Navigator.pop(context);
           state.toggleGlobalChatDrawer();
@@ -1122,8 +1187,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ),
       _PaletteEntry(
         icon: Icons.add_comment_outlined,
-        title: 'New Grounded Chat',
-        subtitle: 'Action',
+        title: zh ? '新建有据可查的对话' : 'New Grounded Chat',
+        subtitle: zh ? '操作' : 'Action',
         onRun: () async {
           Navigator.pop(context);
           await state.createChatThread();
@@ -1132,20 +1197,20 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ),
       _PaletteEntry(
         icon: Icons.note_add_outlined,
-        title: 'New Local Note',
-        subtitle: 'Action',
+        title: zh ? '新建本地笔记' : 'New Local Note',
+        subtitle: zh ? '操作' : 'Action',
         onRun: () async {
           Navigator.pop(context);
-          await state.createNote(title: 'Untitled Note');
+          await state.createNote(title: zh ? '未命名笔记' : 'Untitled Note');
           state.navigateTo(AppSection.notes);
         },
       ),
       _PaletteEntry(
         icon: Icons.shield_outlined,
         title: state.settings.privateAiMode
-            ? 'Switch to Hybrid (Cloud + Local) AI'
-            : 'Enable Private AI Mode (100% Local)',
-        subtitle: 'Privacy Firewall',
+            ? (zh ? '切换到混合 AI（本地 + 云端）' : 'Switch to Hybrid (Cloud + Local) AI')
+            : (zh ? '开启隐私 AI 模式（100% 本地）' : 'Enable Private AI Mode (100% Local)'),
+        subtitle: zh ? '隐私防火墙' : 'Privacy Firewall',
         onRun: () async {
           Navigator.pop(context);
           await state.setPrivateAiMode(!state.settings.privateAiMode);
@@ -1155,18 +1220,18 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
             (s) => _PaletteEntry(
               icon: Icons.graphic_eq_rounded,
               title: s.title,
-              subtitle: 'Session · ${s.durationLabel}',
+              subtitle: '${zh ? '会话' : 'Session'} · ${s.durationLabel}',
               onRun: () {
                 Navigator.pop(context);
                 state.openSessionDetail(s.id);
               },
             ),
           ),
-      ...state.notes.take(6).map(
+      ...state.activeNotes.take(6).map(
             (n) => _PaletteEntry(
               icon: Icons.note_outlined,
               title: n.title,
-              subtitle: 'Note',
+              subtitle: zh ? '笔记' : 'Note',
               onRun: () {
                 Navigator.pop(context);
                 state.selectNote(n.id);
@@ -1178,7 +1243,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
             (t) => _PaletteEntry(
               icon: Icons.check_circle_outline,
               title: t.title,
-              subtitle: 'Task · ${t.status.name}',
+              subtitle: '${zh ? '任务' : 'Task'} · ${t.status.name}',
               onRun: () {
                 Navigator.pop(context);
                 state.navigateTo(AppSection.tasks);
@@ -1189,7 +1254,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
             (k) => _PaletteEntry(
               icon: Icons.auto_awesome_outlined,
               title: k.title,
-              subtitle: 'Memory · ${k.category.name}',
+              subtitle: '${zh ? '记忆' : 'Memory'} · ${k.category.name}',
               onRun: () {
                 Navigator.pop(context);
                 state.navigateTo(AppSection.knowledge);
@@ -1205,64 +1270,91 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                 e.title.toLowerCase().contains(q) ||
                 e.subtitle.toLowerCase().contains(q))
             .toList();
+    final safeIndex = filtered.isEmpty
+        ? 0
+        : _selectedIndex.clamp(0, filtered.length - 1);
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 520),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
-              child: TextField(
-                controller: _ctrl,
-                autofocus: true,
-                onChanged: (v) => setState(() => _query = v),
-                onSubmitted: (_) {
-                  if (filtered.isNotEmpty) filtered.first.onRun();
-                },
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: Icon(Icons.bolt_rounded, color: c.accent),
-                  hintText: 'Jump to session, note, task, memory or action...',
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => Navigator.pop(context),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () {
+          if (filtered.isEmpty) return;
+          setState(() => _selectedIndex = (safeIndex + 1) % filtered.length);
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () {
+          if (filtered.isEmpty) return;
+          setState(() => _selectedIndex =
+              (safeIndex - 1 + filtered.length) % filtered.length);
+        },
+      },
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 580, maxHeight: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+                child: TextField(
+                  controller: _ctrl,
+                  autofocus: true,
+                  onChanged: (v) => setState(() {
+                    _query = v;
+                    _selectedIndex = 0;
+                  }),
+                  onSubmitted: (_) {
+                    if (filtered.isNotEmpty) filtered[safeIndex].onRun();
+                  },
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: Icon(Icons.bolt_rounded, color: c.accent),
+                    hintText: zh
+                        ? '跳转至会话、笔记、任务、记忆或快捷操作…'
+                        : 'Jump to session, note, task, memory or action...',
+                    suffixIcon: IconButton(
+                      tooltip: strings.close,
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => Navigator.pop(context),
+                    ),
                   ),
                 ),
               ),
-            ),
-            Divider(height: 1, color: c.border),
-            Flexible(
-              child: filtered.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        'No matching commands or workspace items for "$_query".',
-                        style: Theme.of(context).textTheme.bodySmall,
+              Divider(height: 1, color: c.border),
+              Flexible(
+                child: filtered.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          zh
+                              ? '未找到与“$_query”匹配的命令或工作区内容。'
+                              : 'No matching commands or workspace items for "$_query".',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: c.border),
+                        itemBuilder: (_, idx) {
+                          final item = filtered[idx];
+                          final selected = idx == safeIndex;
+                          return ListTile(
+                            dense: true,
+                            selected: selected,
+                            selectedTileColor: c.accentSoft,
+                            leading: Icon(item.icon, size: 18, color: c.accent),
+                            title: Text(item.title,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(item.subtitle,
+                                style: Theme.of(context).textTheme.bodySmall),
+                            onTap: item.onRun,
+                          );
+                        },
                       ),
-                    )
-                  : ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) =>
-                          Divider(height: 1, color: c.border),
-                      itemBuilder: (_, idx) {
-                        final item = filtered[idx];
-                        return ListTile(
-                          dense: true,
-                          leading: Icon(item.icon, size: 18, color: c.accent),
-                          title: Text(item.title,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(item.subtitle,
-                              style: Theme.of(context).textTheme.bodySmall),
-                          onTap: item.onRun,
-                        );
-                      },
-                    ),
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1295,6 +1387,7 @@ class _VaultLockScreen extends StatefulWidget {
 class _VaultLockScreenState extends State<_VaultLockScreen> {
   final _passCtrl = TextEditingController();
   String _error = '';
+  bool _obscure = true;
 
   @override
   void dispose() {
@@ -1303,9 +1396,12 @@ class _VaultLockScreenState extends State<_VaultLockScreen> {
   }
 
   void _tryUnlock() {
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final ok = widget.state.unlockVaultWithPassphrase(_passCtrl.text);
     if (!ok) {
-      setState(() => _error = 'Incorrect vault passphrase.');
+      setState(() => _error = strings.isChinese
+          ? '保险库密码不正确。'
+          : 'Incorrect vault passphrase.');
     } else {
       _passCtrl.clear();
     }
@@ -1318,7 +1414,7 @@ class _VaultLockScreenState extends State<_VaultLockScreen> {
     return Scaffold(
       backgroundColor: c.canvas,
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
@@ -1344,6 +1440,7 @@ class _VaultLockScreenState extends State<_VaultLockScreen> {
                           ? 'VoxBar 隐私保险库已锁定'
                           : 'VoxBar Vault Locked',
                       style: Theme.of(context).textTheme.headlineSmall,
+                      textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -1356,13 +1453,28 @@ class _VaultLockScreenState extends State<_VaultLockScreen> {
                     const SizedBox(height: 18),
                     TextField(
                       controller: _passCtrl,
-                      obscureText: true,
+                      obscureText: _obscure,
                       autofocus: true,
+                      onChanged: (_) {
+                        if (_error.isNotEmpty) setState(() => _error = '');
+                      },
                       onSubmitted: (_) => _tryUnlock(),
                       decoration: InputDecoration(
                         labelText:
                             strings.isChinese ? '保险库密码' : 'Vault Passphrase',
                         prefixIcon: const Icon(Icons.key_rounded, size: 18),
+                        suffixIcon: IconButton(
+                          tooltip: _obscure
+                              ? (strings.isChinese ? '显示密码' : 'Show passphrase')
+                              : (strings.isChinese ? '隐藏密码' : 'Hide passphrase'),
+                          icon: Icon(
+                            _obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 18,
+                          ),
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                        ),
                         errorText: _error.isEmpty ? null : _error,
                       ),
                     ),

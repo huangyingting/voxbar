@@ -368,11 +368,22 @@ extension AppStateParity on AppState {
         .where((r) => r.id == revisionId)
         .firstOrNull;
     if (rev == null) return;
+    final List<TranscriptTurn> decoded;
+    try {
+      final raw = jsonDecode(rev.turnsJson);
+      if (raw is! List<dynamic>) {
+        _setBanner('Transcript revision "${rev.label}" is corrupt (not a list).');
+        return;
+      }
+      decoded = raw
+          .map((e) => TranscriptTurn.fromMap(Map<String, Object?>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      _setBanner('Failed to parse transcript revision "${rev.label}": $e');
+      return;
+    }
     // Save current state as a safety snapshot before restoring.
     await saveTranscriptRevision(sessionId, label: 'Auto-backup before restore');
-    final decoded = (jsonDecode(rev.turnsJson) as List<dynamic>)
-        .map((e) => TranscriptTurn.fromMap(Map<String, Object?>.from(e as Map)))
-        .toList();
     await db.replaceSessionTurns(sessionId, decoded);
     turnsBySession[sessionId] = decoded;
     _setBanner('Restored transcript revision "${rev.label}" (${decoded.length} turns).');
@@ -750,6 +761,10 @@ extension AppStateParity on AppState {
       await db.upsertNote(updated);
       notes = [for (final n in notes) n.id == noteId ? updated : n];
       _setBanner('Applied "${command.name}" (${result.modelLabel}).');
+    } on PrivateAiBlockedException catch (e) {
+      _setBanner(e.toString());
+    } catch (e) {
+      _setBanner('Failed to apply "${command.name}": $e');
     } finally {
       isBusy = false;
       _notify();
@@ -930,6 +945,12 @@ extension AppStateParity on AppState {
       );
       _setBanner('Generated & saved brief "$title".');
       return brief;
+    } on PrivateAiBlockedException catch (e) {
+      _setBanner(e.toString());
+      rethrow;
+    } catch (e) {
+      _setBanner('Brief generation failed: $e');
+      rethrow;
     } finally {
       isBusy = false;
       _notify();
@@ -1044,18 +1065,29 @@ extension AppStateParity on AppState {
     _setBanner('Emptied chat Trash (${trashed.length} removed).');
   }
 
-  /// Rough token budget estimate for a thread (4 chars ≈ 1 token) against the
-  /// active model's context window (default 32k tokens).
+  /// Token budget estimate for a thread (CJK ≈ 1.5 tokens/char, Latin ≈ 0.25
+  /// tokens/char) against the active model's context window (default 32k).
   ({int usedTokens, int maxTokens, double ratio}) estimateThreadTokenBudget(
     String threadId,
   ) {
     final msgs = messagesByThread[threadId] ?? const [];
-    var chars = 0;
+    var cjkChars = 0;
+    var otherChars = 0;
     for (final m in msgs) {
-      chars += m.content.length;
+      for (final rune in m.content.runes) {
+        final isCjk = (rune >= 0x4E00 && rune <= 0x9FFF) ||
+            (rune >= 0x3400 && rune <= 0x4DBF) ||
+            (rune >= 0x3040 && rune <= 0x30FF) ||
+            (rune >= 0xAC00 && rune <= 0xD7AF);
+        if (isCjk) {
+          cjkChars++;
+        } else {
+          otherChars++;
+        }
+      }
     }
     // Include workspace RAG context overhead (~1,200 tokens).
-    final used = (chars ~/ 4) + 1200;
+    final used = ((cjkChars * 3) ~/ 2) + (otherChars ~/ 4) + 1200;
     const maxTokens = 32768;
     return (
       usedTokens: used,
@@ -1434,12 +1466,16 @@ extension AppStateParity on AppState {
         if (s.audioFilePath != null &&
             s.audioFilePath!.isNotEmpty &&
             s.createdAt.isBefore(cutoff)) {
-          final f = File(s.audioFilePath!);
-          if (await f.exists()) {
-            await f.delete();
+          try {
+            final f = File(s.audioFilePath!);
+            if (await f.exists()) {
+              await f.delete();
+            }
+            await _replaceSession(s.copyWith(audioFilePath: ''));
+            purged++;
+          } catch (_) {
+            // Skip locked or inaccessible files so other expired items still purge.
           }
-          await _replaceSession(s.copyWith(audioFilePath: ''));
-          purged++;
         }
       }
     }
@@ -1842,6 +1878,10 @@ extension AppStateParity on AppState {
         summary: updatedSummary,
       );
       _setBanner('Regenerated $section section.');
+    } on PrivateAiBlockedException catch (e) {
+      _setBanner(e.toString());
+    } catch (e) {
+      _setBanner('Failed to regenerate $section section: $e');
     } finally {
       isBusy = false;
       _notify();
@@ -1887,6 +1927,12 @@ extension AppStateParity on AppState {
         'Translated $translatedCount turns to $targetLanguage.',
       );
       return translatedCount;
+    } on PrivateAiBlockedException catch (e) {
+      _setBanner(e.toString());
+      return 0;
+    } catch (e) {
+      _setBanner('Transcript translation failed: $e');
+      return 0;
     } finally {
       isBusy = false;
       _notify();
@@ -1990,16 +2036,24 @@ extension AppStateParity on AppState {
       _setBanner('Audio file no longer exists on disk.');
       return null;
     }
+    final safeId = session.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
     final targetPath = destinationPath ??
         p.join(
           await _defaultSubdir('Exports'),
-          '${session.id}_${DateTime.now().millisecondsSinceEpoch}.wav',
+          '${safeId}_${DateTime.now().millisecondsSinceEpoch}.wav',
         );
-    final targetFile = File(targetPath);
-    await targetFile.parent.create(recursive: true);
-    await srcFile.copy(targetFile.path);
-    _setBanner('Exported WAV audio to ${targetFile.path}');
-    return targetFile.path;
+    try {
+      final targetFile = File(targetPath);
+      await targetFile.parent.create(recursive: true);
+      final tmpFile = File('$targetPath.tmp');
+      await srcFile.copy(tmpFile.path);
+      await tmpFile.rename(targetFile.path);
+      _setBanner('Exported WAV audio to ${targetFile.path}');
+      return targetFile.path;
+    } catch (e) {
+      _setBanner('WAV audio export failed: $e');
+      return null;
+    }
   }
 
   // 12c. Session keywords (extract, dismiss, promote to topic), series nav,

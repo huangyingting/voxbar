@@ -29,7 +29,13 @@ extension AppStateV5 on AppState {
 
     _autoPrepTimer?.cancel();
     _autoPrepTimer = Timer.periodic(const Duration(minutes: 2), (_) {
-      unawaited(runDueAutoMeetingPreps());
+      if (_disposed || _autoPrepInFlight) return;
+      _autoPrepInFlight = true;
+      unawaited(
+        runDueAutoMeetingPreps()
+            .catchError((_) => const <MeetingPrepRecord>[])
+            .whenComplete(() => _autoPrepInFlight = false),
+      );
     });
 
     _autoLockTimer?.cancel();
@@ -317,6 +323,10 @@ extension AppStateV5 on AppState {
         outputDirectoryPath: outDir.path,
       );
       final bytes = await File(res.wavPath).readAsBytes();
+      if (bytes.isEmpty) {
+        _setBanner('Transcoded audio file is empty: ${p.basename(inputPath)}');
+        return null;
+      }
       final session = await importAudioWavBytes(
         wavBytes: Uint8List.fromList(bytes),
         fileName: p.basename(inputPath),
@@ -368,10 +378,15 @@ extension AppStateV5 on AppState {
     bool biometricEnabled = false,
     int autoLockMinutes = 15,
   }) async {
+    if (passphrase.trim().isEmpty) {
+      _setBanner('Vault passphrase cannot be empty.');
+      return;
+    }
+    final safeMinutes = autoLockMinutes < 0 ? 0 : autoLockMinutes;
     final config = vaultSecurity.configurePasscode(
       current: vaultConfig.copyWith(
         biometricEnabled: biometricEnabled,
-        autoLockMinutes: autoLockMinutes,
+        autoLockMinutes: safeMinutes,
       ),
       pinOrPassphrase: passphrase,
       enableLock: true,
@@ -380,7 +395,7 @@ extension AppStateV5 on AppState {
     vaultConfig = config;
     isVaultLocked = false;
     _lastUserActivity = DateTime.now();
-    _setBanner('Vault passphrase enabled (auto-lock: ${autoLockMinutes}m).');
+    _setBanner('Vault passphrase enabled (auto-lock: ${safeMinutes}m).');
   }
 
   Future<void> disableVaultPassphrase() async {
@@ -431,32 +446,60 @@ extension AppStateV5 on AppState {
     required String destinationVaultPath,
     required String passphrase,
   }) async {
-    final summary = await zipBackup.exportEncryptedVaultBackup(
-      db: db,
-      destinationVaultPath: destinationVaultPath,
-      passphrase: passphrase,
-      vault: vaultSecurity,
-    );
-    _setBanner('Exported encrypted vault: ${summary.archivePath}');
-    return summary;
+    if (passphrase.trim().isEmpty) {
+      _setBanner('Enter a non-empty passphrase to encrypt the vault backup.');
+      throw ArgumentError('Vault passphrase cannot be empty.');
+    }
+    isBusy = true;
+    _notify();
+    try {
+      final summary = await zipBackup.exportEncryptedVaultBackup(
+        db: db,
+        destinationVaultPath: destinationVaultPath,
+        passphrase: passphrase,
+        vault: vaultSecurity,
+      );
+      _setBanner('Exported encrypted vault: ${summary.archivePath}');
+      return summary;
+    } catch (e) {
+      _setBanner('Encrypted vault export failed: $e');
+      rethrow;
+    } finally {
+      isBusy = false;
+      _notify();
+    }
   }
 
   Future<ZipRestoreSummary> importEncryptedVaultBackupFile({
     required String vaultPath,
     required String passphrase,
   }) async {
-    final docsDir = await getApplicationDocumentsDirectory();
-    final mediaDir = p.join(docsDir.path, 'voxbar_restored_media');
-    final res = await zipBackup.importEncryptedVaultBackup(
-      db: db,
-      vaultPath: vaultPath,
-      passphrase: passphrase,
-      mediaRestoreDirPath: mediaDir,
-      vault: vaultSecurity,
-    );
-    await _reloadWorkspaceFromDb();
-    _setBanner('Decrypted & restored .voxvault (schema v${res.schemaVersion}).');
-    return res;
+    if (passphrase.trim().isEmpty) {
+      _setBanner('Enter a passphrase to decrypt the vault backup.');
+      throw ArgumentError('Vault passphrase cannot be empty.');
+    }
+    isBusy = true;
+    _notify();
+    try {
+      final docsDir = await getApplicationDocumentsDirectory();
+      final mediaDir = p.join(docsDir.path, 'voxbar_restored_media');
+      final res = await zipBackup.importEncryptedVaultBackup(
+        db: db,
+        vaultPath: vaultPath,
+        passphrase: passphrase,
+        mediaRestoreDirPath: mediaDir,
+        vault: vaultSecurity,
+      );
+      await _reloadWorkspaceFromDb();
+      _setBanner('Decrypted & restored .voxvault (schema v${res.schemaVersion}).');
+      return res;
+    } catch (e) {
+      _setBanner('Encrypted vault restore failed: $e');
+      rethrow;
+    } finally {
+      isBusy = false;
+      _notify();
+    }
   }
 
   // =========================================================================
@@ -661,6 +704,15 @@ extension AppStateV5 on AppState {
         success: false,
         destinationRef: connector.endpointOrPath,
         message: e.toString(),
+      );
+    } catch (e) {
+      _setBanner('Connector publish failed: $e');
+      return ConnectorPublishResult(
+        connectorId: connector.id,
+        kind: connector.kind,
+        success: false,
+        destinationRef: connector.endpointOrPath,
+        message: 'Connector publish failed: $e',
       );
     } finally {
       isBusy = false;

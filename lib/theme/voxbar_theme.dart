@@ -128,8 +128,13 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
 }
 
 extension VoxbarThemeContext on BuildContext {
-  VoxbarColors get vox =>
-      Theme.of(this).extension<VoxbarColors>() ?? VoxbarColors.light;
+  VoxbarColors get vox {
+    final theme = Theme.of(this);
+    return theme.extension<VoxbarColors>() ??
+        (theme.brightness == Brightness.dark
+            ? VoxbarColors.dark
+            : VoxbarColors.light);
+  }
 }
 
 class VoxbarTheme {
@@ -150,11 +155,14 @@ class VoxbarTheme {
           : palette.softLightHex,
     );
     final c = base.copyWith(accent: accentColor, accentSoft: accentSoft);
+    final onPrimary = accentColor.computeLuminance() > 0.42
+        ? const Color(0xFF1A140B)
+        : Colors.white;
 
     final colorScheme = ColorScheme(
       brightness: brightness,
       primary: c.accent,
-      onPrimary: brightness == Brightness.dark ? const Color(0xFF1A140B) : Colors.white,
+      onPrimary: onPrimary,
       secondary: c.ink,
       onSecondary: c.surface,
       error: c.taskRose,
@@ -248,6 +256,24 @@ class VoxbarTheme {
           side: BorderSide(color: c.border),
         ),
       ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: c.ink,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        textStyle: TextStyle(color: c.surface, fontSize: 12),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: c.ink,
+        contentTextStyle: TextStyle(color: c.surface, fontSize: 13),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: c.surface,
+        indicatorColor: c.accentSoft,
+        surfaceTintColor: Colors.transparent,
+      ),
       textTheme: TextTheme(
         headlineMedium: TextStyle(
           color: c.ink,
@@ -282,7 +308,15 @@ class VoxbarTheme {
 }
 
 Color parseHexColor(String hex, {Color fallback = const Color(0xFFD98A1C)}) {
-  final clean = hex.replaceFirst('#', '').trim();
+  var clean = hex.trim();
+  if (clean.startsWith('#')) {
+    clean = clean.substring(1);
+  } else if (clean.toLowerCase().startsWith('0x')) {
+    clean = clean.substring(2);
+  }
+  if (clean.length == 3) {
+    clean = clean.split('').map((ch) => '$ch$ch').join();
+  }
   if (clean.length == 6) {
     final v = int.tryParse('FF$clean', radix: 16);
     if (v != null) return Color(v);

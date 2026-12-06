@@ -114,50 +114,61 @@ extension AppStateV6 on AppState {
     required String noteId,
     required String filePath,
   }) async {
+    const maxAttachmentBytes = 100 * 1024 * 1024;
     final idx = notes.indexWhere((n) => n.id == noteId);
     if (idx < 0) return null;
-    final file = File(filePath);
-    if (!await file.exists()) {
-      _setBanner('Attachment file not found: $filePath');
+    try {
+      final type = await FileSystemEntity.type(filePath, followLinks: true);
+      if (type != FileSystemEntityType.file) {
+        _setBanner('Attachment must be an existing regular file: $filePath');
+        return null;
+      }
+      final file = File(filePath);
+      final size = await file.length();
+      if (size > maxAttachmentBytes) {
+        _setBanner('Attachment exceeds 100 MB limit: ${p.basename(filePath)}');
+        return null;
+      }
+      final name = p.basename(filePath);
+      final ext = p.extension(filePath).toLowerCase();
+      final mime = switch (ext) {
+        '.png' => 'image/png',
+        '.jpg' || '.jpeg' => 'image/jpeg',
+        '.webp' => 'image/webp',
+        '.gif' => 'image/gif',
+        '.pdf' => 'application/pdf',
+        '.wav' => 'audio/wav',
+        '.mp3' => 'audio/mpeg',
+        '.m4a' => 'audio/mp4',
+        '.md' => 'text/markdown',
+        '.txt' => 'text/plain',
+        '.json' => 'application/json',
+        _ => 'application/octet-stream',
+      };
+
+      final att = NoteAttachment(
+        id: 'att_${DateTime.now().microsecondsSinceEpoch}',
+        fileName: name,
+        filePath: filePath,
+        mimeType: mime,
+        sizeBytes: size,
+        createdAt: DateTime.now(),
+      );
+      final note = notes[idx];
+      final updated = note.copyWith(
+        attachments: [...note.attachments, att],
+        updatedAt: DateTime.now(),
+      );
+      await db.upsertNote(updated);
+      notes = [
+        for (final n in notes) n.id == updated.id ? updated : n,
+      ];
+      _setBanner('Attached "$name" to "${note.title}".');
+      return att;
+    } catch (e) {
+      _setBanner('Failed to attach file: $e');
       return null;
     }
-    final size = await file.length();
-    final name = p.basename(filePath);
-    final ext = p.extension(filePath).toLowerCase();
-    final mime = switch (ext) {
-      '.png' => 'image/png',
-      '.jpg' || '.jpeg' => 'image/jpeg',
-      '.webp' => 'image/webp',
-      '.gif' => 'image/gif',
-      '.pdf' => 'application/pdf',
-      '.wav' => 'audio/wav',
-      '.mp3' => 'audio/mpeg',
-      '.m4a' => 'audio/mp4',
-      '.md' => 'text/markdown',
-      '.txt' => 'text/plain',
-      '.json' => 'application/json',
-      _ => 'application/octet-stream',
-    };
-
-    final att = NoteAttachment(
-      id: 'att_${DateTime.now().microsecondsSinceEpoch}',
-      fileName: name,
-      filePath: filePath,
-      mimeType: mime,
-      sizeBytes: size,
-      createdAt: DateTime.now(),
-    );
-    final note = notes[idx];
-    final updated = note.copyWith(
-      attachments: [...note.attachments, att],
-      updatedAt: DateTime.now(),
-    );
-    await db.upsertNote(updated);
-    notes = [
-      for (final n in notes) n.id == updated.id ? updated : n,
-    ];
-    _setBanner('Attached "$name" to "${note.title}".');
-    return att;
   }
 
   Future<NoteAttachment?> pickAndAttachFileToNote(String noteId) async {
@@ -238,28 +249,39 @@ extension AppStateV6 on AppState {
       format: ExportFormat.markdown,
       anonymize: false,
     );
-    final docsDir = await getApplicationDocumentsDirectory();
-    final safeName = session.title
-        .replaceAll(RegExp(r'[^a-zA-Z0-9\u4e00-\u9fff_-]+'), '_')
-        .replaceAll(RegExp(r'_+'), '_');
-    final outPath = p.join(
-      docsDir.path,
-      'voxbar_shares',
-      '${safeName.isEmpty ? session.id : safeName}.md',
-    );
-    await Directory(p.dirname(outPath)).create(recursive: true);
-    await File(outPath).writeAsString(md);
-    final ok = await nativePlatform.shareFileOrText(
-      filePath: outPath,
-      text: md,
-      subject: session.title,
-    );
-    _setBanner(
-      ok
-          ? 'Shared "${session.title}" via OS share sheet.'
-          : 'Saved Markdown export to $outPath',
-    );
-    return ok;
+    try {
+      final docsDir = await getApplicationDocumentsDirectory();
+      var safeName = session.title
+          .replaceAll(RegExp(r'[^a-zA-Z0-9\u4e00-\u9fff_-]+'), '_')
+          .replaceAll(RegExp(r'_+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      if (safeName.length > 64) {
+        safeName = safeName.substring(0, 64);
+      }
+      final outPath = p.join(
+        docsDir.path,
+        'voxbar_shares',
+        '${safeName.isEmpty ? session.id : safeName}.md',
+      );
+      await Directory(p.dirname(outPath)).create(recursive: true);
+      final tmpFile = File('$outPath.tmp');
+      await tmpFile.writeAsString(md);
+      await tmpFile.rename(outPath);
+      final ok = await nativePlatform.shareFileOrText(
+        filePath: outPath,
+        text: md,
+        subject: session.title,
+      );
+      _setBanner(
+        ok
+            ? 'Shared "${session.title}" via OS share sheet.'
+            : 'Saved Markdown export to $outPath',
+      );
+      return ok;
+    } catch (e) {
+      _setBanner('Markdown share failed: $e');
+      return false;
+    }
   }
 
   Future<bool> requestAndroidSystemAudioCapture() async {
@@ -289,17 +311,26 @@ extension AppStateV6 on AppState {
     final items = await nativePlatform.scanSharedInbox();
     if (items.isEmpty) return 0;
     var imported = 0;
+    var failed = 0;
     for (final item in items) {
-      if (item.kind == 'audio') {
-        final s = await importMultiFormatAudioFile(inputPath: item.filePath);
-        if (s != null) imported++;
-      } else {
-        await ingestDocumentFromPath(filePath: item.filePath);
-        imported++;
+      try {
+        if (item.kind == 'audio') {
+          final s = await importMultiFormatAudioFile(inputPath: item.filePath);
+          if (s != null) imported++;
+        } else {
+          await ingestDocumentFromPath(filePath: item.filePath);
+          imported++;
+        }
+      } catch (_) {
+        failed++;
       }
     }
-    if (!silent && imported > 0) {
-      _setBanner('Imported $imported shared item(s) into VoxBar.');
+    if (!silent && (imported > 0 || failed > 0)) {
+      _setBanner(
+        failed == 0
+            ? 'Imported $imported shared item(s) into VoxBar.'
+            : 'Imported $imported shared item(s) ($failed skipped due to errors).',
+      );
     }
     return imported;
   }
@@ -350,27 +381,32 @@ extension AppStateV6 on AppState {
   // =========================================================================
 
   Future<bool> enableKeystoreVaultSealing() async {
-    final masterKey = await vaultSecurity.ensureKeystoreMasterKey(
-      nativePlatform,
-    );
-    if (masterKey.isEmpty) {
-      _setBanner(
-        'OS Keystore is unavailable on this device. Use passphrase lock instead.',
+    try {
+      final masterKey = await vaultSecurity.ensureKeystoreMasterKey(
+        nativePlatform,
       );
+      if (masterKey.isEmpty) {
+        _setBanner(
+          'OS Keystore is unavailable on this device. Use passphrase lock instead.',
+        );
+        return false;
+      }
+      final sealed = await sealDatabaseNow();
+      vaultConfig = vaultConfig.copyWith(
+        keystoreSealed: true,
+        lastSealedAt: sealed != null ? DateTime.now() : vaultConfig.lastSealedAt,
+      );
+      await db.saveVaultSecurity(vaultConfig);
+      _setBanner(
+        sealed != null
+            ? 'OS Keystore Vault Sealing enabled & database sealed.'
+            : 'OS Keystore master key created.',
+      );
+      return true;
+    } catch (e) {
+      _setBanner('Failed to enable OS Keystore Vault Sealing: $e');
       return false;
     }
-    final sealed = await sealDatabaseNow();
-    vaultConfig = vaultConfig.copyWith(
-      keystoreSealed: true,
-      lastSealedAt: sealed != null ? DateTime.now() : vaultConfig.lastSealedAt,
-    );
-    await db.saveVaultSecurity(vaultConfig);
-    _setBanner(
-      sealed != null
-          ? 'OS Keystore Vault Sealing enabled & database sealed.'
-          : 'OS Keystore master key created.',
-    );
-    return true;
   }
 
   Future<void> disableKeystoreVaultSealing() async {
@@ -385,18 +421,25 @@ extension AppStateV6 on AppState {
     if (dbFile.isEmpty || dbFile == ':memory:' || !await File(dbFile).exists()) {
       return null;
     }
-    final summary = await vaultSecurity.sealDatabaseFile(
-      databasePath: dbFile,
-      bridge: nativePlatform,
-      iterations: 60000,
-    );
-    vaultConfig = vaultConfig.copyWith(
-      keystoreSealed: true,
-      lastSealedAt: DateTime.now(),
-    );
-    await db.saveVaultSecurity(vaultConfig);
-    _setBanner('Sealed SQLite vault snapshot to ${p.basename(summary.vaultPath)}.');
-    return File(summary.vaultPath);
+    try {
+      final summary = await vaultSecurity.sealDatabaseFile(
+        databasePath: dbFile,
+        bridge: nativePlatform,
+        iterations: 60000,
+      );
+      vaultConfig = vaultConfig.copyWith(
+        keystoreSealed: true,
+        lastSealedAt: DateTime.now(),
+      );
+      await db.saveVaultSecurity(vaultConfig);
+      _setBanner(
+        'Sealed SQLite vault snapshot to ${p.basename(summary.vaultPath)}.',
+      );
+      return File(summary.vaultPath);
+    } catch (e) {
+      _setBanner('Database vault sealing failed: $e');
+      return null;
+    }
   }
 
   // =========================================================================
@@ -411,6 +454,8 @@ extension AppStateV6 on AppState {
         'voxbar_webdav_password',
         config.webdavPassword,
       );
+    } else {
+      await nativePlatform.deleteSecureSecret('voxbar_webdav_password');
     }
     _notify();
   }
@@ -418,6 +463,18 @@ extension AppStateV6 on AppState {
   Future<SyncTransferResult> pushEncryptedSyncToWebDav({
     required String passphrase,
   }) async {
+    if (passphrase.trim().isEmpty) {
+      final res = const SyncTransferResult(
+        transport: 'webdav',
+        direction: 'push',
+        success: false,
+        bytesTransferred: 0,
+        message: 'Sync passphrase cannot be empty.',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
+    }
     isBusy = true;
     _notify();
     try {
@@ -437,6 +494,17 @@ extension AppStateV6 on AppState {
       }
       _setBanner(result.message);
       return result;
+    } catch (e) {
+      final res = SyncTransferResult(
+        transport: 'webdav',
+        direction: 'push',
+        success: false,
+        bytesTransferred: 0,
+        message: 'WebDAV push failed: $e',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
     } finally {
       isBusy = false;
       _notify();
@@ -446,6 +514,18 @@ extension AppStateV6 on AppState {
   Future<SyncTransferResult> pullEncryptedSyncFromWebDav({
     required String passphrase,
   }) async {
+    if (passphrase.trim().isEmpty) {
+      final res = const SyncTransferResult(
+        transport: 'webdav',
+        direction: 'pull',
+        success: false,
+        bytesTransferred: 0,
+        message: 'Sync passphrase cannot be empty.',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
+    }
     isBusy = true;
     _notify();
     try {
@@ -465,6 +545,17 @@ extension AppStateV6 on AppState {
       }
       _setBanner(result.message);
       return result;
+    } catch (e) {
+      final res = SyncTransferResult(
+        transport: 'webdav',
+        direction: 'pull',
+        success: false,
+        bytesTransferred: 0,
+        message: 'WebDAV pull failed: $e',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
     } finally {
       isBusy = false;
       _notify();
@@ -475,6 +566,10 @@ extension AppStateV6 on AppState {
     required String passphrase,
     int? port,
   }) async {
+    if (passphrase.trim().isEmpty) {
+      _setBanner('Enter a non-empty passphrase before starting LAN Sync.');
+      throw ArgumentError('LAN sync passphrase cannot be empty.');
+    }
     final targetPort = port ?? syncPeerConfig.lanServerPort;
     final info = await encryptedSync.startLanServer(
       port: targetPort,
@@ -492,8 +587,11 @@ extension AppStateV6 on AppState {
           encrypted: encryptedBytes,
           passphrase: passphrase,
         );
-        final payload = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
-        await db.importWorkspaceJson(payload);
+        final decoded = jsonDecode(utf8.decode(plain));
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('Decrypted sync payload is not an object.');
+        }
+        await db.importWorkspaceJson(decoded);
         await _reloadWorkspaceFromDb();
         _notify();
       },
@@ -525,21 +623,33 @@ extension AppStateV6 on AppState {
     required String pairingCode,
     required String passphrase,
   }) async {
+    if (peerHost.trim().isEmpty || passphrase.trim().isEmpty) {
+      final res = const SyncTransferResult(
+        transport: 'lan',
+        direction: 'push',
+        success: false,
+        bytesTransferred: 0,
+        message: 'Peer host and passphrase are required for LAN sync.',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
+    }
     isBusy = true;
     _notify();
     try {
       final payload = await db.exportWorkspaceJson();
       final result = await encryptedSync.pushToLanPeer(
-        peerHost: peerHost,
+        peerHost: peerHost.trim(),
         peerPort: peerPort,
-        pairingCode: pairingCode,
+        pairingCode: pairingCode.trim(),
         workspacePayload: payload,
         passphrase: passphrase,
       );
       lastSyncResult = result;
       if (result.success) {
         await saveSyncPeerConfig(syncPeerConfig.copyWith(
-          lanPeerUrl: 'http://$peerHost:$peerPort',
+          lanPeerUrl: 'http://${peerHost.trim()}:$peerPort',
           lanServerPort: peerPort,
           lastSyncedAt: DateTime.now(),
           lastSyncStatus: result.message,
@@ -547,6 +657,17 @@ extension AppStateV6 on AppState {
       }
       _setBanner(result.message);
       return result;
+    } catch (e) {
+      final res = SyncTransferResult(
+        transport: 'lan',
+        direction: 'push',
+        success: false,
+        bytesTransferred: 0,
+        message: 'LAN sync push failed: $e',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
     } finally {
       isBusy = false;
       _notify();
@@ -559,13 +680,25 @@ extension AppStateV6 on AppState {
     required String pairingCode,
     required String passphrase,
   }) async {
+    if (peerHost.trim().isEmpty || passphrase.trim().isEmpty) {
+      final res = const SyncTransferResult(
+        transport: 'lan',
+        direction: 'pull',
+        success: false,
+        bytesTransferred: 0,
+        message: 'Peer host and passphrase are required for LAN sync.',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
+    }
     isBusy = true;
     _notify();
     try {
       final (result, payload) = await encryptedSync.pullFromLanPeer(
-        peerHost: peerHost,
+        peerHost: peerHost.trim(),
         peerPort: peerPort,
-        pairingCode: pairingCode,
+        pairingCode: pairingCode.trim(),
         passphrase: passphrase,
       );
       lastSyncResult = result;
@@ -573,7 +706,7 @@ extension AppStateV6 on AppState {
         await db.importWorkspaceJson(payload);
         await _reloadWorkspaceFromDb();
         await saveSyncPeerConfig(syncPeerConfig.copyWith(
-          lanPeerUrl: 'http://$peerHost:$peerPort',
+          lanPeerUrl: 'http://${peerHost.trim()}:$peerPort',
           lanServerPort: peerPort,
           lastSyncedAt: DateTime.now(),
           lastSyncStatus: result.message,
@@ -581,6 +714,17 @@ extension AppStateV6 on AppState {
       }
       _setBanner(result.message);
       return result;
+    } catch (e) {
+      final res = SyncTransferResult(
+        transport: 'lan',
+        direction: 'pull',
+        success: false,
+        bytesTransferred: 0,
+        message: 'LAN sync pull failed: $e',
+      );
+      lastSyncResult = res;
+      _setBanner(res.message);
+      return res;
     } finally {
       isBusy = false;
       _notify();

@@ -134,7 +134,13 @@ class AppState extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
   }
 
   final LocalDatabase db;
@@ -161,7 +167,20 @@ class AppState extends ChangeNotifier {
   final Uuid _uuid = const Uuid();
 
   bool isInitialized = false;
-  bool isBusy = false;
+  Future<void>? _initFuture;
+  int _busyCount = 0;
+  bool get isBusy => _busyCount > 0;
+  set isBusy(bool value) {
+    if (value) {
+      _busyCount++;
+    } else if (_busyCount > 0) {
+      _busyCount--;
+    }
+  }
+  int _searchSeq = 0;
+  bool _liveTickInFlight = false;
+  bool _stoppingLiveSession = false;
+  bool _autoPrepInFlight = false;
   String? statusBanner;
 
   // Navigation & selection
@@ -342,7 +361,20 @@ class AppState extends ChangeNotifier {
 
   // ---- Lifecycle ----
 
-  Future<void> initialize() async {
+  bool _startupTasksLaunched = false;
+
+  Future<void> initialize() {
+    if (_initFuture != null) return _initFuture!;
+    final future = _performInitialize();
+    _initFuture = future;
+    return future.whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+  }
+
+  Future<void> _performInitialize() async {
     await _reloadWorkspaceFromDb();
 
     hardwareProfile = aiRouter.detectHardwareProfile();
@@ -360,17 +392,31 @@ class AppState extends ChangeNotifier {
     isInitialized = true;
     notifyListeners();
 
-    unawaited(refreshRuntimeStatuses());
-    if (settings.autoStartLocalRuntime) {
-      unawaited(autoStartInstalledRuntimes());
+    if (!_startupTasksLaunched) {
+      _startupTasksLaunched = true;
+      _runStartupTask(refreshRuntimeStatuses);
+      if (settings.autoStartLocalRuntime) {
+        _runStartupTask(autoStartInstalledRuntimes);
+      }
+      if (settings.mcpServerEnabled) {
+        _runStartupTask(() => startMcpServer(port: settings.mcpServerPort));
+      }
+      _runStartupTask(() => applyRetentionPolicies(silent: true));
+      _runStartupTask(refreshInstalledAiTools);
+      _runStartupTask(handlePendingQuickAction);
+      _runStartupTask(() => ingestSharedInboxFiles(silent: true));
     }
-    if (settings.mcpServerEnabled) {
-      unawaited(startMcpServer(port: settings.mcpServerPort));
-    }
-    unawaited(applyRetentionPolicies());
-    unawaited(refreshInstalledAiTools());
-    unawaited(handlePendingQuickAction());
-    unawaited(ingestSharedInboxFiles(silent: true));
+  }
+
+  void _runStartupTask(Future<Object?> Function() task) {
+    unawaited(Future<void>(() async {
+      if (_disposed) return;
+      try {
+        await task();
+      } catch (_) {
+        // Isolate non-critical background startup work.
+      }
+    }));
   }
 
   Future<void> _reloadWorkspaceFromDb() async {
@@ -735,13 +781,16 @@ class AppState extends ChangeNotifier {
   // ---- Search (SQLite FTS5) ----
 
   Future<void> updateSearch(String query) async {
+    final seq = ++_searchSeq;
     searchQuery = query;
     if (query.trim().isEmpty) {
       searchHits = [];
       notifyListeners();
       return;
     }
-    searchHits = await db.searchWorkspace(query);
+    final hits = await db.searchWorkspace(query);
+    if (_disposed || seq != _searchSeq) return;
+    searchHits = hits;
     notifyListeners();
   }
 
@@ -810,10 +859,18 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> importWorkspaceBackupJson(String rawJson) async {
-    final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
-    await db.importWorkspaceJson(decoded);
-    await _reloadWorkspaceFromDb();
-    _setBanner('Workspace backup restored successfully.');
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) {
+        _setBanner('Invalid workspace backup JSON: expected a root object.');
+        return;
+      }
+      await db.importWorkspaceJson(decoded);
+      await _reloadWorkspaceFromDb();
+      _setBanner('Workspace backup restored successfully.');
+    } catch (e) {
+      _setBanner('Workspace backup restore failed: $e');
+    }
   }
 
   Future<void> refreshAudioDevices() async {
@@ -1340,27 +1397,39 @@ class AppState extends ChangeNotifier {
     }
 
     _liveTimer?.cancel();
+    _liveTickInFlight = false;
     _liveTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (_disposed || _liveTickInFlight || _stoppingLiveSession) return;
       final live = activeLiveSession;
       if (live == null || live.status != SessionStatus.recording) return;
-      final level = await audioCapture.readAudioLevel();
-      liveAudioLevel = max(level, max(liveMicLevel, liveSystemLevel));
-      final nextWaveform = [...live.waveform, liveAudioLevel];
-      final trimmedWave = nextWaveform.length > 64
-          ? nextWaveform.sublist(nextWaveform.length - 64)
-          : nextWaveform;
-      final updated = live.copyWith(
-        durationSeconds: live.durationSeconds + 1,
-        waveform: trimmedWave,
-      );
-      _updateSessionInMemory(updated);
-      final now = DateTime.now();
-      if (_lastRecoveryCheckpointAt == null ||
-          now.difference(_lastRecoveryCheckpointAt!).inSeconds >= 15) {
-        _lastRecoveryCheckpointAt = now;
-        unawaited(_saveRecoveryCheckpointForSession(updated));
+      _liveTickInFlight = true;
+      try {
+        final level = await audioCapture.readAudioLevel();
+        if (_disposed || _stoppingLiveSession) return;
+        final current = activeLiveSession;
+        if (current == null || current.status != SessionStatus.recording) return;
+        liveAudioLevel = max(level, max(liveMicLevel, liveSystemLevel));
+        final nextWaveform = [...current.waveform, liveAudioLevel];
+        final trimmedWave = nextWaveform.length > 64
+            ? nextWaveform.sublist(nextWaveform.length - 64)
+            : nextWaveform;
+        final updated = current.copyWith(
+          durationSeconds: current.durationSeconds + 1,
+          waveform: trimmedWave,
+        );
+        _updateSessionInMemory(updated);
+        final now = DateTime.now();
+        if (_lastRecoveryCheckpointAt == null ||
+            now.difference(_lastRecoveryCheckpointAt!).inSeconds >= 15) {
+          _lastRecoveryCheckpointAt = now;
+          unawaited(_saveRecoveryCheckpointForSession(updated));
+        }
+        notifyListeners();
+      } catch (_) {
+        // Keep timer resilient if an audio meter probe transiently fails.
+      } finally {
+        _liveTickInFlight = false;
       }
-      notifyListeners();
     });
     notifyListeners();
   }
@@ -1621,52 +1690,71 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> stopLiveSession() async {
+    if (_stoppingLiveSession) return;
     final live = activeLiveSession;
     if (live == null) return;
-    _liveTimer?.cancel();
-    _liveTimer = null;
-    liveAudioLevel = 0.0;
-    liveMicLevel = 0.0;
-    liveSystemLevel = 0.0;
-    livePartialText = '';
-    livePartialSpeaker = '';
-    compactBarVisible = false;
+    _stoppingLiveSession = true;
+    try {
+      _liveTimer?.cancel();
+      _liveTimer = null;
+      liveAudioLevel = 0.0;
+      liveMicLevel = 0.0;
+      liveSystemLevel = 0.0;
+      livePartialText = '';
+      livePartialSpeaker = '';
+      compactBarVisible = false;
 
-    await liveTranscription.stop(flush: true);
-    final savedPath = await audioCapture.stopCapture();
-    unawaited(nativePlatform.setKeepAwake(false));
-    unawaited(nativePlatform.stopBackgroundRecordingService());
-    if (trayConfigured) {
-      unawaited(nativePlatform.configureSystemTray(
-        enabled: true,
-        tooltip: 'VoxBar — Ready',
-        isRecording: false,
-      ));
+      try {
+        await liveTranscription.stop(flush: true);
+      } catch (_) {}
+      String? savedPath;
+      try {
+        savedPath = await audioCapture.stopCapture();
+      } catch (_) {}
+      unawaited(nativePlatform.setKeepAwake(false));
+      unawaited(nativePlatform.stopBackgroundRecordingService());
+      if (trayConfigured) {
+        unawaited(nativePlatform.configureSystemTray(
+          enabled: true,
+          tooltip: 'VoxBar — Ready',
+          isRecording: false,
+        ));
+      }
+      final completed = live.copyWith(
+        status: SessionStatus.completed,
+        audioFilePath: savedPath ?? live.audioFilePath,
+        durationSeconds: max(live.durationSeconds, 12),
+      );
+      activeLiveSessionId = null;
+      await _replaceSession(completed);
+      await clearRecoveryCheckpoint(completed.id);
+
+      // Automatically generate summary, action items, extract keywords, run
+      // knowledge scan, execute enabled session_stopped workflows, and dispatch
+      // auto-exports — isolating each post-stop step so completion succeeds.
+      Future<void> runStep(Future<Object?> Function() step) async {
+        try {
+          await step();
+        } catch (_) {}
+      }
+
+      await runStep(() => regenerateSessionSummary(completed.id));
+      await runStep(() => extractSessionKeywords(completed.id, silent: true));
+      await runStep(() => runKnowledgeScan(completed.id));
+      await runStep(
+        () => runMatchingWorkflows(
+          WorkflowTrigger.sessionStopped,
+          session: getSessionById(completed.id),
+        ),
+      );
+      await runStep(() => runAutoExportRulesForSession(completed.id));
+
+      selectedSessionId = completed.id;
+      currentSection = AppSection.sessions;
+      notifyListeners();
+    } finally {
+      _stoppingLiveSession = false;
     }
-    final completed = live.copyWith(
-      status: SessionStatus.completed,
-      audioFilePath: savedPath ?? live.audioFilePath,
-      durationSeconds: max(live.durationSeconds, 12),
-    );
-    activeLiveSessionId = null;
-    await _replaceSession(completed);
-    await clearRecoveryCheckpoint(completed.id);
-
-    // Automatically generate summary, action items, extract keywords, run
-    // knowledge scan, execute enabled session_stopped workflows, and dispatch
-    // auto-exports.
-    await regenerateSessionSummary(completed.id);
-    await extractSessionKeywords(completed.id, silent: true);
-    await runKnowledgeScan(completed.id);
-    await runMatchingWorkflows(
-      WorkflowTrigger.sessionStopped,
-      session: getSessionById(completed.id),
-    );
-    await runAutoExportRulesForSession(completed.id);
-
-    selectedSessionId = completed.id;
-    currentSection = AppSection.sessions;
-    notifyListeners();
   }
 
   Future<void> updateSessionPrepNotes(String sessionId, String prepNotes) async {
@@ -1918,22 +2006,17 @@ class AppState extends ChangeNotifier {
     final session = getSessionById(sessionId);
     if (session == null) return 0;
 
+    final unicodeSlugRe = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+    String normalizeKey(String value) => value
+        .trim()
+        .toLowerCase()
+        .replaceAll(unicodeSlugRe, '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+
     final existingKeys = <String>{
       ...suggestions.map((s) => s.dedupeKey),
-      ...knowledgeCards.map((c) {
-        final norm = c.title
-            .toLowerCase()
-            .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-            .replaceAll(RegExp(r'^-|-$'), '');
-        return 'memory:$norm';
-      }),
-      ...contacts.map((c) {
-        final norm = c.name
-            .toLowerCase()
-            .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-            .replaceAll(RegExp(r'^-|-$'), '');
-        return 'person:$norm';
-      }),
+      ...knowledgeCards.map((c) => 'memory:${normalizeKey(c.title)}'),
+      ...contacts.map((c) => 'person:${normalizeKey(c.name)}'),
     };
 
     final candidates = aiRouter.scanForKnowledge(
@@ -2002,10 +2085,11 @@ class AppState extends ChangeNotifier {
       organizations = [...organizations, org]
         ..sort((a, b) => a.name.compareTo(b.name));
     } else {
+      final cjkRe = RegExp(r'[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]');
       final keywords = title
           .toLowerCase()
-          .split(RegExp(r'[^a-z0-9]+'))
-          .where((w) => w.length >= 4)
+          .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+          .where((w) => cjkRe.hasMatch(w) ? w.length >= 2 : w.length >= 4)
           .take(5)
           .toList();
       final card = KnowledgeCard(
@@ -2184,10 +2268,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> sendChatMessage(String threadId, String question) async {
     if (question.trim().isEmpty) return;
-    final thread = chatThreads.firstWhere(
-      (t) => t.id == threadId,
-      orElse: () => chatThreads.first,
-    );
+    final thread =
+        chatThreads.where((t) => t.id == threadId).firstOrNull ??
+            chatThreads.firstOrNull;
+    if (thread == null) return;
     final now = DateTime.now();
     final userMsg = ChatMessage(
       id: 'msg_${_uuid.v4().substring(0, 8)}',
@@ -2306,6 +2390,21 @@ class AppState extends ChangeNotifier {
         ...(messagesByThread[thread.id] ?? const []),
         errMsg,
       ];
+    } catch (e) {
+      final errMsg = ChatMessage(
+        id: 'msg_${_uuid.v4().substring(0, 8)}',
+        threadId: thread.id,
+        role: 'assistant',
+        content: 'Unable to generate reply: $e',
+        modelLabel: 'Error',
+        createdAt: DateTime.now(),
+      );
+      await db.upsertChatMessage(errMsg);
+      messagesByThread[thread.id] = [
+        ...(messagesByThread[thread.id] ?? const []),
+        errMsg,
+      ];
+      _setBanner('Chat reply failed: $e');
     } finally {
       isBusy = false;
       notifyListeners();
@@ -2410,17 +2509,24 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> startDictation() async {
-    isDictating = true;
+    if (isDictating) return;
     activeDictationRaw = '';
     _dictationStartedAt = DateTime.now();
-    await audioCapture.startCapture(
-      sessionId: 'dict_${_uuid.v4().substring(0, 6)}',
-      mode: AudioSourceMode.microphone,
-      micEnabled: true,
-      systemEnabled: false,
-      micDeviceId: settings.selectedMicDeviceId,
-    );
-    notifyListeners();
+    try {
+      await audioCapture.startCapture(
+        sessionId: 'dict_${_uuid.v4().substring(0, 6)}',
+        mode: AudioSourceMode.microphone,
+        micEnabled: true,
+        systemEnabled: false,
+        micDeviceId: settings.selectedMicDeviceId,
+      );
+      isDictating = true;
+      notifyListeners();
+    } catch (e) {
+      isDictating = false;
+      _dictationStartedAt = null;
+      _setBanner('Failed to start dictation microphone: $e');
+    }
   }
 
   void appendDictationText(String snippet) {
@@ -2701,10 +2807,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<String> runSkillOnSession(String skillId, String sessionId) async {
-    final skill = skills.firstWhere(
-      (s) => s.id == skillId,
-      orElse: () => skills.first,
-    );
+    final skill =
+        skills.where((s) => s.id == skillId).firstOrNull ?? skills.firstOrNull;
+    if (skill == null) {
+      _setBanner('No skills configured.');
+      return '';
+    }
     final session = getSessionById(sessionId);
     final turns = session != null ? turnsForSession(session.id) : <TranscriptTurn>[];
     final contextText = [
@@ -2716,10 +2824,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<String> runSkillOnText(String skillId, String text) async {
-    final skill = skills.firstWhere(
-      (s) => s.id == skillId,
-      orElse: () => skills.first,
-    );
+    final skill =
+        skills.where((s) => s.id == skillId).firstOrNull ?? skills.firstOrNull;
+    if (skill == null) {
+      _setBanner('No skills configured.');
+      return '';
+    }
     isBusy = true;
     notifyListeners();
     try {
@@ -2736,6 +2846,9 @@ class AppState extends ChangeNotifier {
     } on PrivateAiBlockedException catch (e) {
       _setBanner(e.toString());
       return e.toString();
+    } catch (e) {
+      _setBanner('Skill "${skill.name}" failed: $e');
+      return 'Skill failed: $e';
     } finally {
       isBusy = false;
       notifyListeners();

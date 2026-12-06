@@ -19,12 +19,27 @@ class GlobalChatDrawerOverlay extends StatefulWidget {
 
 class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
   final _promptCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   String? _selectedThreadId;
+  bool _sending = false;
+  int _lastMessageCount = 0;
 
   @override
   void dispose() {
     _promptCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      _scrollCtrl.animateTo(
+        _scrollCtrl.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   @override
@@ -32,7 +47,8 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
     final c = context.vox;
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
-    final drawerWidth = math.min(400.0, MediaQuery.sizeOf(context).width - 24);
+    final drawerWidth =
+        math.min(400.0, math.max(240.0, MediaQuery.sizeOf(context).width - 24));
     final threads = state.activeChatThreads;
     final currentThread = threads.isEmpty
         ? null
@@ -43,6 +59,10 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
     final messages = currentThread == null
         ? const <ChatMessage>[]
         : (state.messagesByThread[currentThread.id] ?? const <ChatMessage>[]);
+    if (messages.length != _lastMessageCount) {
+      _lastMessageCount = messages.length;
+      if (messages.isNotEmpty) _scrollToBottom();
+    }
     final budget = currentThread == null
         ? null
         : state.estimateThreadTokenBudget(currentThread.id);
@@ -89,6 +109,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                             ? '快速提问 ${threads.length + 1}'
                             : 'Quick Chat ${threads.length + 1}',
                       );
+                      if (!mounted) return;
                       setState(() => _selectedThreadId = thread.id);
                     },
                     icon: const Icon(Icons.add_comment_outlined),
@@ -123,6 +144,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey(currentThread.id),
                         initialValue: currentThread.id,
                         isDense: true,
                         decoration: const InputDecoration(
@@ -187,6 +209,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       ),
                     )
                   : ListView.builder(
+                      controller: _scrollCtrl,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 6),
                       itemCount: messages.length,
@@ -201,7 +224,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(10),
                             constraints: BoxConstraints(
-                              maxWidth: math.max(200.0, drawerWidth - 64),
+                              maxWidth: math.max(180.0, drawerWidth - 64),
                             ),
                             decoration: BoxDecoration(
                               color: isUser ? c.accentSoft : c.elevated,
@@ -211,14 +234,15 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                SelectableText(
                                   m.content,
                                   style: TextStyle(fontSize: 12.5, color: c.ink),
                                 ),
                                 if (!isUser) ...[
                                   const SizedBox(height: 6),
                                   Row(
-                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       if (m.citations.isNotEmpty)
                                         Text(
@@ -229,8 +253,9 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                                             fontSize: 10.5,
                                             color: c.inkMuted,
                                           ),
-                                        ),
-                                      const Spacer(),
+                                        )
+                                      else
+                                        const SizedBox.shrink(),
                                       InkWell(
                                         onTap: () =>
                                             state.saveChatMessageAsNote(
@@ -273,8 +298,9 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                           : 'Retry last response',
                       iconSize: 18,
                       visualDensity: VisualDensity.compact,
-                      onPressed: () =>
-                          state.retryLastChatMessage(currentThread.id),
+                      onPressed: _sending
+                          ? null
+                          : () => state.retryLastChatMessage(currentThread.id),
                       icon: const Icon(Icons.refresh_rounded),
                     ),
                   Expanded(
@@ -282,6 +308,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       controller: _promptCtrl,
                       minLines: 1,
                       maxLines: 3,
+                      textInputAction: TextInputAction.send,
                       decoration: InputDecoration(
                         isDense: true,
                         hintText: strings.chatAskHint,
@@ -292,8 +319,17 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                   const SizedBox(width: 6),
                   IconButton.filled(
                     tooltip: strings.chatSend,
-                    onPressed: _send,
-                    icon: const Icon(Icons.send_rounded, size: 17),
+                    onPressed: _sending ? null : _send,
+                    icon: _sending
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 17),
                   ),
                 ],
               ),
@@ -305,22 +341,32 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
   }
 
   Future<void> _send() async {
+    if (_sending) return;
     final text = _promptCtrl.text.trim();
     if (text.isEmpty) return;
     _promptCtrl.clear();
-    final threads = widget.state.activeChatThreads;
-    var threadId = _selectedThreadId;
-    if (threadId == null || !threads.any((t) => t.id == threadId)) {
-      if (threads.isEmpty) {
-        final created = await widget.state.createChatThread(
-          title: text.length > 28 ? '${text.substring(0, 28)}…' : text,
-        );
-        threadId = created.id;
-      } else {
-        threadId = threads.first.id;
+    setState(() => _sending = true);
+    try {
+      final threads = widget.state.activeChatThreads;
+      var threadId = _selectedThreadId;
+      if (threadId == null || !threads.any((t) => t.id == threadId)) {
+        if (threads.isEmpty) {
+          final created = await widget.state.createChatThread(
+            title: text.length > 28 ? '${text.substring(0, 28)}…' : text,
+          );
+          threadId = created.id;
+        } else {
+          threadId = threads.first.id;
+        }
+        if (mounted) {
+          setState(() => _selectedThreadId = threadId);
+        }
       }
-      setState(() => _selectedThreadId = threadId);
+      await widget.state.sendChatMessage(threadId, text);
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
     }
-    await widget.state.sendChatMessage(threadId, text);
   }
 }
