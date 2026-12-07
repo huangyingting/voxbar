@@ -1,5 +1,7 @@
 #include "desktop_platform_bridge.h"
 
+#include <flutter/event_stream_handler_functions.h>
+
 #include <commdlg.h>
 #include <mmsystem.h>
 #include <shellapi.h>

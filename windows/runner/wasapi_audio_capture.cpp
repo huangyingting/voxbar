@@ -1,15 +1,17 @@
 #include "wasapi_audio_capture.h"
 
-#include <audioclient.h>
+#include <windows.h>
+#include <initguid.h>
 #include <combaseapi.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <propsys.h>
+#include <functiondiscoverykeys_devpkey.h>
+
 #include <flutter/event_channel.h>
 #include <flutter/event_stream_handler_functions.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
-#include <functiondiscoverykeys_devpkey.h>
-#include <mmdeviceapi.h>
-#include <propsys.h>
-#include <windows.h>
 
 #include <algorithm>
 #include <chrono>

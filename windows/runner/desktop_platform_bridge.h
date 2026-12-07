@@ -48,7 +48,7 @@ class DesktopPlatformBridge {
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-  std::string PickLocalFileWin32(const std::wstring& title,
+  std::string PickLocalFileWin32(const std::string& title,
                                  const std::vector<std::string>& extensions);
   bool ShareOrRevealFileWin32(const std::string& file_path);
   bool SaveDpapiSecret(const std::string& key, const std::string& value);
