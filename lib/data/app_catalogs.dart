@@ -393,6 +393,16 @@ class AppCatalogs {
       enabled: false,
     ),
     AiProviderProfile(
+      id: 'cohere-transcribe-byok',
+      name: 'Cohere Transcribe 2.0 Nano (Cloud STT · BYOK)',
+      type: AiProviderType.openAiCompatible,
+      baseUrl: 'https://api.cohere.com/v2',
+      modelId: 'cohere-transcribe-2.0-nano',
+      apiKey: '',
+      isLocal: false,
+      enabled: false,
+    ),
+    AiProviderProfile(
       id: 'anthropic-byok',
       name: 'Anthropic Claude (BYOK)',
       type: AiProviderType.anthropic,
@@ -404,10 +414,11 @@ class AppCatalogs {
     ),
   ];
 
-  /// Exact TalkBar 0.3.7 21-model local catalog with pinned Hugging Face commit
-  /// URLs, verified SHA-256 digests, and exact byte sizes across all 5 runtime
-  /// categories: 8 LLMs, 1 Embedding (BGE-M3), 7 ASR engines, and 5 VAD &
-  /// Diarization models.
+  /// TalkBar 0.3.7 21-model local catalog plus SenseVoice Small INT8 and
+  /// Cohere Transcribe 2.0 Nano (GGUF Q5_K/Q8_0 via CrispASR + INT4 ONNX via
+  /// sherpa-onnx), with pinned Hugging Face URLs, verified SHA-256 digests,
+  /// and exact byte sizes across all 5 runtime categories: 8 LLMs, 1 Embedding
+  /// (BGE-M3), 11 ASR engines, and 5 VAD & Diarization models.
   static const List<LocalModelSpec> localModels = [
     // ---- Local LLMs (8 GGUF models, llama.cpp) ----
     LocalModelSpec(
@@ -764,6 +775,147 @@ class AppCatalogs {
       languages: ['25 European languages'],
       description:
           'NVIDIA Canary 1B v2 ONNX archive — high-accuracy 25-language European ASR and speech-to-text translation.',
+    ),
+    LocalModelSpec(
+      id: 'cohere-transcribe-2-nano-q5_k',
+      name: 'Cohere Transcribe 2.0 Nano (Q5_K GGUF · 14语言推荐)',
+      family: 'Cohere Transcribe',
+      kind: LocalModelKind.asr,
+      sizeLabel: '339 MB',
+      sizeBytes: 338856000,
+      ramRequirementGb: 2,
+      downloadUrl:
+          'https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf',
+      fileName: 'cohere-transcribe-2-nano-q5_k.gguf',
+      sha256:
+          '3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe',
+      runtimeEngine: 'crispasr',
+      languages: [
+        'English',
+        '中文 (zh)',
+        '日本語',
+        '한국어',
+        'Deutsch',
+        'Français',
+        'Español',
+        'Italiano',
+        'Português',
+        'Nederlands',
+        'Polski',
+        'Ελληνικά',
+        'العربية',
+        'Tiếng Việt',
+      ],
+      description:
+          'Apache-2.0 339 MB Q5_K GGUF of Cohere Transcribe 2.0 Nano (14 languages, high accuracy-to-size ratio) — runs via CrispASR HTTP server or libcrispasr FFI on desktop & Android.',
+    ),
+    LocalModelSpec(
+      id: 'cohere-transcribe-2-nano-q8_0',
+      name: 'Cohere Transcribe 2.0 Nano (Q8_0 GGUF)',
+      family: 'Cohere Transcribe',
+      kind: LocalModelKind.asr,
+      sizeLabel: '504 MB',
+      sizeBytes: 504498240,
+      ramRequirementGb: 2,
+      downloadUrl:
+          'https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q8_0.gguf',
+      fileName: 'cohere-transcribe-2-nano-q8_0.gguf',
+      sha256:
+          '190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037',
+      runtimeEngine: 'crispasr',
+      languages: [
+        'English',
+        '中文 (zh)',
+        '日本語',
+        '한국어',
+        'Deutsch',
+        'Français',
+        'Español',
+        'Italiano',
+        'Português',
+        'Nederlands',
+        'Polski',
+        'Ελληνικά',
+        'العربية',
+        'Tiếng Việt',
+      ],
+      description:
+          'Apache-2.0 504 MB Q8_0 near-lossless GGUF of Cohere Transcribe 2.0 Nano (14 languages) — runs via CrispASR HTTP server or libcrispasr FFI.',
+    ),
+    LocalModelSpec(
+      id: 'cohere-transcribe-2-nano-int4',
+      name: 'Cohere Transcribe 2.0 Nano (INT4 ONNX · sherpa-onnx)',
+      family: 'Cohere Transcribe',
+      kind: LocalModelKind.asr,
+      sizeLabel: '480 MB',
+      sizeBytes: 479912093,
+      ramRequirementGb: 2,
+      downloadUrl:
+          'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/encoder.onnx',
+      fileName: 'encoder.onnx',
+      sha256:
+          'fe9533c8ca1751a387f953dee23630b93af3a4200753e8c9adc024fb8d13f8c2',
+      runtimeEngine: 'onnx-asr',
+      languages: [
+        'English',
+        '中文 (zh)',
+        '日本語',
+        '한국어',
+        'Deutsch',
+        'Français',
+        'Español',
+        'Italiano',
+        'Português',
+        'Nederlands',
+        'Polski',
+        'Ελληνικά',
+        'العربية',
+        'Tiếng Việt',
+      ],
+      files: [
+        ModelFileArtifact(
+          fileName: 'encoder.onnx',
+          downloadUrl:
+              'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/encoder.onnx',
+          sizeBytes: 378953,
+          sha256:
+              'fe9533c8ca1751a387f953dee23630b93af3a4200753e8c9adc024fb8d13f8c2',
+        ),
+        ModelFileArtifact(
+          fileName: 'encoder.onnx.data',
+          downloadUrl:
+              'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/encoder.onnx.data',
+          sizeBytes: 375134208,
+          sha256:
+              '11578f6b291907a062353bdd0fdfb96d68bf12283b007d9638e5fbd0ae24d984',
+        ),
+        ModelFileArtifact(
+          fileName: 'decoder.onnx',
+          downloadUrl:
+              'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/decoder.onnx',
+          sizeBytes: 329228,
+          sha256:
+              'f0db3d94f839be3df57a68ae9141d5581b9ce3925abc3af9a5ff1d7cdffaa8ba',
+        ),
+        ModelFileArtifact(
+          fileName: 'decoder.onnx.data',
+          downloadUrl:
+              'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/decoder.onnx.data',
+          sizeBytes: 103862272,
+          sha256:
+              'd920308c540eda9bbd5b704ceb0abfc4bc89c8621c86903418baf24c3a786369',
+        ),
+        ModelFileArtifact(
+          fileName: 'tokens.txt',
+          downloadUrl:
+              'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/tokens.txt',
+          sizeBytes: 207432,
+          sha256:
+              '21ab6cd6f8e45f78021764f2e904e66434ff3a82508463a7f0a218eada320899',
+        ),
+      ],
+      description:
+          'Apache-2.0 5-file INT4 sherpa-onnx bundle of Cohere Transcribe 2.0 Nano (14 languages) — runs via local ONNX Speech Worker or sherpa-onnx FFI on desktop & Android.',
     ),
 
     // ---- VAD & Speaker Diarization (5 ONNX models) ----

@@ -2509,6 +2509,9 @@ class WorkspaceSettings {
         'whisper-large-v3-turbo' ||
         'whisper-large-v3-turbo-q5' =>
           'whisperTurbo',
+        'cohere-transcribe-2.0-nano' ||
+        'CohereLabs/cohere-transcribe-2.0-nano' =>
+          'cohere-transcribe-2-nano-q5_k',
         'parakeet-tdt-0.6b' => 'parakeetV3',
         'moonshine-base-en' || 'moonshine-tiny-onnx' => 'canary-180m-flash',
         'sensevoice-small' => 'sensevoice-small-int8',

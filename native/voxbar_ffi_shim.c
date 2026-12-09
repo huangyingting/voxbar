@@ -4,13 +4,15 @@
  * Exposes ABI-stable C entrypoints consumed by Dart's MobileFfiEngineService:
  *   - voxbar_shim_capabilities()
  *   - voxbar_whisper_transcribe_pcm16(...)
+ *   - voxbar_crispasr_transcribe_pcm16(...)
  *   - voxbar_sherpa_transcribe_pcm16(...)
  *   - voxbar_llama_generate(...)
  *   - voxbar_free_string(...)
  *
  * Compile with scripts/build_mobile_runtimes.sh against whisper.cpp,
- * sherpa-onnx, and llama.cpp headers/libraries for Android (arm64-v8a),
- * iOS (arm64 XCFramework), Windows (x64 DLL), and Linux (x64 .so).
+ * CrispASR (libcrispasr for Cohere Transcribe 2.0 Nano GGUF), sherpa-onnx,
+ * and llama.cpp headers/libraries for Android (arm64-v8a), iOS (arm64
+ * XCFramework), Windows (x64 DLL), and Linux (x64 .so).
  */
 
 #include <limits.h>
@@ -31,6 +33,11 @@
 #include "whisper.h"
 #endif
 
+#ifdef VOXBAR_WITH_CRISPASR
+#include "crispasr.h"
+#include "crispasr_session.h"
+#endif
+
 #ifdef VOXBAR_WITH_SHERPA_ONNX
 #include "sherpa-onnx/c-api/c-api.h"
 #endif
@@ -40,11 +47,12 @@
 #endif
 
 /* Bitmask returned by voxbar_shim_capabilities(). */
-#define VOXBAR_CAP_WHISPER 1
-#define VOXBAR_CAP_SHERPA  2
-#define VOXBAR_CAP_LLAMA   4
+#define VOXBAR_CAP_WHISPER  1
+#define VOXBAR_CAP_SHERPA   2
+#define VOXBAR_CAP_LLAMA    4
+#define VOXBAR_CAP_CRISPASR 8
 
-#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_LLAMA)
+#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_LLAMA) || defined(VOXBAR_WITH_CRISPASR)
 /* Safe growable UTF-8 string builder to eliminate unbounded strcat/stack overflows. */
 typedef struct {
   char* data;
@@ -93,6 +101,9 @@ VOXBAR_EXPORT int32_t voxbar_shim_capabilities(void) {
 #endif
 #ifdef VOXBAR_WITH_LLAMA
   caps |= VOXBAR_CAP_LLAMA;
+#endif
+#ifdef VOXBAR_WITH_CRISPASR
+  caps |= VOXBAR_CAP_CRISPASR;
 #endif
   return caps;
 }
@@ -156,6 +167,89 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
 #endif
 }
 
+VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
+    const char* model_path,
+    const float* pcm_float,
+    int32_t sample_count,
+    int32_t sample_rate,
+    const char* language,
+    int32_t threads) {
+#ifdef VOXBAR_WITH_CRISPASR
+  if (!model_path || !model_path[0] || !pcm_float || sample_count <= 0) {
+    return NULL;
+  }
+  if (sample_rate <= 0 || sample_rate > 192000) {
+    sample_rate = 16000;
+  }
+  int n_threads = (threads > 0 && threads <= 32) ? threads : 4;
+  const float* audio_ptr = pcm_float;
+  int audio_len = sample_count;
+  float* resampled = NULL;
+  if (sample_rate != 16000) {
+    int out_len = 0;
+    if (crispasr_audio_resample(pcm_float, sample_count, sample_rate, 16000,
+                                &resampled, &out_len) != 0 ||
+        !resampled || out_len <= 0) {
+      if (resampled) crispasr_audio_free(resampled);
+      return NULL;
+    }
+    audio_ptr = resampled;
+    audio_len = out_len;
+  }
+
+  crispasr_session* session = crispasr_session_open(model_path, n_threads);
+  if (!session) {
+    if (resampled) crispasr_audio_free(resampled);
+    return NULL;
+  }
+
+  crispasr_session_result* res = NULL;
+  if (language && language[0] && strcmp(language, "auto") != 0) {
+    res = crispasr_session_transcribe_lang(session, audio_ptr, audio_len, language);
+  } else {
+    res = crispasr_session_transcribe(session, audio_ptr, audio_len);
+  }
+  if (resampled) crispasr_audio_free(resampled);
+  if (!res) {
+    crispasr_session_close(session);
+    return NULL;
+  }
+
+  int n_segments = crispasr_session_result_n_segments(res);
+  voxbar_strbuf sb = {NULL, 0, 0};
+  for (int i = 0; i < n_segments; i++) {
+    const char* seg = crispasr_session_result_segment_text(res, i);
+    if (seg && seg[0]) {
+      if (sb.len > 0 && sb.data[sb.len - 1] != ' ' && seg[0] != ' ') {
+        if (!voxbar_strbuf_append(&sb, " ", 1)) {
+          free(sb.data);
+          crispasr_session_result_free(res);
+          crispasr_session_close(session);
+          return NULL;
+        }
+      }
+      if (!voxbar_strbuf_append(&sb, seg, strlen(seg))) {
+        free(sb.data);
+        crispasr_session_result_free(res);
+        crispasr_session_close(session);
+        return NULL;
+      }
+    }
+  }
+  crispasr_session_result_free(res);
+  crispasr_session_close(session);
+  return sb.data;
+#else
+  (void)model_path;
+  (void)pcm_float;
+  (void)sample_count;
+  (void)sample_rate;
+  (void)language;
+  (void)threads;
+  return NULL;
+#endif
+}
+
 VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     const char* model_dir,
     const float* pcm_float,
@@ -172,26 +266,66 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
   SherpaOnnxOfflineRecognizerConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   char model_path[2048];
+  char encoder_path[2048];
+  char decoder_path[2048];
+  char joiner_path[2048];
+  char joiner_int8_path[2048];
   char tokens_path[2048];
-  int m_len = snprintf(model_path, sizeof(model_path), "%s/model.int8.onnx", model_dir);
   int t_len = snprintf(tokens_path, sizeof(tokens_path), "%s/tokens.txt", model_dir);
-  if (m_len < 0 || (size_t)m_len >= sizeof(model_path) ||
-      t_len < 0 || (size_t)t_len >= sizeof(tokens_path)) {
+  if (t_len < 0 || (size_t)t_len >= sizeof(tokens_path) ||
+      !voxbar_file_exists(tokens_path)) {
     return NULL;
   }
-  /* Fall back to full-precision model.onnx when quantized file is not present. */
-  if (!voxbar_file_exists(model_path)) {
-    m_len = snprintf(model_path, sizeof(model_path), "%s/model.onnx", model_dir);
-    if (m_len < 0 || (size_t)m_len >= sizeof(model_path) || !voxbar_file_exists(model_path)) {
+
+  int configured = 0;
+#ifdef VOXBAR_WITH_SHERPA_COHERE
+  /* Cohere Transcribe 2.0 Nano ONNX bundle: encoder.onnx + decoder.onnx + tokens.txt
+   * (no transducer joiner). Compile with -DVOXBAR_WITH_SHERPA_COHERE when linking
+   * sherpa-onnx >= 1.12.39 that exposes model_config.cohere_transcribe. */
+  int e_len = snprintf(encoder_path, sizeof(encoder_path), "%s/encoder.onnx", model_dir);
+  int d_len = snprintf(decoder_path, sizeof(decoder_path), "%s/decoder.onnx", model_dir);
+  int j_len = snprintf(joiner_path, sizeof(joiner_path), "%s/joiner.onnx", model_dir);
+  int ji_len = snprintf(joiner_int8_path, sizeof(joiner_int8_path), "%s/joiner.int8.onnx", model_dir);
+  if (e_len > 0 && (size_t)e_len < sizeof(encoder_path) &&
+      d_len > 0 && (size_t)d_len < sizeof(decoder_path) &&
+      j_len > 0 && (size_t)j_len < sizeof(joiner_path) &&
+      ji_len > 0 && (size_t)ji_len < sizeof(joiner_int8_path) &&
+      voxbar_file_exists(encoder_path) &&
+      voxbar_file_exists(decoder_path) &&
+      !voxbar_file_exists(joiner_path) &&
+      !voxbar_file_exists(joiner_int8_path)) {
+    cfg.model_config.cohere_transcribe.encoder = encoder_path;
+    cfg.model_config.cohere_transcribe.decoder = decoder_path;
+    cfg.model_config.cohere_transcribe.language =
+        (language && language[0] && strcmp(language, "auto") != 0) ? language : "en";
+    cfg.model_config.cohere_transcribe.use_punct = 1;
+    cfg.model_config.cohere_transcribe.use_itn = 1;
+    configured = 1;
+  }
+#else
+  (void)encoder_path;
+  (void)decoder_path;
+  (void)joiner_path;
+  (void)joiner_int8_path;
+#endif
+
+  if (!configured) {
+    int m_len = snprintf(model_path, sizeof(model_path), "%s/model.int8.onnx", model_dir);
+    if (m_len < 0 || (size_t)m_len >= sizeof(model_path)) {
       return NULL;
     }
+    /* Fall back to full-precision model.onnx when quantized file is not present. */
+    if (!voxbar_file_exists(model_path)) {
+      m_len = snprintf(model_path, sizeof(model_path), "%s/model.onnx", model_dir);
+      if (m_len < 0 || (size_t)m_len >= sizeof(model_path) || !voxbar_file_exists(model_path)) {
+        return NULL;
+      }
+    }
+    cfg.model_config.sense_voice.model = model_path;
+    cfg.model_config.sense_voice.language =
+        (language && strcmp(language, "auto") != 0) ? language : "";
+    cfg.model_config.sense_voice.use_itn = 1;
   }
-  if (!voxbar_file_exists(tokens_path)) {
-    return NULL;
-  }
-  cfg.model_config.sense_voice.model = model_path;
-  cfg.model_config.sense_voice.language = (language && strcmp(language, "auto") != 0) ? language : "";
-  cfg.model_config.sense_voice.use_itn = 1;
   cfg.model_config.tokens = tokens_path;
   cfg.model_config.num_threads = 4;
   cfg.model_config.provider = "cpu";

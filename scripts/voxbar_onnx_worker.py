@@ -80,6 +80,38 @@ def read_wav_mono_f32(wav_bytes: bytes) -> tuple[list[float], int]:
     return samples, framerate
 
 
+COHERE_SUPPORTED_LANGUAGES = frozenset(
+    {
+        "en",
+        "zh",
+        "ja",
+        "ko",
+        "de",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "el",
+        "ar",
+        "vi",
+    }
+)
+
+
+def normalize_cohere_language(language: str) -> str:
+    """Normalizes a BCP-47 / VoxBar language code to Cohere Transcribe's 14
+    supported ISO-639-1 codes, or empty string for auto/unsupported."""
+    raw = (language or "").strip().lower().replace("_", "-")
+    if not raw or raw == "auto":
+        return ""
+    primary = raw.split("-", 1)[0]
+    if primary in COHERE_SUPPORTED_LANGUAGES:
+        return primary
+    return ""
+
+
 class OnnxSpeechRuntime:
     def __init__(
         self,
@@ -89,6 +121,7 @@ class OnnxSpeechRuntime:
         vad_model: str = "",
         diarizer_model: str = "",
         diarizer_id: str = "",
+        asr_language: str = "auto",
     ) -> None:
         self.models_dir = models_dir
         self.asr_model = asr_model
@@ -96,10 +129,14 @@ class OnnxSpeechRuntime:
         self.vad_model = vad_model
         self.diarizer_model = diarizer_model
         self.diarizer_id = diarizer_id
+        self.asr_language = asr_language
 
         self._vad_session: Any = None
         self._diarizer_session: Any = None
         self._asr_recognizer: Any = None
+        self._asr_kind: str = ""
+        self._asr_error: str = ""
+        self._asr_loaded_language: str = ""
         self._speaker_centroids: list[list[float]] = []
 
         self._try_load_sessions()
@@ -127,7 +164,9 @@ class OnnxSpeechRuntime:
                     )
 
         if sherpa_onnx is not None and self.asr_model:
-            self._asr_recognizer = self._try_init_sherpa_asr(self.asr_model)
+            self._asr_recognizer = self._try_init_sherpa_asr(
+                self.asr_model, language=self.asr_language
+            )
 
     def _resolve_onnx_file(self, path_str: str) -> str | None:
         p = Path(path_str)
@@ -138,9 +177,26 @@ class OnnxSpeechRuntime:
                 return str(cand)
         return None
 
-    def _try_init_sherpa_asr(self, model_path: str) -> Any:
+    def _is_cohere_transcribe_bundle(
+        self,
+        model_path: str,
+        search_dir: Path,
+        encoder: str | None,
+        decoder: str | None,
+        joiner: str | None,
+    ) -> bool:
+        hint = f"{self.asr_id} {model_path}".lower()
+        if "cohere" in hint:
+            return True
+        if encoder and decoder and not joiner and "canary" not in hint:
+            if list(search_dir.rglob("*.onnx.data")):
+                return True
+        return False
+
+    def _try_init_sherpa_asr(self, model_path: str, language: str = "auto") -> Any:
         if sherpa_onnx is None:
             return None
+        self._asr_error = ""
         p = Path(model_path)
         search_dir = p if p.is_dir() else p.parent
         onnx_files = list(search_dir.rglob("*.onnx"))
@@ -152,31 +208,70 @@ class OnnxSpeechRuntime:
         encoder = next((str(f) for f in onnx_files if "encoder" in f.name.lower()), None)
         decoder = next((str(f) for f in onnx_files if "decoder" in f.name.lower()), None)
         joiner = next((str(f) for f in onnx_files if "joiner" in f.name.lower()), None)
+        num_threads = max(1, (os.cpu_count() or 2) // 2)
 
         try:
+            if self._is_cohere_transcribe_bundle(
+                model_path, search_dir, encoder, decoder, joiner
+            ):
+                self._asr_kind = "cohere-transcribe"
+                if not encoder or not decoder:
+                    self._asr_error = (
+                        "Cohere Transcribe ONNX bundle requires encoder.onnx, "
+                        "decoder.onnx, and tokens.txt."
+                    )
+                    return None
+                factory = getattr(
+                    sherpa_onnx.OfflineRecognizer, "from_cohere_transcribe", None
+                )
+                if factory is None:
+                    self._asr_error = (
+                        "Installed sherpa-onnx lacks OfflineRecognizer.from_cohere_transcribe. "
+                        "Upgrade with `pip install -U sherpa-onnx` (>=1.12.34) for "
+                        "Cohere Transcribe 2.0 Nano INT4."
+                    )
+                    print(f"[voxbar_onnx_worker] {self._asr_error}", file=sys.stderr)
+                    return None
+                cohere_lang = normalize_cohere_language(language)
+                self._asr_loaded_language = cohere_lang
+                return factory(
+                    encoder=encoder,
+                    decoder=decoder,
+                    tokens=tokens,
+                    language=cohere_lang,
+                    use_punct=True,
+                    use_itn=True,
+                    num_threads=num_threads,
+                    provider="cpu",
+                )
+
             if encoder and decoder and joiner:
+                self._asr_kind = "nemo-transducer"
                 return sherpa_onnx.OfflineRecognizer.from_transducer(
                     encoder=encoder,
                     decoder=decoder,
                     joiner=joiner,
                     tokens=tokens,
-                    num_threads=max(1, (os.cpu_count() or 2) // 2),
+                    num_threads=num_threads,
                     model_type="nemo_transducer",
                 )
             if encoder and decoder:
+                self._asr_kind = "nemo-canary"
                 return sherpa_onnx.OfflineRecognizer.from_nemo_canary(
                     encoder=encoder,
                     decoder=decoder,
                     tokens=tokens,
-                    num_threads=max(1, (os.cpu_count() or 2) // 2),
+                    num_threads=num_threads,
                 )
+            self._asr_kind = "nemo-ctc"
             ctc = str(onnx_files[0])
             return sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
                 model=ctc,
                 tokens=tokens,
-                num_threads=max(1, (os.cpu_count() or 2) // 2),
+                num_threads=num_threads,
             )
         except Exception as exc:
+            self._asr_error = str(exc)
             print(f"[voxbar_onnx_worker] ASR init warning: {exc}", file=sys.stderr)
             return None
 
@@ -194,6 +289,8 @@ class OnnxSpeechRuntime:
                 "diarizer": self._diarizer_session is not None,
                 "asr": self._asr_recognizer is not None,
             },
+            "asr_kind": self._asr_kind,
+            "asr_error": self._asr_error,
             "configured": {
                 "asr_id": self.asr_id,
                 "asr_model": self.asr_model,
@@ -336,6 +433,19 @@ class OnnxSpeechRuntime:
         if not samples:
             return {"text": "", "language": language, "engine": "empty", "confidence": 0.0}
 
+        if (
+            self._asr_kind == "cohere-transcribe"
+            and self._asr_recognizer is not None
+            and self.asr_model
+        ):
+            requested_lang = normalize_cohere_language(language)
+            if requested_lang != self._asr_loaded_language:
+                reloaded = self._try_init_sherpa_asr(
+                    self.asr_model, language=requested_lang
+                )
+                if reloaded is not None:
+                    self._asr_recognizer = reloaded
+
         if self._asr_recognizer is not None and np is not None:
             stream = self._asr_recognizer.create_stream()
             stream.accept_waveform(sr, np.array(samples, dtype=np.float32))
@@ -345,6 +455,7 @@ class OnnxSpeechRuntime:
                 "text": text,
                 "language": language,
                 "engine": f"onnx-asr:{model_id or self.asr_id}",
+                "asr_kind": self._asr_kind,
                 "confidence": 0.92,
             }
 
@@ -352,8 +463,10 @@ class OnnxSpeechRuntime:
             "text": "",
             "language": language,
             "engine": f"onnx-asr-unavailable:{model_id or self.asr_id}",
+            "asr_kind": self._asr_kind,
             "confidence": 0.0,
-            "error": (
+            "error": self._asr_error
+            or (
                 "sherpa-onnx/onnxruntime ASR recognizer not loaded. "
                 "Install `pip install onnxruntime numpy sherpa-onnx` and download an ONNX ASR model."
             ),

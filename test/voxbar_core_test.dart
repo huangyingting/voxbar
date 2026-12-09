@@ -552,10 +552,10 @@ END:VCALENDAR
       HttpOverrides.global = previousHttpOverrides;
     });
 
-    test('catalog contains all 22 local models (21 TalkBar 0.3.7 + SenseVoice Small INT8) with valid URLs and hashes',
+    test('catalog contains all 25 local models (21 TalkBar 0.3.7 + SenseVoice Small INT8 + 3 Cohere Transcribe 2.0 Nano) with valid URLs and hashes',
         () {
       final models = AppCatalogs.localModels;
-      expect(models.length, equals(22));
+      expect(models.length, equals(25));
       expect(
         models.where((m) => m.kind == LocalModelKind.llm).length,
         equals(8),
@@ -566,7 +566,7 @@ END:VCALENDAR
       );
       expect(
         models.where((m) => m.kind == LocalModelKind.asr).length,
-        equals(8),
+        equals(11),
       );
       expect(
         models.where((m) => m.kind == LocalModelKind.vad).length,
@@ -590,7 +590,7 @@ END:VCALENDAR
               reason: '${m.id}/${art.fileName} has invalid SHA-256');
         }
       }
-      expect(totalArtifacts, equals(29));
+      expect(totalArtifacts, equals(36));
 
       // Legacy model ID migration
       expect(WorkspaceSettings.normalizeLegacyModelId('qwen3.5-4b-q4km'),

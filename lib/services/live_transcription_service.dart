@@ -873,14 +873,14 @@ class LiveTranscriptionService {
     );
     final language = languageOverride ?? settings.transcriptionLanguage;
 
-    // -1. In-process Mobile/Desktop FFI (sherpa-onnx or whisper.cpp)
+    // -1. In-process Mobile/Desktop FFI (sherpa-onnx, CrispASR, or whisper.cpp)
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     if (ffiEngine != null && segment.pcm16.length >= 2) {
       final modelPath = activeAsrModelPathResolver?.call(settings.activeAsrModelId);
       if (modelPath != null && modelPath.isNotEmpty) {
         final samples = Int16List.sublistView(segment.pcm16);
-        if (activeAsrSpec?.runtimeEngine == 'onnx-asr' &&
-            ffiEngine!.isSherpaFfiReady) {
+        final engine = activeAsrSpec?.runtimeEngine ?? 'whisper.cpp';
+        if (engine == 'onnx-asr' && ffiEngine!.isSherpaFfiReady) {
           final ffiOut = await ffiEngine!.transcribeSherpaOnnxPcm16(
             modelDirOrFile: modelPath,
             pcm16: samples,
@@ -895,7 +895,22 @@ class LiveTranscriptionService {
               backend: ffiOut.engine,
             );
           }
-        } else if (ffiEngine!.isWhisperFfiReady) {
+        } else if (engine == 'crispasr' && ffiEngine!.isCrispAsrFfiReady) {
+          final ffiOut = await ffiEngine!.transcribeCrispAsrPcm16(
+            modelPath: modelPath,
+            pcm16: samples,
+            sampleRate: segment.sampleRate,
+            language: language,
+          );
+          if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+            return TranscriptionResult(
+              text: ffiOut.text,
+              language: ffiOut.language,
+              confidence: 0.94,
+              backend: ffiOut.engine,
+            );
+          }
+        } else if (engine == 'whisper.cpp' && ffiEngine!.isWhisperFfiReady) {
           final ffiOut = await ffiEngine!.transcribeWhisperPcm16(
             modelPath: modelPath,
             pcm16: samples,
@@ -914,7 +929,7 @@ class LiveTranscriptionService {
       }
     }
 
-    // 0. Local ONNX ASR worker (Parakeet v3, Orukeet, GigaAM v3, Canary 180M/1B)
+    // 0. Local ONNX ASR worker (Parakeet v3, Orukeet, GigaAM v3, Canary 180M/1B, Cohere Transcribe 2.0 Nano INT4)
     final onnxUrl = settings.onnxWorkerUrl.trim();
     if (activeAsrSpec?.runtimeEngine == 'onnx-asr' && onnxUrl.isNotEmpty) {
       final allowed =
@@ -932,7 +947,7 @@ class LiveTranscriptionService {
       }
     }
 
-    // 1. Local Whisper HTTP server (whisper.cpp server or local OpenAI ASR)
+    // 1. Local Whisper / CrispASR HTTP server (whisper.cpp server, crispasr --server, or local OpenAI ASR)
     final localUrl = settings.whisperServerUrl.trim();
     if (localUrl.isNotEmpty) {
       final allowed = !settings.privateAiMode || settings.isUrlTrustedLocal(localUrl);
@@ -942,12 +957,15 @@ class LiveTranscriptionService {
                 (parsedLocal.path.isEmpty || parsedLocal.path == '/'))
             ? '${localUrl.replaceAll(RegExp(r'/+$'), '')}/inference'
             : localUrl;
+        final localBackendName = activeAsrSpec?.runtimeEngine == 'crispasr'
+            ? 'local-crispasr-http'
+            : 'local-whisper-http';
         final localResult = await _transcribeViaHttp(
           endpointUrl: resolvedLocalUrl,
           wavBytes: wavBytes,
           language: language,
           modelId: settings.activeAsrModelId,
-          backendName: 'local-whisper-http',
+          backendName: localBackendName,
         );
         if (localResult != null && localResult.text.trim().isNotEmpty) {
           return localResult;
@@ -968,8 +986,8 @@ class LiveTranscriptionService {
       }
     }
 
-    // 3. Cloud OpenAI-compatible Whisper API (blocked if Private AI Mode is ON
-    //    and provider host is not loopback or in Trusted Local Hosts)
+    // 3. Cloud OpenAI-compatible & Cohere v2 Transcribe API (blocked if Private
+    //    AI Mode is ON and provider host is not loopback or in Trusted Local Hosts)
     final cloudAsrProvider = providers.where(
       (p) => p.enabled && p.type == AiProviderType.openAiCompatible && p.apiKey.trim().isNotEmpty,
     );
@@ -980,17 +998,19 @@ class LiveTranscriptionService {
         blockedByPrivateAi = true;
         continue;
       }
-      final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
-      final endpoint = base.endsWith('/audio/transcriptions')
-          ? base
-          : '$base/audio/transcriptions';
-      final cloudResult = await _transcribeViaHttp(
-        endpointUrl: endpoint,
-        wavBytes: wavBytes,
+      final plan = resolveCloudAsrRequest(
+        provider: provider,
         language: language,
-        modelId: 'whisper-1',
+      );
+      final cloudResult = await _transcribeViaHttp(
+        endpointUrl: plan.endpointUrl,
+        wavBytes: wavBytes,
+        language: plan.languageField ?? 'auto',
+        modelId: plan.modelId,
         apiKey: provider.apiKey,
-        backendName: 'cloud-whisper-api',
+        backendName: plan.backendName,
+        includeResponseFormat: plan.includeResponseFormat,
+        alwaysSendLanguage: plan.alwaysSendLanguage,
       );
       if (cloudResult != null && cloudResult.text.trim().isNotEmpty) {
         return cloudResult;
@@ -1102,6 +1122,63 @@ class LiveTranscriptionService {
     }
   }
 
+  /// Resolves the HTTP multipart transcription request parameters for a cloud
+  /// OpenAI-compatible or Cohere v2 Audio Transcriptions provider.
+  ///
+  /// Cohere's `POST /v2/audio/transcriptions` endpoint requires the `language`
+  /// multipart field (using `'auto'` for auto-detection) and does not accept
+  /// OpenAI's `response_format` field.
+  static ({
+    String endpointUrl,
+    String modelId,
+    String? languageField,
+    bool includeResponseFormat,
+    bool alwaysSendLanguage,
+    String backendName,
+  }) resolveCloudAsrRequest({
+    required AiProviderProfile provider,
+    required String language,
+  }) {
+    final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final endpoint = base.endsWith('/audio/transcriptions')
+        ? base
+        : '$base/audio/transcriptions';
+    final lowerBase = base.toLowerCase();
+    final lowerModel = provider.modelId.trim().toLowerCase();
+    final isCohere = lowerBase.contains('cohere.com') ||
+        lowerModel.contains('cohere-transcribe');
+    final normalizedLang =
+        MobileFfiEngineService.normalizeAsrLanguageCode(language);
+
+    if (isCohere) {
+      final modelId = lowerModel.contains('transcribe')
+          ? provider.modelId.trim()
+          : 'cohere-transcribe-2.0-nano';
+      return (
+        endpointUrl: endpoint,
+        modelId: modelId,
+        languageField: normalizedLang.isEmpty ? 'auto' : normalizedLang,
+        includeResponseFormat: false,
+        alwaysSendLanguage: true,
+        backendName: 'cloud-cohere-transcribe-api',
+      );
+    }
+
+    final isExplicitAsrModel = lowerModel.contains('whisper') ||
+        lowerModel.contains('transcribe');
+    final modelId = isExplicitAsrModel ? provider.modelId.trim() : 'whisper-1';
+    return (
+      endpointUrl: endpoint,
+      modelId: modelId,
+      languageField: (normalizedLang.isEmpty || normalizedLang == 'auto')
+          ? null
+          : normalizedLang,
+      includeResponseFormat: true,
+      alwaysSendLanguage: false,
+      backendName: 'cloud-whisper-api',
+    );
+  }
+
   Future<TranscriptionResult?> _transcribeViaHttp({
     required String endpointUrl,
     required Uint8List wavBytes,
@@ -1109,6 +1186,8 @@ class LiveTranscriptionService {
     required String modelId,
     required String backendName,
     String? apiKey,
+    bool includeResponseFormat = true,
+    bool alwaysSendLanguage = false,
   }) async {
     try {
       final uri = Uri.parse(endpointUrl);
@@ -1116,9 +1195,14 @@ class LiveTranscriptionService {
       if (apiKey != null && apiKey.isNotEmpty) {
         req.headers['Authorization'] = 'Bearer $apiKey';
       }
-      req.fields['response_format'] = 'json';
+      if (includeResponseFormat) {
+        req.fields['response_format'] = 'json';
+      }
       req.fields['model'] = modelId;
-      if (language != 'auto' && language.isNotEmpty) {
+      if (alwaysSendLanguage) {
+        req.fields['language'] =
+            language.trim().isEmpty ? 'auto' : language.trim();
+      } else if (language != 'auto' && language.isNotEmpty) {
         req.fields['language'] = language;
       }
       req.files.add(http.MultipartFile.fromBytes(

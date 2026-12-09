@@ -42,6 +42,23 @@ typedef _VoxBarSherpaTranscribeDart = Pointer<Utf8> Function(
   Pointer<Utf8> language,
 );
 
+typedef _VoxBarCrispAsrTranscribeNative = Pointer<Utf8> Function(
+  Pointer<Utf8> modelPath,
+  Pointer<Float> pcmFloat,
+  Int32 sampleCount,
+  Int32 sampleRate,
+  Pointer<Utf8> language,
+  Int32 threads,
+);
+typedef _VoxBarCrispAsrTranscribeDart = Pointer<Utf8> Function(
+  Pointer<Utf8> modelPath,
+  Pointer<Float> pcmFloat,
+  int sampleCount,
+  int sampleRate,
+  Pointer<Utf8> language,
+  int threads,
+);
+
 typedef _VoxBarLlamaGenerateNative = Pointer<Utf8> Function(
   Pointer<Utf8> modelPath,
   Pointer<Utf8> systemPrompt,
@@ -113,6 +130,53 @@ typedef _SherpaDecodeOfflineStreamDart = void Function(
 typedef _SherpaDestroyOfflineStreamNative = Void Function(Pointer<Void> stream);
 typedef _SherpaDestroyOfflineStreamDart = void Function(Pointer<Void> stream);
 
+// Direct libcrispasr session C-API (crispasr_session.h) for Cohere Transcribe 2.0 Nano
+// and multi-backend GGUF ASR models without requiring the voxbar_ai wrapper.
+typedef _CrispAsrSessionOpenNative = Pointer<Void> Function(
+  Pointer<Utf8> modelPath,
+  Int32 nThreads,
+);
+typedef _CrispAsrSessionOpenDart = Pointer<Void> Function(
+  Pointer<Utf8> modelPath,
+  int nThreads,
+);
+typedef _CrispAsrSessionTranscribeNative = Pointer<Void> Function(
+  Pointer<Void> session,
+  Pointer<Float> pcm,
+  Int32 nSamples,
+);
+typedef _CrispAsrSessionTranscribeDart = Pointer<Void> Function(
+  Pointer<Void> session,
+  Pointer<Float> pcm,
+  int nSamples,
+);
+typedef _CrispAsrSessionTranscribeLangNative = Pointer<Void> Function(
+  Pointer<Void> session,
+  Pointer<Float> pcm,
+  Int32 nSamples,
+  Pointer<Utf8> language,
+);
+typedef _CrispAsrSessionTranscribeLangDart = Pointer<Void> Function(
+  Pointer<Void> session,
+  Pointer<Float> pcm,
+  int nSamples,
+  Pointer<Utf8> language,
+);
+typedef _CrispAsrResultNSegmentsNative = Int32 Function(Pointer<Void> result);
+typedef _CrispAsrResultNSegmentsDart = int Function(Pointer<Void> result);
+typedef _CrispAsrResultSegmentTextNative = Pointer<Utf8> Function(
+  Pointer<Void> result,
+  Int32 index,
+);
+typedef _CrispAsrResultSegmentTextDart = Pointer<Utf8> Function(
+  Pointer<Void> result,
+  int index,
+);
+typedef _CrispAsrResultFreeNative = Void Function(Pointer<Void> result);
+typedef _CrispAsrResultFreeDart = void Function(Pointer<Void> result);
+typedef _CrispAsrSessionCloseNative = Void Function(Pointer<Void> session);
+typedef _CrispAsrSessionCloseDart = void Function(Pointer<Void> session);
+
 class FfiTranscriptionOutput {
   const FfiTranscriptionOutput({
     required this.text,
@@ -170,6 +234,7 @@ class MobileFfiStatusSnapshot {
   const MobileFfiStatusSnapshot({
     required this.llama,
     required this.whisper,
+    required this.crispAsr,
     required this.sherpaOnnx,
     required this.checkedAt,
     this.voxbarShim,
@@ -177,6 +242,7 @@ class MobileFfiStatusSnapshot {
 
   final FfiEngineAvailability llama;
   final FfiEngineAvailability whisper;
+  final FfiEngineAvailability crispAsr;
   final FfiEngineAvailability sherpaOnnx;
   final FfiEngineAvailability? voxbarShim;
   final DateTime checkedAt;
@@ -184,6 +250,7 @@ class MobileFfiStatusSnapshot {
   bool get anyInProcessEngineReady =>
       llama.libraryLoaded ||
       whisper.libraryLoaded ||
+      crispAsr.libraryLoaded ||
       sherpaOnnx.libraryLoaded ||
       (voxbarShim?.libraryLoaded ?? false);
 
@@ -191,24 +258,28 @@ class MobileFfiStatusSnapshot {
         ?voxbarShim,
         llama,
         whisper,
+        crispAsr,
         sherpaOnnx,
       ];
 }
 
 /// In-process Dart FFI binding, discovery, and execution layer for mobile
 /// (Android `.so` / iOS `.xcframework` / StaticLink) and desktop (`libllama.so`,
-/// `llama.dll`, `libwhisper.so`, `libsherpa-onnx-c-api.so`, `libvoxbar_ai.so`)
-/// native AI runtimes.
+/// `llama.dll`, `libwhisper.so`, `libcrispasr.so`, `libsherpa-onnx-c-api.so`,
+/// `libvoxbar_ai.so`) native AI runtimes.
 ///
 /// Supports both:
 /// 1. The ABI-stable `libvoxbar_ai` C shim (`native/voxbar_ffi_shim.c`), which
-///    exposes `voxbar_whisper_transcribe_pcm16`, `voxbar_sherpa_transcribe_pcm16`,
-///    and `voxbar_llama_generate` so upstream struct layout updates never break
-///    Dart FFI across Android/iOS/Windows builds.
+///    exposes `voxbar_whisper_transcribe_pcm16`, `voxbar_crispasr_transcribe_pcm16`,
+///    `voxbar_sherpa_transcribe_pcm16`, and `voxbar_llama_generate` so upstream
+///    struct layout updates never break Dart FFI across Android/iOS/Windows builds.
 /// 2. Direct symbol probing & invocation against standalone `libllama`,
-///    `libwhisper`, and `libsherpa-onnx-c-api` shared libraries.
+///    `libwhisper`, `libcrispasr`, and `libsherpa-onnx-c-api` shared libraries.
 class MobileFfiEngineService {
   MobileFfiEngineService({this.additionalSearchPaths = const []});
+
+  static const String crispAsrEngineKey =
+      'CrispASR (In-Process Cohere/Multi-ASR)';
 
   final List<String> additionalSearchPaths;
   final Map<String, DynamicLibrary> _loadedLibs = {};
@@ -219,6 +290,16 @@ class MobileFfiEngineService {
   bool get isWhisperFfiReady =>
       _hasSymbol('voxbar_ai', 'voxbar_whisper_transcribe_pcm16') ||
       _hasSymbol('whisper.cpp (In-Process STT)', 'whisper_init_from_file');
+
+  bool get isCrispAsrFfiReady =>
+      _hasSymbol('voxbar_ai', 'voxbar_crispasr_transcribe_pcm16') ||
+      (_hasSymbol(crispAsrEngineKey, 'crispasr_session_open') &&
+          _hasSymbol(crispAsrEngineKey, 'crispasr_session_transcribe') &&
+          _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_n_segments') &&
+          _hasSymbol(
+              crispAsrEngineKey, 'crispasr_session_result_segment_text') &&
+          _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_free') &&
+          _hasSymbol(crispAsrEngineKey, 'crispasr_session_close'));
 
   bool get isSherpaFfiReady =>
       _hasSymbol('voxbar_ai', 'voxbar_sherpa_transcribe_pcm16') ||
@@ -240,7 +321,8 @@ class MobileFfiEngineService {
   }
 
   /// Probes the ABI-stable `voxbar_ai` shim plus `llama.cpp`, `whisper.cpp`,
-  /// and `sherpa-onnx` and verifies expected C entrypoints.
+  /// `libcrispasr` (Cohere Transcribe 2.0 Nano GGUF), and `sherpa-onnx` and
+  /// verifies expected C entrypoints.
   MobileFfiStatusSnapshot probeAllEngines({String? modelsDirectory}) {
     final searchDirs = <String>[
       ...additionalSearchPaths,
@@ -260,6 +342,7 @@ class MobileFfiEngineService {
       requiredSymbols: const ['voxbar_free_string'],
       optionalSymbols: const [
         'voxbar_whisper_transcribe_pcm16',
+        'voxbar_crispasr_transcribe_pcm16',
         'voxbar_sherpa_transcribe_pcm16',
         'voxbar_llama_generate',
       ],
@@ -289,6 +372,26 @@ class MobileFfiEngineService {
       searchDirs: searchDirs,
     );
 
+    final crispAsr = _probeLibrary(
+      engineKey: crispAsrEngineKey,
+      engineName: crispAsrEngineKey,
+      candidateNames: _platformLibraryNames('crispasr'),
+      requiredSymbols: const [
+        'crispasr_session_open',
+        'crispasr_session_transcribe',
+        'crispasr_session_result_n_segments',
+        'crispasr_session_result_segment_text',
+        'crispasr_session_result_free',
+        'crispasr_session_close',
+      ],
+      optionalSymbols: const [
+        'crispasr_session_transcribe_lang',
+        'crispasr_detect_backend_from_gguf',
+        'crispasr_c_api_version',
+      ],
+      searchDirs: searchDirs,
+    );
+
     final sherpa = _probeLibrary(
       engineKey: 'sherpa-onnx (In-Process Parakeet/ASR)',
       engineName: 'sherpa-onnx (In-Process Parakeet/ASR)',
@@ -310,6 +413,7 @@ class MobileFfiEngineService {
       voxbarShim: shim,
       llama: llama,
       whisper: whisper,
+      crispAsr: crispAsr,
       sherpaOnnx: sherpa,
       checkedAt: DateTime.now(),
     );
@@ -442,7 +546,8 @@ class MobileFfiEngineService {
   }
 
   /// Queries `voxbar_shim_capabilities()` bitmask from `libvoxbar_ai` when
-  /// loaded (bit 0 = Whisper, bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp).
+  /// loaded (bit 0 = Whisper, bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp,
+  /// bit 3 = CrispASR).
   int probeShimCapabilities() {
     final shim = _loadedLibs['voxbar_ai'];
     if (shim == null || !shim.providesSymbol('voxbar_shim_capabilities')) {
@@ -462,8 +567,199 @@ class MobileFfiEngineService {
     return requested.clamp(1, maxCores);
   }
 
-  /// Executes in-process Sherpa-ONNX (SenseVoice / Paraformer / Parakeet)
-  /// speech-to-text over mono PCM16 audio samples.
+  /// Normalizes a BCP-47 locale tag (e.g. `zh-CN`, `en_US`) into the short
+  /// ISO-639-1 code expected by CrispASR / Cohere Transcribe 2.0 Nano, or
+  /// returns `''` for auto-detect.
+  static String normalizeAsrLanguageCode(String language) {
+    final cleaned = language.trim().toLowerCase().replaceAll('_', '-');
+    if (cleaned.isEmpty || cleaned == 'auto') return '';
+    return cleaned.split('-').first;
+  }
+
+  /// Executes in-process CrispASR (Cohere Transcribe 2.0 Nano GGUF and other
+  /// CrispASR multi-backend GGUF ASR models) speech-to-text over mono PCM16.
+  ///
+  /// Uses `voxbar_crispasr_transcribe_pcm16` from `libvoxbar_ai` when present,
+  /// otherwise invokes `libcrispasr`'s `crispasr_session_*` C ABI directly.
+  Future<FfiTranscriptionOutput?> transcribeCrispAsrPcm16({
+    required String modelPath,
+    required Int16List pcm16,
+    int sampleRate = 16000,
+    String language = 'auto',
+    int threads = 4,
+  }) async {
+    if (pcm16.isEmpty ||
+        pcm16.length > maxPcmSamplesPerCall ||
+        sampleRate <= 0 ||
+        sampleRate > 192000 ||
+        modelPath.trim().isEmpty ||
+        !File(modelPath).existsSync()) {
+      return null;
+    }
+    final sw = Stopwatch()..start();
+    final normLang = normalizeAsrLanguageCode(language);
+    final effectiveThreads = _normalizeThreads(threads);
+
+    final shim = _loadedLibs['voxbar_ai'];
+    if (shim != null &&
+        shim.providesSymbol('voxbar_crispasr_transcribe_pcm16') &&
+        shim.providesSymbol('voxbar_free_string')) {
+      final transcribeFn = shim.lookupFunction<_VoxBarCrispAsrTranscribeNative,
+          _VoxBarCrispAsrTranscribeDart>('voxbar_crispasr_transcribe_pcm16');
+      final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
+          _VoxBarFreeStringDart>('voxbar_free_string');
+
+      final modelPtr = modelPath.toNativeUtf8();
+      final langPtr = (normLang.isEmpty ? 'auto' : normLang).toNativeUtf8();
+      final floatBuf = calloc<Float>(pcm16.length);
+      try {
+        for (var i = 0; i < pcm16.length; i++) {
+          floatBuf[i] = pcm16[i] / 32768.0;
+        }
+        final outPtr = transcribeFn(
+          modelPtr,
+          floatBuf,
+          pcm16.length,
+          sampleRate,
+          langPtr,
+          effectiveThreads,
+        );
+        if (outPtr == nullptr) return null;
+        try {
+          final text = outPtr.toDartString().trim();
+          sw.stop();
+          if (text.isEmpty) return null;
+          return FfiTranscriptionOutput(
+            text: text,
+            engine: 'ffi-crispasr',
+            latencyMs: sw.elapsedMilliseconds,
+            language: normLang.isEmpty ? 'auto' : normLang,
+          );
+        } finally {
+          freeFn(outPtr);
+        }
+      } catch (_) {
+        return null;
+      } finally {
+        calloc.free(modelPtr);
+        calloc.free(langPtr);
+        calloc.free(floatBuf);
+      }
+    }
+
+    // Direct libcrispasr session C ABI (crispasr_session.h)
+    final crispLib = _loadedLibs[crispAsrEngineKey];
+    if (crispLib != null &&
+        crispLib.providesSymbol('crispasr_session_open') &&
+        crispLib.providesSymbol('crispasr_session_transcribe') &&
+        crispLib.providesSymbol('crispasr_session_result_n_segments') &&
+        crispLib.providesSymbol('crispasr_session_result_segment_text') &&
+        crispLib.providesSymbol('crispasr_session_result_free') &&
+        crispLib.providesSymbol('crispasr_session_close')) {
+      final openFn = crispLib.lookupFunction<_CrispAsrSessionOpenNative,
+          _CrispAsrSessionOpenDart>('crispasr_session_open');
+      final transcribeFn = crispLib.lookupFunction<
+          _CrispAsrSessionTranscribeNative,
+          _CrispAsrSessionTranscribeDart>('crispasr_session_transcribe');
+      final transcribeLangFn =
+          crispLib.providesSymbol('crispasr_session_transcribe_lang')
+              ? crispLib.lookupFunction<_CrispAsrSessionTranscribeLangNative,
+                  _CrispAsrSessionTranscribeLangDart>(
+                  'crispasr_session_transcribe_lang')
+              : null;
+      final nSegFn = crispLib.lookupFunction<_CrispAsrResultNSegmentsNative,
+          _CrispAsrResultNSegmentsDart>('crispasr_session_result_n_segments');
+      final segTextFn = crispLib.lookupFunction<
+          _CrispAsrResultSegmentTextNative,
+          _CrispAsrResultSegmentTextDart>(
+        'crispasr_session_result_segment_text',
+      );
+      final freeResFn = crispLib.lookupFunction<_CrispAsrResultFreeNative,
+          _CrispAsrResultFreeDart>('crispasr_session_result_free');
+      final closeFn = crispLib.lookupFunction<_CrispAsrSessionCloseNative,
+          _CrispAsrSessionCloseDart>('crispasr_session_close');
+
+      final modelPtr = modelPath.toNativeUtf8();
+      // CrispASR session ASR expects 16 kHz mono float32 PCM; linearly resample
+      // if caller passed another rate.
+      final int outCount = sampleRate == 16000
+          ? pcm16.length
+          : ((pcm16.length * 16000) / sampleRate).round().clamp(1, maxPcmSamplesPerCall);
+      final floatBuf = calloc<Float>(outCount);
+      Pointer<Utf8>? langPtr;
+      try {
+        if (sampleRate == 16000) {
+          for (var i = 0; i < pcm16.length; i++) {
+            floatBuf[i] = pcm16[i] / 32768.0;
+          }
+        } else {
+          final ratio = sampleRate / 16000.0;
+          for (var i = 0; i < outCount; i++) {
+            final srcPos = i * ratio;
+            final idx = srcPos.floor().clamp(0, pcm16.length - 1);
+            final nextIdx = (idx + 1).clamp(0, pcm16.length - 1);
+            final frac = srcPos - idx;
+            final s = pcm16[idx] * (1.0 - frac) + pcm16[nextIdx] * frac;
+            floatBuf[i] = s / 32768.0;
+          }
+        }
+
+        final session = openFn(modelPtr, effectiveThreads);
+        if (session == nullptr) return null;
+        try {
+          Pointer<Void> result;
+          if (normLang.isNotEmpty && transcribeLangFn != null) {
+            langPtr = normLang.toNativeUtf8();
+            result = transcribeLangFn(session, floatBuf, outCount, langPtr);
+          } else {
+            result = transcribeFn(session, floatBuf, outCount);
+          }
+          if (result == nullptr) return null;
+          try {
+            final n = nSegFn(result);
+            final buf = StringBuffer();
+            for (var i = 0; i < n; i++) {
+              final segPtr = segTextFn(result, i);
+              if (segPtr != nullptr) {
+                final piece = segPtr.toDartString();
+                if (piece.isNotEmpty) {
+                  if (buf.isNotEmpty &&
+                      !buf.toString().endsWith(' ') &&
+                      !piece.startsWith(' ')) {
+                    buf.write(' ');
+                  }
+                  buf.write(piece);
+                }
+              }
+            }
+            sw.stop();
+            final text = buf.toString().trim();
+            if (text.isEmpty) return null;
+            return FfiTranscriptionOutput(
+              text: text,
+              engine: 'ffi-libcrispasr-direct',
+              latencyMs: sw.elapsedMilliseconds,
+              language: normLang.isEmpty ? 'auto' : normLang,
+            );
+          } finally {
+            freeResFn(result);
+          }
+        } finally {
+          closeFn(session);
+        }
+      } catch (_) {
+        return null;
+      } finally {
+        calloc.free(modelPtr);
+        if (langPtr != null) calloc.free(langPtr);
+        calloc.free(floatBuf);
+      }
+    }
+    return null;
+  }
+
+  /// Executes in-process Sherpa-ONNX (SenseVoice / Paraformer / Parakeet /
+  /// Cohere Transcribe 2.0 Nano) speech-to-text over mono PCM16 audio samples.
   Future<FfiTranscriptionOutput?> transcribeSherpaOnnxPcm16({
     required String modelDirOrFile,
     required Int16List pcm16,

@@ -50,9 +50,10 @@ void main() {
       try {
         final service = MobileFfiEngineService(additionalSearchPaths: [tmpDir.path]);
         final snap = service.probeAllEngines(modelsDirectory: tmpDir.path);
-        expect(snap.all.length, 4);
+        expect(snap.all.length, 5);
         expect(snap.llama.engineName, contains('llama'));
         expect(snap.whisper.engineName, contains('whisper'));
+        expect(snap.crispAsr.engineName, contains('CrispASR'));
         expect(snap.sherpaOnnx.engineName, contains('sherpa'));
         expect(snap.voxbarShim?.engineName, contains('VoxBar'));
 
@@ -62,6 +63,10 @@ void main() {
         final pcmSamples = Int16List.sublistView(pcm);
         final sttOut = await service.transcribeWhisperPcm16(
           modelPath: p.join(tmpDir.path, 'missing.bin'),
+          pcm16: pcmSamples,
+        );
+        final crispOut = await service.transcribeCrispAsrPcm16(
+          modelPath: p.join(tmpDir.path, 'missing.gguf'),
           pcm16: pcmSamples,
         );
         final sherpaOut = await service.transcribeSherpaOnnxPcm16(
@@ -74,6 +79,7 @@ void main() {
           userPrompt: 'Hello',
         );
         expect(sttOut, isNull);
+        expect(crispOut, isNull);
         expect(sherpaOut, isNull);
         expect(llmOut, isNull);
       } finally {

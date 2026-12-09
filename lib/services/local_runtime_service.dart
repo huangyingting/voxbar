@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 
 class _ManagedRuntimeProcess {
@@ -268,6 +269,69 @@ class LocalRuntimeService {
     );
   }
 
+  /// Returns `true` when [binaryPath] points to a CrispASR executable
+  /// (`crispasr`, `crispasr-server`, `crispasr.exe`, etc.), which requires
+  /// `--server` to start its whisper.cpp-compatible `/inference` HTTP endpoint
+  /// for Cohere Transcribe 2.0 Nano GGUF models.
+  static bool isCrispAsrBinary(String binaryPath) {
+    final normalized = binaryPath.trim().replaceAll('\\', '/');
+    final base = p.posix.basenameWithoutExtension(normalized).toLowerCase();
+    return base == 'crispasr' ||
+        base.startsWith('crispasr-') ||
+        base.startsWith('crispasr_');
+  }
+
+  /// Builds CLI arguments for either `whisper-server` or `crispasr --server`.
+  static List<String> buildAsrServerArgs({
+    required String binaryPath,
+    required String modelPath,
+    required String host,
+    required int port,
+  }) {
+    if (isCrispAsrBinary(binaryPath)) {
+      return <String>[
+        '--server',
+        '-m',
+        modelPath,
+        '--host',
+        host,
+        '--port',
+        '$port',
+      ];
+    }
+    return <String>[
+      '-m',
+      modelPath,
+      '--host',
+      host,
+      '--port',
+      '$port',
+    ];
+  }
+
+  /// Discovers the local HTTP ASR executable for [runtimeEngine] (`crispasr`
+  /// for Cohere Transcribe GGUF, or `whisper.cpp` for Whisper GGML models).
+  Future<String?> discoverAsrBinary({
+    required WorkspaceSettings settings,
+    required String runtimeEngine,
+  }) async {
+    final configured = settings.whisperServerPath.trim();
+    if (runtimeEngine == 'crispasr') {
+      final configuredCrisp =
+          configured.isNotEmpty && isCrispAsrBinary(configured)
+              ? configured
+              : '';
+      return findExecutable(
+        configuredPath: configuredCrisp,
+        candidateNames: const ['crispasr', 'crispasr-server', 'crispasr_server'],
+      );
+    }
+    return findExecutable(
+      configuredPath: configured,
+      candidateNames: const ['whisper-server', 'whisper_server'],
+    );
+  }
+
   Future<String?> _discoverBinaryForRole(
     String role,
     WorkspaceSettings settings,
@@ -280,9 +344,13 @@ class LocalRuntimeService {
           candidateNames: const ['llama-server', 'llama_server', 'server'],
         );
       case 'whisper':
-        return findExecutable(
-          configuredPath: settings.whisperServerPath,
-          candidateNames: const ['whisper-server', 'whisper_server'],
+        final activeEngine =
+            AppCatalogs.modelById(settings.activeAsrModelId)?.runtimeEngine ??
+                'whisper.cpp';
+        return discoverAsrBinary(
+          settings: settings,
+          runtimeEngine:
+              activeEngine == 'crispasr' ? 'crispasr' : 'whisper.cpp',
         );
       case 'onnx':
         final script = await findOnnxWorkerScript(settings);
@@ -293,15 +361,20 @@ class LocalRuntimeService {
     }
   }
 
-  String _missingBinaryHint(String role) => switch (role) {
-        'llm' || 'embedding' =>
-          'llama-server not found. Run scripts/setup_local_runtimes or configure llamaServerPath.',
-        'whisper' =>
-          'whisper-server not found. Run scripts/setup_local_runtimes or configure whisperServerPath.',
-        'onnx' =>
-          'Python 3 / scripts/voxbar_onnx_worker.py not found. Run scripts/setup_local_runtimes.',
-        _ => 'Runtime binary not configured.',
-      };
+  String _missingBinaryHint(String role, {String? runtimeEngine}) {
+    if (role == 'whisper' && runtimeEngine == 'crispasr') {
+      return 'crispasr not found. Install CrispASR (https://github.com/CrispStrobe/CrispASR) on PATH or configure whisperServerPath to the crispasr binary for Cohere Transcribe 2.0 Nano GGUF.';
+    }
+    return switch (role) {
+      'llm' || 'embedding' =>
+        'llama-server not found. Run scripts/setup_local_runtimes or configure llamaServerPath.',
+      'whisper' =>
+        'whisper-server not found. Run scripts/setup_local_runtimes or configure whisperServerPath.',
+      'onnx' =>
+        'Python 3 / scripts/voxbar_onnx_worker.py not found. Run scripts/setup_local_runtimes.',
+      _ => 'Runtime binary not configured.',
+    };
+  }
 
   /// Starts `llama-server` for the active local LLM GGUF model on loopback.
   Future<LocalRuntimeStatus> startLlmServer({
@@ -451,7 +524,10 @@ class LocalRuntimeService {
             message: 'Whisper model file not found on disk: $modelPath',
           );
         }
-        final binary = await _discoverBinaryForRole('whisper', settings);
+        final binary = await discoverAsrBinary(
+          settings: settings,
+          runtimeEngine: model.runtimeEngine,
+        );
         if (binary == null) {
           return LocalRuntimeStatus(
             role: 'whisper',
@@ -459,7 +535,10 @@ class LocalRuntimeService {
             running: false,
             managedByApp: false,
             activeModelId: model.id,
-            message: _missingBinaryHint('whisper'),
+            message: _missingBinaryHint(
+              'whisper',
+              runtimeEngine: model.runtimeEngine,
+            ),
           );
         }
         await stopRole('whisper');
@@ -467,14 +546,12 @@ class LocalRuntimeService {
         final uri = Uri.parse(settings.whisperServerUrl);
         final host = _resolveBindHost(uri, settings);
         final port = _clampPort(uri, 8082);
-        final args = <String>[
-          '-m',
-          modelPath,
-          '--host',
-          host,
-          '--port',
-          '$port',
-        ];
+        final args = buildAsrServerArgs(
+          binaryPath: binary,
+          modelPath: modelPath,
+          host: host,
+          port: port,
+        );
 
         return _spawnAndTrack(
           role: 'whisper',

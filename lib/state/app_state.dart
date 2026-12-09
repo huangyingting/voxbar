@@ -1165,14 +1165,18 @@ class AppState extends ChangeNotifier {
               AppCatalogs.localModels
                   .firstWhere((m) => m.runtimeEngine == 'whisper.cpp'),
         );
-        if (spec.runtimeEngine != 'whisper.cpp') {
+        final isLocalHttpAsr = spec.runtimeEngine == 'whisper.cpp' ||
+            spec.runtimeEngine == 'crispasr';
+        if (!isLocalHttpAsr) {
           _setBanner(
               '${spec.name} uses the ONNX Speech Worker — start the ONNX runtime instead.');
           return localRuntime.inspectRoleStatus('whisper', settings);
         }
         final path = await modelDownloader.resolveRuntimePath(spec);
         if (path == null) {
-          _setBanner('Download ${spec.name} before starting whisper-server.');
+          final runner =
+              spec.runtimeEngine == 'crispasr' ? 'crispasr' : 'whisper-server';
+          _setBanner('Download ${spec.name} before starting $runner.');
           return localRuntime.inspectRoleStatus('whisper', settings);
         }
         status = await localRuntime.startWhisperServer(
@@ -1235,7 +1239,10 @@ class AppState extends ChangeNotifier {
     if (asrSpec != null &&
         await modelDownloader.resolveRuntimePath(asrSpec) != null) {
       await startLocalRuntime(
-        asrSpec.runtimeEngine == 'whisper.cpp' ? 'whisper' : 'onnx',
+        (asrSpec.runtimeEngine == 'whisper.cpp' ||
+                asrSpec.runtimeEngine == 'crispasr')
+            ? 'whisper'
+            : 'onnx',
       );
     }
     final embSpec = AppCatalogs.modelById(settings.activeEmbeddingModelId);
