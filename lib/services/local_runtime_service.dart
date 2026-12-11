@@ -209,11 +209,13 @@ class LocalRuntimeService {
   Future<Map<String, LocalRuntimeStatus>> inspectAllStatuses(
     WorkspaceSettings settings,
   ) async {
-    final result = <String, LocalRuntimeStatus>{};
-    for (final role in allRoles) {
-      result[role] = await inspectRoleStatus(role, settings);
-    }
-    return result;
+    final entries = await Future.wait(
+      allRoles.map((role) async {
+        final status = await inspectRoleStatus(role, settings);
+        return MapEntry(role, status);
+      }),
+    );
+    return Map<String, LocalRuntimeStatus>.fromEntries(entries);
   }
 
   Future<LocalRuntimeStatus> inspectRoleStatus(

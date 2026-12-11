@@ -41,9 +41,14 @@ jobs:
       - name: Run unit & integration tests
         run: flutter test -r expanded
 
-      - name: Verify C FFI shim compiles cleanly
+      - name: Run Python ONNX worker unit tests & script syntax checks
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC native/voxbar_ffi_shim.c -o /tmp/libvoxbar_ai.so -ldl
+          python3 -m unittest scripts/test_voxbar_onnx_worker.py -v
+          bash -n scripts/*.sh
+
+      - name: Verify C FFI shim compiles cleanly (Linux)
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC native/voxbar_ffi_shim.c -o /tmp/libvoxbar_ai.so -ldl -lpthread
           ls -lh /tmp/libvoxbar_ai.so
 
   build-android:
@@ -86,6 +91,15 @@ jobs:
           cache: true
 
       - run: flutter pub get
+
+      - name: Verify C FFI shim compiles cleanly (Windows MSVC)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -property installationPath
+          cmd /c "`"$vsPath\Common7\Tools\VsDevCmd.bat`" -arch=x64 && cl /nologo /std:c11 /W4 /WX /LD native\voxbar_ffi_shim.c /Fe:voxbar_ai.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Force voxbar_ai.dll, voxbar_ai.exp, voxbar_ai.lib, voxbar_ffi_shim.obj -ErrorAction SilentlyContinue
 
       - name: Build Windows release bundle
         run: flutter build windows --release

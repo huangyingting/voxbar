@@ -46,9 +46,18 @@ if (Get-Command python -ErrorAction SilentlyContinue) {
   Write-Host "==> Creating Python ONNX virtual environment at $VenvDir..."
   python -m venv $VenvDir
   & (Join-Path $VenvDir "Scripts\pip.exe") install --upgrade pip
-  & (Join-Path $VenvDir "Scripts\pip.exe") install numpy onnxruntime sherpa-onnx
+  # sherpa-onnx >= 1.12.35 is required for OfflineRecognizer.from_cohere_transcribe
+  & (Join-Path $VenvDir "Scripts\pip.exe") install numpy onnxruntime "sherpa-onnx>=1.12.35"
 } else {
   Write-Warning "python not found; skipping ONNX speech worker venv."
+}
+
+if ((Get-Command crispasr-server -ErrorAction SilentlyContinue) -or (Test-Path (Join-Path $BinDir "crispasr-server.exe"))) {
+  Write-Host "==> crispasr-server already available (Cohere Transcribe 2.0 Nano GGUF)."
+} else {
+  Write-Host "==> Note: Optional CrispASR runtime not detected."
+  Write-Host "    For Cohere Transcribe 2.0 Nano GGUF (Q4_K/Q5_K/Q8_0), place crispasr-server.exe in $BinDir"
+  Write-Host "    or compile voxbar_ai.dll with /DVOXBAR_WITH_CRISPASR."
 }
 
 Write-Host "==> Done! Binaries placed in $BinDir"

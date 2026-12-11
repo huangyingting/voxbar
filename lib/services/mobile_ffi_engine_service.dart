@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -79,6 +80,9 @@ typedef _VoxBarFreeStringDart = void Function(Pointer<Utf8> ptr);
 
 typedef _VoxBarShimCapabilitiesNative = Int32 Function();
 typedef _VoxBarShimCapabilitiesDart = int Function();
+
+typedef _VoxBarReleaseCachedModelsNative = Void Function();
+typedef _VoxBarReleaseCachedModelsDart = void Function();
 
 // Direct whisper.cpp legacy C-API fallback symbols
 typedef _WhisperInitFromFileNative = Pointer<Void> Function(
@@ -283,6 +287,7 @@ class MobileFfiEngineService {
 
   final List<String> additionalSearchPaths;
   final Map<String, DynamicLibrary> _loadedLibs = {};
+  final Map<String, String> _loadedLibPaths = {};
 
   MobileFfiStatusSnapshot? _lastSnapshot;
   MobileFfiStatusSnapshot? get lastSnapshot => _lastSnapshot;
@@ -341,6 +346,8 @@ class MobileFfiEngineService {
       candidateNames: _platformLibraryNames('voxbar_ai'),
       requiredSymbols: const ['voxbar_free_string'],
       optionalSymbols: const [
+        'voxbar_shim_capabilities',
+        'voxbar_release_cached_models',
         'voxbar_whisper_transcribe_pcm16',
         'voxbar_crispasr_transcribe_pcm16',
         'voxbar_sherpa_transcribe_pcm16',
@@ -421,7 +428,8 @@ class MobileFfiEngineService {
     return snap;
   }
 
-  /// Executes in-process Whisper speech-to-text over mono PCM16 audio samples.
+  /// Executes in-process Whisper speech-to-text over mono PCM16 audio samples
+  /// on a background Dart isolate so the UI thread never stutters.
   /// Returns `null` if the native library or model file is unavailable.
   Future<FfiTranscriptionOutput?> transcribeWhisperPcm16({
     required String modelPath,
@@ -436,101 +444,46 @@ class MobileFfiEngineService {
         !File(modelPath).existsSync()) {
       return null;
     }
-    final sw = Stopwatch()..start();
+    final effectiveThreads = _normalizeThreads(threads);
     final shim = _loadedLibs['voxbar_ai'];
+    final shimPath = _loadedLibPaths['voxbar_ai'];
     if (shim != null &&
+        shimPath != null &&
         shim.providesSymbol('voxbar_whisper_transcribe_pcm16') &&
         shim.providesSymbol('voxbar_free_string')) {
-      final transcribeFn = shim.lookupFunction<_VoxBarWhisperTranscribeNative,
-          _VoxBarWhisperTranscribeDart>('voxbar_whisper_transcribe_pcm16');
-      final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-          _VoxBarFreeStringDart>('voxbar_free_string');
-
-      final modelPtr = modelPath.toNativeUtf8();
-      final langPtr =
-          (language.isEmpty || language == 'auto' ? 'auto' : language)
-              .toNativeUtf8();
-      final floatBuf = calloc<Float>(pcm16.length);
-      try {
-        for (var i = 0; i < pcm16.length; i++) {
-          floatBuf[i] = pcm16[i] / 32768.0;
-        }
-        final outPtr = transcribeFn(
-          modelPtr,
-          floatBuf,
-          pcm16.length,
-          langPtr,
-          _normalizeThreads(threads),
-        );
-        if (outPtr == nullptr) return null;
-        try {
-          final text = outPtr.toDartString().trim();
-          sw.stop();
-          if (text.isEmpty) return null;
-          return FfiTranscriptionOutput(
-            text: text,
-            engine: 'ffi-whisper-cpp',
-            latencyMs: sw.elapsedMilliseconds,
-            language: language,
-          );
-        } finally {
-          freeFn(outPtr);
-        }
-      } catch (_) {
-        return null;
-      } finally {
-        calloc.free(modelPtr);
-        calloc.free(langPtr);
-        calloc.free(floatBuf);
-      }
+      final transferable = _packPcm16(pcm16);
+      final sampleCount = pcm16.length;
+      final effectiveLang =
+          language.isEmpty || language == 'auto' ? 'auto' : language;
+      return Isolate.run(
+        () => _runWhisperShimInIsolate(
+          libPath: shimPath,
+          modelPath: modelPath,
+          pcmTransfer: transferable,
+          sampleCount: sampleCount,
+          language: effectiveLang,
+          originalLanguage: language,
+          threads: effectiveThreads,
+        ),
+      );
     }
 
     // Fallback: verify direct libwhisper context creation when shim isn't present
     final whisperLib = _loadedLibs['whisper.cpp (In-Process STT)'];
+    final whisperPath = _loadedLibPaths['whisper.cpp (In-Process STT)'];
     if (whisperLib != null &&
+        whisperPath != null &&
         whisperLib.providesSymbol('whisper_init_from_file') &&
         whisperLib.providesSymbol('whisper_free') &&
         whisperLib.providesSymbol('whisper_full_n_segments') &&
         whisperLib.providesSymbol('whisper_full_get_segment_text')) {
-      final initFn = whisperLib.lookupFunction<_WhisperInitFromFileNative,
-          _WhisperInitFromFileDart>('whisper_init_from_file');
-      final freeFn = whisperLib
-          .lookupFunction<_WhisperFreeNative, _WhisperFreeDart>('whisper_free');
-      final nSegFn = whisperLib.lookupFunction<_WhisperFullNSegmentsNative,
-          _WhisperFullNSegmentsDart>('whisper_full_n_segments');
-      final getTextFn = whisperLib.lookupFunction<
-          _WhisperFullGetSegmentTextNative,
-          _WhisperFullGetSegmentTextDart>('whisper_full_get_segment_text');
-      final modelPtr = modelPath.toNativeUtf8();
-      try {
-        final ctx = initFn(modelPtr);
-        if (ctx == nullptr) return null;
-        try {
-          final n = nSegFn(ctx);
-          final buf = StringBuffer();
-          for (var i = 0; i < n; i++) {
-            final segPtr = getTextFn(ctx, i);
-            if (segPtr != nullptr) {
-              buf.write(segPtr.toDartString());
-            }
-          }
-          sw.stop();
-          final text = buf.toString().trim();
-          if (text.isEmpty) return null;
-          return FfiTranscriptionOutput(
-            text: text,
-            engine: 'ffi-libwhisper-direct',
-            latencyMs: sw.elapsedMilliseconds,
-            language: language,
-          );
-        } finally {
-          freeFn(ctx);
-        }
-      } catch (_) {
-        return null;
-      } finally {
-        calloc.free(modelPtr);
-      }
+      return Isolate.run(
+        () => _runWhisperDirectInIsolate(
+          libPath: whisperPath,
+          modelPath: modelPath,
+          language: language,
+        ),
+      );
     }
     return null;
   }
@@ -543,6 +496,27 @@ class MobileFfiEngineService {
   /// installing native runtime libraries or tearing down tests).
   void clearLoadedHandles() {
     _loadedLibs.clear();
+    _loadedLibPaths.clear();
+  }
+
+  /// Releases in-process cached Whisper, CrispASR, Sherpa-ONNX, and Llama.cpp
+  /// model contexts held inside `libvoxbar_ai` on a background isolate.
+  /// Returns `true` when the native cache release symbol was invoked.
+  Future<bool> releaseCachedModels() async {
+    final shim = _loadedLibs['voxbar_ai'];
+    final shimPath = _loadedLibPaths['voxbar_ai'];
+    if (shim == null ||
+        shimPath == null ||
+        !shim.providesSymbol('voxbar_release_cached_models')) {
+      return false;
+    }
+    try {
+      return await Isolate.run(
+        () => _runReleaseCachedModelsInIsolate(shimPath),
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Queries `voxbar_shim_capabilities()` bitmask from `libvoxbar_ai` when
@@ -567,6 +541,12 @@ class MobileFfiEngineService {
     return requested.clamp(1, maxCores);
   }
 
+  TransferableTypedData _packPcm16(Int16List pcm16) {
+    return TransferableTypedData.fromList([
+      Uint8List.view(pcm16.buffer, pcm16.offsetInBytes, pcm16.lengthInBytes),
+    ]);
+  }
+
   /// Normalizes a BCP-47 locale tag (e.g. `zh-CN`, `en_US`) into the short
   /// ISO-639-1 code expected by CrispASR / Cohere Transcribe 2.0 Nano, or
   /// returns `''` for auto-detect.
@@ -577,7 +557,8 @@ class MobileFfiEngineService {
   }
 
   /// Executes in-process CrispASR (Cohere Transcribe 2.0 Nano GGUF and other
-  /// CrispASR multi-backend GGUF ASR models) speech-to-text over mono PCM16.
+  /// CrispASR multi-backend GGUF ASR models) speech-to-text over mono PCM16
+  /// on a background Dart isolate.
   ///
   /// Uses `voxbar_crispasr_transcribe_pcm16` from `libvoxbar_ai` when present,
   /// otherwise invokes `libcrispasr`'s `crispasr_session_*` C ABI directly.
@@ -596,170 +577,61 @@ class MobileFfiEngineService {
         !File(modelPath).existsSync()) {
       return null;
     }
-    final sw = Stopwatch()..start();
     final normLang = normalizeAsrLanguageCode(language);
     final effectiveThreads = _normalizeThreads(threads);
 
     final shim = _loadedLibs['voxbar_ai'];
+    final shimPath = _loadedLibPaths['voxbar_ai'];
     if (shim != null &&
+        shimPath != null &&
         shim.providesSymbol('voxbar_crispasr_transcribe_pcm16') &&
         shim.providesSymbol('voxbar_free_string')) {
-      final transcribeFn = shim.lookupFunction<_VoxBarCrispAsrTranscribeNative,
-          _VoxBarCrispAsrTranscribeDart>('voxbar_crispasr_transcribe_pcm16');
-      final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-          _VoxBarFreeStringDart>('voxbar_free_string');
-
-      final modelPtr = modelPath.toNativeUtf8();
-      final langPtr = (normLang.isEmpty ? 'auto' : normLang).toNativeUtf8();
-      final floatBuf = calloc<Float>(pcm16.length);
-      try {
-        for (var i = 0; i < pcm16.length; i++) {
-          floatBuf[i] = pcm16[i] / 32768.0;
-        }
-        final outPtr = transcribeFn(
-          modelPtr,
-          floatBuf,
-          pcm16.length,
-          sampleRate,
-          langPtr,
-          effectiveThreads,
-        );
-        if (outPtr == nullptr) return null;
-        try {
-          final text = outPtr.toDartString().trim();
-          sw.stop();
-          if (text.isEmpty) return null;
-          return FfiTranscriptionOutput(
-            text: text,
-            engine: 'ffi-crispasr',
-            latencyMs: sw.elapsedMilliseconds,
-            language: normLang.isEmpty ? 'auto' : normLang,
-          );
-        } finally {
-          freeFn(outPtr);
-        }
-      } catch (_) {
-        return null;
-      } finally {
-        calloc.free(modelPtr);
-        calloc.free(langPtr);
-        calloc.free(floatBuf);
-      }
+      final transferable = _packPcm16(pcm16);
+      final sampleCount = pcm16.length;
+      return Isolate.run(
+        () => _runCrispAsrShimInIsolate(
+          libPath: shimPath,
+          modelPath: modelPath,
+          pcmTransfer: transferable,
+          sampleCount: sampleCount,
+          sampleRate: sampleRate,
+          normLang: normLang,
+          threads: effectiveThreads,
+        ),
+      );
     }
 
     // Direct libcrispasr session C ABI (crispasr_session.h)
     final crispLib = _loadedLibs[crispAsrEngineKey];
+    final crispPath = _loadedLibPaths[crispAsrEngineKey];
     if (crispLib != null &&
+        crispPath != null &&
         crispLib.providesSymbol('crispasr_session_open') &&
         crispLib.providesSymbol('crispasr_session_transcribe') &&
         crispLib.providesSymbol('crispasr_session_result_n_segments') &&
         crispLib.providesSymbol('crispasr_session_result_segment_text') &&
         crispLib.providesSymbol('crispasr_session_result_free') &&
         crispLib.providesSymbol('crispasr_session_close')) {
-      final openFn = crispLib.lookupFunction<_CrispAsrSessionOpenNative,
-          _CrispAsrSessionOpenDart>('crispasr_session_open');
-      final transcribeFn = crispLib.lookupFunction<
-          _CrispAsrSessionTranscribeNative,
-          _CrispAsrSessionTranscribeDart>('crispasr_session_transcribe');
-      final transcribeLangFn =
-          crispLib.providesSymbol('crispasr_session_transcribe_lang')
-              ? crispLib.lookupFunction<_CrispAsrSessionTranscribeLangNative,
-                  _CrispAsrSessionTranscribeLangDart>(
-                  'crispasr_session_transcribe_lang')
-              : null;
-      final nSegFn = crispLib.lookupFunction<_CrispAsrResultNSegmentsNative,
-          _CrispAsrResultNSegmentsDart>('crispasr_session_result_n_segments');
-      final segTextFn = crispLib.lookupFunction<
-          _CrispAsrResultSegmentTextNative,
-          _CrispAsrResultSegmentTextDart>(
-        'crispasr_session_result_segment_text',
+      final transferable = _packPcm16(pcm16);
+      final sampleCount = pcm16.length;
+      return Isolate.run(
+        () => _runCrispAsrDirectInIsolate(
+          libPath: crispPath,
+          modelPath: modelPath,
+          pcmTransfer: transferable,
+          sampleCount: sampleCount,
+          sampleRate: sampleRate,
+          normLang: normLang,
+          threads: effectiveThreads,
+        ),
       );
-      final freeResFn = crispLib.lookupFunction<_CrispAsrResultFreeNative,
-          _CrispAsrResultFreeDart>('crispasr_session_result_free');
-      final closeFn = crispLib.lookupFunction<_CrispAsrSessionCloseNative,
-          _CrispAsrSessionCloseDart>('crispasr_session_close');
-
-      final modelPtr = modelPath.toNativeUtf8();
-      // CrispASR session ASR expects 16 kHz mono float32 PCM; linearly resample
-      // if caller passed another rate.
-      final int outCount = sampleRate == 16000
-          ? pcm16.length
-          : ((pcm16.length * 16000) / sampleRate).round().clamp(1, maxPcmSamplesPerCall);
-      final floatBuf = calloc<Float>(outCount);
-      Pointer<Utf8>? langPtr;
-      try {
-        if (sampleRate == 16000) {
-          for (var i = 0; i < pcm16.length; i++) {
-            floatBuf[i] = pcm16[i] / 32768.0;
-          }
-        } else {
-          final ratio = sampleRate / 16000.0;
-          for (var i = 0; i < outCount; i++) {
-            final srcPos = i * ratio;
-            final idx = srcPos.floor().clamp(0, pcm16.length - 1);
-            final nextIdx = (idx + 1).clamp(0, pcm16.length - 1);
-            final frac = srcPos - idx;
-            final s = pcm16[idx] * (1.0 - frac) + pcm16[nextIdx] * frac;
-            floatBuf[i] = s / 32768.0;
-          }
-        }
-
-        final session = openFn(modelPtr, effectiveThreads);
-        if (session == nullptr) return null;
-        try {
-          Pointer<Void> result;
-          if (normLang.isNotEmpty && transcribeLangFn != null) {
-            langPtr = normLang.toNativeUtf8();
-            result = transcribeLangFn(session, floatBuf, outCount, langPtr);
-          } else {
-            result = transcribeFn(session, floatBuf, outCount);
-          }
-          if (result == nullptr) return null;
-          try {
-            final n = nSegFn(result);
-            final buf = StringBuffer();
-            for (var i = 0; i < n; i++) {
-              final segPtr = segTextFn(result, i);
-              if (segPtr != nullptr) {
-                final piece = segPtr.toDartString();
-                if (piece.isNotEmpty) {
-                  if (buf.isNotEmpty &&
-                      !buf.toString().endsWith(' ') &&
-                      !piece.startsWith(' ')) {
-                    buf.write(' ');
-                  }
-                  buf.write(piece);
-                }
-              }
-            }
-            sw.stop();
-            final text = buf.toString().trim();
-            if (text.isEmpty) return null;
-            return FfiTranscriptionOutput(
-              text: text,
-              engine: 'ffi-libcrispasr-direct',
-              latencyMs: sw.elapsedMilliseconds,
-              language: normLang.isEmpty ? 'auto' : normLang,
-            );
-          } finally {
-            freeResFn(result);
-          }
-        } finally {
-          closeFn(session);
-        }
-      } catch (_) {
-        return null;
-      } finally {
-        calloc.free(modelPtr);
-        if (langPtr != null) calloc.free(langPtr);
-        calloc.free(floatBuf);
-      }
     }
     return null;
   }
 
   /// Executes in-process Sherpa-ONNX (SenseVoice / Paraformer / Parakeet /
-  /// Cohere Transcribe 2.0 Nano) speech-to-text over mono PCM16 audio samples.
+  /// Cohere Transcribe 2.0 Nano) speech-to-text over mono PCM16 audio samples
+  /// on a background Dart isolate.
   Future<FfiTranscriptionOutput?> transcribeSherpaOnnxPcm16({
     required String modelDirOrFile,
     required Int16List pcm16,
@@ -777,58 +649,34 @@ class MobileFfiEngineService {
         !Directory(modelDirOrFile).existsSync()) {
       return null;
     }
-    final sw = Stopwatch()..start();
     final shim = _loadedLibs['voxbar_ai'];
+    final shimPath = _loadedLibPaths['voxbar_ai'];
     if (shim != null &&
+        shimPath != null &&
         shim.providesSymbol('voxbar_sherpa_transcribe_pcm16') &&
         shim.providesSymbol('voxbar_free_string')) {
-      final transcribeFn = shim.lookupFunction<_VoxBarSherpaTranscribeNative,
-          _VoxBarSherpaTranscribeDart>('voxbar_sherpa_transcribe_pcm16');
-      final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-          _VoxBarFreeStringDart>('voxbar_free_string');
-      final modelPtr = modelDirOrFile.toNativeUtf8();
-      final langPtr =
-          (language.isEmpty || language == 'auto' ? 'auto' : language)
-              .toNativeUtf8();
-      final floatBuf = calloc<Float>(pcm16.length);
-      try {
-        for (var i = 0; i < pcm16.length; i++) {
-          floatBuf[i] = pcm16[i] / 32768.0;
-        }
-        final outPtr = transcribeFn(
-          modelPtr,
-          floatBuf,
-          pcm16.length,
-          sampleRate,
-          langPtr,
-        );
-        if (outPtr == nullptr) return null;
-        try {
-          final text = outPtr.toDartString().trim();
-          sw.stop();
-          if (text.isEmpty) return null;
-          return FfiTranscriptionOutput(
-            text: text,
-            engine: 'ffi-sherpa-onnx',
-            latencyMs: sw.elapsedMilliseconds,
-            language: language,
-          );
-        } finally {
-          freeFn(outPtr);
-        }
-      } catch (_) {
-        return null;
-      } finally {
-        calloc.free(modelPtr);
-        calloc.free(langPtr);
-        calloc.free(floatBuf);
-      }
+      final transferable = _packPcm16(pcm16);
+      final sampleCount = pcm16.length;
+      final effectiveLang =
+          language.isEmpty || language == 'auto' ? 'auto' : language;
+      return Isolate.run(
+        () => _runSherpaShimInIsolate(
+          libPath: shimPath,
+          modelDirOrFile: modelDirOrFile,
+          pcmTransfer: transferable,
+          sampleCount: sampleCount,
+          sampleRate: sampleRate,
+          language: effectiveLang,
+          originalLanguage: language,
+        ),
+      );
     }
     return null;
   }
 
   /// Executes in-process `llama.cpp` GGUF text generation via the unified
-  /// `voxbar_ai` FFI shim for mobile offline summarization & Q&A.
+  /// `voxbar_ai` FFI shim on a background Dart isolate for mobile offline
+  /// summarization & Q&A.
   Future<FfiLlmGenerationOutput?> generateLlamaCompletion({
     required String modelPath,
     required String systemPrompt,
@@ -837,49 +685,26 @@ class MobileFfiEngineService {
     int threads = 4,
   }) async {
     if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) return null;
-    final sw = Stopwatch()..start();
     final shim = _loadedLibs['voxbar_ai'];
+    final shimPath = _loadedLibPaths['voxbar_ai'];
     if (shim == null ||
+        shimPath == null ||
         !shim.providesSymbol('voxbar_llama_generate') ||
         !shim.providesSymbol('voxbar_free_string')) {
       return null;
     }
-    final genFn = shim.lookupFunction<_VoxBarLlamaGenerateNative,
-        _VoxBarLlamaGenerateDart>('voxbar_llama_generate');
-    final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-        _VoxBarFreeStringDart>('voxbar_free_string');
-
-    final modelPtr = modelPath.toNativeUtf8();
-    final sysPtr = systemPrompt.toNativeUtf8();
-    final userPtr = userPrompt.toNativeUtf8();
-    try {
-      final outPtr = genFn(
-        modelPtr,
-        sysPtr,
-        userPtr,
-        maxTokens.clamp(32, 4096),
-        _normalizeThreads(threads),
-      );
-      if (outPtr == nullptr) return null;
-      try {
-        final text = outPtr.toDartString().trim();
-        sw.stop();
-        if (text.isEmpty) return null;
-        return FfiLlmGenerationOutput(
-          text: text,
-          engine: 'ffi-llama-cpp',
-          latencyMs: sw.elapsedMilliseconds,
-        );
-      } finally {
-        freeFn(outPtr);
-      }
-    } catch (_) {
-      return null;
-    } finally {
-      calloc.free(modelPtr);
-      calloc.free(sysPtr);
-      calloc.free(userPtr);
-    }
+    final effectiveTokens = maxTokens.clamp(32, 4096);
+    final effectiveThreads = _normalizeThreads(threads);
+    return Isolate.run(
+      () => _runLlamaShimInIsolate(
+        libPath: shimPath,
+        modelPath: modelPath,
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+        maxTokens: effectiveTokens,
+        threads: effectiveThreads,
+      ),
+    );
   }
 
   /// Low-level helper to feed PCM16 audio into an existing opaque Sherpa-ONNX
@@ -1033,8 +858,9 @@ class MobileFfiEngineService {
         if (loaded.providesSymbol(sym)) sym,
     ];
     final hasRequired = requiredSymbols.every(loaded.providesSymbol);
-    if (hasRequired) {
+    if (hasRequired && loadedPath != null) {
       _loadedLibs[engineKey] = loaded;
+      _loadedLibPaths[engineKey] = loadedPath;
     }
 
     return FfiEngineAvailability(
@@ -1047,6 +873,395 @@ class MobileFfiEngineService {
           ? 'In-process FFI ready ($loadedPath, ${verified.length} symbols verified).'
           : 'Loaded $loadedPath but missing required C symbols: ${requiredSymbols.where((s) => !loaded!.providesSymbol(s)).join(', ')}.',
     );
+  }
+}
+
+DynamicLibrary _openLibraryInIsolate(String libraryPath) {
+  if (libraryPath == 'process-static-link') {
+    return DynamicLibrary.process();
+  }
+  return DynamicLibrary.open(libraryPath);
+}
+
+bool _runReleaseCachedModelsInIsolate(String libPath) {
+  try {
+    final shim = _openLibraryInIsolate(libPath);
+    if (!shim.providesSymbol('voxbar_release_cached_models')) {
+      return false;
+    }
+    final fn = shim.lookupFunction<_VoxBarReleaseCachedModelsNative,
+        _VoxBarReleaseCachedModelsDart>('voxbar_release_cached_models');
+    fn();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+FfiTranscriptionOutput? _runWhisperShimInIsolate({
+  required String libPath,
+  required String modelPath,
+  required TransferableTypedData pcmTransfer,
+  required int sampleCount,
+  required String language,
+  required String originalLanguage,
+  required int threads,
+}) {
+  final sw = Stopwatch()..start();
+  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
+  final shim = _openLibraryInIsolate(libPath);
+  final transcribeFn = shim.lookupFunction<_VoxBarWhisperTranscribeNative,
+      _VoxBarWhisperTranscribeDart>('voxbar_whisper_transcribe_pcm16');
+  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
+      _VoxBarFreeStringDart>('voxbar_free_string');
+
+  final modelPtr = modelPath.toNativeUtf8();
+  final langPtr = language.toNativeUtf8();
+  final floatBuf = calloc<Float>(sampleCount);
+  try {
+    for (var i = 0; i < sampleCount; i++) {
+      floatBuf[i] = pcm16[i] / 32768.0;
+    }
+    final outPtr = transcribeFn(
+      modelPtr,
+      floatBuf,
+      sampleCount,
+      langPtr,
+      threads,
+    );
+    if (outPtr == nullptr) return null;
+    try {
+      final text = outPtr.toDartString().trim();
+      sw.stop();
+      if (text.isEmpty) return null;
+      return FfiTranscriptionOutput(
+        text: text,
+        engine: 'ffi-whisper-cpp',
+        latencyMs: sw.elapsedMilliseconds,
+        language: originalLanguage,
+      );
+    } finally {
+      freeFn(outPtr);
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(langPtr);
+    calloc.free(floatBuf);
+  }
+}
+
+FfiTranscriptionOutput? _runWhisperDirectInIsolate({
+  required String libPath,
+  required String modelPath,
+  required String language,
+}) {
+  final sw = Stopwatch()..start();
+  final whisperLib = _openLibraryInIsolate(libPath);
+  final initFn = whisperLib.lookupFunction<_WhisperInitFromFileNative,
+      _WhisperInitFromFileDart>('whisper_init_from_file');
+  final freeFn = whisperLib
+      .lookupFunction<_WhisperFreeNative, _WhisperFreeDart>('whisper_free');
+  final nSegFn = whisperLib.lookupFunction<_WhisperFullNSegmentsNative,
+      _WhisperFullNSegmentsDart>('whisper_full_n_segments');
+  final getTextFn = whisperLib.lookupFunction<_WhisperFullGetSegmentTextNative,
+      _WhisperFullGetSegmentTextDart>('whisper_full_get_segment_text');
+  final modelPtr = modelPath.toNativeUtf8();
+  try {
+    final ctx = initFn(modelPtr);
+    if (ctx == nullptr) return null;
+    try {
+      final n = nSegFn(ctx);
+      final buf = StringBuffer();
+      for (var i = 0; i < n; i++) {
+        final segPtr = getTextFn(ctx, i);
+        if (segPtr != nullptr) {
+          buf.write(segPtr.toDartString());
+        }
+      }
+      sw.stop();
+      final text = buf.toString().trim();
+      if (text.isEmpty) return null;
+      return FfiTranscriptionOutput(
+        text: text,
+        engine: 'ffi-libwhisper-direct',
+        latencyMs: sw.elapsedMilliseconds,
+        language: language,
+      );
+    } finally {
+      freeFn(ctx);
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(modelPtr);
+  }
+}
+
+FfiTranscriptionOutput? _runCrispAsrShimInIsolate({
+  required String libPath,
+  required String modelPath,
+  required TransferableTypedData pcmTransfer,
+  required int sampleCount,
+  required int sampleRate,
+  required String normLang,
+  required int threads,
+}) {
+  final sw = Stopwatch()..start();
+  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
+  final shim = _openLibraryInIsolate(libPath);
+  final transcribeFn = shim.lookupFunction<_VoxBarCrispAsrTranscribeNative,
+      _VoxBarCrispAsrTranscribeDart>('voxbar_crispasr_transcribe_pcm16');
+  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
+      _VoxBarFreeStringDart>('voxbar_free_string');
+
+  final modelPtr = modelPath.toNativeUtf8();
+  final langPtr = (normLang.isEmpty ? 'auto' : normLang).toNativeUtf8();
+  final floatBuf = calloc<Float>(sampleCount);
+  try {
+    for (var i = 0; i < sampleCount; i++) {
+      floatBuf[i] = pcm16[i] / 32768.0;
+    }
+    final outPtr = transcribeFn(
+      modelPtr,
+      floatBuf,
+      sampleCount,
+      sampleRate,
+      langPtr,
+      threads,
+    );
+    if (outPtr == nullptr) return null;
+    try {
+      final text = outPtr.toDartString().trim();
+      sw.stop();
+      if (text.isEmpty) return null;
+      return FfiTranscriptionOutput(
+        text: text,
+        engine: 'ffi-crispasr',
+        latencyMs: sw.elapsedMilliseconds,
+        language: normLang.isEmpty ? 'auto' : normLang,
+      );
+    } finally {
+      freeFn(outPtr);
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(langPtr);
+    calloc.free(floatBuf);
+  }
+}
+
+FfiTranscriptionOutput? _runCrispAsrDirectInIsolate({
+  required String libPath,
+  required String modelPath,
+  required TransferableTypedData pcmTransfer,
+  required int sampleCount,
+  required int sampleRate,
+  required String normLang,
+  required int threads,
+}) {
+  final sw = Stopwatch()..start();
+  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
+  final crispLib = _openLibraryInIsolate(libPath);
+  final openFn = crispLib.lookupFunction<_CrispAsrSessionOpenNative,
+      _CrispAsrSessionOpenDart>('crispasr_session_open');
+  final transcribeFn = crispLib.lookupFunction<_CrispAsrSessionTranscribeNative,
+      _CrispAsrSessionTranscribeDart>('crispasr_session_transcribe');
+  final transcribeLangFn =
+      crispLib.providesSymbol('crispasr_session_transcribe_lang')
+          ? crispLib.lookupFunction<_CrispAsrSessionTranscribeLangNative,
+              _CrispAsrSessionTranscribeLangDart>(
+              'crispasr_session_transcribe_lang')
+          : null;
+  final nSegFn = crispLib.lookupFunction<_CrispAsrResultNSegmentsNative,
+      _CrispAsrResultNSegmentsDart>('crispasr_session_result_n_segments');
+  final segTextFn = crispLib.lookupFunction<_CrispAsrResultSegmentTextNative,
+      _CrispAsrResultSegmentTextDart>('crispasr_session_result_segment_text');
+  final freeResFn = crispLib.lookupFunction<_CrispAsrResultFreeNative,
+      _CrispAsrResultFreeDart>('crispasr_session_result_free');
+  final closeFn = crispLib.lookupFunction<_CrispAsrSessionCloseNative,
+      _CrispAsrSessionCloseDart>('crispasr_session_close');
+
+  final modelPtr = modelPath.toNativeUtf8();
+  // CrispASR session ASR expects 16 kHz mono float32 PCM; linearly resample
+  // if caller passed another rate.
+  final int outCount = sampleRate == 16000
+      ? sampleCount
+      : ((sampleCount * 16000) / sampleRate)
+          .round()
+          .clamp(1, MobileFfiEngineService.maxPcmSamplesPerCall);
+  final floatBuf = calloc<Float>(outCount);
+  Pointer<Utf8>? langPtr;
+  try {
+    if (sampleRate == 16000) {
+      for (var i = 0; i < sampleCount; i++) {
+        floatBuf[i] = pcm16[i] / 32768.0;
+      }
+    } else {
+      final ratio = sampleRate / 16000.0;
+      for (var i = 0; i < outCount; i++) {
+        final srcPos = i * ratio;
+        final idx = srcPos.floor().clamp(0, sampleCount - 1);
+        final nextIdx = (idx + 1).clamp(0, sampleCount - 1);
+        final frac = srcPos - idx;
+        final s = pcm16[idx] * (1.0 - frac) + pcm16[nextIdx] * frac;
+        floatBuf[i] = s / 32768.0;
+      }
+    }
+
+    final session = openFn(modelPtr, threads);
+    if (session == nullptr) return null;
+    try {
+      Pointer<Void> result;
+      if (normLang.isNotEmpty && transcribeLangFn != null) {
+        langPtr = normLang.toNativeUtf8();
+        result = transcribeLangFn(session, floatBuf, outCount, langPtr);
+      } else {
+        result = transcribeFn(session, floatBuf, outCount);
+      }
+      if (result == nullptr) return null;
+      try {
+        final n = nSegFn(result);
+        final buf = StringBuffer();
+        for (var i = 0; i < n; i++) {
+          final segPtr = segTextFn(result, i);
+          if (segPtr != nullptr) {
+            final piece = segPtr.toDartString();
+            if (piece.isNotEmpty) {
+              if (buf.isNotEmpty &&
+                  !buf.toString().endsWith(' ') &&
+                  !piece.startsWith(' ')) {
+                buf.write(' ');
+              }
+              buf.write(piece);
+            }
+          }
+        }
+        sw.stop();
+        final text = buf.toString().trim();
+        if (text.isEmpty) return null;
+        return FfiTranscriptionOutput(
+          text: text,
+          engine: 'ffi-libcrispasr-direct',
+          latencyMs: sw.elapsedMilliseconds,
+          language: normLang.isEmpty ? 'auto' : normLang,
+        );
+      } finally {
+        freeResFn(result);
+      }
+    } finally {
+      closeFn(session);
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(modelPtr);
+    if (langPtr != null) calloc.free(langPtr);
+    calloc.free(floatBuf);
+  }
+}
+
+FfiTranscriptionOutput? _runSherpaShimInIsolate({
+  required String libPath,
+  required String modelDirOrFile,
+  required TransferableTypedData pcmTransfer,
+  required int sampleCount,
+  required int sampleRate,
+  required String language,
+  required String originalLanguage,
+}) {
+  final sw = Stopwatch()..start();
+  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
+  final shim = _openLibraryInIsolate(libPath);
+  final transcribeFn = shim.lookupFunction<_VoxBarSherpaTranscribeNative,
+      _VoxBarSherpaTranscribeDart>('voxbar_sherpa_transcribe_pcm16');
+  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
+      _VoxBarFreeStringDart>('voxbar_free_string');
+  final modelPtr = modelDirOrFile.toNativeUtf8();
+  final langPtr = language.toNativeUtf8();
+  final floatBuf = calloc<Float>(sampleCount);
+  try {
+    for (var i = 0; i < sampleCount; i++) {
+      floatBuf[i] = pcm16[i] / 32768.0;
+    }
+    final outPtr = transcribeFn(
+      modelPtr,
+      floatBuf,
+      sampleCount,
+      sampleRate,
+      langPtr,
+    );
+    if (outPtr == nullptr) return null;
+    try {
+      final text = outPtr.toDartString().trim();
+      sw.stop();
+      if (text.isEmpty) return null;
+      return FfiTranscriptionOutput(
+        text: text,
+        engine: 'ffi-sherpa-onnx',
+        latencyMs: sw.elapsedMilliseconds,
+        language: originalLanguage,
+      );
+    } finally {
+      freeFn(outPtr);
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(langPtr);
+    calloc.free(floatBuf);
+  }
+}
+
+FfiLlmGenerationOutput? _runLlamaShimInIsolate({
+  required String libPath,
+  required String modelPath,
+  required String systemPrompt,
+  required String userPrompt,
+  required int maxTokens,
+  required int threads,
+}) {
+  final sw = Stopwatch()..start();
+  final shim = _openLibraryInIsolate(libPath);
+  final genFn = shim.lookupFunction<_VoxBarLlamaGenerateNative,
+      _VoxBarLlamaGenerateDart>('voxbar_llama_generate');
+  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
+      _VoxBarFreeStringDart>('voxbar_free_string');
+
+  final modelPtr = modelPath.toNativeUtf8();
+  final sysPtr = systemPrompt.toNativeUtf8();
+  final userPtr = userPrompt.toNativeUtf8();
+  try {
+    final outPtr = genFn(
+      modelPtr,
+      sysPtr,
+      userPtr,
+      maxTokens,
+      threads,
+    );
+    if (outPtr == nullptr) return null;
+    try {
+      final text = outPtr.toDartString().trim();
+      sw.stop();
+      if (text.isEmpty) return null;
+      return FfiLlmGenerationOutput(
+        text: text,
+        engine: 'ffi-llama-cpp',
+        latencyMs: sw.elapsedMilliseconds,
+      );
+    } finally {
+      freeFn(outPtr);
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(sysPtr);
+    calloc.free(userPtr);
   }
 }
 

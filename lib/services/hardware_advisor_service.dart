@@ -43,8 +43,9 @@ class HardwareAdvisorService {
             : 'Flagship Mobile / Pocket Pro';
         recommendedComputeMode = 'balanced';
         recommendedLlmId = 'qwen3.5-2b';
-        recommendedAsrId =
-            preferChinese ? 'sensevoice-small-int8' : 'whisperSmall';
+        recommendedAsrId = preferChinese
+            ? 'sensevoice-small-int8'
+            : 'cohere-transcribe-2-nano-q5_k';
         recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
       } else {
         tierLabel = preferChinese
@@ -66,14 +67,17 @@ class HardwareAdvisorService {
       tierLabel = 'Standard Laptop / Balanced';
       recommendedComputeMode = hasDedicatedGpu ? 'gpu_accelerated' : 'balanced';
       recommendedLlmId = 'qwen3.5-4b';
-      recommendedAsrId = 'whisperTurbo';
+      recommendedAsrId = preferChinese
+          ? 'whisperTurbo'
+          : 'cohere-transcribe-2-nano-q5_k';
       recommendedDiarizerId = 'sortformer-4spk';
     } else if (totalRamGb >= 8) {
       tierLabel = 'Compact / 8 GB RAM';
       recommendedComputeMode = 'balanced';
       recommendedLlmId = 'qwen3.5-2b';
-      recommendedAsrId =
-          preferChinese ? 'sensevoice-small-int8' : 'whisperSmall';
+      recommendedAsrId = preferChinese
+          ? 'sensevoice-small-int8'
+          : 'cohere-transcribe-2-nano-q5_k';
       recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
     } else {
       tierLabel = 'Ultra-Light / Low-RAM';

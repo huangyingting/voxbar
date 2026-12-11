@@ -2430,6 +2430,7 @@ class WorkspaceSettings {
     this.pocketMode = false,
     this.wifiOnlyModelDownloads = true,
     this.keepScreenAwakeWhileRecording = true,
+    this.huggingFaceMirror = 'official',
   });
 
   final String workspaceName;
@@ -2488,6 +2489,9 @@ class WorkspaceSettings {
   final bool pocketMode;
   final bool wifiOnlyModelDownloads;
   final bool keepScreenAwakeWhileRecording;
+  /// Hugging Face download source: `'official'`, `'hf_mirror'`, or a custom
+  /// `https://...` mirror origin.
+  final String huggingFaceMirror;
 
   String get selectedMicDeviceId => preferredMicDeviceId;
   bool get compactBarAutoShow => compactBarEnabled;
@@ -2584,6 +2588,7 @@ class WorkspaceSettings {
     bool? pocketMode,
     bool? wifiOnlyModelDownloads,
     bool? keepScreenAwakeWhileRecording,
+    String? huggingFaceMirror,
   }) =>
       WorkspaceSettings(
         workspaceName: workspaceName ?? this.workspaceName,
@@ -2662,6 +2667,7 @@ class WorkspaceSettings {
             wifiOnlyModelDownloads ?? this.wifiOnlyModelDownloads,
         keepScreenAwakeWhileRecording: keepScreenAwakeWhileRecording ??
             this.keepScreenAwakeWhileRecording,
+        huggingFaceMirror: huggingFaceMirror ?? this.huggingFaceMirror,
       );
 
   Map<String, dynamic> toJson() => {
@@ -2721,6 +2727,7 @@ class WorkspaceSettings {
         'pocketMode': pocketMode,
         'wifiOnlyModelDownloads': wifiOnlyModelDownloads,
         'keepScreenAwakeWhileRecording': keepScreenAwakeWhileRecording,
+        'huggingFaceMirror': huggingFaceMirror,
       };
 
   static WorkspaceSettings fromJson(Map<String, dynamic> json) =>
@@ -2841,6 +2848,8 @@ class WorkspaceSettings {
             (json['wifiOnlyModelDownloads'] as bool?) ?? true,
         keepScreenAwakeWhileRecording:
             (json['keepScreenAwakeWhileRecording'] as bool?) ?? true,
+        huggingFaceMirror:
+            (json['huggingFaceMirror'] as String?) ?? 'official',
       );
 }
 

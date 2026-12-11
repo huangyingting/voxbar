@@ -41,9 +41,18 @@ if command -v python3 >/dev/null 2>&1; then
   echo "==> Creating Python ONNX virtual environment at $VENV_DIR..."
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install --upgrade pip
-  "$VENV_DIR/bin/pip" install numpy onnxruntime sherpa-onnx
+  # sherpa-onnx >= 1.12.35 is required for OfflineRecognizer.from_cohere_transcribe
+  "$VENV_DIR/bin/pip" install numpy onnxruntime "sherpa-onnx>=1.12.35"
 else
   echo "WARN: python3 not found; skipping ONNX speech worker venv."
+fi
+
+if command -v crispasr-server >/dev/null 2>&1 || [ -x "$BIN_DIR/crispasr-server" ]; then
+  echo "==> crispasr-server already available (Cohere Transcribe 2.0 Nano GGUF)."
+else
+  echo "==> Note: Optional CrispASR runtime not detected."
+  echo "    For Cohere Transcribe 2.0 Nano GGUF (Q4_K/Q5_K/Q8_0), install crispasr-server"
+  echo "    (or compile libvoxbar_ai with -DVOXBAR_WITH_CRISPASR via scripts/build_mobile_runtimes.sh)."
 fi
 
 echo "==> Done! Binaries in: $BIN_DIR"

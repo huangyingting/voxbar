@@ -106,7 +106,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   TextField(
                     controller: whisperUrlCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'whisper-server URL (Local Whisper ASR)',
+                      labelText:
+                          'ASR Server URL (whisper-server / crispasr-server)',
                       hintText: 'http://127.0.0.1:8082',
                     ),
                   ),
@@ -219,6 +220,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
       whisperBinCtrl.dispose();
       ctxCtrl.dispose();
       gpuCtrl.dispose();
+    }
+  }
+
+  Future<void> _openCustomMirrorDialog(
+    BuildContext context,
+    WorkspaceSettings settings,
+    VoxStrings strings,
+  ) async {
+    final initial = settings.huggingFaceMirror == 'official' ||
+            settings.huggingFaceMirror == 'hf_mirror'
+        ? ''
+        : settings.huggingFaceMirror;
+    final ctrl = TextEditingController(text: initial);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            strings.isChinese
+                ? '自定义 Hugging Face 镜像地址'
+                : 'Custom Hugging Face Mirror URL',
+          ),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: strings.isChinese ? '镜像根地址' : 'Mirror origin URL',
+              hintText: 'https://hf-mirror.com',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final value = ctrl.text.trim();
+                await widget.state.updateSettings(
+                  settings.copyWith(
+                    huggingFaceMirror: value.isEmpty ? 'official' : value,
+                  ),
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text(strings.isChinese ? '保存' : 'Save'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      ctrl.dispose();
     }
   }
 
@@ -1563,7 +1616,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Live Transcription & Audio Pipeline',
+                              strings.isChinese
+                                  ? '实时转写与音频管线'
+                                  : 'Live Transcription & Audio Pipeline',
                               style: Theme.of(context).textTheme.titleMedium,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -1573,7 +1628,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             onPressed: state.refreshAudioDevices,
                             icon: const Icon(Icons.refresh, size: 15),
                             label: Text(
-                                'Devices (${state.audioDevices.length})'),
+                              strings.isChinese
+                                  ? '设备 (${state.audioDevices.length})'
+                                  : 'Devices (${state.audioDevices.length})',
+                            ),
                           ),
                         ],
                       ),
@@ -1584,9 +1642,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onChanged: (v) => state.updateSettings(
                           settings.copyWith(liveTranslationEnabled: v),
                         ),
-                        title: const Text('Live Transcript Translation'),
+                        title: Text(
+                          strings.isChinese
+                              ? '实时字幕翻译'
+                              : 'Live Transcript Translation',
+                        ),
                         subtitle: Text(
-                          'Automatically translate live turns into ${settings.translationTargetLanguage}.',
+                          strings.isChinese
+                              ? '自动将实时转写结果翻译为 ${settings.translationTargetLanguage}。'
+                              : 'Automatically translate live turns into ${settings.translationTargetLanguage}.',
                         ),
                       ),
                       SwitchListTile(
@@ -1595,16 +1659,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onChanged: (v) => state.updateSettings(
                           settings.copyWith(compactBarAutoShow: v),
                         ),
-                        title: const Text('Auto-show Compact Session Bar HUD'),
-                        subtitle: const Text(
-                          'Display floating live captions, meters, and quick controls whenever recording.',
+                        title: Text(
+                          strings.isChinese
+                              ? '录音时自动显示迷你悬浮控制条'
+                              : 'Auto-show Compact Session Bar HUD',
+                        ),
+                        subtitle: Text(
+                          strings.isChinese
+                              ? '录音时悬浮展示实时字幕、音量电平与快捷控制。'
+                              : 'Display floating live captions, meters, and quick controls whenever recording.',
                         ),
                       ),
                       Row(
                         children: [
                           Expanded(
                             child: Text(
-                              'VAD Energy Threshold: ${settings.vadEnergyThreshold.toStringAsFixed(3)}',
+                              strings.isChinese
+                                  ? 'VAD 语音能量阈值：${settings.vadEnergyThreshold.toStringAsFixed(3)}'
+                                  : 'VAD Energy Threshold: ${settings.vadEnergyThreshold.toStringAsFixed(3)}',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
@@ -1669,7 +1741,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Manage local llama-server (LLM + BGE-M3 embeddings), whisper-server, and the Python ONNX speech worker (VAD, Sortformer/WeSpeaker diarization, Parakeet/Canary ASR).',
+                        strings.isChinese
+                            ? '管理本地 llama-server（LLM 与 BGE-M3 向量）、whisper-server / crispasr-server，以及 Python ONNX 语音服务（VAD、说话人分离、SenseVoice / Cohere / Parakeet ASR）。'
+                            : 'Manage local llama-server (LLM + BGE-M3 embeddings), whisper-server / crispasr-server, and the Python ONNX speech worker (VAD, Sortformer/WeSpeaker diarization, Cohere/Parakeet/SenseVoice ASR).',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 8),
@@ -1679,20 +1753,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onChanged: (v) => state.updateSettings(
                           settings.copyWith(autoStartLocalRuntime: v),
                         ),
-                        title: const Text('Auto-start installed local runtimes'),
+                        title: Text(
+                          strings.isChinese
+                              ? '自动启动已安装的本地推理服务'
+                              : 'Auto-start installed local runtimes',
+                        ),
                         subtitle: Text(
-                          'Context: ${settings.localContextSize} tokens · GPU layers: ${settings.localGpuLayers}',
+                          strings.isChinese
+                              ? '上下文：${settings.localContextSize} tokens · GPU 层数：${settings.localGpuLayers}'
+                              : 'Context: ${settings.localContextSize} tokens · GPU layers: ${settings.localGpuLayers}',
                         ),
                       ),
                       const SizedBox(height: 8),
                       ...['llm', 'whisper', 'embedding', 'onnx'].map((role) {
                         final st = state.runtimeStatuses[role];
                         final running = st?.running ?? false;
+                        final activeAsrSpec =
+                            AppCatalogs.modelById(settings.activeAsrModelId);
+                        final isCrispAsr =
+                            activeAsrSpec?.runtimeEngine == 'crispasr';
                         final roleLabel = switch (role) {
-                          'llm' => 'Local LLM (llama-server)',
-                          'whisper' => 'Whisper ASR (whisper-server)',
-                          'embedding' => 'BGE-M3 Embeddings (llama-server)',
-                          'onnx' => 'ONNX Speech Worker (VAD / Diarizer / ASR)',
+                          'llm' => strings.isChinese
+                              ? '本地大模型 (llama-server)'
+                              : 'Local LLM (llama-server)',
+                          'whisper' => isCrispAsr
+                              ? (strings.isChinese
+                                  ? 'CrispASR / Cohere 语音识别 (crispasr)'
+                                  : 'CrispASR / Cohere Transcribe (crispasr)')
+                              : (strings.isChinese
+                                  ? 'Whisper 语音识别 (whisper-server)'
+                                  : 'Whisper ASR (whisper-server)'),
+                          'embedding' => strings.isChinese
+                              ? 'BGE-M3 向量引擎 (llama-server)'
+                              : 'BGE-M3 Embeddings (llama-server)',
+                          'onnx' => strings.isChinese
+                              ? 'ONNX 语音服务 (VAD / 声纹 / ASR)'
+                              : 'ONNX Speech Worker (VAD / Diarizer / ASR)',
                           _ => role,
                         };
                         final endpoint = st?.endpointUrl ??
@@ -1732,7 +1828,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      st?.message ?? 'Tap Probe to check status',
+                                      st?.message ??
+                                          (strings.isChinese
+                                              ? '点击“检测”查看服务状态'
+                                              : 'Tap Probe to check status'),
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall,
@@ -1745,13 +1844,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 OutlinedButton(
                                   onPressed: () =>
                                       state.stopLocalRuntime(role),
-                                  child: const Text('Stop'),
+                                  child: Text(
+                                    strings.isChinese ? '停止' : 'Stop',
+                                  ),
                                 )
                               else
                                 FilledButton.tonal(
                                   onPressed: () =>
                                       state.startLocalRuntime(role),
-                                  child: const Text('Start'),
+                                  child: Text(
+                                    strings.isChinese ? '启动' : 'Start',
+                                  ),
                                 ),
                             ],
                           ),
@@ -1841,6 +1944,73 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
+                          ],
+                        ),
+                      ),
+                      // Hugging Face Download Mirror Selector (SHA-256 verified)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              strings.isChinese
+                                  ? '模型下载源：'
+                                  : 'Model Download Mirror:',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            ChoiceChip(
+                              label: Text(
+                                strings.isChinese
+                                    ? '官方 (huggingface.co)'
+                                    : 'Official (huggingface.co)',
+                              ),
+                              selected:
+                                  settings.huggingFaceMirror == 'official',
+                              onSelected: (_) => state.updateSettings(
+                                settings.copyWith(
+                                  huggingFaceMirror: 'official',
+                                ),
+                              ),
+                            ),
+                            ChoiceChip(
+                              label: Text(
+                                strings.isChinese
+                                    ? 'HF-Mirror (中国加速)'
+                                    : 'HF-Mirror (China CDN)',
+                              ),
+                              selected:
+                                  settings.huggingFaceMirror == 'hf_mirror',
+                              onSelected: (_) => state.updateSettings(
+                                settings.copyWith(
+                                  huggingFaceMirror: 'hf_mirror',
+                                ),
+                              ),
+                            ),
+                            ChoiceChip(
+                              label: Text(
+                                settings.huggingFaceMirror != 'official' &&
+                                        settings.huggingFaceMirror !=
+                                            'hf_mirror'
+                                    ? '${strings.isChinese ? '自定义' : 'Custom'}: ${settings.huggingFaceMirror}'
+                                    : (strings.isChinese
+                                        ? '自定义镜像...'
+                                        : 'Custom Mirror...'),
+                              ),
+                              selected:
+                                  settings.huggingFaceMirror != 'official' &&
+                                      settings.huggingFaceMirror != 'hf_mirror',
+                              onSelected: (_) => _openCustomMirrorDialog(
+                                context,
+                                settings,
+                                strings,
+                              ),
+                            ),
                           ],
                         ),
                       ),

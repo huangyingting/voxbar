@@ -391,9 +391,63 @@ class ModelDownloadService {
     return int.tryParse(match.group(1)!) == expectedStart;
   }
 
+  static const String officialMirror = 'official';
+  static const String hfMirrorPreset = 'hf_mirror';
+  static const String hfMirrorOrigin = 'https://hf-mirror.com';
+
+  /// Rewrites `huggingface.co` artifact URLs according to [mirror] (`official`,
+  /// `hf_mirror`, or a custom `http(s)://...` mirror base URL). Non-HuggingFace
+  /// URLs (e.g. GitHub releases) are returned unchanged. SHA-256 verification
+  /// always validates the downloaded bytes regardless of mirror.
+  static String resolveDownloadUrl(
+    String originalUrl, {
+    String mirror = officialMirror,
+  }) {
+    final trimmedMirror = mirror.trim();
+    if (trimmedMirror.isEmpty ||
+        trimmedMirror == officialMirror ||
+        trimmedMirror == 'huggingface') {
+      return originalUrl;
+    }
+    final parsed = Uri.tryParse(originalUrl);
+    if (parsed == null) return originalUrl;
+    final host = parsed.host.toLowerCase();
+    if (host != 'huggingface.co' && host != 'www.huggingface.co') {
+      return originalUrl;
+    }
+
+    final rawBase = (trimmedMirror == hfMirrorPreset ||
+            trimmedMirror == 'hf-mirror')
+        ? hfMirrorOrigin
+        : (trimmedMirror.contains('://')
+            ? trimmedMirror
+            : 'https://$trimmedMirror');
+    final baseUri = Uri.tryParse(rawBase);
+    if (baseUri == null ||
+        (baseUri.scheme != 'https' && baseUri.scheme != 'http') ||
+        baseUri.host.isEmpty) {
+      return originalUrl;
+    }
+
+    final basePath = baseUri.path.replaceAll(RegExp(r'/+$'), '');
+    final suffixPath = parsed.path.startsWith('/') ? parsed.path : '/${parsed.path}';
+    final mergedPath = basePath.isEmpty ? suffixPath : '$basePath$suffixPath';
+
+    return Uri(
+      scheme: baseUri.scheme,
+      userInfo: baseUri.userInfo,
+      host: baseUri.host,
+      port: baseUri.hasPort ? baseUri.port : null,
+      path: mergedPath,
+      query: parsed.hasQuery ? parsed.query : null,
+      fragment: parsed.hasFragment ? parsed.fragment : null,
+    ).toString();
+  }
+
   Future<void> downloadModel({
     required LocalModelSpec spec,
     required void Function(ModelDownloadProgress progress) onProgress,
+    String huggingFaceMirror = officialMirror,
   }) async {
     _cancelledIds.remove(spec.id);
     final artifacts = spec.artifacts;
@@ -438,7 +492,11 @@ class ModelDownloadService {
           }
         }
 
-        final uri = Uri.parse(art.downloadUrl);
+        final resolvedUrl = resolveDownloadUrl(
+          art.downloadUrl,
+          mirror: huggingFaceMirror,
+        );
+        final uri = Uri.parse(resolvedUrl);
         var fileReceived = 0;
         var attempt = 0;
         while (true) {

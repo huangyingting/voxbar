@@ -1023,6 +1023,7 @@ class AppState extends ChangeNotifier {
     try {
       await modelDownloader.downloadModel(
         spec: model,
+        huggingFaceMirror: settings.huggingFaceMirror,
         onProgress: (p) {
           localModels = [
             for (final m in localModels)

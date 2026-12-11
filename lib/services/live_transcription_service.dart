@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -577,6 +578,16 @@ typedef LiveTranslationFn = Future<String?> Function(
 );
 
 /// Dual-channel live transcription engine replicating TalkBar's VAD -> ASR ->
+class _QueuedSegment {
+  const _QueuedSegment({
+    required this.segment,
+    required this.sessionId,
+  });
+
+  final VadSegment segment;
+  final String sessionId;
+}
+
 /// diarization -> live translation -> inactivity guard -> post-enhancement flow.
 class LiveTranscriptionService {
   LiveTranscriptionService({
@@ -584,12 +595,15 @@ class LiveTranscriptionService {
     http.Client? httpClient,
     this.ffiEngine,
     this.activeAsrModelPathResolver,
-  }) : _client = httpClient ?? http.Client();
+    int maxPendingSegments = 8,
+  })  : _client = httpClient ?? http.Client(),
+        maxPendingSegments = maxPendingSegments < 1 ? 1 : maxPendingSegments;
 
   final AudioCaptureService audioCapture;
   final http.Client _client;
   final MobileFfiEngineService? ffiEngine;
   final String? Function(String modelId)? activeAsrModelPathResolver;
+  final int maxPendingSegments;
   final _uuid = const Uuid();
 
   StreamSubscription<AudioPcmFrame>? _pcmSub;
@@ -597,6 +611,10 @@ class LiveTranscriptionService {
 
   late ChannelVadBuffer _micVad;
   late ChannelVadBuffer _systemVad;
+
+  final Queue<_QueuedSegment> _pendingSegments = Queue<_QueuedSegment>();
+  Future<void>? _drainTask;
+  int _droppedSegments = 0;
 
   String? _activeSessionId;
   WorkspaceSettings _settings = const WorkspaceSettings();
@@ -622,6 +640,8 @@ class LiveTranscriptionService {
   bool get isRunning => _running;
   bool get isPaused => _paused;
   int get inFlightTranscriptions => _inFlightTranscriptions;
+  int get queuedSegments => _pendingSegments.length;
+  int get droppedSegments => _droppedSegments;
   String get activeBackendLabel => _activeBackendLabel;
 
   void start({
@@ -633,7 +653,16 @@ class LiveTranscriptionService {
     LiveTranslationFn? translateFn,
     LiveTranslationFn? translator,
   }) {
-    stop(flush: false);
+    final prevSub = _pcmSub;
+    _pcmSub = null;
+    if (prevSub != null) {
+      unawaited(prevSub.cancel());
+    }
+    _inactivityTimer?.cancel();
+    _inactivityTimer = null;
+    _pendingSegments.clear();
+    _droppedSegments = 0;
+
     _activeSessionId = sessionId;
     var effectiveSettings = settings;
     if (language != null && language.isNotEmpty) {
@@ -702,27 +731,68 @@ class LiveTranscriptionService {
   }
 
   Future<void> stop({bool flush = true}) async {
-    if (flush && _running) {
-      await _flushBothChannels();
-    }
     await _pcmSub?.cancel();
     _pcmSub = null;
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
+    if (flush && _running) {
+      await _flushBothChannels();
+    } else {
+      _activeSessionId = null;
+      _pendingSegments.clear();
+    }
     _running = false;
     _paused = false;
     _activeSessionId = null;
     _activeBackendLabel = 'Idle';
+    if (ffiEngine != null) {
+      try {
+        await ffiEngine!.releaseCachedModels();
+      } catch (_) {
+        // Best-effort native cache release on stop.
+      }
+    }
   }
 
   Future<void> _flushBothChannels() async {
-    final segments = <VadSegment>[];
     final micSeg = _micVad.flush();
-    if (micSeg != null) segments.add(micSeg);
+    if (micSeg != null) _enqueueSegment(micSeg);
     final sysSeg = _systemVad.flush();
-    if (sysSeg != null) segments.add(sysSeg);
-    for (final seg in segments) {
-      await _processSegment(seg);
+    if (sysSeg != null) _enqueueSegment(sysSeg);
+    final pendingDrain = _drainTask;
+    if (pendingDrain != null) {
+      await pendingDrain;
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  void _enqueueSegment(VadSegment segment) {
+    final sessionId = _activeSessionId;
+    if (sessionId == null) return;
+    while (_pendingSegments.length >= maxPendingSegments) {
+      _pendingSegments.removeFirst();
+      _droppedSegments += 1;
+    }
+    _pendingSegments.addLast(
+      _QueuedSegment(segment: segment, sessionId: sessionId),
+    );
+    _drainTask ??= _drainPendingSegments();
+  }
+
+  Future<void> _drainPendingSegments() async {
+    try {
+      while (_pendingSegments.isNotEmpty) {
+        final item = _pendingSegments.removeFirst();
+        if (_activeSessionId != item.sessionId) {
+          continue;
+        }
+        await _processSegment(item.segment, sessionId: item.sessionId);
+      }
+    } finally {
+      _drainTask = null;
+      if (_pendingSegments.isNotEmpty && _activeSessionId != null) {
+        _drainTask = _drainPendingSegments();
+      }
     }
   }
 
@@ -772,13 +842,15 @@ class LiveTranscriptionService {
         durationMs: 0,
         isActive: false,
       ));
-      unawaited(_processSegment(completed));
+      _enqueueSegment(completed);
     }
   }
 
-  Future<void> _processSegment(VadSegment segment) async {
-    final sessionId = _activeSessionId;
-    if (sessionId == null) return;
+  Future<void> _processSegment(
+    VadSegment segment, {
+    required String sessionId,
+  }) async {
+    if (_activeSessionId != sessionId) return;
     _inFlightTranscriptions += 1;
     try {
       final result = await transcribeSegment(
@@ -786,6 +858,7 @@ class LiveTranscriptionService {
         settings: _settings,
         providers: _providers,
       );
+      if (_activeSessionId != sessionId) return;
       _activeBackendLabel = result.backend;
       final normalizedText = applyCustomVocabulary(
         result.text.trim(),
@@ -836,6 +909,7 @@ class LiveTranscriptionService {
         translatedText: translated,
         confidence: result.confidence,
       );
+      if (_activeSessionId != sessionId) return;
       _safeEmitTurn(turn);
     } finally {
       _inFlightTranscriptions = math.max(0, _inFlightTranscriptions - 1);
