@@ -9,6 +9,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/vox_design_kit.dart';
 import 'live_session_screen.dart';
 import 'new_session_dialog.dart';
 import 'session_detail_screen.dart';
@@ -207,6 +208,83 @@ class SessionsScreen extends StatelessWidget {
     } finally {
       nameCtrl.dispose();
       descCtrl.dispose();
+    }
+  }
+
+  Future<void> _showBatchImportDialog(BuildContext context) async {
+    final strings = VoxStrings.of(state.settings.uiLocale);
+    final isZh = strings.isChinese;
+    final pathsCtrl = TextEditingController();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.batchImportAudio),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isZh
+                      ? '每行输入一个本地音频文件路径（WAV / MP3 / M4A / FLAC / OGG），队列将自动串行转写并建档。'
+                      : 'Enter one local audio path per line (WAV / MP3 / M4A / FLAC / OGG). Files are transcribed sequentially in the background queue.',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: pathsCtrl,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: InputDecoration(
+                    hintText: isZh
+                        ? '/path/to/meeting_1.wav\n/path/to/meeting_2.m4a'
+                        : '/path/to/meeting_1.wav\n/path/to/meeting_2.m4a',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final dir = Directory.systemTemp;
+                    final stamp = DateTime.now().millisecondsSinceEpoch;
+                    final f1 = File('${dir.path}/voxbar_batch_demo_${stamp}_1.wav');
+                    final f2 = File('${dir.path}/voxbar_batch_demo_${stamp}_2.wav');
+                    final wav = _buildSyntheticDemoWav();
+                    await f1.writeAsBytes(wav, flush: true);
+                    await f2.writeAsBytes(wav, flush: true);
+                    pathsCtrl.text = '${f1.path}\n${f2.path}';
+                  },
+                  icon: const Icon(Icons.auto_fix_high_outlined, size: 15),
+                  label: Text(isZh ? '生成 2 个测试 WAV' : 'Generate 2 Demo WAVs'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                final paths = pathsCtrl.text
+                    .split('\n')
+                    .map((l) => l.trim())
+                    .where((l) => l.isNotEmpty)
+                    .toList();
+                if (paths.isEmpty) return;
+                Navigator.of(ctx).pop();
+                await state.enqueueBatchAudioFiles(paths);
+              },
+              icon: const Icon(Icons.playlist_add_rounded, size: 16),
+              label: Text(isZh ? '加入队列' : 'Enqueue Batch'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      pathsCtrl.dispose();
     }
   }
 
@@ -456,6 +534,11 @@ class SessionsScreen extends StatelessWidget {
                         icon: const Icon(Icons.audio_file_outlined, size: 17),
                         label: Text(strings.importAudio),
                       ),
+                      OutlinedButton.icon(
+                        onPressed: () => _showBatchImportDialog(context),
+                        icon: const Icon(Icons.queue_music_rounded, size: 17),
+                        label: Text(strings.batchImportAudio),
+                      ),
                       FilledButton.icon(
                         onPressed: () => NewSessionDialog.show(context, state),
                         icon: const Icon(Icons.mic_rounded, size: 18),
@@ -465,6 +548,17 @@ class SessionsScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              if (state.batchImportQueue.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                VoxBatchImportQueueCard(
+                  items: state.batchImportQueue,
+                  isRunning: state.isBatchImporting,
+                  s: strings,
+                  onCancel: state.cancelBatchImport,
+                  onClearFinished: state.clearFinishedBatchImports,
+                  onOpenSession: state.openSessionDetail,
+                ),
+              ],
               if (!inTrash) ...[
                 const SizedBox(height: 10),
                 Wrap(

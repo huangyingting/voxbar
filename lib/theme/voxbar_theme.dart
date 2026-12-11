@@ -38,38 +38,52 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
   final Color liveRed;
 
   static const light = VoxbarColors(
-    canvas: Color(0xFFF5F4F0),
+    canvas: Color(0xFFF6F5F1),
     surface: Color(0xFFFFFFFF),
-    elevated: Color(0xFFFAF9F5),
-    border: Color(0xFFEAE8E1),
-    accent: Color(0xFFD98A1C),
-    accentSoft: Color(0xFFFDF4E7),
-    ink: Color(0xFF1C1B18),
-    inkSecondary: Color(0xFF6B675E),
-    inkMuted: Color(0xFF948F84),
+    elevated: Color(0xFFF1EFE9),
+    border: Color(0xFFE5E2D9),
+    accent: Color(0xFFD98218),
+    accentSoft: Color(0xFFFDF2E3),
+    ink: Color(0xFF171614),
+    inkSecondary: Color(0xFF646057),
+    inkMuted: Color(0xFF918C80),
     taskRose: Color(0xFFE11D48),
-    followUpAmber: Color(0xFFD98A1C),
+    followUpAmber: Color(0xFFD97706),
     questionBlue: Color(0xFF2563EB),
-    decisionGreen: Color(0xFF16A34A),
+    decisionGreen: Color(0xFF15803D),
     liveRed: Color(0xFFDC2626),
   );
 
   static const dark = VoxbarColors(
-    canvas: Color(0xFF151412),
-    surface: Color(0xFF1F1E1A),
-    elevated: Color(0xFF282621),
-    border: Color(0xFF2E2C27),
-    accent: Color(0xFFE8A029),
-    accentSoft: Color(0xFF2A2216),
-    ink: Color(0xFFF2F0EA),
-    inkSecondary: Color(0xFFA39E93),
-    inkMuted: Color(0xFF7B766B),
+    canvas: Color(0xFF101114),
+    surface: Color(0xFF181A1F),
+    elevated: Color(0xFF21242B),
+    border: Color(0xFF2B2F38),
+    accent: Color(0xFFF0A832),
+    accentSoft: Color(0xFF2B2316),
+    ink: Color(0xFFF4F3EE),
+    inkSecondary: Color(0xFFA6A39B),
+    inkMuted: Color(0xFF79766F),
     taskRose: Color(0xFFFB7185),
-    followUpAmber: Color(0xFFF59E0B),
+    followUpAmber: Color(0xFFFBBF24),
     questionBlue: Color(0xFF60A5FA),
     decisionGreen: Color(0xFF4ADE80),
     liveRed: Color(0xFFEF4444),
   );
+
+  bool get isDark => canvas.computeLuminance() < 0.2;
+
+  Color get cardShadow =>
+      isDark ? Colors.black.withAlpha(72) : const Color(0xFF171614).withAlpha(11);
+
+  Color get heroStart =>
+      isDark ? Color.alphaBlend(accent.withAlpha(24), surface) : surface;
+
+  Color get heroEnd => isDark
+      ? Color.alphaBlend(accent.withAlpha(10), elevated)
+      : Color.alphaBlend(accent.withAlpha(14), elevated);
+
+  Color get pillSurface => isDark ? elevated : const Color(0xFFF5F3EC);
 
   @override
   VoxbarColors copyWith({
@@ -193,26 +207,26 @@ class VoxbarTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: c.border),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: c.surface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        fillColor: c.elevated,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         hintStyle: TextStyle(color: c.inkMuted, fontSize: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: c.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: c.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: c.accent, width: 1.5),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: c.accent, width: 1.6),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -220,9 +234,14 @@ class VoxbarTheme {
           backgroundColor: c.ink,
           foregroundColor: c.surface,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 13.5,
+            letterSpacing: -0.1,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -230,29 +249,69 @@ class VoxbarTheme {
           foregroundColor: c.ink,
           side: BorderSide(color: c.border),
           backgroundColor: c.surface,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 13.2,
+            letterSpacing: -0.1,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: c.accent,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return c.accentSoft;
+            return c.surface;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return c.accent;
+            return c.inkSecondary;
+          }),
+          side: WidgetStatePropertyAll(BorderSide(color: c.border)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+          ),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+          ),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: c.surface,
         selectedColor: c.accentSoft,
         side: BorderSide(color: c.border),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        labelStyle: TextStyle(color: c.ink, fontSize: 12.5),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        labelStyle: TextStyle(
+          color: c.ink,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+        ),
       ),
       tabBarTheme: TabBarThemeData(
         labelColor: c.ink,
         unselectedLabelColor: c.inkSecondary,
+        labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+        unselectedLabelStyle:
+            const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
         indicatorColor: c.accent,
+        indicatorSize: TabBarIndicatorSize.label,
         dividerColor: c.border,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: c.border),
         ),
       ),
@@ -267,40 +326,52 @@ class VoxbarTheme {
         backgroundColor: c.ink,
         contentTextStyle: TextStyle(color: c.surface, fontSize: 13),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: c.surface,
         indicatorColor: c.accentSoft,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        height: 66,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? c.accent : c.inkSecondary,
+          );
+        }),
       ),
       textTheme: TextTheme(
         headlineMedium: TextStyle(
           color: c.ink,
-          fontSize: 26,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.5,
+          fontSize: 27,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.65,
+          height: 1.2,
         ),
         titleLarge: TextStyle(
           color: c.ink,
-          fontSize: 18,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.3,
+          fontSize: 18.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.35,
         ),
         titleMedium: TextStyle(
           color: c.ink,
           fontSize: 15,
           fontWeight: FontWeight.w600,
+          letterSpacing: -0.15,
         ),
         bodyMedium: TextStyle(
           color: c.ink,
           fontSize: 14,
-          height: 1.45,
+          height: 1.5,
         ),
         bodySmall: TextStyle(
           color: c.inkSecondary,
           fontSize: 12.5,
-          height: 1.4,
+          height: 1.45,
         ),
       ),
     );

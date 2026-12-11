@@ -7,6 +7,7 @@ import '../../models/domain_models.dart';
 import '../../services/mcp_server_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/vox_design_kit.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.state});
@@ -25,6 +26,160 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _hostCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _openAddGlossaryRuleDialog(
+    BuildContext context,
+    VoxStrings strings,
+  ) async {
+    final isZh = strings.isChinese;
+    final srcCtrl = TextEditingController();
+    final dstCtrl = TextEditingController();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(strings.addGlossaryRule),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: srcCtrl,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: isZh ? '误识别词 / 原词' : 'Misheard term / source',
+                    hintText: isZh ? '例如：夸克转写' : 'e.g. co here',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: dstCtrl,
+                  decoration: InputDecoration(
+                    labelText: isZh ? '替换为（正确术语）' : 'Replace with (canonical term)',
+                    hintText: isZh ? '例如：Cohere Transcribe' : 'e.g. Cohere Transcribe',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (srcCtrl.text.trim().isEmpty || dstCtrl.text.trim().isEmpty) {
+                  return;
+                }
+                await widget.state.upsertGlossaryReplacement(
+                  srcCtrl.text.trim(),
+                  dstCtrl.text.trim(),
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text(strings.save),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      srcCtrl.dispose();
+      dstCtrl.dispose();
+    }
+  }
+
+  Future<void> _openBulkGlossaryDialog(
+    BuildContext context,
+    VoxStrings strings,
+  ) async {
+    final isZh = strings.isChinese;
+    final bulkCtrl = TextEditingController(
+      text: widget.state.exportGlossaryBulk(),
+    );
+    var replaceAll = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(strings.bulkGlossaryImport),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isZh
+                        ? '每行一条，支持 `原词 -> 正确词`、`原词 = 正确词` 或逗号分隔。'
+                        : 'One rule per line: `source -> target`, `source = target`, or `source, target`.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: bulkCtrl,
+                    minLines: 6,
+                    maxLines: 12,
+                    decoration: const InputDecoration(
+                      hintText: 'co here -> Cohere\nllama cpp -> llama.cpp',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: replaceAll,
+                    onChanged: (v) =>
+                        setDialogState(() => replaceAll = v ?? false),
+                    title: Text(
+                      isZh
+                          ? '覆盖现有全部词条（取消勾选则增量合并）'
+                          : 'Replace all existing rules (unchecked merges)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: bulkCtrl.text));
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isZh ? '已复制术语表到剪贴板' : 'Copied glossary to clipboard',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                child: Text(isZh ? '复制全部' : 'Copy All'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  await widget.state.importGlossaryBulk(
+                    bulkCtrl.text,
+                    replaceAll: replaceAll,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: Text(strings.save),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      bulkCtrl.dispose();
+    }
   }
 
   String _formatBytes(int bytes) {
@@ -1695,6 +1850,123 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Smart Glossary & Domain Term Correction Card
+              VoxStudioCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    VoxSectionHeader(
+                      icon: Icons.spellcheck_rounded,
+                      title: strings.smartGlossaryTitle,
+                      subtitle: strings.smartGlossaryDesc,
+                      trailing: Wrap(
+                        spacing: 6,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _openBulkGlossaryDialog(context, strings),
+                            icon: const Icon(Icons.upload_file_outlined,
+                                size: 15),
+                            label: Text(strings.bulkGlossaryImport),
+                          ),
+                          FilledButton.icon(
+                            onPressed: () =>
+                                _openAddGlossaryRuleDialog(context, strings),
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: Text(strings.addGlossaryRule),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (settings.glossaryReplacements.isEmpty)
+                      Text(
+                        strings.isChinese
+                            ? '尚未添加替换词条。例如配置“夸克转写 -> Cohere Transcribe”后，实时转写与历史会话均可一键自动修正。'
+                            : 'No replacement rules yet. Add domain terms (e.g. "co here -> Cohere") to auto-correct live & saved transcripts.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: settings.glossaryReplacements.entries
+                            .map(
+                              (entry) => InputChip(
+                                avatar: Icon(
+                                  Icons.compare_arrows_rounded,
+                                  size: 15,
+                                  color: c.accent,
+                                ),
+                                label: Text('${entry.key} → ${entry.value}'),
+                                onDeleted: () =>
+                                    state.removeGlossaryReplacement(entry.key),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Desktop Meeting Auto-Detector Card
+              VoxStudioCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    VoxSectionHeader(
+                      icon: Icons.videocam_rounded,
+                      title: strings.meetingDetectorTitle,
+                      subtitle: strings.meetingDetectorDesc,
+                      trailing: OutlinedButton.icon(
+                        onPressed: () async {
+                          final hit = await state.pollMeetingDetectorNow();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  hit != null
+                                      ? (strings.isChinese
+                                          ? '检测到会议软件：${hit.nameZh}'
+                                          : 'Detected meeting app: ${hit.nameEn}')
+                                      : (strings.isChinese
+                                          ? '当前未检测到正在运行的会议软件。'
+                                          : 'No active meeting application detected right now.'),
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.radar_rounded, size: 15),
+                        label: Text(strings.isChinese ? '立即检测' : 'Scan Now'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: settings.meetingDetectorEnabled,
+                      onChanged: (v) => state.setMeetingDetectorEnabled(v),
+                      title: Text(
+                        strings.isChinese
+                            ? '后台自动侦测 Zoom / Teams / 腾讯会议 / 飞书 / 钉钉'
+                            : 'Auto-detect Zoom, Teams, Tencent Meeting, Feishu & DingTalk',
+                      ),
+                      subtitle: Text(
+                        state.detectedMeetingApp != null
+                            ? (strings.isChinese
+                                ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
+                                : 'Currently detected: ${state.detectedMeetingApp!.nameEn}')
+                            : (strings.isChinese
+                                ? '检测到会议进程后，顶部将弹出非打扰的一键录制提醒横幅。'
+                                : 'Shows a non-intrusive 1-click record banner at the top when a meeting starts.'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),

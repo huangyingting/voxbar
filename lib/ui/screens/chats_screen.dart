@@ -4,6 +4,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/vox_design_kit.dart';
 
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key, required this.state});
@@ -169,6 +170,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     ChatThread? active,
   ) {
     final c = context.vox;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
+    final isZh = strings.isChinese;
     return Column(
       children: [
         Padding(
@@ -181,12 +184,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     child: FilledButton.icon(
                       onPressed: () => widget.state.createChatThread(),
                       icon: const Icon(Icons.add, size: 17),
-                      label: const Text('New Chat'),
+                      label: Text(strings.newChat),
                     ),
                   ),
                   const SizedBox(width: 6),
                   IconButton(
-                    tooltip: 'Open Global Chat Drawer',
+                    tooltip: isZh ? '打开全局 AI 对话抽屉' : 'Open Global Chat Drawer',
                     onPressed: () => widget.state.toggleGlobalChatDrawer(true),
                     icon: const Icon(Icons.dock_rounded, size: 19),
                   ),
@@ -201,14 +204,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ButtonSegment(
                           value: false,
                           label: Text(
-                            'Active (${widget.state.activeChatThreads.length})',
+                            isZh
+                                ? '活跃 (${widget.state.activeChatThreads.length})'
+                                : 'Active (${widget.state.activeChatThreads.length})',
                             style: const TextStyle(fontSize: 11),
                           ),
                         ),
                         ButtonSegment(
                           value: true,
                           label: Text(
-                            'Trash (${widget.state.trashedChatThreads.length})',
+                            '${strings.trashLabel} (${widget.state.trashedChatThreads.length})',
                             style: const TextStyle(fontSize: 11),
                           ),
                         ),
@@ -283,13 +288,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 ),
                 subtitle: Text(
                   t.attachedSessionIds.isNotEmpty
-                      ? '${t.attachedSessionIds.length} session(s) attached'
-                      : 'All local knowledge',
+                      ? (isZh
+                          ? '已关联 ${t.attachedSessionIds.length} 场会话'
+                          : '${t.attachedSessionIds.length} session(s) attached')
+                      : (isZh ? '全部本地知识库' : 'All local knowledge'),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 trailing: widget.state.showChatTrash
                     ? IconButton(
-                        tooltip: 'Restore chat',
+                        tooltip: isZh ? '恢复对话' : 'Restore chat',
                         icon: const Icon(Icons.restore_from_trash_outlined,
                             size: 17),
                         onPressed: widget.state.isBusy
@@ -297,7 +304,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             : () => widget.state.restoreChatThread(t.id),
                       )
                     : IconButton(
-                        tooltip: 'Move to trash',
+                        tooltip: isZh ? '移至回收站' : 'Move to trash',
                         icon: const Icon(Icons.delete_outline, size: 17),
                         onPressed: widget.state.isBusy
                             ? null
@@ -318,6 +325,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     List<ChatMessage> messages,
   ) {
     final c = context.vox;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
+    final isZh = strings.isChinese;
     return Column(
       children: [
         // Source attachment + per-chat model/skill overrides bar
@@ -337,21 +346,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SegmentedButton<String>(
-                    segments: const [
+                    segments: [
                       ButtonSegment(
                         value: 'workspace',
-                        label: Text('Workspace',
-                            style: TextStyle(fontSize: 11.5)),
+                        label: Text(isZh ? '工作区' : 'Workspace',
+                            style: const TextStyle(fontSize: 11.5)),
                       ),
                       ButtonSegment(
                         value: 'sources',
-                        label:
-                            Text('Sources', style: TextStyle(fontSize: 11.5)),
+                        label: Text(isZh ? '仅选定源' : 'Sources',
+                            style: const TextStyle(fontSize: 11.5)),
                       ),
                       ButtonSegment(
                         value: 'assistant',
-                        label: Text('Assistant',
-                            style: TextStyle(fontSize: 11.5)),
+                        label: Text(isZh ? '通用助手' : 'Assistant',
+                            style: const TextStyle(fontSize: 11.5)),
                       ),
                     ],
                     selected: {thread.groundingMode},
@@ -360,7 +369,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ),
                   if (thread.groundingMode != 'assistant') ...[
                     FilterChip(
-                      label: const Text('All Local Knowledge'),
+                      label: Text(isZh ? '全部本地知识' : 'All Local Knowledge'),
                       selected: thread.includeAllKnowledge,
                       onSelected: (v) => widget.state.updateChatAttachments(
                         thread.copyWith(includeAllKnowledge: v),
@@ -438,7 +447,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Model:',
+                      Text(isZh ? '模型:' : 'Model:',
                           style: Theme.of(context).textTheme.bodySmall),
                       const SizedBox(width: 6),
                       DropdownButton<String?>(
@@ -449,10 +458,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ? thread.modelOverrideId
                             : null,
                         items: [
-                          const DropdownMenuItem<String?>(
+                          DropdownMenuItem<String?>(
                             value: null,
-                            child: Text('Workspace Default',
-                                style: TextStyle(fontSize: 12.5)),
+                            child: Text(isZh ? '工作区默认' : 'Workspace Default',
+                                style: const TextStyle(fontSize: 12.5)),
                           ),
                           ...widget.state.providers.map(
                             (p) => DropdownMenuItem<String?>(
@@ -473,7 +482,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Skill:',
+                      Text(isZh ? '技能:' : 'Skill:',
                           style: Theme.of(context).textTheme.bodySmall),
                       const SizedBox(width: 6),
                       DropdownButton<String?>(
@@ -484,10 +493,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ? thread.activeSkillId
                             : null,
                         items: [
-                          const DropdownMenuItem<String?>(
+                          DropdownMenuItem<String?>(
                             value: null,
-                            child: Text('None',
-                                style: TextStyle(fontSize: 12.5)),
+                            child: Text(isZh ? '无' : 'None',
+                                style: const TextStyle(fontSize: 12.5)),
                           ),
                           ...widget.state.skills.map(
                             (sk) => DropdownMenuItem<String?>(
@@ -513,7 +522,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            'Context: ${budget.usedTokens}/${budget.maxTokens} tok',
+                            '${isZh ? "上下文" : "Context"}: ${budget.usedTokens}/${budget.maxTokens} tok',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           const SizedBox(width: 6),
@@ -532,7 +541,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 : () => widget.state
                                     .retryLastChatMessage(thread.id),
                             icon: const Icon(Icons.refresh_rounded, size: 15),
-                            label: const Text('Retry Last'),
+                            label: Text(strings.retryLast),
                           ),
                         ],
                       );
@@ -557,12 +566,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             size: 32, color: c.accent),
                         const SizedBox(height: 10),
                         Text(
-                          'Ask anything across your transcripts, notes & documents',
+                          isZh
+                              ? '跨转写、笔记与文档随时提问'
+                              : 'Ask anything across your transcripts, notes & documents',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Every answer cites exact local sources with clickable [#1] references.',
+                          isZh
+                              ? '每条回答均附带精确本地引用 [#1]，支持流式逐字生成与一键中断。'
+                              : 'Every answer cites exact local sources with clickable [#1] references and live streaming.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -575,6 +588,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   itemBuilder: (_, idx) {
                     final m = messages[idx];
                     final isUser = m.role == 'user';
+                    final isStreamingThis =
+                        widget.state.isStreamingChat &&
+                            m.id == widget.state.streamingChatMessageId;
                     return Align(
                       alignment: isUser
                           ? Alignment.centerRight
@@ -585,18 +601,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: isUser ? c.accentSoft : c.surface,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: isUser
-                                ? c.accent.withAlpha(110)
-                                : c.border,
+                            color: isStreamingThis
+                                ? c.accent
+                                : isUser
+                                    ? c.accent.withAlpha(110)
+                                    : c.border,
                           ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
                                   isUser
@@ -608,16 +628,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                     color: isUser ? c.accent : c.inkSecondary,
                                   ),
                                 ),
-                                if (!isUser && m.modelLabel.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
+                                if (!isUser && m.modelLabel.isNotEmpty)
                                   Text(
                                     '· ${m.modelLabel}',
                                     style:
                                         Theme.of(context).textTheme.bodySmall,
                                   ),
-                                ],
-                                if (!isUser) ...[
-                                  const SizedBox(width: 8),
+                                if (isStreamingThis)
+                                  VoxStatusPill(
+                                    label: strings.streamingReply,
+                                    color: c.accent,
+                                    showDot: true,
+                                  ),
+                                if (!isUser && !isStreamingThis)
                                   InkWell(
                                     onTap: () =>
                                         widget.state.saveChatMessageAsNote(
@@ -625,7 +648,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                       title: '${thread.title} — Answer',
                                     ),
                                     child: Text(
-                                      'Save as Note',
+                                      isZh ? '存为笔记' : 'Save as Note',
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: c.accent,
@@ -633,11 +656,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                       ),
                                     ),
                                   ),
-                                ],
                               ],
                             ),
                             const SizedBox(height: 6),
-                            SelectableText(m.content),
+                            SelectableText(
+                              m.content.isEmpty && isStreamingThis
+                                  ? (isZh ? '正在思考并生成…' : 'Thinking & streaming…')
+                                  : m.content,
+                            ),
                             if (m.citations.isNotEmpty) ...[
                               const SizedBox(height: 10),
                               Wrap(
@@ -798,18 +824,30 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 child: TextField(
                   controller: _inputController,
                   onSubmitted: (_) => _send(thread),
-                  decoration: const InputDecoration(
-                    hintText:
-                        'Ask about decisions, speaker commitments, or local models...',
+                  decoration: InputDecoration(
+                    hintText: isZh
+                        ? '询问会议决策、行动承诺或本地模型要点…'
+                        : 'Ask about decisions, speaker commitments, or local models...',
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: widget.state.isBusy ? null : () => _send(thread),
-                icon: const Icon(Icons.send_rounded, size: 16),
-                label: const Text('Ask'),
-              ),
+              if (widget.state.isStreamingChat)
+                FilledButton.icon(
+                  onPressed: widget.state.stopChatGeneration,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.liveRed,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                  label: Text(strings.stopGeneration),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: widget.state.isBusy ? null : () => _send(thread),
+                  icon: const Icon(Icons.send_rounded, size: 16),
+                  label: Text(isZh ? '发送' : 'Ask'),
+                ),
             ],
           ),
         ),

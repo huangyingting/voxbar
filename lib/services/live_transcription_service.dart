@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 import 'audio_capture_service.dart';
+import 'glossary_service.dart';
 import 'mobile_ffi_engine_service.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
@@ -860,15 +861,20 @@ class LiveTranscriptionService {
       );
       if (_activeSessionId != sessionId) return;
       _activeBackendLabel = result.backend;
-      final normalizedText = applyCustomVocabulary(
-        result.text.trim(),
-        _settings.customVocabulary,
+      final normalizedText = GlossaryService.applyReplacements(
+        applyCustomVocabulary(
+          result.text.trim(),
+          _settings.customVocabulary,
+        ),
+        _settings.glossaryReplacements,
       );
       if (normalizedText.isEmpty) return;
 
       String translated = '';
       final targetLang = _settings.liveTranslationTarget.trim();
-      if (targetLang.isNotEmpty && _translateFn != null) {
+      if (_settings.liveTranslationEnabled &&
+          targetLang.isNotEmpty &&
+          _translateFn != null) {
         translated = (await _translateFn!(normalizedText, targetLang)) ?? '';
       }
 

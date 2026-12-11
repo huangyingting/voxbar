@@ -20,6 +20,7 @@ import '../widgets/compact_session_bar.dart';
 import '../widgets/dictation_overlay_hud.dart';
 import '../widgets/global_chat_drawer.dart';
 import '../widgets/onboarding_tour_dialog.dart';
+import '../widgets/vox_design_kit.dart';
 import '../widgets/workspace_switcher.dart';
 
 class AppShell extends StatefulWidget {
@@ -159,6 +160,13 @@ class _AppShellState extends State<AppShell> {
                         onOpenCommandPalette: () =>
                             _openCommandPalette(context, state),
                       ),
+                      if (state.detectedMeetingApp != null && live == null)
+                        VoxMeetingDetectorBanner(
+                          detected: state.detectedMeetingApp!,
+                          s: strings,
+                          onRecord: state.startRecordingForDetectedMeeting,
+                          onDismiss: state.dismissDetectedMeeting,
+                        ),
                       if (state.statusBanner != null)
                         Material(
                           color: c.accentSoft,

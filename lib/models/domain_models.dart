@@ -2431,6 +2431,8 @@ class WorkspaceSettings {
     this.wifiOnlyModelDownloads = true,
     this.keepScreenAwakeWhileRecording = true,
     this.huggingFaceMirror = 'official',
+    this.glossaryReplacements = const {},
+    this.meetingDetectorEnabled = true,
   });
 
   final String workspaceName;
@@ -2492,6 +2494,10 @@ class WorkspaceSettings {
   /// Hugging Face download source: `'official'`, `'hf_mirror'`, or a custom
   /// `https://...` mirror origin.
   final String huggingFaceMirror;
+  /// Mistake -> canonical post-ASR glossary replacements (e.g. `非书 -> 飞书`).
+  final Map<String, String> glossaryReplacements;
+  /// Auto-detect active desktop conferencing apps (Zoom, Teams, WeMeet, Feishu).
+  final bool meetingDetectorEnabled;
 
   String get selectedMicDeviceId => preferredMicDeviceId;
   bool get compactBarAutoShow => compactBarEnabled;
@@ -2589,6 +2595,8 @@ class WorkspaceSettings {
     bool? wifiOnlyModelDownloads,
     bool? keepScreenAwakeWhileRecording,
     String? huggingFaceMirror,
+    Map<String, String>? glossaryReplacements,
+    bool? meetingDetectorEnabled,
   }) =>
       WorkspaceSettings(
         workspaceName: workspaceName ?? this.workspaceName,
@@ -2668,6 +2676,10 @@ class WorkspaceSettings {
         keepScreenAwakeWhileRecording: keepScreenAwakeWhileRecording ??
             this.keepScreenAwakeWhileRecording,
         huggingFaceMirror: huggingFaceMirror ?? this.huggingFaceMirror,
+        glossaryReplacements:
+            glossaryReplacements ?? this.glossaryReplacements,
+        meetingDetectorEnabled:
+            meetingDetectorEnabled ?? this.meetingDetectorEnabled,
       );
 
   Map<String, dynamic> toJson() => {
@@ -2728,6 +2740,8 @@ class WorkspaceSettings {
         'wifiOnlyModelDownloads': wifiOnlyModelDownloads,
         'keepScreenAwakeWhileRecording': keepScreenAwakeWhileRecording,
         'huggingFaceMirror': huggingFaceMirror,
+        'glossaryReplacements': glossaryReplacements,
+        'meetingDetectorEnabled': meetingDetectorEnabled,
       };
 
   static WorkspaceSettings fromJson(Map<String, dynamic> json) =>
@@ -2850,6 +2864,15 @@ class WorkspaceSettings {
             (json['keepScreenAwakeWhileRecording'] as bool?) ?? true,
         huggingFaceMirror:
             (json['huggingFaceMirror'] as String?) ?? 'official',
+        glossaryReplacements: json['glossaryReplacements'] is Map
+            ? Map<String, String>.from(
+                (json['glossaryReplacements'] as Map).map(
+                  (k, v) => MapEntry(k.toString(), v.toString()),
+                ),
+              )
+            : const {},
+        meetingDetectorEnabled:
+            (json['meetingDetectorEnabled'] as bool?) ?? true,
       );
 }
 

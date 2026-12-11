@@ -8,8 +8,10 @@ import '../../data/app_catalogs.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
+import '../../services/wav_waveform_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/vox_design_kit.dart';
 
 class SessionDetailScreen extends StatefulWidget {
   const SessionDetailScreen({
@@ -38,6 +40,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   void initState() {
     super.initState();
     _notesController = TextEditingController(text: widget.session.liveNotes);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        widget.state.loadWaveformForSession(widget.session.id);
+      }
+    });
   }
 
   @override
@@ -46,6 +53,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     if (oldWidget.session.id != widget.session.id) {
       _flushNotesSave();
       _notesController.text = widget.session.liveNotes;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.state.loadWaveformForSession(widget.session.id);
+        }
+      });
     }
   }
 
@@ -80,8 +92,15 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     final session = widget.session;
     final turns = widget.state.turnsForSession(session.id);
     final items = widget.state.actionItemsForSession(session.id);
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
+    final isZh = strings.isChinese;
     var selected = ExportFormat.markdown;
     var anonymize = false;
+
+    String formatLabel(ExportFormat fmt) => switch (fmt) {
+          ExportFormat.mermaidMindmap => strings.exportMermaid,
+          _ => fmt.name.toUpperCase(),
+        };
 
     showDialog<void>(
       context: context,
@@ -98,7 +117,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             return Dialog(
               child: ConstrainedBox(
                 constraints:
-                    const BoxConstraints(maxWidth: 680, maxHeight: 640),
+                    const BoxConstraints(maxWidth: 720, maxHeight: 660),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -106,8 +125,10 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     children: [
                       Row(
                         children: [
-                          Text('Export & Share Session',
-                              style: Theme.of(ctx).textTheme.titleLarge),
+                          Text(
+                            isZh ? '导出与分享会话' : 'Export & Share Session',
+                            style: Theme.of(ctx).textTheme.titleLarge,
+                          ),
                           const Spacer(),
                           IconButton(
                             onPressed: () => Navigator.of(ctx).pop(),
@@ -123,7 +144,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                         children: [
                           ...ExportFormat.values.map((fmt) {
                             return ChoiceChip(
-                              label: Text(fmt.name.toUpperCase()),
+                              label: Text(formatLabel(fmt)),
                               selected: selected == fmt,
                               onSelected: (_) =>
                                   setDialogState(() => selected = fmt),
@@ -131,7 +152,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                           }),
                           FilterChip(
                             avatar: const Icon(Icons.shield_outlined, size: 15),
-                            label: const Text('Anonymize PII'),
+                            label: Text(isZh ? '脱敏 PII' : 'Anonymize PII'),
                             selected: anonymize,
                             onSelected: (v) =>
                                 setDialogState(() => anonymize = v),
@@ -160,36 +181,72 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Row(
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
                         children: [
-                          Expanded(
-                            child: Text(
-                              'Suggested filename: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
-                              style: Theme.of(ctx).textTheme.bodySmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          Text(
+                            '${isZh ? '建议文件名' : 'Filename'}: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: 12),
-                          FilledButton.icon(
-                            onPressed: () async {
-                              await Clipboard.setData(
-                                  ClipboardData(text: output));
-                              if (ctx.mounted) {
-                                Navigator.of(ctx).pop();
-                              }
-                              if (mounted) {
-                                ScaffoldMessenger.of(this.context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Copied ${anonymize ? 'anonymized ' : ''}${selected.name.toUpperCase()} export to clipboard.',
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                            icon: const Icon(Icons.copy, size: 16),
-                            label: const Text('Copy Export'),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final saved =
+                                      await widget.state.saveSessionExportFile(
+                                    sessionId: session.id,
+                                    format: selected,
+                                    anonymize: anonymize,
+                                  );
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  if (mounted && saved != null) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          isZh
+                                              ? '已保存到本地：$saved'
+                                              : 'Saved export to $saved',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.save_alt_rounded,
+                                    size: 16),
+                                label: Text(strings.saveToFile),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                onPressed: () async {
+                                  await Clipboard.setData(
+                                      ClipboardData(text: output));
+                                  if (ctx.mounted) {
+                                    Navigator.of(ctx).pop();
+                                  }
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          isZh
+                                              ? '已复制 ${formatLabel(selected)} 导出内容到剪贴板。'
+                                              : 'Copied ${anonymize ? 'anonymized ' : ''}${formatLabel(selected)} export to clipboard.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.copy, size: 16),
+                                label: Text(isZh ? '复制内容' : 'Copy Export'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -804,6 +861,13 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
         label: Text(strings.enhanceTranscript),
       ),
+      OutlinedButton.icon(
+        onPressed: state.settings.glossaryReplacements.isEmpty
+            ? null
+            : () => state.applyGlossaryToSession(session.id),
+        icon: const Icon(Icons.spellcheck_rounded, size: 16),
+        label: Text(strings.applyGlossary),
+      ),
       PopupMenuButton<String>(
         tooltip: strings.runSkill,
         onSelected: (skillId) async {
@@ -1131,7 +1195,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   ),
                 ],
                 const SizedBox(height: 10),
-                // Real synced waveform & playback strip
+                // Real synced waveform, playback & A/B highlight clip strip
                 Builder(
                   builder: (context) {
                     final pb = state.playbackState;
@@ -1140,15 +1204,45 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                             session.audioFilePath!.isNotEmpty &&
                             pb.audioPath == session.audioFilePath) ||
                         (session.audioFilePath == null && pb.durationMs > 0);
-                    final progress = sameSession ? pb.progress : _playbackPosition;
+                    final progress =
+                        sameSession ? pb.progress : _playbackPosition;
                     final playing = sameSession && pb.isPlaying;
                     final totalMs = sameSession && pb.durationMs > 0
                         ? pb.durationMs
                         : (session.durationSeconds > 0
                             ? session.durationSeconds * 1000
                             : 1000);
+                    final totalSec = totalMs / 1000.0;
+                    final posSec = sameSession
+                        ? pb.positionMs / 1000.0
+                        : progress * totalSec;
+                    final wavData = state.cachedWaveformForSession(session.id);
                     return _WaveformStrip(
                       waveform: session.waveform,
+                      wavWaveform: wavData,
+                      positionSeconds: posSec,
+                      totalSeconds: totalSec,
+                      isZh: strings.isChinese,
+                      canExportClip: session.audioFilePath != null &&
+                          session.audioFilePath!.isNotEmpty,
+                      onExportClip: (startSec, endSec) async {
+                        final res = await state.exportSessionAudioClip(
+                          sessionId: session.id,
+                          startSeconds: startSec,
+                          endSeconds: endSec,
+                        );
+                        if (mounted && res != null) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                strings.isChinese
+                                    ? '已导出高亮音频片段：${res.outputPath}'
+                                    : 'Exported highlight clip: ${res.outputPath}',
+                              ),
+                            ),
+                          );
+                        }
+                      },
                       durationLabel: sameSession && pb.positionMs > 0
                           ? '${_fmtPlaybackMs(pb.positionMs)} / ${session.durationLabel}'
                           : session.durationLabel,
@@ -1163,8 +1257,8 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                       },
                       onCycleSpeed: () {
                         const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
-                        final idx = speeds.indexWhere(
-                            (s) => (s - pb.speed).abs() < 0.05);
+                        final idx = speeds
+                            .indexWhere((s) => (s - pb.speed).abs() < 0.05);
                         final next = speeds[(idx + 1) % speeds.length];
                         state.setAudioPlaybackSpeed(next);
                       },
@@ -1769,6 +1863,12 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
+              // Studio Speaker Balance & Speaking Pace Analytics
+              VoxSpeakerBalanceCard(
+                analytics: widget.state.analyticsForSession(session.id),
+                s: VoxStrings.of(widget.state.settings.uiLocale),
+              ),
+              const SizedBox(height: 16),
               // Speaker talk-time breakdown
               Card(
                 child: Padding(
@@ -2858,9 +2958,22 @@ class _WaveformStrip extends StatelessWidget {
     required this.onSeek,
     this.speed = 1.0,
     this.onCycleSpeed,
+    this.wavWaveform,
+    this.positionSeconds = 0,
+    this.totalSeconds = 1,
+    this.canExportClip = false,
+    this.onExportClip,
+    this.isZh = false,
   });
 
   final List<double> waveform;
+  final WavWaveformData? wavWaveform;
+  final double positionSeconds;
+  final double totalSeconds;
+  final bool canExportClip;
+  final Future<void> Function(double startSeconds, double endSeconds)?
+      onExportClip;
+  final bool isZh;
   final String durationLabel;
   final double position;
   final bool isPlaying;
@@ -2872,91 +2985,95 @@ class _WaveformStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
-    final bars = waveform.isEmpty
-        ? const [0.3, 0.5, 0.7, 0.4, 0.8, 0.6, 0.5, 0.7, 0.3, 0.6, 0.4, 0.5]
-        : waveform;
+    final effectiveWaveform = wavWaveform ??
+        WavWaveformData(
+          peaks: waveform.isEmpty
+              ? const [
+                  0.3,
+                  0.5,
+                  0.7,
+                  0.4,
+                  0.8,
+                  0.6,
+                  0.5,
+                  0.7,
+                  0.3,
+                  0.6,
+                  0.4,
+                  0.5,
+                ]
+              : waveform,
+          durationSeconds: totalSeconds > 0 ? totalSeconds : 1.0,
+          sampleRate: 16000,
+          channels: 1,
+          bitsPerSample: 16,
+          isRealAudio: false,
+        );
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: c.elevated,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: c.border),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton.filled(
-            tooltip: isPlaying ? 'Pause' : 'Play',
-            style: IconButton.styleFrom(
-              backgroundColor: c.ink,
-              foregroundColor: c.surface,
-            ),
-            onPressed: onTogglePlay,
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                void seekAt(double dx) {
-                  if (constraints.maxWidth > 0) {
-                    onSeek((dx / constraints.maxWidth).clamp(0.0, 1.0));
-                  }
-                }
-
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) => seekAt(d.localPosition.dx),
-                  onHorizontalDragUpdate: (d) => seekAt(d.localPosition.dx),
-                  child: SizedBox(
-                    height: 30,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: List.generate(bars.length, (idx) {
-                        final ratio = idx / bars.length;
-                        final active = ratio <= position;
-                        final h = (6 + bars[idx].clamp(0.1, 1.0) * 22);
-                        return Expanded(
-                          child: Center(
-                            child: Container(
-                              width: 3,
-                              height: h,
-                              decoration: BoxDecoration(
-                                color: active ? c.accent : c.border,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (onCycleSpeed != null)
-            Tooltip(
-              message: 'Cycle playback speed',
-              child: TextButton(
-                onPressed: onCycleSpeed,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(44, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+          Row(
+            children: [
+              IconButton.filled(
+                tooltip: isPlaying
+                    ? (isZh ? '暂停' : 'Pause')
+                    : (isZh ? '播放' : 'Play'),
+                style: IconButton.styleFrom(
+                  backgroundColor: c.ink,
+                  foregroundColor: c.surface,
                 ),
-                child: Text(
-                  '${speed.toStringAsFixed(speed == speed.roundToDouble() ? 1 : 2)}x',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700),
+                onPressed: onTogglePlay,
+                icon: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 18,
                 ),
               ),
-            ),
-          const SizedBox(width: 6),
-          Text(durationLabel, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(width: 10),
+              Text(durationLabel, style: Theme.of(context).textTheme.bodySmall),
+              const Spacer(),
+              if (onCycleSpeed != null)
+                Tooltip(
+                  message: isZh ? '切换倍速' : 'Cycle playback speed',
+                  child: TextButton(
+                    onPressed: onCycleSpeed,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: Text(
+                      '${speed.toStringAsFixed(speed == speed.roundToDouble() ? 1 : 2)}x',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          VoxWaveformScrubber(
+            waveform: effectiveWaveform,
+            positionSeconds: positionSeconds,
+            totalSeconds: totalSeconds > 0 ? totalSeconds : 1.0,
+            onSeek: (sec) {
+              final ratio = totalSeconds > 0
+                  ? (sec / totalSeconds).clamp(0.0, 1.0)
+                  : 0.0;
+              onSeek(ratio);
+            },
+            canExportClip: canExportClip,
+            onExportClip: onExportClip,
+            isZh: isZh,
+          ),
         ],
       ),
     );

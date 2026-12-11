@@ -231,6 +231,39 @@ class VoxStrings {
   String get workflowsTitle => t('workflows_title');
   String get startGroundedChat => t('start_grounded_chat');
 
+  // v7 Live Bilingual Subtitles, Catch-up, Coach, Streaming, Glossary, Waveform, Analytics, Batch & Detector
+  String get liveBilingual => t('live_bilingual');
+  String get liveCatchUp => t('live_catch_up');
+  String get liveCoach => t('live_coach');
+  String get liveCoachRefresh => t('live_coach_refresh');
+  String get liveCatchUpHint => t('live_catch_up_hint');
+  String get stopGeneration => t('stop_generation');
+  String get streamingReply => t('streaming_reply');
+  String get smartGlossaryTitle => t('smart_glossary_title');
+  String get smartGlossaryDesc => t('smart_glossary_desc');
+  String get applyGlossary => t('apply_glossary');
+  String get addGlossaryRule => t('add_glossary_rule');
+  String get bulkGlossaryImport => t('bulk_glossary_import');
+  String get waveformClipTitle => t('waveform_clip_title');
+  String get exportHighlightClip => t('export_highlight_clip');
+  String get meetingAnalyticsTitle => t('meeting_analytics_title');
+  String get weeklyInsightsTitle => t('weekly_insights_title');
+  String get exportMermaid => t('export_mermaid');
+  String get exportCsv => t('export_csv');
+  String get saveToFile => t('save_to_file');
+  String get batchImportAudio => t('batch_import_audio');
+  String get batchImportQueueTitle => t('batch_import_queue_title');
+  String get meetingDetectorTitle => t('meeting_detector_title');
+  String get meetingDetectorDesc => t('meeting_detector_desc');
+  String get meetingDetectedAction => t('meeting_detected_action');
+  String get newChat => t('new_chat');
+  String get retryLast => t('retry_last');
+  String get listView => t('list_view');
+  String get kanbanView => t('kanban_view');
+  String get newLabel => t('new_label');
+  String get newItem => t('new_item');
+  String get exportMd => t('export_md');
+
   static const Map<String, String> _en = {
     'app_title': 'VoxBar — Local-First Conversation Intelligence',
     'nav_home': 'Home',
@@ -389,6 +422,37 @@ class VoxStrings {
     'knowledge_title': 'Knowledge & Memory Graph',
     'workflows_title': 'Skills, Workflows, Templates & Briefs',
     'start_grounded_chat': 'Start Grounded Chat',
+    'live_bilingual': 'Bilingual Subtitles',
+    'live_catch_up': '30s Catch-up',
+    'live_coach': 'Live Coach',
+    'live_coach_refresh': 'Refresh Cues',
+    'live_catch_up_hint': 'Generate an instant 3-bullet recap of the latest discussion',
+    'stop_generation': 'Stop',
+    'streaming_reply': 'Streaming answer…',
+    'smart_glossary_title': 'Smart Glossary & Auto-Correction',
+    'smart_glossary_desc': 'Automatically correct domain acronyms, names, and misheard terms in live and post-hoc transcripts.',
+    'apply_glossary': 'Apply Glossary',
+    'add_glossary_rule': 'Add Rule',
+    'bulk_glossary_import': 'Bulk Import',
+    'waveform_clip_title': 'Audio Waveform & Highlight Clip',
+    'export_highlight_clip': 'Export WAV Clip',
+    'meeting_analytics_title': 'Meeting Analytics',
+    'weekly_insights_title': '7-Day Voice Insights',
+    'export_mermaid': 'Mermaid Mindmap',
+    'export_csv': 'Export CSV',
+    'save_to_file': 'Save File',
+    'batch_import_audio': 'Batch Import',
+    'batch_import_queue_title': 'Batch Audio Import Queue',
+    'meeting_detector_title': 'Desktop Meeting Auto-Detector',
+    'meeting_detector_desc': 'Automatically notice when Zoom, Teams, Tencent Meeting, Feishu, or DingTalk starts and offer 1-click recording.',
+    'meeting_detected_action': 'Record Meeting',
+    'new_chat': 'New Chat',
+    'retry_last': 'Retry Last',
+    'list_view': 'List View',
+    'kanban_view': 'Kanban',
+    'new_label': 'New Label',
+    'new_item': 'New Item',
+    'export_md': 'Export MD',
   };
 
   static const Map<String, Map<String, String>> _tables = {
@@ -644,6 +708,37 @@ class VoxStrings {
       'knowledge_title': '知识库与本地记忆图谱',
       'workflows_title': 'AI 技能、工作流、模板与简报',
       'start_grounded_chat': '开启溯源 AI 对话',
+      'live_bilingual': '双语实时字幕',
+      'live_catch_up': '快速回顾',
+      'live_coach': '实时会议教练',
+      'live_coach_refresh': '刷新建议',
+      'live_catch_up_hint': '一键生成最近几分钟讨论的 3 条核心速览',
+      'stop_generation': '停止生成',
+      'streaming_reply': '正在流式生成回答…',
+      'smart_glossary_title': '智能术语表与纠错词典',
+      'smart_glossary_desc': '在实时转写与历史记录中自动纠正专有名词、缩略语与同音误听。',
+      'apply_glossary': '应用术语纠错',
+      'add_glossary_rule': '添加词条',
+      'bulk_glossary_import': '批量导入',
+      'waveform_clip_title': '音频波形与高光片段裁剪',
+      'export_highlight_clip': '导出 WAV 片段',
+      'meeting_analytics_title': '会议语音洞察分析',
+      'weekly_insights_title': '近 7 天语音效率洞察',
+      'export_mermaid': 'Mermaid 思维导图',
+      'export_csv': '导出 CSV',
+      'save_to_file': '保存到文件',
+      'batch_import_audio': '批量导入音频',
+      'batch_import_queue_title': '批量音频转写队列',
+      'meeting_detector_title': '桌面会议软件自动检测',
+      'meeting_detector_desc': '自动感知 Zoom、腾讯会议、飞书、钉钉、Teams 等会议启动，并提供一键开始录制。',
+      'meeting_detected_action': '立即录制',
+      'new_chat': '新建对话',
+      'retry_last': '重试上一条',
+      'list_view': '列表视图',
+      'kanban_view': '看板视图',
+      'new_label': '新建标签',
+      'new_item': '新建事项',
+      'export_md': '导出 MD',
     },
     'zh-TW': {
       'app_title': 'VoxBar — 本地優先隨身對話智慧助手',
@@ -801,6 +896,37 @@ class VoxStrings {
       'knowledge_title': '知識庫與本地記憶圖譜',
       'workflows_title': 'AI 技能、工作流程、範本與簡報',
       'start_grounded_chat': '開啟溯源 AI 對話',
+      'live_bilingual': '雙語即時字幕',
+      'live_catch_up': '快速回顧',
+      'live_coach': '即時會議教練',
+      'live_coach_refresh': '重新整理建議',
+      'live_catch_up_hint': '一鍵產生最近討論的 3 條重點速覽',
+      'stop_generation': '停止產生',
+      'streaming_reply': '正在串流產生回答…',
+      'smart_glossary_title': '智慧術語表與糾錯詞典',
+      'smart_glossary_desc': '在即時轉寫與歷史記錄中自動修正專有名詞、縮寫與誤聽。',
+      'apply_glossary': '套用術語糾錯',
+      'add_glossary_rule': '新增詞條',
+      'bulk_glossary_import': '批次匯入',
+      'waveform_clip_title': '音訊波形與精選片段裁剪',
+      'export_highlight_clip': '匯出 WAV 片段',
+      'meeting_analytics_title': '會議語音洞察分析',
+      'weekly_insights_title': '近 7 天語音效率洞察',
+      'export_mermaid': 'Mermaid 心智圖',
+      'export_csv': '匯出 CSV',
+      'save_to_file': '儲存至檔案',
+      'batch_import_audio': '批次匯入音訊',
+      'batch_import_queue_title': '批次音訊轉寫佇列',
+      'meeting_detector_title': '桌面會議軟體自動偵測',
+      'meeting_detector_desc': '自動感知 Zoom、騰訊會議、飛書、釘釘、Teams 等會議啟動，並提供一鍵開始錄製。',
+      'meeting_detected_action': '立即錄製',
+      'new_chat': '新增對話',
+      'retry_last': '重試上一則',
+      'list_view': '清單檢視',
+      'kanban_view': '看板檢視',
+      'new_label': '新增標籤',
+      'new_item': '新增事項',
+      'export_md': '匯出 MD',
     },
     'pt-BR': {
       'nav_home': 'Início',

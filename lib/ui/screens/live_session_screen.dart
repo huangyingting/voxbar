@@ -6,6 +6,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/vox_design_kit.dart';
 
 class LiveSessionScreen extends StatefulWidget {
   const LiveSessionScreen({
@@ -408,13 +409,31 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                     ),
                   ),
                   Tooltip(
-                    message: strings.isChinese ? '在当前时间戳添加标记' : 'Drop marker at current timestamp',
+                    message: strings.isChinese
+                        ? '在当前时间戳添加标记'
+                        : 'Drop marker at current timestamp',
                     child: OutlinedButton.icon(
                       onPressed: () => _promptDropMarker(context, session),
                       icon: const Icon(Icons.flag_outlined, size: 16),
                       label: Text(strings.isChinese
                           ? '标记 (${session.markers.length})'
                           : 'Marker (${session.markers.length})'),
+                    ),
+                  ),
+                  Tooltip(
+                    message: strings.liveCatchUpHint,
+                    child: OutlinedButton.icon(
+                      onPressed: state.isGeneratingLiveCatchUp
+                          ? null
+                          : () => state.requestLiveCatchUp(),
+                      icon: state.isGeneratingLiveCatchUp
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.bolt_rounded, size: 16),
+                      label: Text(strings.liveCatchUp),
                     ),
                   ),
                   Tooltip(
@@ -536,13 +555,17 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
               }
 
               final tabs = <(String, Widget)>[
-                if (showTranscript) ('Transcript', transcriptPane),
-                if (showTimeline) ('Timeline', timelinePane),
-                if (showNotes) ('Notes', notesPane),
-                if (showKnowledge) ('Knowledge', knowledgePane),
+                if (showTranscript)
+                  (strings.isChinese ? '转写' : 'Transcript', transcriptPane),
+                if (showTimeline)
+                  (strings.isChinese ? '时间线' : 'Timeline', timelinePane),
+                if (showNotes) (strings.isChinese ? '笔记' : 'Notes', notesPane),
+                if (showKnowledge)
+                  (strings.isChinese ? 'AI 教练' : 'AI Coach', knowledgePane),
               ];
-              final effectiveTabs =
-                  tabs.isEmpty ? [('Transcript', transcriptPane)] : tabs;
+              final effectiveTabs = tabs.isEmpty
+                  ? [(strings.isChinese ? '转写' : 'Transcript', transcriptPane)]
+                  : tabs;
 
               return DefaultTabController(
                 key: ValueKey(effectiveTabs.map((e) => e.$1).join(',')),
@@ -576,31 +599,75 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     List<TranscriptTurn> turns,
   ) {
     final c = context.vox;
+    final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final speakerColors = {
       for (final sp in session.speakers) sp.id: parseHexColor(sp.colorHex),
     };
+    final bilingualOn = widget.state.settings.liveTranslationEnabled;
+    final targetLang = widget.state.settings.liveTranslationTarget;
 
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(Icons.subtitles_outlined, size: 17, color: c.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Live Transcript',
-                    style: Theme.of(context).textTheme.titleMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.subtitles_outlined, size: 17, color: c.accent),
+                    const SizedBox(width: 8),
+                    Text(
+                      strings.isChinese ? '实时转写' : 'Live Transcript',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(width: 8),
+                    VoxStatusPill(
+                      label: strings.isChinese
+                          ? '${turns.length} 条'
+                          : '${turns.length} turns',
+                      color: c.inkSecondary,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Text('${turns.length} turns',
-                    style: Theme.of(context).textTheme.bodySmall),
+                FilterChip(
+                  avatar: Icon(
+                    Icons.translate_rounded,
+                    size: 14,
+                    color: bilingualOn ? c.accent : c.inkMuted,
+                  ),
+                  label: Text(
+                    strings.liveBilingual,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  selected: bilingualOn,
+                  onSelected: (v) =>
+                      widget.state.setLiveTranslationEnabled(v),
+                  visualDensity: VisualDensity.compact,
+                ),
+                if (bilingualOn)
+                  DropdownButton<String>(
+                    value: const ['en', 'zh', 'ja'].contains(targetLang)
+                        ? targetLang
+                        : 'en',
+                    isDense: true,
+                    underline: const SizedBox.shrink(),
+                    items: const [
+                      DropdownMenuItem(value: 'en', child: Text('→ EN', style: TextStyle(fontSize: 12))),
+                      DropdownMenuItem(value: 'zh', child: Text('→ 中文', style: TextStyle(fontSize: 12))),
+                      DropdownMenuItem(value: 'ja', child: Text('→ 日本語', style: TextStyle(fontSize: 12))),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        widget.state.setLiveTranslationTarget(v);
+                      }
+                    },
+                  ),
               ],
             ),
           ),
@@ -705,14 +772,32 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                                   const SizedBox(height: 2),
                                   Text(turn.text),
                                   if (turn.translatedText.isNotEmpty) ...[
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      turn.translatedText,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                              fontStyle: FontStyle.italic),
+                                    const SizedBox(height: 5),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: c.accentSoft,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Icon(Icons.translate_rounded,
+                                              size: 13, color: c.accent),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              turn.translatedText,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(color: c.ink),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ],
@@ -930,78 +1015,102 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     final isMatched = state.liveMentionedCards.isNotEmpty;
 
     return Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Row(
-              children: [
-                Icon(Icons.lightbulb_outline_rounded,
-                    size: 17, color: c.accent),
-                const SizedBox(width: 8),
-                Text(
-                  isMatched
-                      ? (strings.isChinese ? '提及的记忆卡' : 'Mentioned Knowledge')
-                      : (strings.isChinese ? '工作区记忆卡' : 'Workspace Knowledge'),
-                  style: Theme.of(context).textTheme.titleMedium,
+      child: DefaultTabController(
+        length: 2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TabBar(
+              labelStyle: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+              tabs: [
+                Tab(
+                  text: strings.isChinese ? 'AI 教练 · 30秒速览' : 'AI Coach & Catch-Up',
+                ),
+                Tab(
+                  text: isMatched
+                      ? (strings.isChinese
+                          ? '提及记忆 (${cards.length})'
+                          : 'Mentioned (${cards.length})')
+                      : (strings.isChinese
+                          ? '知识记忆 (${cards.length})'
+                          : 'Knowledge (${cards.length})'),
                 ),
               ],
             ),
-          ),
-          Divider(height: 1, color: c.border),
-          Expanded(
-            child: cards.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(
-                        strings.isChinese
-                            ? '暂无本地记忆卡。结束会话后会自动沉淀关键事实。'
-                            : 'No local memory cards yet. Key facts are extracted after sessions.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  )
-                : ListView.builder(
+            Expanded(
+              child: TabBarView(
+                children: [
+                  SingleChildScrollView(
                     padding: const EdgeInsets.all(12),
-                    itemCount: cards.length,
-                    itemBuilder: (_, idx) {
-                      final card = cards[idx];
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: isMatched ? c.accentSoft : c.elevated,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: isMatched
-                                  ? c.accent.withAlpha(110)
-                                  : c.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              card.title,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: 13),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              card.body,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
+                    child: VoxLiveCoachPanel(
+                      s: strings,
+                      catchUp: state.liveCatchUpResult,
+                      isGeneratingCatchUp: state.isGeneratingLiveCatchUp,
+                      cues: state.liveCoachCues,
+                      isGeneratingCoach: state.isGeneratingLiveCoach,
+                      onRequestCatchUp: () => state.requestLiveCatchUp(),
+                      onRefreshCoach: () => state.refreshLiveCoachCues(),
+                    ),
+                  ),
+                  cards.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(
+                              strings.isChinese
+                                  ? '暂无本地记忆卡。结束会话后会自动沉淀关键事实。'
+                                  : 'No local memory cards yet. Key facts are extracted after sessions.',
+                              textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          ],
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: cards.length,
+                          itemBuilder: (_, idx) {
+                            final card = cards[idx];
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: isMatched ? c.accentSoft : c.elevated,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: isMatched
+                                        ? c.accent.withAlpha(110)
+                                        : c.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    card.title,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    card.body,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

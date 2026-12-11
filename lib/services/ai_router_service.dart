@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
@@ -6,6 +7,47 @@ import 'package:http/http.dart' as http;
 
 import '../models/domain_models.dart';
 import 'mobile_ffi_engine_service.dart';
+
+/// Cooperative cancellation token for streaming AI generations.
+class AiStreamCancelToken {
+  bool _cancelled = false;
+  bool get isCancelled => _cancelled;
+  void cancel() {
+    _cancelled = true;
+  }
+}
+
+/// Real-time coaching card surfaced during a live meeting.
+class LiveCoachCue {
+  const LiveCoachCue({
+    required this.kind, // question | objection | reference
+    required this.headline,
+    required this.suggestion,
+    this.sourceTitle = '',
+  });
+
+  final String kind;
+  final String headline;
+  final String suggestion;
+  final String sourceTitle;
+}
+
+/// Instant catch-up recap of the most recent live meeting turns.
+class LiveCatchUpResult {
+  const LiveCatchUpResult({
+    required this.summary,
+    required this.bullets,
+    required this.turnCount,
+    required this.usedLlm,
+    required this.generatedAt,
+  });
+
+  final String summary;
+  final List<String> bullets;
+  final int turnCount;
+  final bool usedLlm;
+  final DateTime generatedAt;
+}
 
 class PrivateAiBlockedException implements Exception {
   const PrivateAiBlockedException(this.providerName);
@@ -1685,6 +1727,663 @@ class AiRouterService {
     } on PrivateAiBlockedException {
       return null;
     }
+  }
+
+  /// Streams tokens from the resolved LLM provider using OpenAI-compatible SSE
+  /// or Ollama NDJSON streaming, with graceful chunked fallback for FFI or
+  /// non-streaming endpoints. Returns an empty stream if no live provider is
+  /// reachable (caller falls back to local deterministic output).
+  Stream<String> streamChatCompletion({
+    required AiProviderProfile provider,
+    required bool privateMode,
+    required List<String> trustedLocalHosts,
+    required String systemPrompt,
+    required String userPrompt,
+    AiStreamCancelToken? cancelToken,
+  }) async* {
+    if (privateMode && !provider.isTrustedWithHosts(trustedLocalHosts)) {
+      throw PrivateAiBlockedException(provider.name);
+    }
+
+    // Built-in FFI / Anthropic -> run single-shot then stream smoothly in chunks.
+    if (provider.type == AiProviderType.builtInLocal &&
+        ffiEngine != null &&
+        ffiEngine!.isLlamaFfiReady) {
+      final full = await _tryChatCompletion(
+        provider: provider,
+        privateMode: privateMode,
+        trustedLocalHosts: trustedLocalHosts,
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+      );
+      if (full != null && full.isNotEmpty) {
+        yield* _chunkTextStream(full, cancelToken: cancelToken);
+      }
+      return;
+    }
+
+    if (provider.type == AiProviderType.anthropic) {
+      final full = await _tryChatCompletion(
+        provider: provider,
+        privateMode: privateMode,
+        trustedLocalHosts: trustedLocalHosts,
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+      );
+      if (full != null && full.isNotEmpty) {
+        yield* _chunkTextStream(full, cancelToken: cancelToken);
+      }
+      return;
+    }
+
+    if (!provider.isLocal &&
+        provider.apiKey.trim().isEmpty &&
+        provider.type != AiProviderType.ollama &&
+        provider.type != AiProviderType.builtInLocal) {
+      return;
+    }
+
+    final base = provider.baseUrl.replaceAll(RegExp(r'/$'), '');
+    final isOllama = provider.type == AiProviderType.ollama;
+    final uri = isOllama
+        ? Uri.parse('$base/api/chat')
+        : Uri.parse(
+            base.endsWith('/v1')
+                ? '$base/chat/completions'
+                : '$base/v1/chat/completions',
+          );
+
+    final req = http.Request('POST', uri)
+      ..headers['Content-Type'] = 'application/json'
+      ..headers['Accept'] =
+          isOllama ? 'application/x-ndjson' : 'text/event-stream';
+    if (!isOllama && provider.apiKey.trim().isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer ${provider.apiKey.trim()}';
+    }
+    req.body = jsonEncode({
+      'model': provider.modelId,
+      'stream': true,
+      if (!isOllama) 'temperature': 0.25,
+      'messages': [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': userPrompt},
+      ],
+    });
+
+    try {
+      final streamed = await _http.send(req).timeout(
+            const Duration(seconds: 12),
+          );
+      if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+        return;
+      }
+
+      final lineStream =
+          streamed.stream.transform(utf8.decoder).transform(const LineSplitter());
+      await for (final rawLine in lineStream) {
+        if (cancelToken?.isCancelled ?? false) break;
+        final line = rawLine.trim();
+        if (line.isEmpty) continue;
+
+        if (isOllama) {
+          try {
+            final obj = jsonDecode(line) as Map<String, dynamic>;
+            final msg = obj['message'] as Map<String, dynamic>?;
+            final delta = msg?['content'] as String?;
+            if (delta != null && delta.isNotEmpty) {
+              yield delta;
+            }
+            if (obj['done'] == true) break;
+          } catch (_) {
+            // Ignore malformed NDJSON chunk.
+          }
+        } else {
+          if (!line.startsWith('data:')) continue;
+          final payload = line.substring(5).trim();
+          if (payload == '[DONE]') break;
+          try {
+            final obj = jsonDecode(payload) as Map<String, dynamic>;
+            final choices = obj['choices'] as List?;
+            if (choices != null && choices.isNotEmpty) {
+              final first = choices.first as Map<String, dynamic>;
+              final delta = first['delta'] as Map<String, dynamic>?;
+              final piece = delta?['content'] as String? ??
+                  (first['message'] as Map<String, dynamic>?)?['content']
+                      as String?;
+              if (piece != null && piece.isNotEmpty) {
+                yield piece;
+              }
+            }
+          } catch (_) {
+            // Ignore SSE keepalive/comment frames.
+          }
+        }
+      }
+    } catch (_) {
+      // Network unreachable -> caller falls back cleanly.
+    }
+  }
+
+  Stream<String> _chunkTextStream(
+    String fullText, {
+    AiStreamCancelToken? cancelToken,
+    int chunkSize = 18,
+  }) async* {
+    for (var i = 0; i < fullText.length; i += chunkSize) {
+      if (cancelToken?.isCancelled ?? false) break;
+      final end = min(fullText.length, i + chunkSize);
+      yield fullText.substring(i, end);
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+    }
+  }
+
+  /// Streaming variant of [answerGroundedQuestion]. Immediately emits retrieved
+  /// citations via [onCitationsReady], streams answer tokens via [onToken],
+  /// respects [cancelToken], and returns the complete [GroundedAnswer].
+  Future<GroundedAnswer> streamGroundedQuestion({
+    required String question,
+    required List<SessionRecord> sessions,
+    required Map<String, List<TranscriptTurn>> turnsBySession,
+    required List<DocumentRecord> documents,
+    required List<NoteRecord> notes,
+    required List<KnowledgeCard> cards,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+    String? overrideProviderId,
+    SkillDefinition? activeSkill,
+    String groundingMode = 'workspace',
+    AiStreamCancelToken? cancelToken,
+    void Function(List<Citation> citations)? onCitationsReady,
+    void Function(String delta)? onToken,
+  }) async {
+    final provider = resolveProvider(
+      settings: settings,
+      providers: providers,
+      operation: AiOperation.groundedChat,
+      overrideProviderId: overrideProviderId,
+    );
+
+    final queryTokens = _tokenize(question);
+    final candidates = <_RagCandidate>[];
+
+    if (groundingMode != 'assistant' ||
+        sessions.isNotEmpty ||
+        documents.isNotEmpty ||
+        notes.isNotEmpty ||
+        cards.isNotEmpty) {
+      for (final session in sessions) {
+        final excludedSpeakerIds = session.speakers
+            .where((s) => s.isExcluded)
+            .map((s) => s.id)
+            .toSet();
+        final turns = (turnsBySession[session.id] ?? const []).where(
+          (t) => !t.isExcluded && !excludedSpeakerIds.contains(t.speakerId),
+        );
+        for (final turn in turns) {
+          final searchable = '${session.title} ${turn.text}';
+          candidates.add(_RagCandidate(
+            searchableText: searchable,
+            lexicalScore: _overlapScore(queryTokens, searchable),
+            sourceBonus: 0.15,
+            sourceType: 'session',
+            sourceId: session.id,
+            sourceTitle: session.title,
+            speaker: turn.speakerName,
+            excerpt: turn.text,
+          ));
+        }
+        if (session.summary != null) {
+          final text =
+              '${session.summary!.overview} ${session.summary!.takeaways.join(" ")}';
+          final searchable = '${session.title} $text';
+          candidates.add(_RagCandidate(
+            searchableText: searchable,
+            lexicalScore: _overlapScore(queryTokens, searchable),
+            sourceBonus: 0.0,
+            sourceType: 'session',
+            sourceId: session.id,
+            sourceTitle: session.title,
+            excerpt: session.summary!.overview,
+          ));
+        }
+      }
+    }
+
+    for (final card in cards) {
+      final searchable =
+          '${card.title} ${card.body} ${card.keywords.join(" ")}';
+      candidates.add(_RagCandidate(
+        searchableText: searchable,
+        lexicalScore: _overlapScore(queryTokens, searchable),
+        sourceBonus: 0.2,
+        sourceType: 'knowledge_card',
+        sourceId: card.id,
+        sourceTitle: card.title,
+        excerpt: card.body,
+      ));
+    }
+
+    for (final doc in documents) {
+      final searchable = '${doc.title} ${doc.content}';
+      candidates.add(_RagCandidate(
+        searchableText: searchable,
+        lexicalScore: _overlapScore(queryTokens, searchable),
+        sourceBonus: 0.1,
+        sourceType: 'document',
+        sourceId: doc.id,
+        sourceTitle: doc.title,
+        excerpt: _shortenSentence(doc.content, 200),
+      ));
+    }
+
+    for (final note in notes) {
+      final searchable = '${note.title} ${note.content}';
+      candidates.add(_RagCandidate(
+        searchableText: searchable,
+        lexicalScore: _overlapScore(queryTokens, searchable),
+        sourceBonus: 0.0,
+        sourceType: 'note',
+        sourceId: note.id,
+        sourceTitle: note.title,
+        excerpt: _shortenSentence(note.content, 200),
+      ));
+    }
+
+    var usedVectorHybrid = false;
+    final scoredChunks = <_ScoredSource>[];
+    if (candidates.isNotEmpty) {
+      final sortedForEmbed = List<_RagCandidate>.from(candidates)
+        ..sort((a, b) => b.lexicalScore.compareTo(a.lexicalScore));
+      final embedPool = sortedForEmbed.take(48).toList();
+      final vectors = await embedTexts(
+        [
+          question,
+          ...embedPool.map((c) => _shortenSentence(c.searchableText, 512)),
+        ],
+        settings,
+      );
+      if (vectors != null && vectors.length == embedPool.length + 1) {
+        usedVectorHybrid = true;
+        final queryVec = vectors.first;
+        for (var i = 0; i < embedPool.length; i++) {
+          final cand = embedPool[i];
+          final cos = max(0.0, cosineSimilarity(queryVec, vectors[i + 1]));
+          if (cos >= 0.25 || cand.lexicalScore > 0) {
+            scoredChunks.add(_ScoredSource(
+              score: (0.65 * cos) + (0.35 * cand.lexicalScore) + cand.sourceBonus,
+              sourceType: cand.sourceType,
+              sourceId: cand.sourceId,
+              sourceTitle: cand.sourceTitle,
+              speaker: cand.speaker,
+              excerpt: cand.excerpt,
+            ));
+          }
+        }
+      } else {
+        for (final cand in candidates) {
+          if (cand.lexicalScore > 0) {
+            scoredChunks.add(_ScoredSource(
+              score: cand.lexicalScore + cand.sourceBonus,
+              sourceType: cand.sourceType,
+              sourceId: cand.sourceId,
+              sourceTitle: cand.sourceTitle,
+              speaker: cand.speaker,
+              excerpt: cand.excerpt,
+            ));
+          }
+        }
+      }
+    }
+
+    scoredChunks.sort((a, b) => b.score.compareTo(a.score));
+    final top = scoredChunks.take(4).toList();
+    final citations = <Citation>[
+      for (var i = 0; i < top.length; i++)
+        Citation(
+          index: i + 1,
+          sourceType: top[i].sourceType,
+          sourceId: top[i].sourceId,
+          sourceTitle: top[i].sourceTitle,
+          speaker: top[i].speaker ?? '',
+          excerpt: top[i].excerpt,
+        ),
+    ];
+    onCitationsReady?.call(citations);
+
+    final skillPrefix = activeSkill != null
+        ? 'Apply skill "${activeSkill.name}": ${activeSkill.promptTemplate}\n\n'
+        : '';
+
+    final systemPrompt = citations.isEmpty && groundingMode == 'assistant'
+        ? '${skillPrefix}You are VoxBar Assistant, a helpful local-first AI assistant. Answer clearly and concisely.'
+        : '${skillPrefix}You are VoxBar Grounded Chat. Answer ONLY using the numbered workspace sources below, citing facts with [#1], [#2], etc.';
+
+    if (citations.isNotEmpty || groundingMode == 'assistant') {
+      final contextBlock = citations
+          .map((c) =>
+              '[#${c.index}] (${c.sourceType}) ${c.sourceTitle}${c.speaker.isNotEmpty ? " — ${c.speaker}" : ""}: ${c.excerpt}')
+          .join('\n\n');
+      final userPrompt = citations.isEmpty
+          ? question
+          : 'Sources:\n$contextBlock\n\nQuestion: $question';
+
+      final buf = StringBuffer();
+      await for (final delta in streamChatCompletion(
+        provider: provider,
+        privateMode: settings.privateAiMode,
+        trustedLocalHosts: settings.trustedLocalHosts,
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+        cancelToken: cancelToken,
+      )) {
+        buf.write(delta);
+        onToken?.call(delta);
+      }
+
+      if (buf.isNotEmpty) {
+        final content = buf.toString().trim();
+        return GroundedAnswer(
+          content: content,
+          citations: citations,
+          modelLabel: usedVectorHybrid
+              ? '${provider.name} · ${provider.modelId} (BGE-M3 Hybrid · Stream)'
+              : '${provider.name} · ${provider.modelId} (Stream)',
+          usedRemoteEndpoint:
+              !provider.isTrustedWithHosts(settings.trustedLocalHosts),
+          actionProposals: proposeChatActions(
+            question: question,
+            answerText: content,
+            citations: citations,
+          ),
+        );
+      }
+    }
+
+    // Deterministic offline fallback streamed in short chunks so UI stays fluid.
+    final fallback = citations.isEmpty
+        ? (groundingMode == 'assistant'
+            ? 'Assistant Mode (offline fallback): Start the local Qwen3.5 runtime or Ollama in Settings → Models Hub for open-ended reasoning on "$question", or switch to Workspace/Sources mode for cited answers.'
+            : 'I could not find matching evidence in the scoped workspace sources for "$question".')
+        : (() {
+            final b = StringBuffer(
+              activeSkill != null
+                  ? 'Using **${activeSkill.name}** on your local workspace sources:\n\n'
+                  : 'Based on your local workspace sources, here is what was recorded:\n\n',
+            );
+            for (final c in citations) {
+              final prefix =
+                  c.speaker.isNotEmpty ? '**${c.speaker}** noted: ' : '';
+              b.writeln('• $prefix${c.excerpt} [#${c.index}]');
+            }
+            return b.toString().trim();
+          })();
+
+    final streamedBuf = StringBuffer();
+    await for (final piece in _chunkTextStream(
+      fallback,
+      cancelToken: cancelToken,
+      chunkSize: 24,
+    )) {
+      streamedBuf.write(piece);
+      onToken?.call(piece);
+    }
+    final finalContent =
+        streamedBuf.isEmpty ? fallback : streamedBuf.toString().trim();
+    return GroundedAnswer(
+      content: finalContent,
+      citations: citations,
+      modelLabel: citations.isEmpty
+          ? '${provider.name} · Grounded Retrieval ($groundingMode)'
+          : '${provider.name} · Grounded Local Synthesis',
+      usedRemoteEndpoint: false,
+      actionProposals: citations.isEmpty
+          ? const []
+          : proposeChatActions(
+              question: question,
+              answerText: finalContent,
+              citations: citations,
+            ),
+    );
+  }
+
+  /// Live "Catch me up" ("我刚才走神了") recap of the most recent live turns.
+  Future<LiveCatchUpResult> generateLiveCatchUp({
+    required List<TranscriptTurn> recentTurns,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+    int maxTurns = 12,
+  }) async {
+    final now = DateTime.now();
+    final slice = recentTurns.length > maxTurns
+        ? recentTurns.sublist(recentTurns.length - maxTurns)
+        : recentTurns;
+    final isZh = settings.uiLocale.toLowerCase().startsWith('zh') ||
+        slice.any((t) => RegExp(r'[\u4E00-\u9FFF]').hasMatch(t.text));
+
+    if (slice.isEmpty) {
+      return LiveCatchUpResult(
+        summary: isZh
+            ? '当前还没有实时发言记录，开始说话后可随时点击“刚才说了啥”获取速览。'
+            : 'No live transcript turns yet. Once speakers start talking, tap Catch Up for an instant recap.',
+        bullets: const [],
+        turnCount: 0,
+        usedLlm: false,
+        generatedAt: now,
+      );
+    }
+
+    final transcriptBlock = slice
+        .map((t) => '[${t.timestampLabel}] ${t.speakerName}: ${t.text}')
+        .join('\n');
+
+    try {
+      final provider = resolveProvider(
+        settings: settings,
+        providers: providers,
+        operation: AiOperation.summary,
+      );
+      final llm = await _tryChatCompletion(
+        provider: provider,
+        privateMode: settings.privateAiMode,
+        trustedLocalHosts: settings.trustedLocalHosts,
+        systemPrompt: isZh
+            ? '你是实时会议速记助手。用简明中文总结最近几分钟的核心讨论，返回 JSON：{"summary":"一句话总览","bullets":["要点1","要点2","要点3"]}，不超过4条要点。'
+            : 'You are a live meeting catch-up assistant. Summarize the recent discussion concisely as JSON: {"summary":"one-sentence overview","bullets":["point 1","point 2","point 3"]} (max 4 bullets).',
+        userPrompt: transcriptBlock,
+      );
+      if (llm != null) {
+        final parsed = _extractJsonMap(llm);
+        if (parsed != null) {
+          final summary = (parsed['summary'] as String?)?.trim() ?? '';
+          final bullets = ((parsed['bullets'] as List?) ?? const [])
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .take(4)
+              .toList();
+          if (summary.isNotEmpty || bullets.isNotEmpty) {
+            return LiveCatchUpResult(
+              summary: summary.isNotEmpty ? summary : bullets.first,
+              bullets: bullets,
+              turnCount: slice.length,
+              usedLlm: true,
+              generatedAt: now,
+            );
+          }
+        }
+      }
+    } on PrivateAiBlockedException {
+      // Fall through to deterministic local recap.
+    }
+
+    // Deterministic offline instant recap.
+    final speakers = slice.map((t) => t.speakerName).toSet().join(isZh ? '、' : ', ');
+    final bullets = <String>[];
+    for (final t in slice.reversed) {
+      if (t.text.trim().length < 6) continue;
+      bullets.add('[${t.timestampLabel}] ${t.speakerName}: ${_shortenSentence(t.text, 88)}');
+      if (bullets.length >= 4) break;
+    }
+    final summary = isZh
+        ? '最近 ${slice.length} 条发言（参与人：$speakers），核心聚焦以下要点：'
+        : 'Last ${slice.length} turns ($speakers) focused on:';
+    return LiveCatchUpResult(
+      summary: summary,
+      bullets: bullets.reversed.toList(),
+      turnCount: slice.length,
+      usedLlm: false,
+      generatedAt: now,
+    );
+  }
+
+  /// Live Meeting Coach: inspects recent transcript turns for direct questions,
+  /// objections, and topic matches against local Knowledge Cards & Documents.
+  Future<List<LiveCoachCue>> generateLiveCoachCues({
+    required List<TranscriptTurn> recentTurns,
+    required List<KnowledgeCard> cards,
+    required List<DocumentRecord> documents,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+  }) async {
+    final slice = recentTurns.length > 6
+        ? recentTurns.sublist(recentTurns.length - 6)
+        : recentTurns;
+    if (slice.isEmpty) return const [];
+
+    final combined = slice.map((t) => t.text).join(' ');
+    final queryTokens = _tokenize(combined);
+    final isZh = settings.uiLocale.toLowerCase().startsWith('zh') ||
+        RegExp(r'[\u4E00-\u9FFF]').hasMatch(combined);
+    final cues = <LiveCoachCue>[];
+
+    // 1. Detect recent questions or objections in the last 3 turns.
+    for (final turn in slice.reversed.take(3)) {
+      final text = turn.text.trim();
+      final lower = text.toLowerCase();
+      final isQuestion = text.contains('?') ||
+          text.contains('？') ||
+          lower.startsWith('how ') ||
+          lower.startsWith('why ') ||
+          lower.startsWith('what ') ||
+          text.contains('怎么') ||
+          text.contains('为什么') ||
+          text.contains('是否');
+      final isObjection = lower.contains('concern') ||
+          lower.contains('too expensive') ||
+          lower.contains('risk') ||
+          lower.contains('blocker') ||
+          text.contains('担心') ||
+          text.contains('风险') ||
+          text.contains('成本太高') ||
+          text.contains('阻塞');
+
+      if (isQuestion || isObjection) {
+        cues.add(LiveCoachCue(
+          kind: isObjection ? 'objection' : 'question',
+          headline: isObjection
+              ? (isZh ? '检测到疑虑/风险点' : 'Potential objection detected')
+              : (isZh ? '实时待回应问题' : 'Open question raised'),
+          suggestion:
+              '${turn.speakerName}: "${_shortenSentence(text, 96)}" — ${isZh ? '建议先复述确认边界，再给出明确时间点或数据依据。' : 'Clarify constraints first, then anchor with concrete metrics or a target owner/date.'}',
+          sourceTitle: '${turn.speakerName} · ${turn.timestampLabel}',
+        ));
+        break;
+      }
+    }
+
+    // 2. Match local Knowledge Cards by keyword/token overlap.
+    final rankedCards = <(KnowledgeCard, double)>[];
+    for (final card in cards) {
+      var score = _overlapScore(
+        queryTokens,
+        '${card.title} ${card.body} ${card.keywords.join(" ")}',
+      );
+      for (final kw in card.keywords) {
+        if (kw.trim().isNotEmpty &&
+            combined.toLowerCase().contains(kw.trim().toLowerCase())) {
+          score += 0.5;
+        }
+      }
+      if (score > 0.12) rankedCards.add((card, score));
+    }
+    rankedCards.sort((a, b) => b.$2.compareTo(a.$2));
+    for (final entry in rankedCards.take(2)) {
+      cues.add(LiveCoachCue(
+        kind: 'reference',
+        headline: entry.$1.title,
+        suggestion: _shortenSentence(entry.$1.body, 150),
+        sourceTitle: isZh ? '知识卡' : 'Knowledge Card',
+      ));
+    }
+
+    // 3. Match Documents if we still have room.
+    if (cues.length < 3) {
+      final rankedDocs = <(DocumentRecord, double)>[];
+      for (final doc in documents) {
+        final score = _overlapScore(queryTokens, '${doc.title} ${doc.content}');
+        if (score > 0.15) rankedDocs.add((doc, score));
+      }
+      rankedDocs.sort((a, b) => b.$2.compareTo(a.$2));
+      for (final entry in rankedDocs.take(3 - cues.length)) {
+        cues.add(LiveCoachCue(
+          kind: 'reference',
+          headline: entry.$1.title,
+          suggestion: _shortenSentence(entry.$1.content, 150),
+          sourceTitle: isZh ? '本地文档' : 'Workspace Doc',
+        ));
+      }
+    }
+
+    // 4. Optional LLM refinement when a local/permitted model is live and we have a question.
+    if (cues.isNotEmpty && cues.first.kind != 'reference') {
+      try {
+        final provider = resolveProvider(
+          settings: settings,
+          providers: providers,
+          operation: AiOperation.groundedChat,
+        );
+        final refText = cues
+            .where((c) => c.kind == 'reference')
+            .map((c) => '${c.headline}: ${c.suggestion}')
+            .join('\n');
+        final llm = await _tryChatCompletion(
+          provider: provider,
+          privateMode: settings.privateAiMode,
+          trustedLocalHosts: settings.trustedLocalHosts,
+          systemPrompt: isZh
+              ? '你是实时会议发言教练。基于最近对话和参考资料，给出1条不超过45字的直接回应建议，不要废话。'
+              : 'You are a live meeting coach. Give one crisp, actionable reply tip (<= 30 words) based on the latest question and references.',
+          userPrompt:
+              'Recent:\n${slice.map((t) => '${t.speakerName}: ${t.text}').join('\n')}\n\nReferences:\n$refText',
+        );
+        if (llm != null && llm.trim().isNotEmpty) {
+          cues[0] = LiveCoachCue(
+            kind: cues[0].kind,
+            headline: cues[0].headline,
+            suggestion: llm.trim(),
+            sourceTitle: provider.name,
+          );
+        }
+      } on PrivateAiBlockedException {
+        // Keep deterministic cue.
+      }
+    }
+
+    return cues.take(3).toList();
+  }
+
+  Map<String, dynamic>? _extractJsonMap(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'^```(?:json)?\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'\s*```$', multiLine: true), '')
+        .trim();
+    final start = cleaned.indexOf('{');
+    final end = cleaned.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      final decoded = jsonDecode(cleaned.substring(start, end + 1));
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return null;
   }
 
   /// Hardware Advisor (TalkBar parity): detects CPU cores and estimates system

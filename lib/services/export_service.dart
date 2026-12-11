@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../models/domain_models.dart';
 
-enum ExportFormat { markdown, plainText, html, json, srt, vtt }
+enum ExportFormat { markdown, plainText, html, json, srt, vtt, mermaidMindmap }
 
 class ExportService {
   static String extensionFor(ExportFormat format) => switch (format) {
@@ -14,6 +17,7 @@ class ExportService {
         ExportFormat.json => 'json',
         ExportFormat.srt => 'srt',
         ExportFormat.vtt => 'vtt',
+        ExportFormat.mermaidMindmap => 'mmd',
       };
 
   static String exportSession({
@@ -40,6 +44,8 @@ class ExportService {
         raw = _toSrt(activeTurns);
       case ExportFormat.vtt:
         raw = _toVtt(activeTurns);
+      case ExportFormat.mermaidMindmap:
+        raw = _toMermaidMindmap(session, activeTurns, actionItems);
     }
     if (!anonymize) return raw;
     return anonymizeText(
@@ -485,5 +491,131 @@ class ExportService {
       buf.writeln();
     }
     return buf.toString().trim();
+  }
+
+  static String _toMermaidMindmap(
+    SessionRecord session,
+    List<TranscriptTurn> turns,
+    List<ActionItem> items,
+  ) {
+    String cleanNode(String raw, {int maxLen = 48}) {
+      var s = raw
+          .replaceAll(RegExp(r'[\r\n\t]+'), ' ')
+          .replaceAll(RegExp(r'["`\[\]\(\)\{\}<>]'), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (s.length > maxLen) s = '${s.substring(0, maxLen - 1)}…';
+      return s.isEmpty ? 'Item' : s;
+    }
+
+    final buf = StringBuffer('mindmap\n');
+    buf.writeln('  root((${cleanNode(session.title, maxLen: 40)}))');
+
+    if (session.topics.isNotEmpty) {
+      buf.writeln('    Topics');
+      for (final topic in session.topics.take(8)) {
+        buf.writeln('      ${cleanNode(topic, maxLen: 36)}');
+      }
+    }
+
+    if (session.summary != null && session.summary!.takeaways.isNotEmpty) {
+      buf.writeln('    Key Takeaways');
+      for (final tk in session.summary!.takeaways.take(6)) {
+        buf.writeln('      ${cleanNode(tk, maxLen: 52)}');
+      }
+    }
+
+    if (session.summary != null && session.summary!.decisions.isNotEmpty) {
+      buf.writeln('    Decisions');
+      for (final d in session.summary!.decisions.take(6)) {
+        buf.writeln('      ${cleanNode(d, maxLen: 52)}');
+      }
+    }
+
+    if (items.isNotEmpty) {
+      buf.writeln('    Action Items');
+      for (final item in items.take(8)) {
+        final owner = item.owner.isNotEmpty ? ' - ${item.owner}' : '';
+        buf.writeln('      ${cleanNode('${item.title}$owner', maxLen: 52)}');
+      }
+    }
+
+    if (session.summary == null && items.isEmpty && turns.isNotEmpty) {
+      buf.writeln('    Highlights');
+      for (final t in turns.take(6)) {
+        buf.writeln('      ${cleanNode('${t.speakerName}: ${t.text}', maxLen: 52)}');
+      }
+    }
+
+    return buf.toString().trimRight();
+  }
+
+  /// Exports action items to RFC 4180 CSV with UTF-8 BOM so Microsoft Excel
+  /// and Numbers open Chinese / Unicode text without garbled characters.
+  static String exportTasksCsv(
+    List<ActionItem> items,
+    List<TaskLabel> labels, {
+    bool includeUtf8Bom = true,
+  }) {
+    final labelMap = {for (final l in labels) l.id: l.name};
+    String escCsv(String v) {
+      final needsQuote =
+          v.contains(',') || v.contains('"') || v.contains('\n') || v.contains('\r');
+      final escaped = v.replaceAll('"', '""');
+      return needsQuote ? '"$escaped"' : escaped;
+    }
+
+    final buf = StringBuffer();
+    if (includeUtf8Bom) buf.write('\uFEFF');
+    buf.writeln('Title,Status,Column,Priority,Kind,Owner,Due,Labels,CreatedAt');
+    final fmt = DateFormat('yyyy-MM-dd HH:mm');
+    for (final item in items) {
+      final tagNames = item.labelIds
+          .map((id) => labelMap[id])
+          .whereType<String>()
+          .join('; ');
+      final dueStr = item.dueDate != null
+          ? DateFormat('yyyy-MM-dd').format(item.dueDate!)
+          : '';
+      final row = [
+        item.title,
+        item.status.name,
+        item.boardColumn.label,
+        item.priority.label,
+        item.kind.label,
+        item.owner,
+        dueStr,
+        tagNames,
+        fmt.format(item.createdAt),
+      ].map(escCsv).join(',');
+      buf.writeln(row);
+    }
+    return buf.toString().trimRight();
+  }
+
+  /// Writes exported text directly to disk in a local `voxbar_exports` folder
+  /// (or an explicit [directory]) and returns the absolute saved file path.
+  static Future<String> saveExportToFile({
+    required String content,
+    required String baseFileName,
+    required String extension,
+    Directory? directory,
+  }) async {
+    final safeBase = baseFileName
+        .replaceAll(RegExp(r'[^\w\u4E00-\u9FFF\-]+'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+    final stem = safeBase.isEmpty ? 'voxbar_export' : safeBase;
+    final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+    final ext = extension.replaceFirst(RegExp(r'^\.+'), '');
+    final targetDir = directory ??
+        Directory(
+          p.join((await getApplicationDocumentsDirectory()).path, 'voxbar_exports'),
+        );
+    await targetDir.create(recursive: true);
+    final filePath = p.join(targetDir.path, '${stem}_$stamp.$ext');
+    final file = File(filePath);
+    await file.writeAsString(content, flush: true);
+    return file.path;
   }
 }

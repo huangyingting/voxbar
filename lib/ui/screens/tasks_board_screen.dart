@@ -62,13 +62,16 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                             style: Theme.of(context).textTheme.headlineMedium),
                         const SizedBox(height: 4),
                         Text(
-                          'Kanban board, custom labels, decisions log, and open questions across all sessions.',
+                          strings.isChinese
+                              ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。'
+                              : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                     Wrap(
                       spacing: 8,
+                      runSpacing: 8,
                       children: [
                         OutlinedButton.icon(
                           onPressed: () =>
@@ -79,12 +82,14 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                                 : Icons.view_kanban_outlined,
                             size: 17,
                           ),
-                          label: Text(_showBoardView ? 'List View' : 'Kanban'),
+                          label: Text(_showBoardView
+                              ? strings.listView
+                              : strings.kanbanView),
                         ),
                         OutlinedButton.icon(
                           onPressed: () => _showAddLabelDialog(context),
                           icon: const Icon(Icons.label_outline, size: 17),
-                          label: const Text('New Label'),
+                          label: Text(strings.newLabel),
                         ),
                         OutlinedButton.icon(
                           onPressed: state.activeSessions.length < 2
@@ -92,7 +97,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                               : () => _showCarryOverDialog(context),
                           icon: const Icon(Icons.forward_to_inbox_outlined,
                               size: 16),
-                          label: const Text('Carry Over'),
+                          label: Text(strings.carryOver),
                         ),
                         OutlinedButton.icon(
                           onPressed: () async {
@@ -103,18 +108,45 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                             await Clipboard.setData(ClipboardData(text: md));
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text('Copied tasks as Markdown.')),
+                                SnackBar(
+                                  content: Text(strings.isChinese
+                                      ? '已复制任务 Markdown 到剪贴板。'
+                                      : 'Copied tasks as Markdown.'),
+                                ),
                               );
                             }
                           },
                           icon: const Icon(Icons.copy_outlined, size: 16),
-                          label: const Text('Export MD'),
+                          label: Text(strings.exportMd),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final csv = state.exportActionItemsCsv();
+                            await Clipboard.setData(ClipboardData(text: csv));
+                            final savedPath = await state.saveTasksCsvFile();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    savedPath.isNotEmpty
+                                        ? (strings.isChinese
+                                            ? '已复制并保存 CSV：$savedPath'
+                                            : 'Copied & saved CSV: $savedPath')
+                                        : (strings.isChinese
+                                            ? '已复制任务 CSV 到剪贴板。'
+                                            : 'Copied tasks CSV to clipboard.'),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.table_view_outlined, size: 16),
+                          label: Text(strings.exportCsv),
                         ),
                         FilledButton.icon(
                           onPressed: () => _showAddTaskDialog(context),
                           icon: const Icon(Icons.add_rounded, size: 18),
-                          label: const Text('New Item'),
+                          label: Text(strings.newItem),
                         ),
                       ],
                     ),
@@ -127,7 +159,9 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                   runSpacing: 6,
                   children: [
                     ChoiceChip(
-                      label: Text('All Labels (${state.actionItems.length})'),
+                      label: Text(strings.isChinese
+                          ? '全部标签 (${state.actionItems.length})'
+                          : 'All Labels (${state.actionItems.length})'),
                       selected: _selectedLabelId == null,
                       onSelected: (_) => setState(() => _selectedLabelId = null),
                     ),
@@ -149,9 +183,21 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
           ),
           TabBar(
             tabs: [
-              Tab(text: 'Tasks & Follow-ups (${tasksOnly.length})'),
-              Tab(text: 'Decisions (${decisions.length})'),
-              Tab(text: 'Questions (${questions.length})'),
+              Tab(
+                text: strings.isChinese
+                    ? '任务与跟进 (${tasksOnly.length})'
+                    : 'Tasks & Follow-ups (${tasksOnly.length})',
+              ),
+              Tab(
+                text: strings.isChinese
+                    ? '决策 (${decisions.length})'
+                    : 'Decisions (${decisions.length})',
+              ),
+              Tab(
+                text: strings.isChinese
+                    ? '待解答问题 (${questions.length})'
+                    : 'Questions (${questions.length})',
+              ),
             ],
           ),
           Expanded(
@@ -248,9 +294,10 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
   }
 
   Widget _buildFlatList(BuildContext context, List<ActionItem> items) {
+    final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
     if (items.isEmpty) {
       return Center(
-        child: Text('Nothing here yet.',
+        child: Text(isZh ? '暂无条目。' : 'Nothing here yet.',
             style: Theme.of(context).textTheme.bodySmall),
       );
     }

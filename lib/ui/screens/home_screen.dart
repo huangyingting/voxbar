@@ -5,6 +5,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/vox_design_kit.dart';
 import 'new_session_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -40,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final pendingCount = state.pendingSuggestions.length;
     final openItems = state.actionItems.where((a) => !a.isDone).toList();
     final upcoming = state.upcomingSessions;
+    final workspaceAnalytics = state.computeWorkspaceAnalytics();
 
     var recent = state.sessions
         .where((s) => s.status != SessionStatus.scheduled)
@@ -66,66 +68,105 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Hero greeting + quick actions
-              Wrap(
-                spacing: 16,
-                runSpacing: 14,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${_greeting(strings)}${strings.isChinese ? '，' : ', '}${state.settings.userName}',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        strings.isChinese
-                            ? '${state.completedSessions.length} 条会话 · ${openItems.length} 项待办 · ${state.knowledgeCards.length} 张本地记忆卡'
-                            : '${state.completedSessions.length} sessions · ${openItems.length} open action items · ${state.knowledgeCards.length} local memory cards',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+              // Warm-editorial Studio Hero Banner
+              VoxHeroBanner(
+                eyebrow: strings.isChinese
+                    ? '本地隐私 · 随身对话工作台 · ${state.settings.activeAsrModelId}'
+                    : 'LOCAL-FIRST STUDIO · ${state.settings.activeAsrModelId}',
+                title:
+                    '${_greeting(strings)}${strings.isChinese ? '，' : ', '}${state.settings.userName}',
+                subtitle: strings.isChinese
+                    ? '随时录制、双语实时字幕、智能术语纠错与可溯源 AI 问答，一切留在你的设备中。'
+                    : 'Record anywhere with live bilingual captions, smart glossary correction, and source-grounded AI.',
+                actions: [
+                  FilledButton.icon(
+                    onPressed: () => state.quickStartPocketRecording(),
+                    icon: const Icon(Icons.mic_rounded, size: 18),
+                    label: Text(strings.homeStartPocketMic),
                   ),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => state.quickStartPocketRecording(),
-                        icon: const Icon(Icons.mic_rounded, size: 18),
-                        label: Text(strings.homeStartPocketMic),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => NewSessionDialog.show(context, state),
-                        icon: const Icon(Icons.tune_rounded, size: 18),
-                        label: Text(strings.homeStartSession),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            state.navigateTo(AppSection.dictation),
-                        icon: const Icon(Icons.record_voice_over_outlined,
-                            size: 18),
-                        label: Text(strings.homeOpenDictation),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => state.createNote(
-                          title: strings.quickNote,
-                          templateName: 'Blank note',
-                        ),
-                        icon: const Icon(Icons.note_add_outlined, size: 18),
-                        label: Text(strings.quickNote),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => state.createChatThread(),
-                        icon: const Icon(Icons.chat_bubble_outline, size: 17),
-                        label: Text(strings.isChinese ? '新建问答' : 'Start Chat'),
-                      ),
-                    ],
+                  OutlinedButton.icon(
+                    onPressed: () => NewSessionDialog.show(context, state),
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    label: Text(strings.homeStartSession),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => state.navigateTo(AppSection.dictation),
+                    icon: const Icon(Icons.record_voice_over_outlined, size: 18),
+                    label: Text(strings.homeOpenDictation),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => state.createNote(
+                      title: strings.quickNote,
+                      templateName: 'Blank note',
+                    ),
+                    icon: const Icon(Icons.note_add_outlined, size: 18),
+                    label: Text(strings.quickNote),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => state.createChatThread(),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 17),
+                    label: Text(strings.newChat),
                   ),
                 ],
+              ),
+
+              const SizedBox(height: 16),
+
+              // 4-Tile Studio KPI Strip
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = constraints.maxWidth >= 820
+                      ? 4
+                      : (constraints.maxWidth >= 460 ? 2 : 2);
+                  final tileWidth =
+                      (constraints.maxWidth - 12 * (cols - 1)) / cols;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      SizedBox(
+                        width: tileWidth,
+                        child: VoxKpiTile(
+                          icon: Icons.graphic_eq_rounded,
+                          label: strings.isChinese ? '已完成会话' : 'Sessions',
+                          value: '${state.completedSessions.length}',
+                          color: c.accent,
+                          onTap: () => state.navigateTo(AppSection.sessions),
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: VoxKpiTile(
+                          icon: Icons.check_circle_outline_rounded,
+                          label: strings.isChinese ? '待办事项' : 'Open Tasks',
+                          value: '${openItems.length}',
+                          color: c.followUpAmber,
+                          onTap: () => state.navigateTo(AppSection.tasks),
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: VoxKpiTile(
+                          icon: Icons.schedule_rounded,
+                          label: strings.isChinese ? '近7天时长' : '7d Minutes',
+                          value: '${workspaceAnalytics.thisWeekMinutes.toStringAsFixed(0)}m',
+                          color: c.decisionGreen,
+                          onTap: () => state.navigateTo(AppSection.sessions),
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: VoxKpiTile(
+                          icon: Icons.auto_stories_outlined,
+                          label: strings.isChinese ? '记忆卡片' : 'Memory Cards',
+                          value: '${state.knowledgeCards.length}',
+                          color: c.questionBlue,
+                          onTap: () => state.navigateTo(AppSection.knowledge),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
 
               const SizedBox(height: 14),
@@ -173,6 +214,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => state.ingestSharedInboxFiles(),
                   ),
                 ],
+              ),
+
+              const SizedBox(height: 16),
+              // 7-Day Speaking & Topic Insights Card
+              VoxWeeklyInsightsCard(
+                analytics: workspaceAnalytics,
+                s: strings,
               ),
 
               // Crash Recovery Banner (v6 TalkBar parity)

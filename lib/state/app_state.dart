@@ -23,21 +23,26 @@ import '../services/document_ingest_service.dart';
 import '../services/encrypted_sync_service.dart';
 import '../services/export_service.dart';
 import '../services/external_connectors_service.dart';
+import '../services/glossary_service.dart';
 import '../services/hardware_advisor_service.dart';
 import '../services/live_transcription_service.dart';
 import '../services/local_runtime_service.dart';
 import '../services/mcp_server_service.dart';
+import '../services/meeting_analytics_service.dart';
+import '../services/meeting_detector_service.dart';
 import '../services/meeting_prep_service.dart';
 import '../services/mobile_ffi_engine_service.dart';
 import '../services/model_download_service.dart';
 import '../services/native_platform_bridge.dart';
 import '../services/notification_delivery_service.dart';
 import '../services/vault_security_service.dart';
+import '../services/wav_waveform_service.dart';
 import '../services/zip_backup_service.dart';
 
 part 'app_state_parity.dart';
 part 'app_state_v5.dart';
 part 'app_state_v6.dart';
+part 'app_state_v7.dart';
 
 enum AppSection {
   home,
@@ -75,6 +80,7 @@ class AppState extends ChangeNotifier {
     CalendarSyncService? calendarSync,
     ExternalConnectorsService? externalConnectors,
     EncryptedSyncService? encryptedSync,
+    MeetingDetectorService? meetingDetector,
   })  : audioCapture = audioCapture ?? AudioCaptureService(),
         modelDownloader = modelDownloader ?? ModelDownloadService(),
         localRuntime = localRuntime ?? LocalRuntimeService(),
@@ -84,6 +90,7 @@ class AppState extends ChangeNotifier {
             notificationDelivery ?? NotificationDeliveryService(),
         zipBackup = zipBackup ?? ZipBackupService(),
         meetingPrep = meetingPrep ?? MeetingPrepService(),
+        meetingDetector = meetingDetector ?? MeetingDetectorService(),
         documentIngest = documentIngest ?? const DocumentIngestService(),
         audioPlayback = audioPlayback ?? AudioPlaybackService(),
         audioTranscode = audioTranscode ?? const AudioTranscodeService(),
@@ -335,6 +342,27 @@ class AppState extends ChangeNotifier {
   InactivityAlert? lastInactivityAlert;
   List<KnowledgeCard> liveMentionedCards = [];
 
+  // ---- v7 Feature State ----
+  final MeetingDetectorService meetingDetector;
+  String? streamingChatThreadId;
+  String? streamingChatMessageId;
+  AiStreamCancelToken? _activeChatCancelToken;
+
+  LiveCatchUpResult? liveCatchUpResult;
+  bool isGeneratingLiveCatchUp = false;
+  List<LiveCoachCue> liveCoachCues = [];
+  bool isGeneratingLiveCoach = false;
+
+  final Map<String, WavWaveformData> _waveformCache = {};
+
+  List<BatchImportItem> batchImportQueue = [];
+  bool isBatchImporting = false;
+  bool _cancelBatchImportRequested = false;
+
+  DetectedMeetingApp? detectedMeetingApp;
+  final Set<String> _dismissedMeetingAppIds = {};
+  Timer? _meetingDetectorTimer;
+
   static const _demoLiveScript = <(String, String)>[
     (
       'Maya Chen',
@@ -405,6 +433,7 @@ class AppState extends ChangeNotifier {
       _runStartupTask(refreshInstalledAiTools);
       _runStartupTask(handlePendingQuickAction);
       _runStartupTask(() => ingestSharedInboxFiles(silent: true));
+      _initMeetingDetectorLoop();
     }
   }
 
@@ -602,6 +631,8 @@ class AppState extends ChangeNotifier {
     _liveTimer?.cancel();
     _autoPrepTimer?.cancel();
     _autoLockTimer?.cancel();
+    _meetingDetectorTimer?.cancel();
+    _activeChatCancelToken?.cancel();
     _playbackSub?.cancel();
     _hotkeyEventSub?.cancel();
     _trayEventSub?.cancel();
@@ -1643,7 +1674,12 @@ class AppState extends ChangeNotifier {
     );
     final existingTurns = List<TranscriptTurn>.from(turnsForSession(live.id));
     final start = live.durationSeconds;
-    final turnDuration = max(4, min(25, text.trim().split(' ').length ~/ 2 + 2));
+    final correctedText = GlossaryService.applyReplacements(
+      text.trim(),
+      settings.glossaryReplacements,
+    );
+    final turnDuration =
+        max(4, min(25, correctedText.split(' ').length ~/ 2 + 2));
     final turn = TranscriptTurn(
       id: 'turn_${_uuid.v4().substring(0, 8)}',
       sessionId: live.id,
@@ -1651,11 +1687,17 @@ class AppState extends ChangeNotifier {
       speakerName: speaker.name,
       startSeconds: start,
       endSeconds: start + turnDuration,
-      text: text.trim(),
+      text: correctedText,
     );
     await db.upsertTurn(turn);
     existingTurns.add(turn);
     turnsBySession[live.id] = existingTurns;
+
+    // Trigger asynchronous live bilingual subtitle translation when enabled.
+    if (settings.liveTranslationEnabled &&
+        settings.liveTranslationTarget.trim().isNotEmpty) {
+      unawaited(translateLiveTurnInBackground(live.id, turn.id));
+    }
 
     // Update speaker talk time & rolling timeline beat.
     final updatedSpeakers = [
@@ -2340,7 +2382,31 @@ class AppState extends ChangeNotifier {
               )
           : null;
 
-      final answer = await aiRouter.answerGroundedQuestion(
+      // Stream tokens into a live assistant bubble with cooperative cancellation.
+      _activeChatCancelToken?.cancel();
+      final cancelToken = AiStreamCancelToken();
+      _activeChatCancelToken = cancelToken;
+      final aiMsgId = 'msg_${_uuid.v4().substring(0, 8)}';
+      streamingChatThreadId = thread.id;
+      streamingChatMessageId = aiMsgId;
+
+      final placeholder = ChatMessage(
+        id: aiMsgId,
+        threadId: thread.id,
+        role: 'assistant',
+        content: '',
+        modelLabel: 'Streaming…',
+        createdAt: DateTime.now(),
+      );
+      messagesByThread[thread.id] = [
+        ...(messagesByThread[thread.id] ?? const []),
+        placeholder,
+      ];
+      notifyListeners();
+
+      final buffer = StringBuffer();
+      var streamedCitations = <Citation>[];
+      final answer = await aiRouter.streamGroundedQuestion(
         question: question.trim(),
         sessions: scopedSessions,
         turnsBySession: filteredTurns,
@@ -2352,25 +2418,73 @@ class AppState extends ChangeNotifier {
         overrideProviderId: thread.modelOverrideId,
         activeSkill: activeSkill,
         groundingMode: mode,
+        cancelToken: cancelToken,
+        onCitationsReady: (cits) {
+          streamedCitations = cits;
+        },
+        onToken: (delta) {
+          if (_disposed) return;
+          buffer.write(delta);
+          final list = List<ChatMessage>.from(
+            messagesByThread[thread.id] ?? const [],
+          );
+          final idx = list.indexWhere((m) => m.id == aiMsgId);
+          if (idx >= 0) {
+            list[idx] = ChatMessage(
+              id: aiMsgId,
+              threadId: thread.id,
+              role: 'assistant',
+              content: buffer.toString(),
+              citations: streamedCitations,
+              modelLabel: 'Streaming…',
+              createdAt: placeholder.createdAt,
+            );
+            messagesByThread[thread.id] = list;
+            notifyListeners();
+          }
+        },
       );
 
+      final settledContent = answer.content.isNotEmpty
+          ? answer.content
+          : (buffer.toString().trim().isNotEmpty
+              ? buffer.toString()
+              : (cancelToken.isCancelled
+                  ? '(Generation stopped)'
+                  : 'No response generated.'));
       final aiMsg = ChatMessage(
-        id: 'msg_${_uuid.v4().substring(0, 8)}',
+        id: aiMsgId,
         threadId: thread.id,
         role: 'assistant',
-        content: answer.content,
-        citations: answer.citations,
-        modelLabel: answer.modelLabel,
+        content: settledContent,
+        citations: answer.citations.isNotEmpty
+            ? answer.citations
+            : streamedCitations,
+        modelLabel: answer.modelLabel.isNotEmpty
+            ? answer.modelLabel
+            : (cancelToken.isCancelled ? 'Stopped' : 'Local AI'),
         actionProposals: answer.actionProposals,
-        createdAt: DateTime.now(),
+        createdAt: placeholder.createdAt,
       );
       await db.upsertChatMessage(aiMsg);
-      messagesByThread[thread.id] = [
-        ...(messagesByThread[thread.id] ?? const []),
-        aiMsg,
-      ];
+      final settledList = List<ChatMessage>.from(
+        messagesByThread[thread.id] ?? const [],
+      );
+      final idx = settledList.indexWhere((m) => m.id == aiMsgId);
+      if (idx >= 0) {
+        settledList[idx] = aiMsg;
+      } else {
+        settledList.add(aiMsg);
+      }
+      messagesByThread[thread.id] = settledList;
+      streamingChatThreadId = null;
+      streamingChatMessageId = null;
+      if (identical(_activeChatCancelToken, cancelToken)) {
+        _activeChatCancelToken = null;
+      }
 
-      final updatedTitle = thread.title == 'New Grounded Chat'
+      final updatedTitle = (thread.title == 'New Grounded Chat' ||
+              thread.title == '新建知识库对话')
           ? (question.trim().length > 42
               ? '${question.trim().substring(0, 42)}...'
               : question.trim())
@@ -2385,6 +2499,7 @@ class AppState extends ChangeNotifier {
         ...chatThreads.where((t) => t.id != updatedThread.id),
       ];
     } on PrivateAiBlockedException catch (e) {
+      _removeStreamingPlaceholder(thread.id);
       final errMsg = ChatMessage(
         id: 'msg_${_uuid.v4().substring(0, 8)}',
         threadId: thread.id,
@@ -2399,6 +2514,7 @@ class AppState extends ChangeNotifier {
         errMsg,
       ];
     } catch (e) {
+      _removeStreamingPlaceholder(thread.id);
       final errMsg = ChatMessage(
         id: 'msg_${_uuid.v4().substring(0, 8)}',
         threadId: thread.id,
