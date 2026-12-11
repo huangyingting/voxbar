@@ -461,7 +461,7 @@ class AiRouterService {
     // Priority 0: In-process Mobile/Desktop llama.cpp FFI for Built-in Local AI
     if (provider.type == AiProviderType.builtInLocal && ffiEngine != null) {
       if (ffiEngine!.lastStatus == null) {
-        ffiEngine!.probeAllEngines();
+        await ffiEngine!.probeAllEnginesAsync();
       }
       if (ffiEngine!.isLlamaFfiReady) {
         final modelPath = activeLlmModelPathResolver?.call(provider.modelId);
@@ -1806,7 +1806,7 @@ class AiRouterService {
     // Built-in FFI / Anthropic -> run single-shot then stream smoothly in chunks.
     if (provider.type == AiProviderType.builtInLocal && ffiEngine != null) {
       if (ffiEngine!.lastStatus == null) {
-        ffiEngine!.probeAllEngines();
+        await ffiEngine!.probeAllEnginesAsync();
       }
       if (ffiEngine!.isLlamaFfiReady) {
         final full = await _tryChatCompletion(

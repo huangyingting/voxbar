@@ -809,7 +809,11 @@ class LiveTranscriptionService {
     _inactivityTimer = null;
     _resetInterimState();
     if (flush && _running) {
-      await _flushBothChannels();
+      try {
+        await _flushBothChannels().timeout(const Duration(seconds: 6));
+      } on TimeoutException {
+        _pendingSegments.clear();
+      }
     } else {
       _activeSessionId = null;
       _pendingSegments.clear();
@@ -820,7 +824,9 @@ class LiveTranscriptionService {
     _activeBackendLabel = 'Idle';
     if (ffiEngine != null) {
       try {
-        await ffiEngine!.releaseCachedModels();
+        await ffiEngine!
+            .releaseCachedModels()
+            .timeout(const Duration(seconds: 3));
       } catch (_) {
         // Best-effort native cache release on stop.
       }
@@ -917,6 +923,8 @@ class LiveTranscriptionService {
               partialUpdateIntervalMs;
       if (!inBackoff &&
           intervalReady &&
+          _inFlightTranscriptions == 0 &&
+          _pendingSegments.isEmpty &&
           vad.activeDurationMs >= minPartialSpeechMs &&
           !(_partialInFlight[frame.channel] ?? false)) {
         final snap = vad.snapshotActiveSegment();
@@ -1144,7 +1152,7 @@ class LiveTranscriptionService {
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     if (ffiEngine != null && segment.pcm16.length >= 2) {
       if (ffiEngine!.lastStatus == null) {
-        ffiEngine!.probeAllEngines();
+        await ffiEngine!.probeAllEnginesAsync();
       }
       final modelPath =
           activeAsrModelPathResolver?.call(settings.activeAsrModelId);

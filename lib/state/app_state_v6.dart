@@ -365,7 +365,7 @@ extension AppStateV6 on AppState {
   }
 
   Future<List<InstalledAiTool>> refreshInstalledAiTools() async {
-    installedAiTools = InstalledAiToolsDetector.detect();
+    installedAiTools = await Isolate.run(InstalledAiToolsDetector.detect);
     _notify();
     return installedAiTools;
   }

@@ -1,4 +1,8 @@
+import 'dart:ffi' as ffi;
 import 'dart:io';
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart' show calloc;
 
 /// Status of an individual file inside a multi-file batch transcription queue.
 enum BatchImportStatus { queued, processing, completed, failed, cancelled }
@@ -171,18 +175,12 @@ class MeetingDetectorService {
   Future<List<String>> _listOsProcesses() async {
     try {
       if (Platform.isWindows) {
-        final res = await Process.run(
-          'tasklist',
-          const ['/FO', 'CSV', '/NH'],
-          runInShell: false,
-        ).timeout(const Duration(seconds: 3));
-        if (res.exitCode != 0) return const [];
-        return res.stdout
-            .toString()
-            .split(RegExp(r'\r?\n'))
-            .map((l) => l.split(',').first.replaceAll('"', '').trim())
-            .where((l) => l.isNotEmpty)
-            .toList();
+        // Enumerate processes directly via Win32 Toolhelp32 API inside a
+        // background isolate — zero subprocess spawning, zero console flash,
+        // and immune to WMI/tasklist stalls.
+        final winProcs = await Isolate.run(_listWindowsProcessesNative);
+        if (winProcs.isNotEmpty) return winProcs;
+        return const [];
       }
       if (Platform.isLinux || Platform.isMacOS) {
         final res = await Process.run(
@@ -201,6 +199,121 @@ class MeetingDetectorService {
     } catch (_) {
       // Non-fatal: process listing may be sandboxed.
     }
+    return const [];
+  }
+}
+
+// ===========================================================================
+// Native Win32 process enumeration (kernel32.dll Toolhelp32)
+// ===========================================================================
+
+const int _th32csSnapProcess = 0x00000002;
+const int _invalidHandleValue = -1;
+
+final class _ProcessEntry32W extends ffi.Struct {
+  @ffi.Uint32()
+  external int dwSize;
+
+  @ffi.Uint32()
+  external int cntUsage;
+
+  @ffi.Uint32()
+  external int th32ProcessID;
+
+  @ffi.IntPtr()
+  external int th32DefaultHeapID;
+
+  @ffi.Uint32()
+  external int th32ModuleID;
+
+  @ffi.Uint32()
+  external int cntThreads;
+
+  @ffi.Uint32()
+  external int th32ParentProcessID;
+
+  @ffi.Int32()
+  external int pcPriClassBase;
+
+  @ffi.Uint32()
+  external int dwFlags;
+
+  @ffi.Array(260)
+  external ffi.Array<ffi.Uint16> szExeFile;
+}
+
+typedef _CreateToolhelp32SnapshotNative = ffi.IntPtr Function(
+  ffi.Uint32 dwFlags,
+  ffi.Uint32 th32ProcessID,
+);
+typedef _CreateToolhelp32SnapshotDart = int Function(
+  int dwFlags,
+  int th32ProcessID,
+);
+
+typedef _Process32FirstWNative = ffi.Int32 Function(
+  ffi.IntPtr hSnapshot,
+  ffi.Pointer<_ProcessEntry32W> lppe,
+);
+typedef _Process32FirstWDart = int Function(
+  int hSnapshot,
+  ffi.Pointer<_ProcessEntry32W> lppe,
+);
+
+typedef _Process32NextWNative = ffi.Int32 Function(
+  ffi.IntPtr hSnapshot,
+  ffi.Pointer<_ProcessEntry32W> lppe,
+);
+typedef _Process32NextWDart = int Function(
+  int hSnapshot,
+  ffi.Pointer<_ProcessEntry32W> lppe,
+);
+
+typedef _CloseHandleNative = ffi.Int32 Function(ffi.IntPtr hObject);
+typedef _CloseHandleDart = int Function(int hObject);
+
+List<String> _listWindowsProcessesNative() {
+  if (!Platform.isWindows) return const [];
+  try {
+    final kernel32 = ffi.DynamicLibrary.open('kernel32.dll');
+    final createSnapshot = kernel32.lookupFunction<
+        _CreateToolhelp32SnapshotNative,
+        _CreateToolhelp32SnapshotDart>('CreateToolhelp32Snapshot');
+    final firstW = kernel32.lookupFunction<_Process32FirstWNative,
+        _Process32FirstWDart>('Process32FirstW');
+    final nextW = kernel32.lookupFunction<_Process32NextWNative,
+        _Process32NextWDart>('Process32NextW');
+    final closeHandle = kernel32
+        .lookupFunction<_CloseHandleNative, _CloseHandleDart>('CloseHandle');
+
+    final snapshot = createSnapshot(_th32csSnapProcess, 0);
+    if (snapshot == 0 || snapshot == _invalidHandleValue) return const [];
+
+    final entry = calloc<_ProcessEntry32W>();
+    final names = <String>[];
+    try {
+      entry.ref.dwSize = ffi.sizeOf<_ProcessEntry32W>();
+      if (firstW(snapshot, entry) != 0) {
+        var safety = 0;
+        do {
+          final units = <int>[];
+          for (var i = 0; i < 260; i++) {
+            final cu = entry.ref.szExeFile[i];
+            if (cu == 0) break;
+            units.add(cu);
+          }
+          if (units.isNotEmpty) {
+            names.add(String.fromCharCodes(units));
+          }
+          safety++;
+        } while (safety < 4096 && nextW(snapshot, entry) != 0);
+      }
+    } finally {
+      calloc.free(entry);
+      closeHandle(snapshot);
+    }
+    return names;
+  } catch (_) {
     return const [];
   }
 }

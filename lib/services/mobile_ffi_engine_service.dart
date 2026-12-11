@@ -226,6 +226,8 @@ class MobileFfiStatusSnapshot {
     required this.checkedAt,
     this.voxbarShim,
     this.voxbarLlmShim,
+    this.voxbarSherpaShim,
+    this.voxbarCrispAsrShim,
     this.capabilitiesMask = 0,
     this.isWhisperFfiReady = false,
     this.isSherpaFfiReady = false,
@@ -239,6 +241,8 @@ class MobileFfiStatusSnapshot {
   final FfiEngineAvailability sherpaOnnx;
   final FfiEngineAvailability? voxbarShim;
   final FfiEngineAvailability? voxbarLlmShim;
+  final FfiEngineAvailability? voxbarSherpaShim;
+  final FfiEngineAvailability? voxbarCrispAsrShim;
   final int capabilitiesMask;
   final bool isWhisperFfiReady;
   final bool isSherpaFfiReady;
@@ -255,6 +259,8 @@ class MobileFfiStatusSnapshot {
   List<FfiEngineAvailability> get all => [
         ?voxbarShim,
         ?voxbarLlmShim,
+        ?voxbarSherpaShim,
+        ?voxbarCrispAsrShim,
         llama,
         whisper,
         crispAsr,
@@ -281,6 +287,15 @@ class MobileFfiEngineService {
       'CrispASR (In-Process Cohere/Multi-ASR)';
   static const String voxbarAiKey = 'voxbar_ai';
   static const String voxbarLlmKey = 'voxbar_llm';
+  static const String voxbarSherpaKey = 'voxbar_sherpa';
+  static const String voxbarCrispAsrKey = 'voxbar_crispasr';
+
+  static const List<String> _allShimKeys = [
+    voxbarAiKey,
+    voxbarLlmKey,
+    voxbarSherpaKey,
+    voxbarCrispAsrKey,
+  ];
 
   static const int capWhisper = 1 << 0;
   static const int capSherpa = 1 << 1;
@@ -290,7 +305,9 @@ class MobileFfiEngineService {
   final List<String> additionalSearchPaths;
   final Map<String, DynamicLibrary> _loadedLibs = {};
   final Map<String, String> _loadedLibPaths = {};
+  final Map<String, Set<String>> _verifiedSymbols = {};
   final Map<String, int> _shimCapabilities = {};
+  Future<MobileFfiStatusSnapshot>? _probeInFlight;
 
   MobileFfiStatusSnapshot? _lastSnapshot;
   MobileFfiStatusSnapshot? get lastSnapshot => _lastSnapshot;
@@ -298,11 +315,16 @@ class MobileFfiEngineService {
 
   int _capsFor(String key) => _shimCapabilities[key] ?? 0;
 
-  bool get isWhisperFfiReady =>
-      ((_capsFor(voxbarAiKey) | _capsFor(voxbarLlmKey)) & capWhisper) != 0;
+  int get _combinedShimCaps =>
+      _capsFor(voxbarAiKey) |
+      _capsFor(voxbarLlmKey) |
+      _capsFor(voxbarSherpaKey) |
+      _capsFor(voxbarCrispAsrKey);
+
+  bool get isWhisperFfiReady => (_combinedShimCaps & capWhisper) != 0;
 
   bool get isCrispAsrFfiReady =>
-      ((_capsFor(voxbarAiKey) | _capsFor(voxbarLlmKey)) & capCrispAsr) != 0 ||
+      (_combinedShimCaps & capCrispAsr) != 0 ||
       (_hasSymbol(crispAsrEngineKey, 'crispasr_session_open') &&
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_transcribe') &&
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_n_segments') &&
@@ -312,14 +334,15 @@ class MobileFfiEngineService {
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_close'));
 
   bool get isSherpaFfiReady =>
-      ((_capsFor(voxbarAiKey) | _capsFor(voxbarLlmKey)) & capSherpa) != 0 ||
+      (_combinedShimCaps & capSherpa) != 0 ||
       _hasSymbol('sherpa-onnx (In-Process Parakeet/ASR)',
           'SherpaOnnxDecodeOfflineStream');
 
-  bool get isLlamaFfiReady =>
-      ((_capsFor(voxbarLlmKey) | _capsFor(voxbarAiKey)) & capLlama) != 0;
+  bool get isLlamaFfiReady => (_combinedShimCaps & capLlama) != 0;
 
   bool _hasSymbol(String engineKey, String symbol) {
+    final cached = _verifiedSymbols[engineKey];
+    if (cached != null && cached.contains(symbol)) return true;
     final lib = _loadedLibs[engineKey];
     if (lib == null) return false;
     try {
@@ -337,21 +360,56 @@ class MobileFfiEngineService {
     List<String> preferredKeys = const [voxbarAiKey, voxbarLlmKey],
   }) {
     for (final key in preferredKeys) {
-      final lib = _loadedLibs[key];
       final path = _loadedLibPaths[key];
-      if (lib == null || path == null) continue;
+      if (path == null) continue;
       if ((_capsFor(key) & capabilityBit) == 0) continue;
-      if (lib.providesSymbol(requiredSymbol) &&
-          lib.providesSymbol('voxbar_free_string')) {
+      if (_hasSymbol(key, requiredSymbol) &&
+          _hasSymbol(key, 'voxbar_free_string')) {
         return path;
       }
     }
     return null;
   }
 
-  /// Probes the ABI-stable dual shims (`voxbar_ai` for ASR + `voxbar_llm` for
-  /// Llama GGUF) plus standalone `llama.cpp`, `whisper.cpp`, `libcrispasr`, and
-  /// `sherpa-onnx`, verifying real runtime capability bits (`voxbar_shim_capabilities`).
+  /// Probes all native FFI shims and standalone libraries on a background Dart
+  /// isolate so `DynamicLibrary.open` / Windows `DllMain` / loader lock never
+  /// stall the Flutter UI thread during startup or activation.
+  Future<MobileFfiStatusSnapshot> probeAllEnginesAsync({
+    String? modelsDirectory,
+  }) {
+    final inflight = _probeInFlight;
+    if (inflight != null) return inflight;
+    final searchPathsCopy = List<String>.from(additionalSearchPaths);
+    final future = Isolate.run(
+      () => _probeAllEnginesInIsolate(
+        additionalSearchPaths: searchPathsCopy,
+        modelsDirectory: modelsDirectory,
+      ),
+    ).then((result) {
+      _loadedLibs.clear();
+      _loadedLibPaths
+        ..clear()
+        ..addAll(result.$2);
+      _verifiedSymbols
+        ..clear()
+        ..addAll(result.$3);
+      _shimCapabilities
+        ..clear()
+        ..addAll(result.$4);
+      _lastSnapshot = result.$1;
+      return result.$1;
+    }).whenComplete(() {
+      _probeInFlight = null;
+    });
+    _probeInFlight = future;
+    return future;
+  }
+
+  /// Probes all 4 ABI-stable isolated shims (`voxbar_ai` for Whisper,
+  /// `voxbar_llm` for Llama GGUF, `voxbar_sherpa` for Sherpa-ONNX ASR, and
+  /// `voxbar_crispasr` for CrispASR GGUF) plus standalone `llama.cpp`,
+  /// `whisper.cpp`, `libcrispasr`, and `sherpa-onnx`, verifying real runtime
+  /// capability bits (`voxbar_shim_capabilities`).
   MobileFfiStatusSnapshot probeAllEngines({String? modelsDirectory}) {
     final exeDir = p.dirname(Platform.resolvedExecutable);
     final searchDirs = <String>[
@@ -363,6 +421,7 @@ class MobileFfiEngineService {
       ],
       exeDir,
       p.join(exeDir, 'lib'),
+      p.join(exeDir, 'lib', 'crispasr'),
       if (Platform.isIOS) p.join(exeDir, 'Frameworks'),
       if (Platform.isMacOS) p.normalize(p.join(exeDir, '..', 'Frameworks')),
     ];
@@ -409,6 +468,7 @@ class MobileFfiEngineService {
         'voxbar_llama_warmup',
       ],
       searchDirs: searchDirs,
+      allowProcessFallback: false,
     );
     final llmCaps = _queryShimCapabilitiesForKey(voxbarLlmKey);
     _shimCapabilities[voxbarLlmKey] = llmCaps;
@@ -423,6 +483,60 @@ class MobileFfiEngineService {
           : llmCaps == 0
               ? 'Loaded ${llmShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled llama.cpp backend).'
               : 'In-process LLM FFI ready (${llmShimRaw.libraryPath}, capabilities=0x${llmCaps.toRadixString(16)}).',
+    );
+
+    final sherpaShimRaw = _probeLibrary(
+      engineKey: voxbarSherpaKey,
+      engineName: 'VoxBar Sherpa-ONNX ASR Shim (voxbar_sherpa)',
+      candidateNames: _platformLibraryNames('voxbar_sherpa'),
+      requiredSymbols: const ['voxbar_free_string', 'voxbar_shim_capabilities'],
+      optionalSymbols: const [
+        'voxbar_release_cached_models',
+        'voxbar_sherpa_transcribe_pcm16',
+      ],
+      searchDirs: searchDirs,
+      allowProcessFallback: false,
+    );
+    final sherpaCaps = _queryShimCapabilitiesForKey(voxbarSherpaKey);
+    _shimCapabilities[voxbarSherpaKey] = sherpaCaps;
+    final sherpaShim = FfiEngineAvailability(
+      engineName: sherpaShimRaw.engineName,
+      libraryLoaded: sherpaShimRaw.libraryLoaded && sherpaCaps != 0,
+      libraryPath: sherpaShimRaw.libraryPath,
+      verifiedSymbols: sherpaShimRaw.verifiedSymbols,
+      platform: sherpaShimRaw.platform,
+      message: !sherpaShimRaw.libraryLoaded
+          ? sherpaShimRaw.message
+          : sherpaCaps == 0
+              ? 'Loaded ${sherpaShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled sherpa-onnx backend).'
+              : 'In-process Sherpa-ONNX ASR FFI ready (${sherpaShimRaw.libraryPath}, capabilities=0x${sherpaCaps.toRadixString(16)}).',
+    );
+
+    final crispShimRaw = _probeLibrary(
+      engineKey: voxbarCrispAsrKey,
+      engineName: 'VoxBar CrispASR Shim (voxbar_crispasr)',
+      candidateNames: _platformLibraryNames('voxbar_crispasr'),
+      requiredSymbols: const ['voxbar_free_string', 'voxbar_shim_capabilities'],
+      optionalSymbols: const [
+        'voxbar_release_cached_models',
+        'voxbar_crispasr_transcribe_pcm16',
+      ],
+      searchDirs: searchDirs,
+      allowProcessFallback: false,
+    );
+    final crispCaps = _queryShimCapabilitiesForKey(voxbarCrispAsrKey);
+    _shimCapabilities[voxbarCrispAsrKey] = crispCaps;
+    final crispShim = FfiEngineAvailability(
+      engineName: crispShimRaw.engineName,
+      libraryLoaded: crispShimRaw.libraryLoaded && crispCaps != 0,
+      libraryPath: crispShimRaw.libraryPath,
+      verifiedSymbols: crispShimRaw.verifiedSymbols,
+      platform: crispShimRaw.platform,
+      message: !crispShimRaw.libraryLoaded
+          ? crispShimRaw.message
+          : crispCaps == 0
+              ? 'Loaded ${crispShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled CrispASR backend).'
+              : 'In-process CrispASR FFI ready (${crispShimRaw.libraryPath}, capabilities=0x${crispCaps.toRadixString(16)}).',
     );
 
     final llama = _probeLibrary(
@@ -485,10 +599,12 @@ class MobileFfiEngineService {
       searchDirs: searchDirs,
     );
 
-    final combinedCaps = aiCaps | llmCaps;
+    final combinedCaps = aiCaps | llmCaps | sherpaCaps | crispCaps;
     final snap = MobileFfiStatusSnapshot(
       voxbarShim: shim,
       voxbarLlmShim: llmShim,
+      voxbarSherpaShim: sherpaShim,
+      voxbarCrispAsrShim: crispShim,
       llama: llama,
       whisper: whisper,
       crispAsr: crispAsr,
@@ -601,20 +717,19 @@ class MobileFfiEngineService {
   void clearLoadedHandles() {
     _loadedLibs.clear();
     _loadedLibPaths.clear();
+    _verifiedSymbols.clear();
     _shimCapabilities.clear();
   }
 
   /// Releases in-process cached Whisper, CrispASR, Sherpa-ONNX, and Llama.cpp
-  /// model contexts held inside `libvoxbar_ai` and `libvoxbar_llm` on a
-  /// background isolate.
+  /// model contexts held inside `libvoxbar_ai`, `libvoxbar_llm`,
+  /// `libvoxbar_sherpa`, and `libvoxbar_crispasr` on a background isolate.
   Future<bool> releaseCachedModels() async {
     var releasedAny = false;
-    for (final key in const [voxbarAiKey, voxbarLlmKey]) {
-      final shim = _loadedLibs[key];
+    for (final key in _allShimKeys) {
       final shimPath = _loadedLibPaths[key];
-      if (shim == null ||
-          shimPath == null ||
-          !shim.providesSymbol('voxbar_release_cached_models')) {
+      if (shimPath == null ||
+          !_hasSymbol(key, 'voxbar_release_cached_models')) {
         continue;
       }
       try {
@@ -641,15 +756,17 @@ class MobileFfiEngineService {
     }
   }
 
-  /// Queries combined `voxbar_shim_capabilities()` bitmask across `voxbar_ai`
-  /// and `voxbar_llm` (bit 0 = Whisper, bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp,
-  /// bit 3 = CrispASR).
+  /// Queries combined `voxbar_shim_capabilities()` bitmask across `voxbar_ai`,
+  /// `voxbar_llm`, `voxbar_sherpa`, and `voxbar_crispasr` (bit 0 = Whisper,
+  /// bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp, bit 3 = CrispASR).
   int probeShimCapabilities() {
-    final ai = _queryShimCapabilitiesForKey(voxbarAiKey);
-    final llm = _queryShimCapabilitiesForKey(voxbarLlmKey);
-    _shimCapabilities[voxbarAiKey] = ai;
-    _shimCapabilities[voxbarLlmKey] = llm;
-    return ai | llm;
+    var combined = 0;
+    for (final key in _allShimKeys) {
+      final caps = _queryShimCapabilitiesForKey(key);
+      _shimCapabilities[key] = caps;
+      combined |= caps;
+    }
+    return combined;
   }
 
   int _normalizeThreads(int requested) {
@@ -699,7 +816,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capCrispAsr,
       'voxbar_crispasr_transcribe_pcm16',
-      preferredKeys: const [voxbarAiKey, voxbarLlmKey],
+      preferredKeys: const [voxbarCrispAsrKey, voxbarAiKey, voxbarLlmKey],
     );
     if (shimPath != null) {
       final transferable = _packPcm16(pcm16);
@@ -718,16 +835,14 @@ class MobileFfiEngineService {
     }
 
     // Direct libcrispasr session C ABI (crispasr_session.h)
-    final crispLib = _loadedLibs[crispAsrEngineKey];
     final crispPath = _loadedLibPaths[crispAsrEngineKey];
-    if (crispLib != null &&
-        crispPath != null &&
-        crispLib.providesSymbol('crispasr_session_open') &&
-        crispLib.providesSymbol('crispasr_session_transcribe') &&
-        crispLib.providesSymbol('crispasr_session_result_n_segments') &&
-        crispLib.providesSymbol('crispasr_session_result_segment_text') &&
-        crispLib.providesSymbol('crispasr_session_result_free') &&
-        crispLib.providesSymbol('crispasr_session_close')) {
+    if (crispPath != null &&
+        _hasSymbol(crispAsrEngineKey, 'crispasr_session_open') &&
+        _hasSymbol(crispAsrEngineKey, 'crispasr_session_transcribe') &&
+        _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_n_segments') &&
+        _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_segment_text') &&
+        _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_free') &&
+        _hasSymbol(crispAsrEngineKey, 'crispasr_session_close')) {
       final transferable = _packPcm16(pcm16);
       final sampleCount = pcm16.length;
       return Isolate.run(
@@ -768,7 +883,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capSherpa,
       'voxbar_sherpa_transcribe_pcm16',
-      preferredKeys: const [voxbarAiKey, voxbarLlmKey],
+      preferredKeys: const [voxbarSherpaKey, voxbarAiKey, voxbarLlmKey],
     );
     if (shimPath != null) {
       final transferable = _packPcm16(pcm16);
@@ -914,34 +1029,27 @@ class MobileFfiEngineService {
     required List<String> requiredSymbols,
     required List<String> optionalSymbols,
     required List<String> searchDirs,
+    bool allowProcessFallback = true,
   }) {
     DynamicLibrary? loaded;
     String? loadedPath;
 
-    if (Platform.isIOS) {
-      try {
-        final procLib = DynamicLibrary.process();
-        if (requiredSymbols.every(procLib.providesSymbol)) {
-          loaded = procLib;
-          loadedPath = 'process-static-link';
-        }
-      } catch (_) {}
-    }
-
-    if (loaded == null) {
-      for (final dir in searchDirs) {
-        if (dir.isEmpty) continue;
-        for (final name in candidateNames) {
-          final fullPath = p.join(dir, name);
-          if (!File(fullPath).existsSync()) continue;
-          try {
-            loaded = DynamicLibrary.open(fullPath);
-            loadedPath = fullPath;
-            break;
-          } catch (_) {}
-        }
-        if (loaded != null) break;
+    // Always probe explicit bundle/runtime directories first so isolated shims
+    // (voxbar_ai, voxbar_llm, voxbar_sherpa, voxbar_crispasr) open their own
+    // dynamic libraries rather than resolving globally exported symbols from an
+    // already-loaded sibling dylib via DynamicLibrary.process() on iOS.
+    for (final dir in searchDirs) {
+      if (dir.isEmpty) continue;
+      for (final name in candidateNames) {
+        final fullPath = p.join(dir, name);
+        if (!File(fullPath).existsSync()) continue;
+        try {
+          loaded = DynamicLibrary.open(fullPath);
+          loadedPath = fullPath;
+          break;
+        } catch (_) {}
       }
+      if (loaded != null) break;
     }
 
     if (loaded == null) {
@@ -952,6 +1060,16 @@ class MobileFfiEngineService {
           break;
         } catch (_) {}
       }
+    }
+
+    if (loaded == null && Platform.isIOS && allowProcessFallback) {
+      try {
+        final procLib = DynamicLibrary.process();
+        if (requiredSymbols.every(procLib.providesSymbol)) {
+          loaded = procLib;
+          loadedPath = 'process-static-link';
+        }
+      } catch (_) {}
     }
 
     if (loaded == null) {
@@ -975,6 +1093,7 @@ class MobileFfiEngineService {
     if (hasRequired && loadedPath != null) {
       _loadedLibs[engineKey] = loaded;
       _loadedLibPaths[engineKey] = loadedPath;
+      _verifiedSymbols[engineKey] = verified.toSet();
     }
 
     return FfiEngineAvailability(
@@ -988,6 +1107,30 @@ class MobileFfiEngineService {
           : 'Loaded $loadedPath but missing required C symbols: ${requiredSymbols.where((s) => !loaded!.providesSymbol(s)).join(', ')}.',
     );
   }
+}
+
+(
+  MobileFfiStatusSnapshot,
+  Map<String, String>,
+  Map<String, Set<String>>,
+  Map<String, int>,
+) _probeAllEnginesInIsolate({
+  required List<String> additionalSearchPaths,
+  String? modelsDirectory,
+}) {
+  final probe = MobileFfiEngineService(
+    additionalSearchPaths: additionalSearchPaths,
+  );
+  final snapshot = probe.probeAllEngines(modelsDirectory: modelsDirectory);
+  return (
+    snapshot,
+    Map<String, String>.from(probe._loadedLibPaths),
+    {
+      for (final entry in probe._verifiedSymbols.entries)
+        entry.key: Set<String>.from(entry.value),
+    },
+    Map<String, int>.from(probe._shimCapabilities),
+  );
 }
 
 DynamicLibrary _openLibraryInIsolate(String libraryPath) {

@@ -170,13 +170,15 @@ void main() {
   });
 
   group('v9 Unified Local Model Activation & Dual-FFI Snapshot', () {
-    test('MobileFfiEngineService exposes dual voxbar_ai + voxbar_llm statuses & lastStatus alias',
+    test('MobileFfiEngineService exposes 4 voxbar shims + 4 upstream statuses & lastStatus alias',
         () {
       final service = MobileFfiEngineService(additionalSearchPaths: const []);
       final snap = service.probeAllEngines();
-      expect(snap.all.length, equals(6));
+      expect(snap.all.length, equals(8));
       expect(snap.voxbarShim, isNotNull);
       expect(snap.voxbarLlmShim, isNotNull);
+      expect(snap.voxbarSherpaShim, isNotNull);
+      expect(snap.voxbarCrispAsrShim, isNotNull);
       expect(service.lastStatus, same(snap));
       expect(service.lastSnapshot, same(snap));
     });
@@ -291,15 +293,15 @@ void main() {
       final env = await tester.runAsync(_createEnv);
       expect(env, isNotNull);
       try {
-        env!.state.detectedMeetingApp = DetectedMeetingApp(
+        await tester.runAsync(() => env!.state.runDeviceBenchmark());
+        expect(env!.state.deviceBenchmark, isNotNull);
+        env.state.detectedMeetingApp = DetectedMeetingApp(
           appId: 'teams',
           nameEn: 'Microsoft Teams',
           nameZh: 'Microsoft Teams',
           matchedProcess: 'ms-teams.exe',
           detectedAt: DateTime.now(),
         );
-        await tester.runAsync(() => env.state.runDeviceBenchmark());
-        expect(env.state.deviceBenchmark, isNotNull);
 
         await tester.binding.setSurfaceSize(const Size(1280, 820));
         await tester.pumpWidget(
@@ -324,6 +326,52 @@ void main() {
       } finally {
         await tester.binding.setSurfaceSize(null);
         await tester.runAsync(() => _disposeEnv(env!));
+      }
+    });
+
+    test('MobileFfiEngineService.probeAllEnginesAsync coalesces concurrent calls', () async {
+      final ffi = MobileFfiEngineService();
+      final results = await Future.wait([
+        ffi.probeAllEnginesAsync(),
+        ffi.probeAllEnginesAsync(),
+      ]);
+      expect(results[0].all.length, 8);
+      expect(results[1].all.length, 8);
+      expect(ffi.lastSnapshot, isNotNull);
+      expect(
+        results[0].all.map((e) => e.engineName).join(' '),
+        allOf(
+          contains('whisper'),
+          contains('sherpa'),
+          contains('CrispASR'),
+          contains('llama'),
+        ),
+      );
+    });
+
+    test('Windows native FFI probes (RAM + meeting process scan) run without subprocesses', () async {
+      final winMem = DeviceBenchmarkService.detectWindowsMemoryMb();
+      if (Platform.isWindows) {
+        expect(winMem, isNotNull);
+        expect(winMem!.$1, greaterThan(512));
+        expect(winMem.$2, greaterThan(0));
+      } else {
+        expect(winMem, isNull);
+      }
+
+      final detector = MeetingDetectorService();
+      // Exercises CreateToolhelp32Snapshot on Windows, /proc on Linux, ps on macOS.
+      await detector.detectActiveMeetings();
+    });
+
+    test('AppCatalogs GigaAM v3 and SenseVoice declare tokens.txt companion files', () {
+      for (final id in ['gigaamV3', 'sensevoice-small-int8']) {
+        final spec = AppCatalogs.localModels.firstWhere((m) => m.id == id);
+        expect(
+          spec.files.any((f) => f.fileName == 'tokens.txt'),
+          isTrue,
+          reason: '$id must include tokens.txt for sherpa-onnx',
+        );
       }
     });
   });

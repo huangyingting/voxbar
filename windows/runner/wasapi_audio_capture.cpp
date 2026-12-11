@@ -532,6 +532,7 @@ void WasapiAudioCapture::SetStreamEnabled(const std::string& channel,
 
 std::vector<flutter::EncodableValue> WasapiAudioCapture::ListDevices() {
   std::vector<flutter::EncodableValue> devices;
+  if (shutting_down_.load()) return devices;
   const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   const bool com_initialized = SUCCEEDED(com_hr);
 
@@ -541,6 +542,7 @@ std::vector<flutter::EncodableValue> WasapiAudioCapture::ListDevices() {
                                  reinterpret_cast<void**>(&enumerator))) &&
       enumerator) {
     auto enumerate = [&](EDataFlow flow, const char* kind) {
+      if (shutting_down_.load()) return;
       std::string default_id;
       IMMDevice* def_dev = nullptr;
       if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(flow, eConsole, &def_dev)) &&

@@ -4870,7 +4870,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => widget.state.refreshMobileFfiEngines(),
+                  onPressed: () => widget.state.refreshMobileFfiEnginesAsync(),
                   icon: const Icon(Icons.refresh_rounded, size: 16),
                   label: const Text('Re-Probe FFI'),
                 ),

@@ -51,13 +51,17 @@ jobs:
           python3 -m unittest scripts/test_voxbar_onnx_worker.py -v
           bash -n scripts/*.sh
 
-      - name: Verify C FFI shim compiles cleanly (Linux dual-target CMake)
+      - name: Verify C FFI shim compiles cleanly (Linux 4-target CMake)
         run: |
-          cmake -S native -B /tmp/voxbar-ai-check -DVOXBAR_TARGET=ai
-          cmake --build /tmp/voxbar-ai-check -j
-          cmake -S native -B /tmp/voxbar-llm-check -DVOXBAR_TARGET=llm
-          cmake --build /tmp/voxbar-llm-check -j
-          ls -lh /tmp/voxbar-ai-check/libvoxbar_ai.so /tmp/voxbar-llm-check/libvoxbar_llm.so
+          for target in ai llm sherpa crispasr; do
+            cmake -S native -B "/tmp/voxbar-${target}-check" -DVOXBAR_TARGET="${target}"
+            cmake --build "/tmp/voxbar-${target}-check" -j
+          done
+          ls -lh \
+            /tmp/voxbar-ai-check/libvoxbar_ai.so \
+            /tmp/voxbar-llm-check/libvoxbar_llm.so \
+            /tmp/voxbar-sherpa-check/libvoxbar_sherpa.so \
+            /tmp/voxbar-crispasr-check/libvoxbar_crispasr.so
 
   build-android:
     name: Build Android APK
@@ -78,10 +82,13 @@ jobs:
 
       - name: Build bundled in-process native FFI libraries (Android arm64-v8a)
         run: |
+          command -v ninja >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ninja-build)
           NDK_DIR="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
           if [[ -n "$NDK_DIR" && -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]]; then
             git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
             git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+
+            # 1) whisper.cpp -> libvoxbar_ai.so
             cmake -S native -B /tmp/build-android-ai \
               -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
@@ -91,6 +98,8 @@ jobs:
               -DVOXBAR_TARGET=ai \
               -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
             cmake --build /tmp/build-android-ai -j
+
+            # 2) llama.cpp -> libvoxbar_llm.so
             cmake -S native -B /tmp/build-android-llm \
               -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
@@ -100,10 +109,50 @@ jobs:
               -DVOXBAR_TARGET=llm \
               -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
             cmake --build /tmp/build-android-llm -j
+
+            # 3) sherpa-onnx v1.12.40 (prebuilt Android arm64-v8a) -> libvoxbar_sherpa.so
+            mkdir -p /tmp/sherpa-android /tmp/sherpa-inc/sherpa-onnx/c-api
+            curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-android.tar.bz2 \
+              | tar -xj -C /tmp/sherpa-android
+            curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
+              -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
+            SHERPA_ANDROID_DIR="$(find /tmp/sherpa-android -type d -path '*/arm64-v8a' | head -n 1)"
+            cmake -S native -B /tmp/build-android-sherpa \
+              -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DVOXBAR_TARGET=sherpa \
+              -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
+              -DVOXBAR_SHERPA_LIBS="$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so"
+            cmake --build /tmp/build-android-sherpa -j
+
+            # 4) CrispASR v0.8.59 (static from source so Android APK has zero .so.1 symlinks) -> libvoxbar_crispasr.so
+            git clone --depth 1 --branch v0.8.59 https://github.com/CrispStrobe/CrispASR.git /tmp/CrispASR
+            git -C /tmp/CrispASR submodule update --init --depth 1 ggml
+            cmake -S native -B /tmp/build-android-crispasr \
+              -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DVOXBAR_TARGET=crispasr \
+              -DVOXBAR_CRISPASR_DIR=/tmp/CrispASR
+            cmake --build /tmp/build-android-crispasr -j
+
             mkdir -p android/app/src/main/jniLibs/arm64-v8a
             cp /tmp/build-android-ai/libvoxbar_ai.so android/app/src/main/jniLibs/arm64-v8a/
             cp /tmp/build-android-llm/libvoxbar_llm.so android/app/src/main/jniLibs/arm64-v8a/
+            cp /tmp/build-android-sherpa/libvoxbar_sherpa.so android/app/src/main/jniLibs/arm64-v8a/
+            cp "$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so" android/app/src/main/jniLibs/arm64-v8a/
+            cp "$SHERPA_ANDROID_DIR/libonnxruntime.so" android/app/src/main/jniLibs/arm64-v8a/
+            cp /tmp/build-android-crispasr/libvoxbar_crispasr.so android/app/src/main/jniLibs/arm64-v8a/
             ls -lh android/app/src/main/jniLibs/arm64-v8a/
+            for lib in android/app/src/main/jniLibs/arm64-v8a/*.so; do
+              echo "=== $lib ==="
+              readelf -d "$lib" | grep -E 'NEEDED|SONAME' || true
+            done
           else
             echo "Android NDK not found; skipping native FFI prebuild."
           fi
@@ -132,11 +181,14 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (voxbar_ai.dll + voxbar_llm.dll)
+      - name: Build bundled in-process native FFI libraries (4 shims)
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git "$env:TEMP\whisper.cpp"
           git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git "$env:TEMP\llama.cpp"
+
+          # 1) whisper.cpp -> voxbar_ai.dll
           cmake -S native -B "$env:TEMP\build-win-ai" -A x64 `
             -DVOXBAR_TARGET=ai `
             -DVOXBAR_WHISPER_DIR="$env:TEMP\whisper.cpp"
@@ -144,6 +196,7 @@ jobs:
           cmake --build "$env:TEMP\build-win-ai" --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          # 2) llama.cpp -> voxbar_llm.dll
           cmake -S native -B "$env:TEMP\build-win-llm" -A x64 `
             -DVOXBAR_TARGET=llm `
             -DVOXBAR_LLAMA_DIR="$env:TEMP\llama.cpp"
@@ -151,16 +204,381 @@ jobs:
           cmake --build "$env:TEMP\build-win-llm" --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          # 3) sherpa-onnx v1.12.40 -> voxbar_sherpa.dll
+          $sherpaRoot = "$env:TEMP\sherpa-win"
+          $sherpaInc  = "$env:TEMP\sherpa-inc"
+          New-Item -ItemType Directory -Force -Path $sherpaRoot, "$sherpaInc\sherpa-onnx\c-api" | Out-Null
+          curl.exe -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-win-x64-shared-MD-Release-no-tts-lib.tar.bz2" -o "$env:TEMP\sherpa-win.tar.bz2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xf "$env:TEMP\sherpa-win.tar.bz2" -C $sherpaRoot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          curl.exe -fsSL "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h" -o "$sherpaInc\sherpa-onnx\c-api\c-api.h"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sherpaLib = (Get-ChildItem -Path $sherpaRoot -Recurse -Filter "sherpa-onnx-c-api.lib" | Select-Object -First 1).FullName
+          if (-not $sherpaLib) { throw "sherpa-onnx-c-api.lib not found" }
+          cmake -S native -B "$env:TEMP\build-win-sherpa" -A x64 `
+            -DVOXBAR_TARGET=sherpa `
+            -DVOXBAR_SHERPA_INCLUDE_DIR="$sherpaInc" `
+            -DVOXBAR_SHERPA_LIBS="$sherpaLib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$env:TEMP\build-win-sherpa" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 4) CrispASR v0.8.59 -> voxbar_crispasr.dll
+          $crispRoot = "$env:TEMP\crispasr-win"
+          New-Item -ItemType Directory -Force -Path $crispRoot | Out-Null
+          curl.exe -fsSL "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-windows-x86_64-cpu-legacy.tar.gz" -o "$env:TEMP\crispasr-win.tar.gz"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xf "$env:TEMP\crispasr-win.tar.gz" -C $crispRoot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $crispHeader = (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr_session.h" | Select-Object -First 1)
+          $crispLib = (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr.lib" | Select-Object -First 1).FullName
+          if (-not $crispHeader -or -not $crispLib) { throw "CrispASR Windows SDK files not found" }
+          cmake -S native -B "$env:TEMP\build-win-crispasr" -A x64 `
+            -DVOXBAR_TARGET=crispasr `
+            -DVOXBAR_CRISPASR_INCLUDE_DIR="$($crispHeader.DirectoryName)" `
+            -DVOXBAR_CRISPASR_LIBS="$crispLib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$env:TEMP\build-win-crispasr" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Flutter unit tests on Windows
+        run: flutter test -r expanded
+
       - name: Build Windows release bundle
         run: flutter build windows --release
 
-      - name: Bundle voxbar_ai.dll and voxbar_llm.dll into Windows Release
+      - name: Bundle all 4 native FFI shims, runtime DLLs, and MSVC CRT into Windows Release
         shell: pwsh
         run: |
-          $releaseDir = "build\windows\x64\runner\Release"
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
           Copy-Item -Force "$env:TEMP\build-win-ai\Release\voxbar_ai.dll" "$releaseDir\voxbar_ai.dll"
           Copy-Item -Force "$env:TEMP\build-win-llm\Release\voxbar_llm.dll" "$releaseDir\voxbar_llm.dll"
-          Get-Item "$releaseDir\voxbar_ai.dll", "$releaseDir\voxbar_llm.dll" | Format-Table Name, Length
+          Copy-Item -Force "$env:TEMP\build-win-sherpa\Release\voxbar_sherpa.dll" "$releaseDir\voxbar_sherpa.dll"
+          Copy-Item -Force "$env:TEMP\build-win-crispasr\Release\voxbar_crispasr.dll" "$releaseDir\voxbar_crispasr.dll"
+
+          $sherpaDllDir = (Get-ChildItem -Path "$env:TEMP\sherpa-win" -Recurse -Filter "sherpa-onnx-c-api.dll" | Select-Object -First 1).DirectoryName
+          Copy-Item -Force "$sherpaDllDir\sherpa-onnx-c-api.dll" "$releaseDir\"
+          Copy-Item -Force "$sherpaDllDir\onnxruntime.dll" "$releaseDir\"
+          if (Test-Path "$sherpaDllDir\onnxruntime_providers_shared.dll") {
+            Copy-Item -Force "$sherpaDllDir\onnxruntime_providers_shared.dll" "$releaseDir\"
+          }
+
+          $crispDllDir = (Get-ChildItem -Path "$env:TEMP\crispasr-win" -Recurse -Filter "crispasr.dll" | Select-Object -First 1).DirectoryName
+          foreach ($dll in Get-ChildItem -Path $crispDllDir -Filter "*.dll") {
+            $dest = Join-Path $releaseDir $dll.Name
+            if ($dll.Name -like "onnxruntime*.dll" -and (Test-Path $dest)) {
+              Write-Host "Keeping sherpa-onnx $($dll.Name); skipping CrispASR copy."
+              continue
+            }
+            Copy-Item -Force $dll.FullName $dest
+          }
+
+          # Bundle MSVC x64 CRT redistributables so clean Windows PCs without
+          # VC++ Redistributable installed can launch voxbar.exe and all 4 shims.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsRoot = & $vswhere -latest -products * -property installationPath
+          if (-not $vsRoot) { throw "Visual Studio installation not found via vswhere" }
+          $crtDir = Get-ChildItem -Path "$vsRoot\VC\Redist\MSVC" -Directory -Recurse -Filter "Microsoft.VC*.CRT" |
+            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $crtDir) { throw "MSVC x64 CRT redistributable directory not found under $vsRoot" }
+          $crtFiles = @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")
+          foreach ($f in $crtFiles) {
+            $src = Join-Path $crtDir.FullName $f
+            if (Test-Path $src) {
+              Copy-Item -Force $src "$releaseDir\$f"
+            }
+          }
+          foreach ($req in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+            if (-not (Test-Path "$releaseDir\$req")) {
+              throw "Required MSVC CRT DLL missing from Release bundle: $req"
+            }
+          }
+
+          Get-ChildItem "$releaseDir\*.dll" | Format-Table Name, Length
+
+      - name: Audit Windows PE dependency closure (dumpbin /dependents)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsRoot = & $vswhere -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vsRoot\VC\Tools\MSVC" -Recurse -Filter "dumpbin.exe" |
+            Where-Object { $_.FullName -match '\\Hostx64\\x64\\dumpbin\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+
+          $bundled = @{}
+          foreach ($f in Get-ChildItem -Path $releaseDir -Filter "*.dll") {
+            $bundled[$f.Name.ToLowerInvariant()] = $true
+          }
+
+          $forbidden = @("vcomp140.dll", "vcomp140d.dll", "vcruntime140d.dll", "msvcp140d.dll", "ucrtbased.dll")
+          $systemAllowed = @(
+            "kernel32.dll","kernelbase.dll","user32.dll","gdi32.dll","advapi32.dll",
+            "shell32.dll","ole32.dll","oleaut32.dll","comdlg32.dll","comctl32.dll",
+            "shlwapi.dll","ws2_32.dll","bcrypt.dll","crypt32.dll","secur32.dll",
+            "rpcrt4.dll","ntdll.dll","ucrtbase.dll","dwmapi.dll","imm32.dll",
+            "winmm.dll","version.dll","uxtheme.dll","propsys.dll","iphlpapi.dll",
+            "dbghelp.dll","psapi.dll","setupapi.dll","cfgmgr32.dll","powrprof.dll",
+            "userenv.dll","netapi32.dll","winhttp.dll","wininet.dll","dnsapi.dll",
+            "shcore.dll","d3d11.dll","dxgi.dll","d2d1.dll","dwrite.dll",
+            "mfplat.dll","mfreadwrite.dll","mfuuid.dll","avrt.dll","mmdevapi.dll",
+            "audioclient.dll","wintrust.dll","ncrypt.dll","normaliz.dll","wlanapi.dll",
+            "wtsapi32.dll","glu32.dll","opengl32.dll","hid.dll","winspool.drv",
+            "combase.dll","runtimeobject.dll","twinapi.appcore.dll","dcomp.dll",
+            "d3d12.dll","vulkan-1.dll","msimg32.dll","mswsock.dll","mpr.dll",
+            "pdh.dll","wevtapi.dll","sechost.dll","dxcore.dll","dxguid.dll",
+            "bcryptprimitives.dll","cryptbase.dll","wldap32.dll","oleacc.dll",
+            "uiautomationcore.dll","urlmon.dll","msi.dll","cabinet.dll"
+          )
+
+          $targets = @(Get-Item "$releaseDir\voxbar.exe") + @(Get-ChildItem "$releaseDir\*.dll")
+          $missing = @()
+          foreach ($bin in $targets) {
+            $out = & $dumpbin.FullName /nologo /dependents $bin.FullName
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin failed on $($bin.Name)" }
+            $inDeps = $false
+            foreach ($line in $out) {
+              if ($line -match 'Image has the following dependencies:') { $inDeps = $true; continue }
+              if ($line -match '^\s*Summary\s*$') { $inDeps = $false; continue }
+              if (-not $inDeps) { continue }
+              if ($line -match '^\s+([A-Za-z0-9_.\-]+\.(?:dll|drv))\s*$') {
+                $dep = $Matches[1].ToLowerInvariant()
+                if ($forbidden -contains $dep -or $dep -like 'libomp*.dll') {
+                  throw "Forbidden runtime dependency $dep imported by $($bin.Name)"
+                }
+                if ($bundled.ContainsKey($dep)) { continue }
+                if ($dep -like 'api-ms-win-*' -or $dep -like 'ext-ms-win-*') { continue }
+                if ($systemAllowed -contains $dep) { continue }
+                $missing += "$($bin.Name) -> $dep"
+              }
+            }
+          }
+          if ($missing.Count -gt 0) {
+            throw ("Unbundled non-OS DLL dependencies detected:`n" + ($missing -join "`n"))
+          }
+          Write-Host "PE dependency closure audit passed for $($targets.Count) Windows binaries."
+
+      - name: Smoke-test 4 Windows FFI shims and UTF-8 Chinese path handling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $pyScript = @'
+          import ctypes, os, sys, tempfile
+
+          d = sys.argv[1]
+          os.add_dll_directory(d)
+          expected = {
+              'voxbar_ai.dll': 1,
+              'voxbar_sherpa.dll': 2,
+              'voxbar_llm.dll': 4,
+              'voxbar_crispasr.dll': 8,
+          }
+          total = 0
+          loaded = {}
+          for name, mask in expected.items():
+              lib = ctypes.CDLL(os.path.join(d, name))
+              lib.voxbar_shim_capabilities.restype = ctypes.c_int
+              lib.voxbar_release_cached_models.restype = None
+              lib.voxbar_free_string.argtypes = [ctypes.c_void_p]
+              lib.voxbar_free_string.restype = None
+              caps = lib.voxbar_shim_capabilities()
+              print(f'{name}: caps=0x{caps:x}')
+              assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
+              total |= caps
+              loaded[name] = lib
+          assert total == 15, f'expected union 15, got {total}'
+
+          # Verify UTF-8 non-ASCII (Chinese) path error-path does not crash/hang on any shim
+          zh_dir = os.path.join(tempfile.gettempdir(), 'voxbar_中文测试路径')
+          os.makedirs(zh_dir, exist_ok=True)
+          missing_path = os.path.join(zh_dir, 'missing_模型.bin').encode('utf-8')
+          pcm = (ctypes.c_int16 * 3200)()
+          err_ptr = ctypes.c_void_p()
+
+          ai = loaded['voxbar_ai.dll']
+          ai.voxbar_whisper_transcribe_pcm16.argtypes = [
+              ctypes.c_char_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int,
+              ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+          ]
+          ai.voxbar_whisper_transcribe_pcm16.restype = ctypes.c_void_p
+          res = ai.voxbar_whisper_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2, ctypes.byref(err_ptr))
+          assert res is None and err_ptr.value, 'expected whisper missing-file error'
+          ai.voxbar_free_string(err_ptr)
+
+          sh = loaded['voxbar_sherpa.dll']
+          sh.voxbar_sherpa_transcribe_pcm16.argtypes = [
+              ctypes.c_char_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int,
+              ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)
+          ]
+          sh.voxbar_sherpa_transcribe_pcm16.restype = ctypes.c_void_p
+          err_ptr = ctypes.c_void_p()
+          res = sh.voxbar_sherpa_transcribe_pcm16(zh_dir.encode('utf-8'), pcm, 3200, 16000, b'auto', ctypes.byref(err_ptr))
+          assert res is None and err_ptr.value, 'expected sherpa empty-dir error'
+          sh.voxbar_free_string(err_ptr)
+
+          cr = loaded['voxbar_crispasr.dll']
+          cr.voxbar_crispasr_transcribe_pcm16.argtypes = [
+              ctypes.c_char_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int,
+              ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+          ]
+          cr.voxbar_crispasr_transcribe_pcm16.restype = ctypes.c_void_p
+          err_ptr = ctypes.c_void_p()
+          res = cr.voxbar_crispasr_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2, ctypes.byref(err_ptr))
+          assert res is None and err_ptr.value, 'expected crispasr missing-file error'
+          cr.voxbar_free_string(err_ptr)
+
+          lm = loaded['voxbar_llm.dll']
+          lm.voxbar_llama_generate.argtypes = [
+              ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+              ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+          ]
+          lm.voxbar_llama_generate.restype = ctypes.c_void_p
+          err_ptr = ctypes.c_void_p()
+          res = lm.voxbar_llama_generate(missing_path, b'sys', b'hi', 16, 2, ctypes.byref(err_ptr))
+          assert res is None and err_ptr.value, 'expected llama missing-file error'
+          lm.voxbar_free_string(err_ptr)
+
+          for name, lib in loaded.items():
+              lib.voxbar_release_cached_models()
+
+          print('Windows 4-shim FFI + UTF-8 Chinese path smoke test passed: total=0xf')
+          '@
+          $pyPath = "$env:TEMP\test_win_ffi.py"
+          Set-Content -Path $pyPath -Value $pyScript -Encoding UTF8
+          python $pyPath $releaseDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Live voxbar.exe startup, Win32 anti-hang responsiveness & clean WM_CLOSE test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $exePath = Join-Path $releaseDir "voxbar.exe"
+          $smokeHome = Join-Path $env:TEMP "voxbar-win-smoke"
+          if (Test-Path $smokeHome) { Remove-Item -Recurse -Force $smokeHome }
+          New-Item -ItemType Directory -Force -Path "$smokeHome\AppData\Roaming", "$smokeHome\AppData\Local" | Out-Null
+
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+
+          public static class Win32HangCheck {
+              public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+              [DllImport("user32.dll")]
+              public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+              [DllImport("user32.dll")]
+              public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+              [DllImport("user32.dll")]
+              public static extern bool IsHungAppWindow(IntPtr hWnd);
+
+              [DllImport("user32.dll")]
+              public static extern bool IsWindowVisible(IntPtr hWnd);
+
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              public static extern IntPtr SendMessageTimeoutW(
+                  IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam,
+                  uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              public static extern bool PostMessageW(IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam);
+
+              public static List<IntPtr> FindProcessWindows(int pid) {
+                  var list = new List<IntPtr>();
+                  EnumWindows((hWnd, lParam) => {
+                      uint wpid;
+                      GetWindowThreadProcessId(hWnd, out wpid);
+                      if (wpid == (uint)pid) {
+                          list.Add(hWnd);
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return list;
+              }
+          }
+          "@
+
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = $exePath
+          $psi.WorkingDirectory = $releaseDir
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.EnvironmentVariables["USERPROFILE"] = $smokeHome
+          $psi.EnvironmentVariables["APPDATA"] = "$smokeHome\AppData\Roaming"
+          $psi.EnvironmentVariables["LOCALAPPDATA"] = "$smokeHome\AppData\Local"
+
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          try {
+            $hwnd = [IntPtr]::Zero
+            $deadline = (Get-Date).AddSeconds(20)
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                $stdout = $proc.StandardOutput.ReadToEnd()
+                $stderr = $proc.StandardError.ReadToEnd()
+                throw "voxbar.exe exited prematurely with code $($proc.ExitCode).`nSTDOUT: $stdout`nSTDERR: $stderr"
+              }
+              $wins = [Win32HangCheck]::FindProcessWindows($proc.Id)
+              if ($wins.Count -gt 0) {
+                $visible = $wins | Where-Object { [Win32HangCheck]::IsWindowVisible($_) } | Select-Object -First 1
+                if ($visible) {
+                  $hwnd = $visible
+                  break
+                }
+                if ($hwnd -eq [IntPtr]::Zero) { $hwnd = $wins[0] }
+              }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($hwnd -eq [IntPtr]::Zero) {
+              throw "voxbar.exe created no Win32 window within 20 seconds."
+            }
+            Write-Host "Found voxbar.exe window HWND=$hwnd (visible=$([Win32HangCheck]::IsWindowVisible($hwnd)))"
+
+            # Poll message pump 10 times over ~6s across startup tasks (FFI probe, benchmark, device scan, meeting detector)
+            for ($i = 1; $i -le 10; $i++) {
+              if ($proc.HasExited) {
+                throw "voxbar.exe crashed during startup window (poll #$i, exit code $($proc.ExitCode))."
+              }
+              if ([Win32HangCheck]::IsHungAppWindow($hwnd)) {
+                throw "Win32 reported IsHungAppWindow=true on poll #$i!"
+              }
+              [UIntPtr]$msgResult = [UIntPtr]::Zero
+              $ok = [Win32HangCheck]::SendMessageTimeoutW($hwnd, 0, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$msgResult)
+              if ($ok -eq [IntPtr]::Zero) {
+                throw "Win32 SendMessageTimeoutW(WM_NULL) timed out / failed on poll #$i (UI thread hung)!"
+              }
+              Start-Sleep -Milliseconds 600
+            }
+            Write-Host "Win32 message loop stayed responsive across all 10 startup anti-hang probes."
+
+            # Request clean shutdown via WM_CLOSE and assert no WASAPI/shutdown hang
+            [void][Win32HangCheck]::PostMessageW($hwnd, 0x0010, [UIntPtr]::Zero, [IntPtr]::Zero)
+            if (-not $proc.WaitForExit(10000)) {
+              throw "voxbar.exe hung on WM_CLOSE (did not exit within 10s)!"
+            }
+            if ($proc.ExitCode -ne 0) {
+              $stderr = $proc.StandardError.ReadToEnd()
+              throw "voxbar.exe exited with non-zero code $($proc.ExitCode) after WM_CLOSE.`nSTDERR: $stderr"
+            }
+            Write-Host "voxbar.exe exited cleanly (exit code 0) after WM_CLOSE."
+          } finally {
+            if (-not $proc.HasExited) {
+              try { $proc.Kill() } catch {}
+            }
+            $proc.Dispose()
+            if (Test-Path $smokeHome) { Remove-Item -Recurse -Force $smokeHome }
+          }
 
       - name: Package Windows ZIP
         shell: pwsh
@@ -190,30 +608,86 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (libvoxbar_ai.so + libvoxbar_llm.so)
+      - name: Build bundled in-process native FFI libraries (4 shims)
         run: |
           git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
           git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+
+          # 1) whisper.cpp -> libvoxbar_ai.so
           cmake -S native -B /tmp/build-linux-ai -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DVOXBAR_TARGET=ai \
             -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
           cmake --build /tmp/build-linux-ai -j
+
+          # 2) llama.cpp -> libvoxbar_llm.so
           cmake -S native -B /tmp/build-linux-llm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DVOXBAR_TARGET=llm \
             -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
           cmake --build /tmp/build-linux-llm -j
 
+          # 3) sherpa-onnx v1.12.40 -> libvoxbar_sherpa.so
+          mkdir -p /tmp/sherpa-linux /tmp/sherpa-inc/sherpa-onnx/c-api
+          curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-linux-x64-shared-no-tts-lib.tar.bz2 \
+            | tar -xj --strip-components=1 -C /tmp/sherpa-linux
+          curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
+            -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
+          cmake -S native -B /tmp/build-linux-sherpa -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=sherpa \
+            -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
+            -DVOXBAR_SHERPA_LIBS=/tmp/sherpa-linux/lib/libsherpa-onnx-c-api.so
+          cmake --build /tmp/build-linux-sherpa -j
+
+          # 4) CrispASR v0.8.59 -> libvoxbar_crispasr.so
+          mkdir -p /tmp/crispasr-linux
+          curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-linux-x86_64.tar.gz \
+            | tar -xz --strip-components=1 -C /tmp/crispasr-linux
+          cmake -S native -B /tmp/build-linux-crispasr -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=crispasr \
+            -DVOXBAR_CRISPASR_INCLUDE_DIR=/tmp/crispasr-linux/include \
+            -DVOXBAR_CRISPASR_LIBS=/tmp/crispasr-linux/lib/libcrispasr.so
+          cmake --build /tmp/build-linux-crispasr -j
+
       - name: Build Linux release bundle
         run: flutter build linux --release
 
-      - name: Bundle libvoxbar_ai.so and libvoxbar_llm.so into Linux Release
+      - name: Bundle all 4 native FFI shims and runtime libraries into Linux Release
         run: |
-          mkdir -p build/linux/x64/release/bundle/lib
-          cp /tmp/build-linux-ai/libvoxbar_ai.so build/linux/x64/release/bundle/lib/
-          cp /tmp/build-linux-llm/libvoxbar_llm.so build/linux/x64/release/bundle/lib/
-          ls -lh build/linux/x64/release/bundle/lib/libvoxbar_*.so
+          LIB_DIR="build/linux/x64/release/bundle/lib"
+          mkdir -p "$LIB_DIR/crispasr"
+          cp /tmp/build-linux-ai/libvoxbar_ai.so "$LIB_DIR/"
+          cp /tmp/build-linux-llm/libvoxbar_llm.so "$LIB_DIR/"
+          cp /tmp/build-linux-sherpa/libvoxbar_sherpa.so "$LIB_DIR/"
+          cp /tmp/build-linux-crispasr/libvoxbar_crispasr.so "$LIB_DIR/"
+          cp -a /tmp/sherpa-linux/lib/libsherpa-onnx-c-api.so* "$LIB_DIR/"
+          cp -a /tmp/sherpa-linux/lib/libonnxruntime.so* "$LIB_DIR/"
+          cp -a /tmp/crispasr-linux/lib/* "$LIB_DIR/crispasr/"
+          ls -lh "$LIB_DIR"/libvoxbar_*.so "$LIB_DIR"/crispasr/
+
+          # Smoke-test loading all 4 shims without LD_LIBRARY_PATH and verify caps = 1|2|4|8 (15)
+          python3 - "$LIB_DIR" <<'PY'
+          import ctypes, os, sys
+          lib_dir = os.path.abspath(sys.argv[1])
+          expected = {
+              'libvoxbar_ai.so': 1,
+              'libvoxbar_sherpa.so': 2,
+              'libvoxbar_llm.so': 4,
+              'libvoxbar_crispasr.so': 8,
+          }
+          total = 0
+          for name, mask in expected.items():
+              lib = ctypes.CDLL(os.path.join(lib_dir, name))
+              lib.voxbar_shim_capabilities.restype = ctypes.c_int
+              caps = lib.voxbar_shim_capabilities()
+              print(f'{name}: caps=0x{caps:x}')
+              assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
+              total |= caps
+          assert total == 15, f'expected union 15, got {total}'
+          print('Linux 4-shim FFI smoke test passed: total=0xf')
+          PY
 
       - name: Package Linux tarball
         run: tar -czf voxbar-linux-x64.tar.gz -C build/linux/x64/release/bundle .
@@ -237,10 +711,12 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (iOS arm64)
+      - name: Build bundled in-process native FFI libraries (iOS arm64, 4 shims)
         run: |
           git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
           git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+
+          # 1) whisper.cpp -> libvoxbar_ai.dylib
           cmake -S native -B /tmp/build-ios-ai \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -249,6 +725,8 @@ jobs:
             -DVOXBAR_TARGET=ai \
             -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
           cmake --build /tmp/build-ios-ai -j
+
+          # 2) llama.cpp -> libvoxbar_llm.dylib
           cmake -S native -B /tmp/build-ios-llm \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -258,15 +736,70 @@ jobs:
             -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
           cmake --build /tmp/build-ios-llm -j
 
+          # 3) sherpa-onnx v1.12.40 static iOS arm64 -> self-contained libvoxbar_sherpa.dylib
+          mkdir -p /tmp/sherpa-ios /tmp/sherpa-inc/sherpa-onnx/c-api
+          curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-ios-no-tts.tar.bz2 \
+            | tar -xj -C /tmp/sherpa-ios
+          curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
+            -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
+          SHERPA_A="$(find /tmp/sherpa-ios -path '*/ios-arm64/*.a' -name '*sherpa-onnx*' | head -n 1)"
+          ORT_A="$(find /tmp/sherpa-ios -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1 || true)"
+          if [[ -z "$ORT_A" ]]; then
+            mkdir -p /tmp/ort-ios
+            curl -fsSL https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.17.1/onnxruntime.xcframework-1.17.1.tar.bz2 \
+              | tar -xj -C /tmp/ort-ios
+            ORT_A="$(find /tmp/ort-ios -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1)"
+          fi
+          echo "Using SHERPA_A=$SHERPA_A ORT_A=$ORT_A"
+          cmake -S native -B /tmp/build-ios-sherpa \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=sherpa \
+            -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
+            -DVOXBAR_SHERPA_LIBS="${SHERPA_A};${ORT_A}"
+          cmake --build /tmp/build-ios-sherpa -j
+
+          # 4) CrispASR v0.8.59 iOS arm64 framework -> libvoxbar_crispasr.dylib
+          mkdir -p /tmp/crispasr-ios /tmp/crispasr-inc
+          curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/crispasr-v0.8.59-xcframework.zip \
+            -o /tmp/crispasr-xcframework.zip
+          unzip -q /tmp/crispasr-xcframework.zip 'crispasr.xcframework/ios-arm64/*' -d /tmp/crispasr-ios
+          curl -fsSL https://raw.githubusercontent.com/CrispStrobe/CrispASR/v0.8.59/include/crispasr_session.h \
+            -o /tmp/crispasr-inc/crispasr_session.h
+          CRISP_FW="$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)"
+          CRISP_BIN="$CRISP_FW/crispasr"
+          echo "Using CRISP_FW=$CRISP_FW"
+          cmake -S native -B /tmp/build-ios-crispasr \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=crispasr \
+            -DVOXBAR_CRISPASR_INCLUDE_DIR=/tmp/crispasr-inc \
+            -DVOXBAR_CRISPASR_LIBS="$CRISP_BIN"
+          cmake --build /tmp/build-ios-crispasr -j
+
       - name: Build iOS release (no codesign)
         run: flutter build ios --release --no-codesign
 
-      - name: Bundle libvoxbar_ai.dylib and libvoxbar_llm.dylib into Runner.app
+      - name: Bundle all 4 native FFI shims and crispasr.framework into Runner.app
         run: |
-          mkdir -p build/ios/iphoneos/Runner.app/Frameworks
-          cp /tmp/build-ios-ai/libvoxbar_ai.dylib build/ios/iphoneos/Runner.app/Frameworks/
-          cp /tmp/build-ios-llm/libvoxbar_llm.dylib build/ios/iphoneos/Runner.app/Frameworks/
-          ls -lh build/ios/iphoneos/Runner.app/Frameworks/libvoxbar_*.dylib
+          FW_DIR="build/ios/iphoneos/Runner.app/Frameworks"
+          mkdir -p "$FW_DIR"
+          cp /tmp/build-ios-ai/libvoxbar_ai.dylib "$FW_DIR/"
+          cp /tmp/build-ios-llm/libvoxbar_llm.dylib "$FW_DIR/"
+          cp /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib "$FW_DIR/"
+          cp /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib "$FW_DIR/"
+          CRISP_FW="$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)"
+          cp -R "$CRISP_FW" "$FW_DIR/"
+          ls -lh "$FW_DIR"/libvoxbar_*.dylib
+          for lib in "$FW_DIR"/libvoxbar_*.dylib; do
+            echo "=== $lib ==="
+            otool -L "$lib"
+            nm -gU "$lib" | grep voxbar_shim_capabilities
+          done
 
       - name: Package unsigned .app archive
         run: |

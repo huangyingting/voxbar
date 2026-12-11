@@ -590,7 +590,7 @@ END:VCALENDAR
               reason: '${m.id}/${art.fileName} has invalid SHA-256');
         }
       }
-      expect(totalArtifacts, equals(36));
+      expect(totalArtifacts, equals(38));
 
       // Legacy model ID migration
       expect(WorkspaceSettings.normalizeLegacyModelId('qwen3.5-4b-q4km'),

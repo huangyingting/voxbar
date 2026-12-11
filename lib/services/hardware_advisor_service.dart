@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../models/domain_models.dart';
 import 'background_compute.dart';
+import 'device_benchmark_service.dart';
 
 int _computeCpuBenchmarkSync(int iterations) {
   final sw = Stopwatch()..start();
@@ -178,36 +179,11 @@ class HardwareAdvisorService {
           }
         }
       } else if (Platform.isWindows) {
-        // Windows 11 24H2+ removed `wmic`; try PowerShell CIM first, then wmic.
-        final ps = await _runWithTimeout('powershell', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          '(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory',
-        ]);
-        if (ps != null && ps.exitCode == 0) {
-          final match = RegExp(r'\d{7,}').firstMatch(ps.stdout.toString());
-          if (match != null) {
-            final bytes = int.tryParse(match.group(0)!) ?? 0;
-            if (bytes > 0) {
-              detected = max(1, (bytes / (1024 * 1024 * 1024)).round());
-            }
-          }
-        }
-        if (detected == null) {
-          final res = await _runWithTimeout(
-            'wmic',
-            ['ComputerSystem', 'get', 'TotalPhysicalMemory'],
-          );
-          if (res != null && res.exitCode == 0) {
-            final match = RegExp(r'\d{7,}').firstMatch(res.stdout.toString());
-            if (match != null) {
-              final bytes = int.tryParse(match.group(0)!) ?? 0;
-              if (bytes > 0) {
-                detected = max(1, (bytes / (1024 * 1024 * 1024)).round());
-              }
-            }
-          }
+        // Query physical RAM directly via Win32 GlobalMemoryStatusEx (FFI) so
+        // Windows never spawns slow PowerShell/wmic subprocesses on startup.
+        final winMem = DeviceBenchmarkService.detectWindowsMemoryMb();
+        if (winMem != null && winMem.$1 > 0) {
+          detected = max(1, (winMem.$1 / 1024).round());
         }
       }
     } catch (_) {

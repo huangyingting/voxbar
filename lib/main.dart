@@ -9,21 +9,97 @@ import 'state/app_state.dart';
 import 'theme/voxbar_theme.dart';
 import 'ui/granola/granola_shell.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Call runApp immediately so Flutter paints frame #1 and Win32
+  // FlutterWindow::OnCreate shows the window right away instead of blocking
+  // behind SQLite/FFI startup work.
+  runApp(const _VoxBarBootstrapApp());
+}
 
-  try {
-    final db = await LocalDatabase.open();
-    final state = AppState(
-      db: db,
-      aiRouter: AiRouterService(),
-      audioCapture: AudioCaptureService(),
-      modelDownloader: ModelDownloadService(),
+class _VoxBarBootstrapApp extends StatefulWidget {
+  const _VoxBarBootstrapApp();
+
+  @override
+  State<_VoxBarBootstrapApp> createState() => _VoxBarBootstrapAppState();
+}
+
+class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
+  AppState? _state;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    if (mounted && _error != null) {
+      setState(() => _error = null);
+    }
+    try {
+      final db = await LocalDatabase.open();
+      final state = AppState(
+        db: db,
+        aiRouter: AiRouterService(),
+        audioCapture: AudioCaptureService(),
+        modelDownloader: ModelDownloadService(),
+      );
+      await state.initialize();
+      if (!mounted) {
+        state.dispose();
+        await db.close();
+        return;
+      }
+      setState(() => _state = state);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    }
+  }
+
+  @override
+  void dispose() {
+    _state?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _state;
+    if (state != null) {
+      return VoxBarApp(state: state);
+    }
+    final error = _error;
+    if (error != null) {
+      return _StartupErrorApp(error: error, onRetry: _boot);
+    }
+    return MaterialApp(
+      title: 'VoxBar',
+      debugShowCheckedModeBanner: false,
+      theme: VoxbarTheme.build(Brightness.light),
+      darkTheme: VoxbarTheme.build(Brightness.dark),
+      home: const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              SizedBox(height: 14),
+              Text(
+                'Starting VoxBar…',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    await state.initialize();
-    runApp(VoxBarApp(state: state));
-  } catch (e) {
-    runApp(_StartupErrorApp(error: e.toString()));
   }
 }
 
@@ -83,9 +159,10 @@ class _VoxBarAppState extends State<VoxBarApp> with WidgetsBindingObserver {
 }
 
 class _StartupErrorApp extends StatelessWidget {
-  const _StartupErrorApp({required this.error});
+  const _StartupErrorApp({required this.error, this.onRetry});
 
   final String error;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -117,6 +194,14 @@ class _StartupErrorApp extends StatelessWidget {
                       style: const TextStyle(fontSize: 12.5),
                       textAlign: TextAlign.center,
                     ),
+                    if (onRetry != null) ...[
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: onRetry,
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text('Retry'),
+                      ),
+                    ],
                   ],
                 ),
               ),

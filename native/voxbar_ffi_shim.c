@@ -43,12 +43,15 @@
 #endif
 
 #ifdef VOXBAR_WITH_CRISPASR
-#include "crispasr.h"
 #include "crispasr_session.h"
 #endif
 
 #ifdef VOXBAR_WITH_SHERPA_ONNX
 #include "sherpa-onnx/c-api/c-api.h"
+#if !defined(_WIN32)
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
 #endif
 
 #ifdef VOXBAR_WITH_LLAMA
@@ -92,22 +95,21 @@ static int voxbar_str_eq(const char* a, const char* b) {
 }
 #endif
 
-#ifdef VOXBAR_WITH_WHISPER
-static struct whisper_context* g_whisper_ctx = NULL;
-static char* g_whisper_path = NULL;
-
-static const char* voxbar_normalize_whisper_lang(
+#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_CRISPASR) || \
+    defined(VOXBAR_WITH_SHERPA_ONNX)
+static const char* voxbar_normalize_lang_code(
     const char* raw,
     char* out,
-    size_t out_size) {
+    size_t out_size,
+    const char* fallback) {
   if (!raw || !out || out_size < 2) {
-    return "auto";
+    return fallback;
   }
   while (*raw == ' ' || *raw == '\t') {
     raw++;
   }
   if (!raw[0]) {
-    return "auto";
+    return fallback;
   }
   size_t n = 0;
   while (raw[n] && raw[n] != '-' && raw[n] != '_' && raw[n] != ' ' &&
@@ -120,9 +122,21 @@ static const char* voxbar_normalize_whisper_lang(
   }
   out[n] = '\0';
   if (n == 0 || strcmp(out, "auto") == 0) {
-    return "auto";
+    return fallback;
   }
   return out;
+}
+#endif
+
+#ifdef VOXBAR_WITH_WHISPER
+static struct whisper_context* g_whisper_ctx = NULL;
+static char* g_whisper_path = NULL;
+
+static const char* voxbar_normalize_whisper_lang(
+    const char* raw,
+    char* out,
+    size_t out_size) {
+  return voxbar_normalize_lang_code(raw, out, out_size, "auto");
 }
 
 static struct whisper_context* voxbar_whisper_load_locked(
@@ -247,13 +261,385 @@ static int voxbar_strbuf_append(voxbar_strbuf* sb, const char* src, size_t n) {
 }
 #endif
 
+#ifdef VOXBAR_WITH_CRISPASR
+static int voxbar_resample_linear(
+    const float* in_pcm,
+    int32_t in_len,
+    int32_t in_rate,
+    int32_t out_rate,
+    float** out_pcm,
+    int32_t* out_len) {
+  if (!in_pcm || in_len <= 0 || in_rate <= 0 || out_rate <= 0 ||
+      !out_pcm || !out_len) {
+    return -1;
+  }
+  int64_t computed = ((int64_t)in_len * (int64_t)out_rate + (in_rate / 2)) /
+                     (int64_t)in_rate;
+  if (computed <= 0 || computed > (int64_t)INT32_MAX / 2) {
+    return -1;
+  }
+  int32_t target_len = (int32_t)computed;
+  float* buf = (float*)malloc((size_t)target_len * sizeof(float));
+  if (!buf) {
+    return -1;
+  }
+  if (in_len == 1 || target_len == 1) {
+    for (int32_t i = 0; i < target_len; i++) {
+      buf[i] = in_pcm[0];
+    }
+  } else {
+    double ratio = (double)in_rate / (double)out_rate;
+    for (int32_t i = 0; i < target_len; i++) {
+      double pos = (double)i * ratio;
+      int32_t idx = (int32_t)pos;
+      if (idx < 0) idx = 0;
+      if (idx >= in_len - 1) {
+        buf[i] = in_pcm[in_len - 1];
+      } else {
+        double frac = pos - (double)idx;
+        buf[i] = (float)((double)in_pcm[idx] * (1.0 - frac) +
+                         (double)in_pcm[idx + 1] * frac);
+      }
+    }
+  }
+  *out_pcm = buf;
+  *out_len = target_len;
+  return 0;
+}
+#endif
+
 #ifdef VOXBAR_WITH_SHERPA_ONNX
-static int voxbar_file_exists(const char* path) {
-  if (!path || !path[0]) return 0;
-  FILE* f = fopen(path, "rb");
-  if (!f) return 0;
-  fclose(f);
+static char voxbar_ascii_lower(char c) {
+  return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+static int voxbar_strcasestr(const char* haystack, const char* needle) {
+  if (!haystack || !needle || !needle[0]) return 0;
+  size_t nlen = strlen(needle);
+  for (const char* p = haystack; *p; p++) {
+    size_t i = 0;
+    while (i < nlen && p[i] &&
+           voxbar_ascii_lower(p[i]) == voxbar_ascii_lower(needle[i])) {
+      i++;
+    }
+    if (i == nlen) return 1;
+  }
+  return 0;
+}
+
+static int voxbar_starts_with_ci(const char* s, const char* prefix) {
+  if (!s || !prefix) return 0;
+  while (*prefix) {
+    if (!*s || voxbar_ascii_lower(*s) != voxbar_ascii_lower(*prefix)) {
+      return 0;
+    }
+    s++;
+    prefix++;
+  }
   return 1;
+}
+
+static int voxbar_ends_with_ci(const char* s, const char* suffix) {
+  if (!s || !suffix) return 0;
+  size_t slen = strlen(s);
+  size_t flen = strlen(suffix);
+  if (flen > slen) return 0;
+  return voxbar_starts_with_ci(s + (slen - flen), suffix);
+}
+
+static int voxbar_join_path(
+    char* out,
+    size_t out_size,
+    const char* dir,
+    const char* name) {
+  if (!out || out_size < 2 || !dir || !name || !name[0]) return 0;
+  size_t dlen = strlen(dir);
+  while (dlen > 1 && (dir[dlen - 1] == '/' || dir[dlen - 1] == '\\')) {
+    dlen--;
+  }
+  int n = snprintf(out, out_size, "%.*s/%s", (int)dlen, dir, name);
+  return (n > 0 && (size_t)n < out_size);
+}
+
+static int voxbar_path_is_dir(const char* path) {
+  if (!path || !path[0]) return 0;
+#if defined(_WIN32)
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+  if (wlen <= 0) return 0;
+  wchar_t* wpath = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+  if (!wpath) return 0;
+  int ok = 0;
+  if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, wlen) > 0) {
+    DWORD attrs = GetFileAttributesW(wpath);
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+      ok = 1;
+    }
+  }
+  free(wpath);
+  return ok;
+#else
+  struct stat st;
+  return (stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+#endif
+}
+
+static int voxbar_path_is_file(const char* path) {
+  if (!path || !path[0]) return 0;
+#if defined(_WIN32)
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+  if (wlen <= 0) return 0;
+  wchar_t* wpath = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+  if (!wpath) return 0;
+  int ok = 0;
+  if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, wlen) > 0) {
+    DWORD attrs = GetFileAttributesW(wpath);
+    if (attrs != INVALID_FILE_ATTRIBUTES &&
+        !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+      ok = 1;
+    }
+  }
+  free(wpath);
+  return ok;
+#else
+  struct stat st;
+  return (stat(path, &st) == 0 && S_ISREG(st.st_mode));
+#endif
+}
+
+typedef struct {
+  char resolved_dir[2048];
+  char tokens[2048];
+  char encoder[2048];
+  char decoder[2048];
+  char joiner[2048];
+  char single_model[2048];
+  int tokens_rank;
+  int encoder_is_int8;
+  int decoder_is_int8;
+  int joiner_is_int8;
+  int single_is_int8;
+  int has_decoder_joint;
+  int onnx_count;
+} voxbar_sherpa_files;
+
+static int voxbar_sherpa_is_aux_onnx(const char* name) {
+  return voxbar_strcasestr(name, "nemo128") ||
+         voxbar_strcasestr(name, "preprocessor") ||
+         voxbar_strcasestr(name, "feature_extractor") ||
+         voxbar_strcasestr(name, "silero_vad") ||
+         voxbar_strcasestr(name, "ten-vad") ||
+         voxbar_strcasestr(name, "ten_vad");
+}
+
+static int voxbar_paths_equal(const char* a, const char* b) {
+  if (!a || !b) return 0;
+  while (*a && *b) {
+    unsigned char ca = (unsigned char)*a++;
+    unsigned char cb = (unsigned char)*b++;
+#if defined(_WIN32)
+    if (ca == '\\') ca = '/';
+    if (cb == '\\') cb = '/';
+    if (tolower(ca) != tolower(cb)) return 0;
+#else
+    if (ca != cb) return 0;
+#endif
+  }
+  return *a == '\0' && *b == '\0';
+}
+
+static void voxbar_sherpa_consider_file(
+    voxbar_sherpa_files* out,
+    const char* dir,
+    const char* name,
+    const char* preferred_file) {
+  if (!name || !name[0] || name[0] == '.') return;
+  char full[2048];
+  if (!voxbar_join_path(full, sizeof(full), dir, name)) return;
+
+  if (voxbar_ends_with_ci(name, ".txt")) {
+    int rank = 0;
+    if (voxbar_starts_with_ci(name, "tokens.txt") && strlen(name) == 10) {
+      rank = 4;
+    } else if (voxbar_starts_with_ci(name, "vocab.txt") && strlen(name) == 9) {
+      rank = 3;
+    } else if (voxbar_strcasestr(name, "tokens")) {
+      rank = 2;
+    } else if (voxbar_strcasestr(name, "vocab")) {
+      rank = 1;
+    }
+    if (rank > out->tokens_rank) {
+      snprintf(out->tokens, sizeof(out->tokens), "%s", full);
+      out->tokens_rank = rank;
+    }
+    return;
+  }
+
+  if (!voxbar_ends_with_ci(name, ".onnx")) return;
+  if (voxbar_sherpa_is_aux_onnx(name)) return;
+
+  out->onnx_count++;
+  int is_int8 = voxbar_strcasestr(name, ".int8.onnx") ||
+                voxbar_strcasestr(name, "-int8.onnx") ||
+                voxbar_strcasestr(name, "_int8.onnx");
+
+  if (voxbar_strcasestr(name, "decoder_joint") ||
+      voxbar_strcasestr(name, "decoder-joint")) {
+    out->has_decoder_joint = 1;
+    return;
+  }
+  if (voxbar_starts_with_ci(name, "encoder")) {
+    if (!out->encoder[0] || (is_int8 && !out->encoder_is_int8)) {
+      snprintf(out->encoder, sizeof(out->encoder), "%s", full);
+      out->encoder_is_int8 = is_int8;
+    }
+    return;
+  }
+  if (voxbar_starts_with_ci(name, "decoder")) {
+    if (!out->decoder[0] || (is_int8 && !out->decoder_is_int8)) {
+      snprintf(out->decoder, sizeof(out->decoder), "%s", full);
+      out->decoder_is_int8 = is_int8;
+    }
+    return;
+  }
+  if (voxbar_starts_with_ci(name, "joiner")) {
+    if (!out->joiner[0] || (is_int8 && !out->joiner_is_int8)) {
+      snprintf(out->joiner, sizeof(out->joiner), "%s", full);
+      out->joiner_is_int8 = is_int8;
+    }
+    return;
+  }
+
+  int is_preferred = (preferred_file && preferred_file[0] &&
+                      voxbar_paths_equal(preferred_file, full));
+  if (!out->single_model[0] || is_preferred ||
+      (is_int8 && !out->single_is_int8)) {
+    snprintf(out->single_model, sizeof(out->single_model), "%s", full);
+    out->single_is_int8 = is_int8;
+  }
+}
+
+static int voxbar_sherpa_scan_one_dir(
+    const char* dir,
+    const char* preferred_file,
+    voxbar_sherpa_files* out,
+    char* single_subdir,
+    size_t single_subdir_size,
+    int* subdir_count) {
+  memset(out, 0, sizeof(*out));
+  snprintf(out->resolved_dir, sizeof(out->resolved_dir), "%s", dir);
+  if (single_subdir && single_subdir_size > 0) single_subdir[0] = '\0';
+  if (subdir_count) *subdir_count = 0;
+
+#if defined(_WIN32)
+  char pattern[2064];
+  size_t dlen = strlen(dir);
+  while (dlen > 1 && (dir[dlen - 1] == '/' || dir[dlen - 1] == '\\')) {
+    dlen--;
+  }
+  int plen = snprintf(pattern, sizeof(pattern), "%.*s\\*", (int)dlen, dir);
+  if (plen <= 0 || (size_t)plen >= sizeof(pattern)) return 0;
+
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, pattern, -1, NULL, 0);
+  if (wlen <= 0) return 0;
+  wchar_t* wpat = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+  if (!wpat) return 0;
+  if (MultiByteToWideChar(CP_UTF8, 0, pattern, -1, wpat, wlen) <= 0) {
+    free(wpat);
+    return 0;
+  }
+
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(wpat, &fd);
+  free(wpat);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  do {
+    char name[1024];
+    int ulen = WideCharToMultiByte(
+        CP_UTF8, 0, fd.cFileName, -1, name, (int)sizeof(name), NULL, NULL);
+    if (ulen <= 0 || name[0] == '.') continue;
+    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+      if (subdir_count) {
+        (*subdir_count)++;
+        if (*subdir_count == 1 && single_subdir) {
+          voxbar_join_path(single_subdir, single_subdir_size, dir, name);
+        }
+      }
+    } else {
+      voxbar_sherpa_consider_file(out, dir, name, preferred_file);
+    }
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+  return 1;
+#else
+  DIR* dp = opendir(dir);
+  if (!dp) return 0;
+  struct dirent* ent;
+  while ((ent = readdir(dp)) != NULL) {
+    const char* name = ent->d_name;
+    if (!name || !name[0] || name[0] == '.') continue;
+    char full[2048];
+    if (!voxbar_join_path(full, sizeof(full), dir, name)) continue;
+    if (voxbar_path_is_dir(full)) {
+      if (subdir_count) {
+        (*subdir_count)++;
+        if (*subdir_count == 1 && single_subdir) {
+          snprintf(single_subdir, single_subdir_size, "%s", full);
+        }
+      }
+    } else if (voxbar_path_is_file(full)) {
+      voxbar_sherpa_consider_file(out, dir, name, preferred_file);
+    }
+  }
+  closedir(dp);
+  return 1;
+#endif
+}
+
+static int voxbar_sherpa_discover(
+    const char* input_path,
+    voxbar_sherpa_files* out) {
+  if (!input_path || !input_path[0] || !out) return 0;
+  char base_dir[2048];
+  char preferred_file[2048];
+  preferred_file[0] = '\0';
+
+  if (voxbar_path_is_dir(input_path)) {
+    snprintf(base_dir, sizeof(base_dir), "%s", input_path);
+  } else if (voxbar_path_is_file(input_path)) {
+    snprintf(preferred_file, sizeof(preferred_file), "%s", input_path);
+    const char* slash = strrchr(input_path, '/');
+    const char* bslash = strrchr(input_path, '\\');
+    const char* sep = (bslash && (!slash || bslash > slash)) ? bslash : slash;
+    if (!sep || sep == input_path) return 0;
+    size_t dlen = (size_t)(sep - input_path);
+    if (dlen >= sizeof(base_dir)) return 0;
+    memcpy(base_dir, input_path, dlen);
+    base_dir[dlen] = '\0';
+  } else {
+    return 0;
+  }
+
+  /* Unwrap up to 2 levels of single nested archive subdirectories
+   * (e.g. parakeetV3/parakeet-tdt-0.6b-v3-int8/encoder.onnx). */
+  char cur_dir[2048];
+  snprintf(cur_dir, sizeof(cur_dir), "%s", base_dir);
+  for (int depth = 0; depth < 3; depth++) {
+    char sub[2048];
+    int subdir_count = 0;
+    if (!voxbar_sherpa_scan_one_dir(
+            cur_dir, preferred_file, out, sub, sizeof(sub), &subdir_count)) {
+      return 0;
+    }
+    if (out->onnx_count > 0) {
+      return out->tokens[0] != '\0';
+    }
+    if (subdir_count == 1 && sub[0]) {
+      snprintf(cur_dir, sizeof(cur_dir), "%s", sub);
+    } else {
+      break;
+    }
+  }
+  return 0;
 }
 #endif
 
@@ -414,16 +800,20 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
   int audio_len = sample_count;
   float* resampled = NULL;
   if (sample_rate != 16000) {
-    int out_len = 0;
-    if (crispasr_audio_resample(pcm_float, sample_count, sample_rate, 16000,
-                                &resampled, &out_len) != 0 ||
+    int32_t out_len = 0;
+    if (voxbar_resample_linear(pcm_float, sample_count, sample_rate, 16000,
+                               &resampled, &out_len) != 0 ||
         !resampled || out_len <= 0) {
-      if (resampled) crispasr_audio_free(resampled);
+      free(resampled);
       return NULL;
     }
     audio_ptr = resampled;
     audio_len = out_len;
   }
+
+  char lang_buf[16];
+  const char* norm_lang =
+      voxbar_normalize_lang_code(language, lang_buf, sizeof(lang_buf), "");
 
   voxbar_lock();
   if (!g_crispasr_session ||
@@ -440,14 +830,14 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
     crispasr_session* session = crispasr_session_open(model_path, n_threads);
     if (!session) {
       voxbar_unlock();
-      if (resampled) crispasr_audio_free(resampled);
+      free(resampled);
       return NULL;
     }
     char* path_copy = voxbar_strdup(model_path);
     if (!path_copy) {
       crispasr_session_close(session);
       voxbar_unlock();
-      if (resampled) crispasr_audio_free(resampled);
+      free(resampled);
       return NULL;
     }
     g_crispasr_session = session;
@@ -456,12 +846,12 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
   }
 
   crispasr_session_result* res = NULL;
-  if (language && language[0] && strcmp(language, "auto") != 0) {
-    res = crispasr_session_transcribe_lang(g_crispasr_session, audio_ptr, audio_len, language);
+  if (norm_lang[0]) {
+    res = crispasr_session_transcribe_lang(g_crispasr_session, audio_ptr, audio_len, norm_lang);
   } else {
     res = crispasr_session_transcribe(g_crispasr_session, audio_ptr, audio_len);
   }
-  if (resampled) crispasr_audio_free(resampled);
+  free(resampled);
   if (!res) {
     voxbar_unlock();
     return NULL;
@@ -515,8 +905,9 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
   if (sample_rate <= 0 || sample_rate > 192000) {
     sample_rate = 16000;
   }
+  char lang_buf[16];
   const char* lang_key =
-      (language && language[0] && strcmp(language, "auto") != 0) ? language : "";
+      voxbar_normalize_lang_code(language, lang_buf, sizeof(lang_buf), "");
 
   voxbar_lock();
   if (!g_sherpa_rec ||
@@ -531,73 +922,77 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     free(g_sherpa_lang);
     g_sherpa_lang = NULL;
 
-    SherpaOnnxOfflineRecognizerConfig cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    char model_path[2048];
-    char encoder_path[2048];
-    char decoder_path[2048];
-    char joiner_path[2048];
-    char joiner_int8_path[2048];
-    char tokens_path[2048];
-    int t_len = snprintf(tokens_path, sizeof(tokens_path), "%s/tokens.txt", model_dir);
-    if (t_len < 0 || (size_t)t_len >= sizeof(tokens_path) ||
-        !voxbar_file_exists(tokens_path)) {
+    voxbar_sherpa_files files;
+    if (!voxbar_sherpa_discover(model_dir, &files)) {
       voxbar_unlock();
       return NULL;
     }
 
-    int configured = 0;
-#ifdef VOXBAR_WITH_SHERPA_COHERE
-    /* Cohere Transcribe 2.0 Nano ONNX bundle: encoder.onnx + decoder.onnx + tokens.txt
-     * (no transducer joiner). Compile with -DVOXBAR_WITH_SHERPA_COHERE when linking
-     * sherpa-onnx >= 1.12.39 that exposes model_config.cohere_transcribe. */
-    int e_len = snprintf(encoder_path, sizeof(encoder_path), "%s/encoder.onnx", model_dir);
-    int d_len = snprintf(decoder_path, sizeof(decoder_path), "%s/decoder.onnx", model_dir);
-    int j_len = snprintf(joiner_path, sizeof(joiner_path), "%s/joiner.onnx", model_dir);
-    int ji_len = snprintf(joiner_int8_path, sizeof(joiner_int8_path), "%s/joiner.int8.onnx", model_dir);
-    if (e_len > 0 && (size_t)e_len < sizeof(encoder_path) &&
-        d_len > 0 && (size_t)d_len < sizeof(decoder_path) &&
-        j_len > 0 && (size_t)j_len < sizeof(joiner_path) &&
-        ji_len > 0 && (size_t)ji_len < sizeof(joiner_int8_path) &&
-        voxbar_file_exists(encoder_path) &&
-        voxbar_file_exists(decoder_path) &&
-        !voxbar_file_exists(joiner_path) &&
-        !voxbar_file_exists(joiner_int8_path)) {
-      cfg.model_config.cohere_transcribe.encoder = encoder_path;
-      cfg.model_config.cohere_transcribe.decoder = decoder_path;
-      cfg.model_config.cohere_transcribe.language = lang_key[0] ? lang_key : "en";
-      cfg.model_config.cohere_transcribe.use_punct = 1;
-      cfg.model_config.cohere_transcribe.use_itn = 1;
-      configured = 1;
-    }
-#else
-    (void)encoder_path;
-    (void)decoder_path;
-    (void)joiner_path;
-    (void)joiner_int8_path;
-#endif
-
-    if (!configured) {
-      int m_len = snprintf(model_path, sizeof(model_path), "%s/model.int8.onnx", model_dir);
-      if (m_len < 0 || (size_t)m_len >= sizeof(model_path)) {
-        voxbar_unlock();
-        return NULL;
-      }
-      /* Fall back to full-precision model.onnx when quantized file is not present. */
-      if (!voxbar_file_exists(model_path)) {
-        m_len = snprintf(model_path, sizeof(model_path), "%s/model.onnx", model_dir);
-        if (m_len < 0 || (size_t)m_len >= sizeof(model_path) || !voxbar_file_exists(model_path)) {
-          voxbar_unlock();
-          return NULL;
-        }
-      }
-      cfg.model_config.sense_voice.model = model_path;
-      cfg.model_config.sense_voice.language = lang_key;
-      cfg.model_config.sense_voice.use_itn = 1;
-    }
-    cfg.model_config.tokens = tokens_path;
+    SherpaOnnxOfflineRecognizerConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.feat_config.sample_rate = 16000;
+    cfg.feat_config.feature_dim = 80;
+    cfg.model_config.tokens = files.tokens;
     cfg.model_config.num_threads = 4;
     cfg.model_config.provider = "cpu";
+    cfg.model_config.debug = 0;
+
+    int configured = 0;
+    if (files.encoder[0] && files.decoder[0] && files.joiner[0]) {
+      /* 3-file Transducer (e.g. NVIDIA Parakeet TDT v3 / NeMo Transducer). */
+      cfg.model_config.transducer.encoder = files.encoder;
+      cfg.model_config.transducer.decoder = files.decoder;
+      cfg.model_config.transducer.joiner = files.joiner;
+      if (voxbar_strcasestr(files.resolved_dir, "parakeet") ||
+          voxbar_strcasestr(files.resolved_dir, "nemo") ||
+          voxbar_strcasestr(files.resolved_dir, "tdt")) {
+        cfg.model_config.model_type = "nemo_transducer";
+      }
+      cfg.decoding_method = "greedy_search";
+      configured = 1;
+    } else if (files.encoder[0] && files.decoder[0] && !files.has_decoder_joint) {
+      /* 2-file Encoder-Decoder: NVIDIA Canary or Cohere Transcribe ONNX. */
+      if (voxbar_strcasestr(files.resolved_dir, "canary")) {
+        const char* canary_lang = lang_key[0] ? lang_key : "en";
+        cfg.model_config.canary.encoder = files.encoder;
+        cfg.model_config.canary.decoder = files.decoder;
+        cfg.model_config.canary.src_lang = canary_lang;
+        cfg.model_config.canary.tgt_lang = canary_lang;
+        cfg.model_config.canary.use_pnc = 1;
+        configured = 1;
+      } else {
+#ifdef VOXBAR_WITH_SHERPA_COHERE
+        cfg.model_config.cohere_transcribe.encoder = files.encoder;
+        cfg.model_config.cohere_transcribe.decoder = files.decoder;
+        cfg.model_config.cohere_transcribe.language = lang_key[0] ? lang_key : "en";
+        cfg.model_config.cohere_transcribe.use_punct = 1;
+        cfg.model_config.cohere_transcribe.use_itn = 1;
+        configured = 1;
+#endif
+      }
+    } else if (files.single_model[0] && !files.has_decoder_joint) {
+      /* Single-file ONNX: SenseVoice or NeMo CTC (GigaAM v3). */
+      if (voxbar_strcasestr(files.resolved_dir, "sensevoice") ||
+          voxbar_strcasestr(files.resolved_dir, "sense-voice") ||
+          voxbar_strcasestr(files.resolved_dir, "sense_voice") ||
+          voxbar_strcasestr(files.single_model, "sensevoice") ||
+          voxbar_strcasestr(files.single_model, "sense-voice") ||
+          voxbar_strcasestr(files.single_model, "sense_voice")) {
+        cfg.model_config.sense_voice.model = files.single_model;
+        cfg.model_config.sense_voice.language = lang_key;
+        cfg.model_config.sense_voice.use_itn = 1;
+        configured = 1;
+      } else {
+        cfg.model_config.nemo_ctc.model = files.single_model;
+        cfg.decoding_method = "greedy_search";
+        configured = 1;
+      }
+    }
+
+    if (!configured) {
+      voxbar_unlock();
+      return NULL;
+    }
 
     const SherpaOnnxOfflineRecognizer* rec = SherpaOnnxCreateOfflineRecognizer(&cfg);
     if (!rec) {
@@ -790,11 +1185,8 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
 /* Pre-loads a GGUF LLM into the cached llama_model handle so subsequent
  * generations skip disk I/O and weight initialization. Returns 1 on success,
  * 0 if llama.cpp is not compiled in or the model file cannot be loaded. */
-VOXBAR_EXPORT int32_t voxbar_llama_warmup(
-    const char* model_path,
-    int32_t threads) {
+VOXBAR_EXPORT int32_t voxbar_llama_warmup(const char* model_path) {
 #ifdef VOXBAR_WITH_LLAMA
-  (void)threads;
   if (!model_path || !model_path[0]) {
     return 0;
   }
@@ -830,7 +1222,6 @@ VOXBAR_EXPORT int32_t voxbar_llama_warmup(
   return 1;
 #else
   (void)model_path;
-  (void)threads;
   return 0;
 #endif
 }

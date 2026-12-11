@@ -896,7 +896,7 @@ class AppCatalogs {
       family: 'GigaAM',
       kind: LocalModelKind.asr,
       sizeLabel: '214 MB',
-      sizeBytes: 224893347,
+      sizeBytes: 224895354,
       ramRequirementGb: 2,
       downloadUrl:
           'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/giga-am-v3.int8.onnx',
@@ -905,6 +905,24 @@ class AppCatalogs {
           '2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e',
       runtimeEngine: 'onnx-asr',
       languages: ['Russian'],
+      files: [
+        ModelFileArtifact(
+          fileName: 'giga-am-v3.int8.onnx',
+          downloadUrl:
+              'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/giga-am-v3.int8.onnx',
+          sizeBytes: 224893347,
+          sha256:
+              '2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e',
+        ),
+        ModelFileArtifact(
+          fileName: 'tokens.txt',
+          downloadUrl:
+              'https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main/v3_e2e_ctc_vocab.txt',
+          sizeBytes: 2007,
+          sha256:
+              '142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd',
+        ),
+      ],
       description:
           'Compact GigaAM v3 INT8 ONNX model specialized for high-accuracy Russian speech recognition.',
     ),
@@ -933,7 +951,7 @@ class AppCatalogs {
       family: 'FunAudioLLM SenseVoice',
       kind: LocalModelKind.asr,
       sizeLabel: '228 MB',
-      sizeBytes: 239233841,
+      sizeBytes: 239549735,
       ramRequirementGb: 2,
       downloadUrl:
           'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx',
@@ -942,6 +960,24 @@ class AppCatalogs {
           'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
       runtimeEngine: 'onnx-asr',
       languages: ['中文 (zh)', '粤语 (yue)', 'English', '日本語', '한국어'],
+      files: [
+        ModelFileArtifact(
+          fileName: 'sensevoice-small.int8.onnx',
+          downloadUrl:
+              'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx',
+          sizeBytes: 239233841,
+          sha256:
+              'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
+        ),
+        ModelFileArtifact(
+          fileName: 'tokens.txt',
+          downloadUrl:
+              'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt',
+          sizeBytes: 315894,
+          sha256:
+              'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc',
+        ),
+      ],
       description:
           'Ultra-light 228 MB INT8 ONNX multilingual ASR tuned for Mandarin, Cantonese, English, Japanese, and Korean — ideal for pocket phone recording.',
     ),

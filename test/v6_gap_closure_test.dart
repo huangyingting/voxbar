@@ -50,7 +50,7 @@ void main() {
       try {
         final service = MobileFfiEngineService(additionalSearchPaths: [tmpDir.path]);
         final snap = service.probeAllEngines(modelsDirectory: tmpDir.path);
-        expect(snap.all.length, 6);
+        expect(snap.all.length, 8);
         expect(snap.llama.engineName, contains('llama'));
         expect(snap.whisper.engineName, contains('whisper'));
         expect(snap.crispAsr.engineName, contains('CrispASR'));

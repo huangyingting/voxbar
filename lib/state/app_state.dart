@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -464,6 +465,7 @@ class AppState extends ChangeNotifier {
 
     if (!_startupTasksLaunched) {
       _startupTasksLaunched = true;
+      _runStartupTask(refreshMobileFfiEnginesAsync);
       _runStartupTask(refreshAudioDevices);
       _runStartupTask(refreshRuntimeStatuses);
       _runStartupTask(() => runDeviceBenchmark(silent: true));
@@ -563,7 +565,6 @@ class AppState extends ChangeNotifier {
     final savedWebDavPass =
         await nativePlatform.readSecureSecret('voxbar_webdav_password') ?? '';
     syncPeerConfig = loadedSync.copyWith(webdavPassword: savedWebDavPass);
-    installedAiTools = InstalledAiToolsDetector.detect();
     if (vaultConfig.appLockEnabled && !isInitialized) {
       isVaultLocked = true;
     }
@@ -1156,6 +1157,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteLocalModel(LocalModelSpec model) async {
+    try {
+      await mobileFfi
+          .releaseCachedModels()
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Best-effort release so Windows releases file handles before unlink.
+    }
     await modelDownloader.deleteModel(model);
     localModels = await modelDownloader.refreshCatalog(AppCatalogs.localModels);
     totalInstalledModelBytes =

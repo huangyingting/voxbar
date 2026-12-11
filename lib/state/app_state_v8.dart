@@ -312,12 +312,12 @@ extension AppStateV8 on AppState {
 
     if (!sttIsCloud && sttReady) {
       final spec = liveLocalModelById(settings.activeAsrModelId);
-      final isWhisper =
-          (spec?.runtimeEngine ?? '').toLowerCase().contains('whisper');
-      final ffiOk = isWhisper
+      final engine = (spec?.runtimeEngine ?? '').toLowerCase();
+      final ffiOk = engine.contains('whisper')
           ? (ffi?.isWhisperFfiReady ?? false)
-          : ((ffi?.isSherpaFfiReady ?? false) ||
-              (ffi?.isCrispAsrFfiReady ?? false));
+          : engine.contains('crispasr')
+              ? (ffi?.isCrispAsrFfiReady ?? false)
+              : (ffi?.isSherpaFfiReady ?? false);
       final httpOk = (runtimeStatuses['whisper']?.running ?? false) ||
           (runtimeStatuses['onnx']?.running ?? false) ||
           (runtimeStatuses['asr']?.running ?? false);
@@ -379,7 +379,7 @@ extension AppStateV8 on AppState {
       _notify();
     }
     try {
-      ffiStatusSnapshot = mobileFfi.probeAllEngines();
+      ffiStatusSnapshot = await mobileFfi.probeAllEnginesAsync();
       ffiEngineStatuses = ffiStatusSnapshot!.all;
       final engines = LocalEngineAvailability.fromStatus(
         ffiStatus: ffiStatusSnapshot,
@@ -461,7 +461,7 @@ extension AppStateV8 on AppState {
     }
     await db.saveSettings(settings);
 
-    ffiStatusSnapshot ??= mobileFfi.probeAllEngines();
+    ffiStatusSnapshot ??= await mobileFfi.probeAllEnginesAsync();
     ffiEngineStatuses = ffiStatusSnapshot!.all;
 
     // Warm up in-process FFI engine off the UI thread when installed.

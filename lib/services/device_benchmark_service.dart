@@ -295,6 +295,11 @@ class DeviceBenchmarkService {
   /// Optional test hook to inject deterministic hardware metrics.
   final Future<HardwareProbeSnapshot> Function()? probeOverride;
 
+  /// Probes `(totalRamMb, availableRamMb)` directly via Win32
+  /// `GlobalMemoryStatusEx` without spawning PowerShell or `wmic`.
+  /// Returns `null` on non-Windows platforms or if the Win32 call fails.
+  static (int, int)? detectWindowsMemoryMb() => _probeWindowsMemoryMb();
+
   /// Measures current machine RAM, CPU cores, and float32 compute throughput,
   /// then evaluates every model in [catalog] independently for ASR and LLM.
   Future<DeviceBenchmarkReport> runBenchmark({
@@ -651,26 +656,39 @@ double _runFloat32ComputeLoop() {
   return totalFlops / (seconds * 1e9);
 }
 
+(int, int)? _probeWindowsMemoryMb() {
+  if (!Platform.isWindows) return null;
+  try {
+    final kernel32 = ffi.DynamicLibrary.open('kernel32.dll');
+    final fn = kernel32.lookupFunction<_GlobalMemoryStatusExNative,
+        _GlobalMemoryStatusExDart>('GlobalMemoryStatusEx');
+    final size = ffi.sizeOf<_MemoryStatusEx>();
+    final ptr = _callocBytes(size).cast<_MemoryStatusEx>();
+    try {
+      ptr.ref.dwLength = size;
+      if (fn(ptr) != 0) {
+        final totalMb =
+            (ptr.ref.ullTotalPhys ~/ (1024 * 1024)).clamp(512, 1048576);
+        final availMb =
+            (ptr.ref.ullAvailPhys ~/ (1024 * 1024)).clamp(256, totalMb);
+        return (totalMb, availMb);
+      }
+    } finally {
+      _freeBytes(ptr.cast<ffi.Uint8>());
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
 /// Returns `(totalRamMb, availableRamMb)` without spawning external tools on
 /// Windows, Linux, or Android.
 (int, int) _detectMemoryMb(int cores) {
   try {
     if (Platform.isWindows) {
-      final kernel32 = ffi.DynamicLibrary.open('kernel32.dll');
-      final fn = kernel32.lookupFunction<_GlobalMemoryStatusExNative,
-          _GlobalMemoryStatusExDart>('GlobalMemoryStatusEx');
-      final size = ffi.sizeOf<_MemoryStatusEx>();
-      final ptr = _callocBytes(size).cast<_MemoryStatusEx>();
-      try {
-        ptr.ref.dwLength = size;
-        if (fn(ptr) != 0) {
-          final totalMb = (ptr.ref.ullTotalPhys ~/ (1024 * 1024)).clamp(512, 1048576);
-          final availMb = (ptr.ref.ullAvailPhys ~/ (1024 * 1024)).clamp(256, totalMb);
-          return (totalMb, availMb);
-        }
-      } finally {
-        _freeBytes(ptr.cast<ffi.Uint8>());
-      }
+      final winMem = _probeWindowsMemoryMb();
+      if (winMem != null) return winMem;
     }
 
     if (Platform.isLinux || Platform.isAndroid) {
