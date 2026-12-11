@@ -450,51 +450,49 @@ jobs:
           zh_dir = os.path.join(tempfile.gettempdir(), 'voxbar_中文测试路径')
           os.makedirs(zh_dir, exist_ok=True)
           missing_path = os.path.join(zh_dir, 'missing_模型.bin').encode('utf-8')
-          pcm = (ctypes.c_int16 * 3200)()
-          err_ptr = ctypes.c_void_p()
+          pcm = (ctypes.c_float * 3200)()
 
           ai = loaded['voxbar_ai.dll']
+          ai.voxbar_whisper_warmup.argtypes = [ctypes.c_char_p]
+          ai.voxbar_whisper_warmup.restype = ctypes.c_int32
+          assert ai.voxbar_whisper_warmup(missing_path) == 0, 'expected whisper warmup=0 for missing model'
           ai.voxbar_whisper_transcribe_pcm16.argtypes = [
-              ctypes.c_char_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int,
-              ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+              ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int32,
+              ctypes.c_char_p, ctypes.c_int32
           ]
           ai.voxbar_whisper_transcribe_pcm16.restype = ctypes.c_void_p
-          res = ai.voxbar_whisper_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2, ctypes.byref(err_ptr))
-          assert res is None and err_ptr.value, 'expected whisper missing-file error'
-          ai.voxbar_free_string(err_ptr)
+          res = ai.voxbar_whisper_transcribe_pcm16(missing_path, pcm, 3200, b'auto', 2)
+          assert res is None, f'expected whisper NULL on missing file, got {res}'
 
           sh = loaded['voxbar_sherpa.dll']
           sh.voxbar_sherpa_transcribe_pcm16.argtypes = [
-              ctypes.c_char_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int,
-              ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)
+              ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int32,
+              ctypes.c_int32, ctypes.c_char_p
           ]
           sh.voxbar_sherpa_transcribe_pcm16.restype = ctypes.c_void_p
-          err_ptr = ctypes.c_void_p()
-          res = sh.voxbar_sherpa_transcribe_pcm16(zh_dir.encode('utf-8'), pcm, 3200, 16000, b'auto', ctypes.byref(err_ptr))
-          assert res is None and err_ptr.value, 'expected sherpa empty-dir error'
-          sh.voxbar_free_string(err_ptr)
+          res = sh.voxbar_sherpa_transcribe_pcm16(zh_dir.encode('utf-8'), pcm, 3200, 16000, b'auto')
+          assert res is None, f'expected sherpa NULL on empty Chinese dir, got {res}'
 
           cr = loaded['voxbar_crispasr.dll']
           cr.voxbar_crispasr_transcribe_pcm16.argtypes = [
-              ctypes.c_char_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int,
-              ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+              ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int32,
+              ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32
           ]
           cr.voxbar_crispasr_transcribe_pcm16.restype = ctypes.c_void_p
-          err_ptr = ctypes.c_void_p()
-          res = cr.voxbar_crispasr_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2, ctypes.byref(err_ptr))
-          assert res is None and err_ptr.value, 'expected crispasr missing-file error'
-          cr.voxbar_free_string(err_ptr)
+          res = cr.voxbar_crispasr_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2)
+          assert res is None, f'expected crispasr NULL on missing file, got {res}'
 
           lm = loaded['voxbar_llm.dll']
+          lm.voxbar_llama_warmup.argtypes = [ctypes.c_char_p]
+          lm.voxbar_llama_warmup.restype = ctypes.c_int32
+          assert lm.voxbar_llama_warmup(missing_path) == 0, 'expected llama warmup=0 for missing model'
           lm.voxbar_llama_generate.argtypes = [
               ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
-              ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+              ctypes.c_int32, ctypes.c_int32
           ]
           lm.voxbar_llama_generate.restype = ctypes.c_void_p
-          err_ptr = ctypes.c_void_p()
-          res = lm.voxbar_llama_generate(missing_path, b'sys', b'hi', 16, 2, ctypes.byref(err_ptr))
-          assert res is None and err_ptr.value, 'expected llama missing-file error'
-          lm.voxbar_free_string(err_ptr)
+          res = lm.voxbar_llama_generate(missing_path, b'sys', b'hi', 16, 2)
+          assert res is None, f'expected llama NULL on missing file, got {res}'
 
           for name, lib in loaded.items():
               lib.voxbar_release_cached_models()
@@ -570,13 +568,15 @@ jobs:
           $psi.EnvironmentVariables["LOCALAPPDATA"] = "$smokeHome\AppData\Local"
 
           $proc = [System.Diagnostics.Process]::Start($psi)
+          $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+          $stderrTask = $proc.StandardError.ReadToEndAsync()
           try {
             $hwnd = [IntPtr]::Zero
             $deadline = (Get-Date).AddSeconds(20)
             while ((Get-Date) -lt $deadline) {
               if ($proc.HasExited) {
-                $stdout = $proc.StandardOutput.ReadToEnd()
-                $stderr = $proc.StandardError.ReadToEnd()
+                $stdout = $stdoutTask.GetAwaiter().GetResult()
+                $stderr = $stderrTask.GetAwaiter().GetResult()
                 throw "voxbar.exe exited prematurely with code $($proc.ExitCode).`nSTDOUT: $stdout`nSTDERR: $stderr"
               }
               $wins = [Win32HangCheck]::FindProcessWindows($proc.Id)
@@ -618,7 +618,7 @@ jobs:
               throw "voxbar.exe hung on WM_CLOSE (did not exit within 10s)!"
             }
             if ($proc.ExitCode -ne 0) {
-              $stderr = $proc.StandardError.ReadToEnd()
+              $stderr = $stderrTask.GetAwaiter().GetResult()
               throw "voxbar.exe exited with non-zero code $($proc.ExitCode) after WM_CLOSE.`nSTDERR: $stderr"
             }
             Write-Host "voxbar.exe exited cleanly (exit code 0) after WM_CLOSE."
