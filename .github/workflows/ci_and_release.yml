@@ -405,6 +405,7 @@ jobs:
                 if ($bundled.ContainsKey($dep)) { continue }
                 if ($dep -like 'api-ms-win-*' -or $dep -like 'ext-ms-win-*') { continue }
                 if ($systemAllowed -contains $dep) { continue }
+                if ($bin.Name -ieq 'dartjni.dll' -and $dep -eq 'jvm.dll') { continue }
                 $missing += "$($bin.Name) -> $dep"
               }
             }
