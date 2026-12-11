@@ -1,0 +1,467 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/voxbar_theme.dart';
+import 'vb_controls.dart';
+import 'vb_primitives.dart';
+
+/// Responsive React-style page header that gracefully wraps title + actions on
+/// compact desktop split panes and mobile viewports so header buttons never
+/// overflow or clip horizontally.
+class VbPageHeader extends StatelessWidget {
+  const VbPageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    this.badge,
+    this.actions = const [],
+    this.padding = const EdgeInsets.fromLTRB(20, 16, 20, 12),
+    this.showDivider = true,
+  });
+
+  final String title;
+  final String? subtitle;
+  final IconData? icon;
+  final Widget? badge;
+  final List<Widget> actions;
+  final EdgeInsetsGeometry padding;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.voxColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: padding,
+          child: LayoutBuilder(
+            builder: (ctx, constraints) {
+              final narrow = constraints.maxWidth < 600;
+              final titleBlock = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: c.oliveSoft,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: c.oliveBorder),
+                          ),
+                          child: Icon(icon, size: 17, color: c.olive),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: narrow ? 20 : 22,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                            color: c.ink,
+                          ),
+                        ),
+                      ),
+                      if (badge != null) ...[
+                        const SizedBox(width: 8),
+                        badge!,
+                      ],
+                    ],
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: c.inkSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ],
+              );
+
+              if (actions.isEmpty) return titleBlock;
+
+              final actionBar = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              );
+
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titleBlock,
+                    const SizedBox(height: 12),
+                    actionBar,
+                  ],
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: titleBlock),
+                  const SizedBox(width: 14),
+                  Flexible(
+                    flex: 0,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.62,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: actionBar,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        if (showDivider) Divider(height: 1, color: c.border),
+      ],
+    );
+  }
+}
+
+/// React/shadcn `<Card>` layout component with optional structured header
+/// (auto-wrapping on tight widths), body, and footer.
+class VbCard extends StatelessWidget {
+  const VbCard({
+    super.key,
+    required this.child,
+    this.title,
+    this.subtitle,
+    this.leadingIcon,
+    this.trailing,
+    this.footer,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 14,
+    this.tone,
+    this.onTap,
+  });
+
+  final Widget child;
+  final String? title;
+  final String? subtitle;
+  final IconData? leadingIcon;
+  final Widget? trailing;
+  final Widget? footer;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final VbTone? tone;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.voxColors;
+    final hasHeader = title != null || trailing != null;
+
+    return VbSurface(
+      padding: EdgeInsets.zero,
+      radius: radius,
+      tone: tone,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasHeader) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: LayoutBuilder(
+                builder: (ctx, box) {
+                  final stack = box.maxWidth < 360 && trailing != null;
+                  final headerText = Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (leadingIcon != null) ...[
+                        Icon(leadingIcon, size: 17, color: c.olive),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (title != null)
+                              Text(
+                                title!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.ink,
+                                ),
+                              ),
+                            if (subtitle != null && subtitle!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: c.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                  if (stack) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        headerText,
+                        const SizedBox(height: 8),
+                        trailing!,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: headerText),
+                      if (trailing != null) ...[
+                        const SizedBox(width: 10),
+                        trailing!,
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+            Divider(height: 1, color: c.border),
+          ],
+          Padding(padding: padding, child: child),
+          if (footer != null) ...[
+            Divider(height: 1, color: c.border),
+            Container(
+              color: c.canvas.withAlpha(150),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: footer!,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Responsive auto-grid that never produces fixed-width horizontal clipping.
+/// Computes the optimal column count from available width and gives each card
+/// an exact fraction of the row width.
+class VbResponsiveGrid extends StatelessWidget {
+  const VbResponsiveGrid({
+    super.key,
+    required this.children,
+    this.minItemWidth = 280,
+    this.spacing = 12,
+    this.runSpacing = 12,
+  });
+
+  final List<Widget> children;
+  final double minItemWidth;
+  final double spacing;
+  final double runSpacing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final cols = maxW <= minItemWidth
+            ? 1
+            : ((maxW + spacing) / (minItemWidth + spacing)).floor().clamp(1, 4);
+        final itemWidth = (maxW - spacing * (cols - 1)) / cols;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: runSpacing,
+          children: children
+              .map((c) => SizedBox(width: itemWidth, child: c))
+              .toList(),
+        );
+      },
+    );
+  }
+}
+
+/// Clean centered empty state matching Granola/shadcn editorial styling.
+class VbEmptyState extends StatelessWidget {
+  const VbEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.action,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget? action;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.voxColors;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: c.elevated,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: c.border),
+                ),
+                child: Icon(icon, size: 22, color: c.inkSecondary),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: c.ink,
+                ),
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  subtitle!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: c.inkMuted,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+              if (action != null) ...[
+                const SizedBox(height: 16),
+                action!,
+              ] else if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 16),
+                VbButton(
+                  label: actionLabel!,
+                  variant: VbButtonVariant.outline,
+                  size: VbButtonSize.sm,
+                  onPressed: onAction,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating pill toast notification helper using themed [SnackBar] so it
+/// looks custom while preserving full [ScaffoldMessenger] accessibility & tests.
+class VbToast {
+  const VbToast._();
+
+  static void show(
+    BuildContext context,
+    String message, {
+    VbTone tone = VbTone.neutral,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final c = context.voxColors;
+    final icon = switch (tone) {
+      VbTone.success => Icons.check_circle_outline_rounded,
+      VbTone.warning => Icons.warning_amber_rounded,
+      VbTone.danger => Icons.error_outline_rounded,
+      VbTone.info || VbTone.accent => Icons.info_outline_rounded,
+      VbTone.neutral => null,
+    };
+    final iconColor = switch (tone) {
+      VbTone.success => c.decisionGreen,
+      VbTone.warning => c.followUpAmber,
+      VbTone.danger => c.liveRed,
+      VbTone.info => c.questionBlue,
+      VbTone.accent => c.olive,
+      VbTone.neutral => c.paper,
+    };
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: duration,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          backgroundColor: c.ink,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 17, color: iconColor),
+                const SizedBox(width: 9),
+              ],
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: c.paper,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          action: (actionLabel != null && onAction != null)
+              ? SnackBarAction(
+                  label: actionLabel,
+                  textColor: c.olive.computeLuminance() > 0.35
+                      ? c.olive
+                      : c.oatHighlight,
+                  onPressed: onAction,
+                )
+              : null,
+        ),
+      );
+  }
+}

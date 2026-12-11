@@ -417,10 +417,54 @@ class VoxbarTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
+        elevation: 16,
+        shadowColor: Colors.black.withAlpha(c.isDark ? 140 : 34),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        alignment: Alignment.center,
+        titleTextStyle: _uiTextStyle(
+          color: c.ink,
+          fontSize: 16.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.25,
+        ),
+        contentTextStyle: _uiTextStyle(
+          color: c.inkSecondary,
+          fontSize: 13.5,
+          height: 1.5,
+        ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: c.border),
         ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: c.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: Colors.black.withAlpha(c.isDark ? 120 : 32),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: c.border),
+        ),
+        textStyle: _uiTextStyle(
+          color: c.ink,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return onPrimary;
+          return c.surface;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return c.accent;
+          return c.elevated;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return c.accent;
+          return c.border;
+        }),
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(

@@ -4,11 +4,21 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
-class KnowledgeScreen extends StatelessWidget {
+class KnowledgeScreen extends StatefulWidget {
   const KnowledgeScreen({super.key, required this.state});
 
   final AppState state;
+
+  @override
+  State<KnowledgeScreen> createState() => _KnowledgeScreenState();
+}
+
+class _KnowledgeScreenState extends State<KnowledgeScreen> {
+  int _tabIndex = 0;
+
+  AppState get state => widget.state;
 
   @override
   Widget build(BuildContext context) {
@@ -16,70 +26,112 @@ class KnowledgeScreen extends StatelessWidget {
     final strings = VoxStrings.of(state.settings.uiLocale);
     final pending = state.pendingSuggestions;
 
-    return DefaultTabController(
-      length: 8,
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            decoration: BoxDecoration(
-              color: c.surface,
-              border: Border(bottom: BorderSide(color: c.border)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(strings.knowledgeTitle,
-                        style: Theme.of(context).textTheme.headlineMedium),
-                    const Spacer(),
-                    OutlinedButton.icon(
-                      onPressed: () => _showAddCategoryDialog(context),
-                      icon: const Icon(Icons.category_outlined, size: 17),
-                      label: const Text('New Category'),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  VbPageHeader(
+                    title: strings.knowledgeTitle,
+                    subtitle:
+                        'Review extracted facts, curate memory cards, connect entities, search ingested documents, and track people and follow-ups.',
+                    icon: Icons.hub_outlined,
+                    actions: [
+                      VbButton(
+                        label: 'New Category',
+                        icon: Icons.category_outlined,
+                        variant: VbButtonVariant.outline,
+                        size: VbButtonSize.sm,
+                        onPressed: () => _showAddCategoryDialog(context),
+                      ),
+                      VbButton(
+                        label: 'New Memory Card',
+                        icon: Icons.add_rounded,
+                        variant: VbButtonVariant.primary,
+                        size: VbButtonSize.sm,
+                        onPressed: () => _showAddCardDialog(context),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: VbSegmentedControl<int>(
+                      value: _tabIndex,
+                      onChanged: (v) => setState(() => _tabIndex = v),
+                      compact: true,
+                      options: [
+                        VbSegmentOption(
+                          value: 0,
+                          label: 'Review Inbox',
+                          badge: '${pending.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 1,
+                          label: 'Memory Cards',
+                          badge: '${state.knowledgeCards.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 2,
+                          label: 'Relations',
+                          badge: '${state.knowledgeRelations.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 3,
+                          label: 'Briefs',
+                          badge: '${state.savedBriefs.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 4,
+                          label: 'Documents',
+                          badge: '${state.documents.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 5,
+                          label: 'People',
+                          badge: '${state.contacts.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 6,
+                          label: 'Companies',
+                          badge: '${state.organizations.length}',
+                        ),
+                        VbSegmentOption(
+                          value: 7,
+                          label: 'Action Items',
+                          badge: '${state.actionItems.length}',
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () => _showAddCardDialog(context),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('New Memory Card'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TabBar(
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  tabs: [
-                    Tab(text: 'Review Inbox (${pending.length})'),
-                    Tab(text: 'Memory Cards (${state.knowledgeCards.length})'),
-                    Tab(text: 'Relations (${state.knowledgeRelations.length})'),
-                    Tab(text: 'Briefs (${state.savedBriefs.length})'),
-                    Tab(text: 'Documents (${state.documents.length})'),
-                    Tab(text: 'People (${state.contacts.length})'),
-                    Tab(text: 'Companies (${state.organizations.length})'),
-                    Tab(text: 'Action Items (${state.actionItems.length})'),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _buildReviewInbox(context, pending),
-                _buildMemoryCards(context),
-                _buildRelations(context),
-                _buildBriefs(context),
-                _buildDocuments(context),
-                _buildPeople(context),
-                _buildCompanies(context),
-                _buildActionItems(context),
-              ],
+            Expanded(
+              child: switch (_tabIndex) {
+                0 => _buildReviewInbox(context, pending),
+                1 => _buildMemoryCards(context),
+                2 => _buildRelations(context),
+                3 => _buildBriefs(context),
+                4 => _buildDocuments(context),
+                5 => _buildPeople(context),
+                6 => _buildCompanies(context),
+                _ => _buildActionItems(context),
+              },
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -93,63 +145,59 @@ class KnowledgeScreen extends StatelessWidget {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            'Review Inbox is clear. Run Knowledge Scan on any session to stage new memories, people, or companies.',
-            style: Theme.of(context).textTheme.bodySmall,
+          child: VbEmptyState(
+            icon: Icons.inbox_outlined,
+            title: 'Review Inbox is clear',
+            subtitle:
+                'Run Knowledge Scan on any session to stage new memories, people, or companies.',
           ),
         ),
       );
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       itemCount: pending.length,
       itemBuilder: (_, idx) {
         final s = pending[idx];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: Padding(
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: VbCard(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: c.accentSoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${s.entityType.name.toUpperCase()} · ${s.category.label.toUpperCase()}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: c.accent,
-                        ),
-                      ),
+                    VbStatusBadge(
+                      label:
+                          '${s.entityType.name.toUpperCase()} · ${s.category.label.toUpperCase()}',
+                      tone: VbTone.accent,
+                      compact: true,
                     ),
-                    const Spacer(),
                     Text(
                       'From: ${s.sourceTitle}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(s.title, style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Text(s.detail),
                 if (s.sourceQuote.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: c.elevated,
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: c.border),
                     ),
                     child: Text(
                       '"${s.sourceQuote}"',
@@ -166,32 +214,40 @@ class KnowledgeScreen extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton.icon(
+                    VbButton(
+                      label: 'Approve',
+                      icon: Icons.check_rounded,
+                      variant: VbButtonVariant.primary,
+                      size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
                           : () => state.approveSuggestion(s),
-                      icon: const Icon(Icons.check, size: 16),
-                      label: const Text('Approve'),
                     ),
-                    OutlinedButton.icon(
+                    VbButton(
+                      label: 'Edit & Approve',
+                      icon: Icons.edit_outlined,
+                      variant: VbButtonVariant.outline,
+                      size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
                           : () => _showEditApproveDialog(context, s),
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text('Edit & Approve'),
                     ),
-                    OutlinedButton.icon(
+                    VbButton(
+                      label: 'Snooze 24h',
+                      icon: Icons.snooze_outlined,
+                      variant: VbButtonVariant.outline,
+                      size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
                           : () => state.snoozeSuggestion(s),
-                      icon: const Icon(Icons.snooze_outlined, size: 16),
-                      label: const Text('Snooze 24h'),
                     ),
-                    TextButton(
+                    VbButton(
+                      label: 'Dismiss',
+                      variant: VbButtonVariant.ghost,
+                      size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
                           : () => state.dismissSuggestion(s),
-                      child: const Text('Dismiss'),
                     ),
                   ],
                 ),
@@ -210,48 +266,58 @@ class KnowledgeScreen extends StatelessWidget {
     final titleCtrl = TextEditingController(text: s.title);
     final detailCtrl = TextEditingController(text: s.detail);
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Edit & Approve Suggestion'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(labelText: 'Title'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: detailCtrl,
-                    maxLines: 4,
-                    decoration: const InputDecoration(labelText: 'Detail'),
-                  ),
-                ],
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
+        builder: (ctx) => VbModalFrame(
+          title: 'Edit & Approve Suggestion',
+          icon: Icons.edit_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VbInput(
+                controller: titleCtrl,
+                label: 'Title',
+                autofocus: true,
               ),
-            ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: detailCtrl,
+                label: 'Detail',
+                minLines: 3,
+                maxLines: 5,
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
+          footer: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                size: VbButtonSize.sm,
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                final title = titleCtrl.text.trim();
-                if (title.isEmpty) return;
-                state.approveSuggestion(
-                  s,
-                  editedTitle: title,
-                  editedDetail: detailCtrl.text.trim(),
-                );
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Approve'),
-            ),
-          ],
+              ),
+              VbButton(
+                label: 'Approve',
+                variant: VbButtonVariant.primary,
+                size: VbButtonSize.sm,
+                onPressed: () {
+                  final title = titleCtrl.text.trim();
+                  if (title.isEmpty) return;
+                  state.approveSuggestion(
+                    s,
+                    editedTitle: title,
+                    editedDetail: detailCtrl.text.trim(),
+                  );
+                  Navigator.of(ctx).pop();
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -264,93 +330,99 @@ class KnowledgeScreen extends StatelessWidget {
     final c = context.vox;
     final catMap = {for (final m in state.memoryCategories) m.id: m};
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       children: [
         if (state.memoryCategories.isNotEmpty) ...[
           Wrap(
             spacing: 8,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('Custom Categories:',
-                  style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                'Custom Categories:',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               ...state.memoryCategories.map(
-                (cat) => InputChip(
-                  label: Text(cat.name, style: const TextStyle(fontSize: 12)),
-                  onDeleted: () => state.deleteMemoryCategory(cat.id),
+                (cat) => VbChip(
+                  label: cat.name,
+                  compact: true,
+                  onDelete: () => state.deleteMemoryCategory(cat.id),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
         ],
         if (state.knowledgeCards.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No memory cards yet. Approve items in the Review Inbox or create a New Memory Card.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+          VbEmptyState(
+            icon: Icons.auto_stories_outlined,
+            title: 'No memory cards yet',
+            subtitle:
+                'Approve items in the Review Inbox or create a New Memory Card.',
+            action: VbButton(
+              label: 'New Memory Card',
+              icon: Icons.add_rounded,
+              variant: VbButtonVariant.primary,
+              size: VbButtonSize.sm,
+              onPressed: () => _showAddCardDialog(context),
             ),
           ),
         ...state.knowledgeCards.map((card) {
           final customCat = card.customCategoryId != null
               ? catMap[card.customCategoryId]
               : null;
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: Padding(
+          final isOutdated =
+              card.lifecycleStatus == MemoryLifecycleStatus.outdated;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: VbCard(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${card.category.label.toUpperCase()} · ${card.lifecycleStatus.name.toUpperCase()} · ${card.scope.name}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: card.lifecycleStatus ==
-                                  MemoryLifecycleStatus.outdated
-                              ? c.taskRose
-                              : c.accent,
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            VbStatusBadge(
+                              label:
+                                  '${card.category.label.toUpperCase()} · ${card.lifecycleStatus.name.toUpperCase()} · ${card.scope.name}',
+                              tone: isOutdated ? VbTone.danger : VbTone.accent,
+                              compact: true,
+                            ),
+                            if (customCat != null)
+                              VbStatusBadge(
+                                label: customCat.name,
+                                tone: VbTone.neutral,
+                                compact: true,
+                              ),
+                          ],
                         ),
                       ),
-                      if (customCat != null) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: c.accentSoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            customCat.name,
-                            style: TextStyle(fontSize: 11, color: c.accent),
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      IconButton(
+                      const SizedBox(width: 8),
+                      VbIconButton(
                         tooltip: card.isPinned ? 'Unpin' : 'Pin memory',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          card.isPinned
-                              ? Icons.push_pin_rounded
-                              : Icons.push_pin_outlined,
-                          size: 16,
-                          color: card.isPinned ? c.accent : c.inkMuted,
-                        ),
+                        icon: card.isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        size: 30,
+                        iconSize: 16,
+                        color: card.isPinned ? c.accent : c.inkMuted,
                         onPressed: () => state.updateKnowledgeCardLifecycle(
                           cardId: card.id,
                           isPinned: !card.isPinned,
                         ),
                       ),
-                      PopupMenuButton<String>(
+                      const SizedBox(width: 4),
+                      VbMenuButton<String>(
                         tooltip: 'Lifecycle & scope',
-                        icon: const Icon(Icons.more_horiz, size: 18),
+                        size: 30,
+                        iconSize: 17,
                         onSelected: (val) {
                           if (val.startsWith('life:')) {
                             final st = MemoryLifecycleStatus.values.firstWhere(
@@ -377,46 +449,46 @@ class KnowledgeScreen extends StatelessWidget {
                             );
                           }
                         },
-                        itemBuilder: (_) => [
+                        items: [
                           ...MemoryLifecycleStatus.values.map(
-                            (st) => PopupMenuItem(
+                            (st) => VbMenuItem(
                               value: 'life:${st.name}',
-                              child: Text('Status: ${st.name}'),
+                              label: 'Status: ${st.name}',
                             ),
                           ),
-                          const PopupMenuDivider(),
-                          ...MemoryScope.values.map(
-                            (sc) => PopupMenuItem(
-                              value: 'scope:${sc.name}',
-                              child: Text('Scope: ${sc.name}'),
+                          ...MemoryScope.values.indexed.map(
+                            (entry) => VbMenuItem(
+                              value: 'scope:${entry.$2.name}',
+                              label: 'Scope: ${entry.$2.name}',
+                              dividerBefore: entry.$1 == 0,
                             ),
                           ),
-                          if (state.memoryCategories.isNotEmpty) ...[
-                            const PopupMenuDivider(),
-                            ...state.memoryCategories.map(
-                              (cat) => PopupMenuItem(
-                                value: 'cat:${cat.id}',
-                                child: Text('Category: ${cat.name}'),
-                              ),
+                          ...state.memoryCategories.indexed.map(
+                            (entry) => VbMenuItem(
+                              value: 'cat:${entry.$2.id}',
+                              label: 'Category: ${entry.$2.name}',
+                              dividerBefore: entry.$1 == 0,
                             ),
-                          ],
+                          ),
                         ],
                       ),
                     ],
                   ),
-                  const SizedBox(height: 5),
-                  Text(card.title,
-                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  Text(
+                    card.title,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 4),
                   Text(card.body),
                   if (card.keywords.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 6,
+                      runSpacing: 6,
                       children: card.keywords
                           .take(6)
-                          .map((k) => Text('#$k',
-                              style: Theme.of(context).textTheme.bodySmall))
+                          .map((k) => VbChip(label: '#$k', compact: true))
                           .toList(),
                     ),
                   ],
@@ -432,47 +504,85 @@ class KnowledgeScreen extends StatelessWidget {
   Widget _buildRelations(BuildContext context) {
     final c = context.vox;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       children: [
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 10,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('Knowledge Graph Relations',
-                style: Theme.of(context).textTheme.titleLarge),
-            const Spacer(),
-            FilledButton.icon(
+            Text(
+              'Knowledge Graph Relations',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            VbButton(
+              label: 'New Relation',
+              icon: Icons.account_tree_outlined,
+              variant: VbButtonVariant.primary,
+              size: VbButtonSize.sm,
               onPressed: () => _showAddRelationDialog(context),
-              icon: const Icon(Icons.account_tree_outlined, size: 17),
-              label: const Text('New Relation'),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         if (state.knowledgeRelations.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No relations yet. Connect memories, people, companies, and sessions into an explicit knowledge graph.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+          VbEmptyState(
+            icon: Icons.hub_outlined,
+            title: 'No relations yet',
+            subtitle:
+                'Connect memories, people, companies, and sessions into an explicit knowledge graph.',
+            action: VbButton(
+              label: 'New Relation',
+              icon: Icons.add_rounded,
+              variant: VbButtonVariant.primary,
+              size: VbButtonSize.sm,
+              onPressed: () => _showAddRelationDialog(context),
             ),
           )
         else
           ...state.knowledgeRelations.map(
-            (rel) => Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                leading: Icon(Icons.hub_outlined, color: c.accent),
-                title: Text(
-                  '${rel.sourceLabel}  —[${rel.relationType}]→  ${rel.targetLabel}',
-                ),
-                subtitle: Text(
-                  '${rel.sourceType} → ${rel.targetType}${rel.note.isNotEmpty ? ' · ${rel.note}' : ''}',
-                ),
-                trailing: IconButton(
-                  tooltip: 'Remove relation',
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  onPressed: () => state.deleteKnowledgeRelation(rel.id),
+            (rel) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: VbCard(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: c.accentSoft,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(Icons.hub_outlined, color: c.accent, size: 17),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${rel.sourceLabel}  —[${rel.relationType}]→  ${rel.targetLabel}',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${rel.sourceType} → ${rel.targetType}${rel.note.isNotEmpty ? ' · ${rel.note}' : ''}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    VbIconButton(
+                      tooltip: 'Remove relation',
+                      icon: Icons.delete_outline,
+                      size: 32,
+                      iconSize: 17,
+                      onPressed: () => state.deleteKnowledgeRelation(rel.id),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -482,27 +592,35 @@ class KnowledgeScreen extends StatelessWidget {
   }
 
   Widget _buildBriefs(BuildContext context) {
-    final c = context.vox;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       children: [
         Wrap(
-          spacing: 8,
+          spacing: 10,
           runSpacing: 8,
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('Saved Briefs & Custom Presets',
-                style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'Saved Briefs & Custom Presets',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
-                OutlinedButton.icon(
+                VbButton(
+                  label: 'New Preset',
+                  icon: Icons.tune_rounded,
+                  variant: VbButtonVariant.outline,
+                  size: VbButtonSize.sm,
                   onPressed: () => _showAddBriefPresetDialog(context),
-                  icon: const Icon(Icons.tune_rounded, size: 17),
-                  label: const Text('New Preset'),
                 ),
-                FilledButton.icon(
+                VbButton(
+                  label: 'Generate Brief',
+                  icon: Icons.auto_awesome,
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => state.generateAndSaveBrief(
@@ -511,8 +629,6 @@ class KnowledgeScreen extends StatelessWidget {
                             title:
                                 'Workspace Brief (${DateTime.now().toIso8601String().substring(0, 10)})',
                           ),
-                  icon: const Icon(Icons.auto_awesome, size: 17),
-                  label: const Text('Generate Brief'),
                 ),
               ],
             ),
@@ -525,18 +641,17 @@ class KnowledgeScreen extends StatelessWidget {
             runSpacing: 8,
             children: state.customBriefPresets
                 .map(
-                  (preset) => InputChip(
-                    avatar: Icon(Icons.summarize_outlined,
-                        size: 15, color: c.accent),
-                    label: Text(preset.name),
-                    onPressed: state.isBusy
+                  (preset) => VbChip(
+                    icon: Icons.summarize_outlined,
+                    label: preset.name,
+                    onTap: state.isBusy
                         ? null
                         : () => state.generateAndSaveBrief(
                               presetId: preset.id,
                               title: preset.name,
                               scope: preset.scope,
                             ),
-                    onDeleted: () => state.deleteCustomBriefPreset(preset.id),
+                    onDelete: () => state.deleteCustomBriefPreset(preset.id),
                   ),
                 )
                 .toList(),
@@ -544,20 +659,17 @@ class KnowledgeScreen extends StatelessWidget {
         ],
         const SizedBox(height: 14),
         if (state.savedBriefs.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No saved briefs yet. Click Generate Brief or run a custom brief preset.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
+          VbEmptyState(
+            icon: Icons.summarize_outlined,
+            title: 'No saved briefs yet',
+            subtitle:
+                'Click Generate Brief or run a custom brief preset to archive summaries here.',
           )
         else
           ...state.savedBriefs.map(
-            (b) => Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
+            (b) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: VbCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -565,25 +677,28 @@ class KnowledgeScreen extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(b.title,
-                              style: Theme.of(context).textTheme.titleMedium),
-                        ),
-                        Text(
-                          b.scope.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: c.accent,
+                          child: Text(
+                            b.title,
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ),
-                        IconButton(
+                        const SizedBox(width: 8),
+                        VbStatusBadge(
+                          label: b.scope.toUpperCase(),
+                          tone: VbTone.accent,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 6),
+                        VbIconButton(
                           tooltip: 'Delete brief',
-                          icon: const Icon(Icons.delete_outline, size: 18),
+                          icon: Icons.delete_outline,
+                          size: 30,
+                          iconSize: 17,
                           onPressed: () => state.deleteSavedBrief(b.id),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     SelectableText(b.content),
                   ],
                 ),
@@ -598,50 +713,57 @@ class KnowledgeScreen extends StatelessWidget {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('New Custom Memory Category'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Category name',
-                      hintText: 'e.g. Architecture Decisions',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(labelText: 'Description'),
-                  ),
-                ],
+      await VbModal.show<void>(
+        context,
+        maxWidth: 440,
+        builder: (ctx) => VbModalFrame(
+          title: 'New Custom Memory Category',
+          icon: Icons.category_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VbInput(
+                controller: nameCtrl,
+                label: 'Category name',
+                hint: 'e.g. Architecture Decisions',
+                autofocus: true,
               ),
-            ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: descCtrl,
+                label: 'Description',
+                hint: 'What belongs in this category',
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isNotEmpty) {
-                  state.createMemoryCategory(
-                    name: nameCtrl.text.trim(),
-                    description: descCtrl.text.trim(),
-                  );
-                }
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Create'),
-            ),
-          ],
+          footer: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                size: VbButtonSize.sm,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              VbButton(
+                label: 'Create',
+                variant: VbButtonVariant.primary,
+                size: VbButtonSize.sm,
+                onPressed: () {
+                  if (nameCtrl.text.trim().isNotEmpty) {
+                    state.createMemoryCategory(
+                      name: nameCtrl.text.trim(),
+                      description: descCtrl.text.trim(),
+                    );
+                  }
+                  Navigator.of(ctx).pop();
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -664,124 +786,127 @@ class KnowledgeScreen extends StatelessWidget {
     var relType = 'relates_to';
     var tgtType = 'person';
 
+    const entityTypes = [
+      'memory',
+      'person',
+      'organization',
+      'session',
+      'note',
+      'topic',
+    ];
+    const relTypes = [
+      'relates_to',
+      'mentions',
+      'works_at',
+      'decides',
+      'blocks',
+      'supersedes',
+      'owned_by',
+    ];
+
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setModal) => AlertDialog(
-            title: const Text('Create Knowledge Relation'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: srcType,
-                      decoration:
-                          const InputDecoration(labelText: 'Source type'),
-                      items: const [
-                        'memory',
-                        'person',
-                        'organization',
-                        'session',
-                        'note',
-                        'topic'
-                      ]
-                          .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setModal(() => srcType = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: srcCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Source entity'),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: relType,
-                      decoration: const InputDecoration(labelText: 'Relation'),
-                      items: const [
-                        'relates_to',
-                        'mentions',
-                        'works_at',
-                        'decides',
-                        'blocks',
-                        'supersedes',
-                        'owned_by',
-                      ]
-                          .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setModal(() => relType = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: tgtType,
-                      decoration:
-                          const InputDecoration(labelText: 'Target type'),
-                      items: const [
-                        'person',
-                        'organization',
-                        'memory',
-                        'session',
-                        'note',
-                        'topic'
-                      ]
-                          .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setModal(() => tgtType = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: tgtCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Target entity'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: noteCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Optional note'),
-                    ),
-                  ],
+          builder: (ctx, setModal) => VbModalFrame(
+            title: 'Create Knowledge Relation',
+            icon: Icons.account_tree_outlined,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Source type', style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                VbSelect<String>(
+                  value: srcType,
+                  fullWidth: true,
+                  title: 'Source Type',
+                  options: entityTypes
+                      .map((e) => VbSelectOption(value: e, label: e))
+                      .toList(),
+                  onChanged: (v) => setModal(() => srcType = v),
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: srcCtrl,
+                  label: 'Source entity',
+                ),
+                const SizedBox(height: 10),
+                Text('Relation', style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                VbSelect<String>(
+                  value: relType,
+                  fullWidth: true,
+                  title: 'Relation Type',
+                  options: relTypes
+                      .map((e) => VbSelectOption(value: e, label: e))
+                      .toList(),
+                  onChanged: (v) => setModal(() => relType = v),
+                ),
+                const SizedBox(height: 10),
+                Text('Target type', style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                VbSelect<String>(
+                  value: tgtType,
+                  fullWidth: true,
+                  title: 'Target Type',
+                  options: const [
+                    'person',
+                    'organization',
+                    'memory',
+                    'session',
+                    'note',
+                    'topic',
+                  ].map((e) => VbSelectOption(value: e, label: e)).toList(),
+                  onChanged: (v) => setModal(() => tgtType = v),
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: tgtCtrl,
+                  label: 'Target entity',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: noteCtrl,
+                  label: 'Optional note',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (srcCtrl.text.trim().isNotEmpty &&
-                      tgtCtrl.text.trim().isNotEmpty) {
-                    state.createKnowledgeRelation(
-                      sourceType: srcType,
-                      sourceId: srcCtrl.text.trim().toLowerCase(),
-                      sourceLabel: srcCtrl.text.trim(),
-                      relationType: relType,
-                      targetType: tgtType,
-                      targetId: tgtCtrl.text.trim().toLowerCase(),
-                      targetLabel: tgtCtrl.text.trim(),
-                      note: noteCtrl.text.trim(),
-                    );
-                  }
-                  Navigator.of(ctx).pop();
-                },
-                child: const Text('Link'),
-              ),
-            ],
+            footer: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                VbButton(
+                  label: 'Link',
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
+                  onPressed: () {
+                    if (srcCtrl.text.trim().isNotEmpty &&
+                        tgtCtrl.text.trim().isNotEmpty) {
+                      state.createKnowledgeRelation(
+                        sourceType: srcType,
+                        sourceId: srcCtrl.text.trim().toLowerCase(),
+                        sourceLabel: srcCtrl.text.trim(),
+                        relationType: relType,
+                        targetType: tgtType,
+                        targetId: tgtCtrl.text.trim().toLowerCase(),
+                        targetLabel: tgtCtrl.text.trim(),
+                        note: noteCtrl.text.trim(),
+                      );
+                    }
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -800,74 +925,77 @@ class KnowledgeScreen extends StatelessWidget {
     );
     var scope = 'workspace';
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setModal) => AlertDialog(
-            title: const Text('New Custom Brief Preset'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Preset name',
-                        hintText: 'e.g. Friday Leadership Rollup',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: scope,
-                      decoration: const InputDecoration(labelText: 'Scope'),
-                      items: const [
-                        'daily',
-                        'weekly',
-                        'pre_meeting',
-                        'workspace',
-                        'project'
-                      ]
-                          .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setModal(() => scope = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: promptCtrl,
-                      minLines: 3,
-                      maxLines: 6,
-                      decoration:
-                          const InputDecoration(labelText: 'Prompt template'),
-                    ),
-                  ],
+          builder: (ctx, setModal) => VbModalFrame(
+            title: 'New Custom Brief Preset',
+            icon: Icons.tune_rounded,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VbInput(
+                  controller: nameCtrl,
+                  label: 'Preset name',
+                  hint: 'e.g. Friday Leadership Rollup',
+                  autofocus: true,
                 ),
-              ),
+                const SizedBox(height: 12),
+                Text('Scope', style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                VbSelect<String>(
+                  value: scope,
+                  fullWidth: true,
+                  title: 'Brief Scope',
+                  options: const [
+                    'daily',
+                    'weekly',
+                    'pre_meeting',
+                    'workspace',
+                    'project',
+                  ].map((e) => VbSelectOption(value: e, label: e)).toList(),
+                  onChanged: (v) => setModal(() => scope = v),
+                ),
+                const SizedBox(height: 12),
+                VbInput(
+                  controller: promptCtrl,
+                  label: 'Prompt template',
+                  minLines: 3,
+                  maxLines: 6,
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (nameCtrl.text.trim().isNotEmpty &&
-                      promptCtrl.text.trim().isNotEmpty) {
-                    state.saveCustomBriefPreset(
-                      name: nameCtrl.text.trim(),
-                      scope: scope,
-                      promptTemplate: promptCtrl.text.trim(),
-                    );
-                  }
-                  Navigator.of(ctx).pop();
-                },
-                child: const Text('Save Preset'),
-              ),
-            ],
+            footer: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                VbButton(
+                  label: 'Save Preset',
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
+                  onPressed: () {
+                    if (nameCtrl.text.trim().isNotEmpty &&
+                        promptCtrl.text.trim().isNotEmpty) {
+                      state.saveCustomBriefPreset(
+                        name: nameCtrl.text.trim(),
+                        scope: scope,
+                        promptTemplate: promptCtrl.text.trim(),
+                      );
+                    }
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -880,7 +1008,7 @@ class KnowledgeScreen extends StatelessWidget {
   Widget _buildDocuments(BuildContext context) {
     final c = context.vox;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       children: [
         Wrap(
           spacing: 10,
@@ -894,55 +1022,108 @@ class KnowledgeScreen extends StatelessWidget {
             ),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
-                OutlinedButton.icon(
+                VbButton(
+                  label: 'Search Chunks',
+                  icon: Icons.manage_search_rounded,
+                  variant: VbButtonVariant.outline,
+                  size: VbButtonSize.sm,
                   onPressed: () => _showChunkRagSearchDialog(context),
-                  icon: const Icon(Icons.manage_search_rounded, size: 16),
-                  label: const Text('Search Chunks'),
                 ),
-                FilledButton.icon(
+                VbButton(
+                  label: 'Ingest PDF / DOCX / MD',
+                  icon: Icons.upload_file_rounded,
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => _showIngestDocumentDialog(context),
-                  icon: const Icon(Icons.upload_file_rounded, size: 16),
-                  label: const Text('Ingest PDF / DOCX / MD'),
                 ),
               ],
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         if (state.documents.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No documents ingested yet. Import PDF, DOCX, Markdown, TXT, CSV, or JSON files for local chunk-level RAG search.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+          VbEmptyState(
+            icon: Icons.description_outlined,
+            title: 'No documents ingested yet',
+            subtitle:
+                'Import PDF, DOCX, Markdown, TXT, CSV, or JSON files for local chunk-level RAG search.',
+            action: VbButton(
+              label: 'Ingest Document',
+              icon: Icons.upload_file_rounded,
+              variant: VbButtonVariant.primary,
+              size: VbButtonSize.sm,
+              onPressed: state.isBusy
+                  ? null
+                  : () => _showIngestDocumentDialog(context),
             ),
           )
         else
           ...state.documents.map((doc) {
             final chunks = state.chunkCountForDocument(doc.id);
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                leading: Icon(Icons.description_outlined, color: c.accent),
-                title: Text(doc.title,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(doc.content,
-                    maxLines: 3, overflow: TextOverflow.ellipsis),
-                trailing: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: VbCard(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(doc.fileType.toUpperCase(),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 11.5)),
-                    if (chunks > 0)
-                      Text('$chunks chunk(s)',
-                          style: Theme.of(context).textTheme.bodySmall),
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: c.accentSoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.description_outlined,
+                        color: c.accent,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                doc.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              VbStatusBadge(
+                                label: doc.fileType.toUpperCase(),
+                                tone: VbTone.neutral,
+                                compact: true,
+                              ),
+                              if (chunks > 0)
+                                VbStatusBadge(
+                                  label: '$chunks chunk(s)',
+                                  tone: VbTone.accent,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            doc.content,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -960,73 +1141,71 @@ class KnowledgeScreen extends StatelessWidget {
     String? pendingName;
     String? pendingText;
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Ingest Document for Local RAG'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Provide a local file path (.pdf, .docx, .md, .txt, .csv, .json) or paste raw text directly.',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: pathCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Local file path (optional)',
-                      hintText: '/path/to/spec.pdf or /path/to/brief.docx',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Divider(),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Or paste document title',
-                      hintText: 'Q3 Architecture Spec.md',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: textCtrl,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Pasted text content',
-                    ),
-                  ),
-                ],
+      await VbModal.show<void>(
+        context,
+        maxWidth: 500,
+        builder: (ctx) => VbModalFrame(
+          title: 'Ingest Document for Local RAG',
+          subtitle:
+              'Provide a local file path (.pdf, .docx, .md, .txt, .csv, .json) or paste raw text directly.',
+          icon: Icons.upload_file_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VbInput(
+                controller: pathCtrl,
+                label: 'Local file path (optional)',
+                hint: '/path/to/spec.pdf or /path/to/brief.docx',
               ),
-            ),
+              const SizedBox(height: 14),
+              const Divider(),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: nameCtrl,
+                label: 'Or paste document title',
+                hint: 'Q3 Architecture Spec.md',
+              ),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: textCtrl,
+                label: 'Pasted text content',
+                minLines: 4,
+                maxLines: 6,
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final path = pathCtrl.text.trim();
-                final name = nameCtrl.text.trim();
-                final text = textCtrl.text.trim();
-                if (path.isNotEmpty) {
-                  pendingPath = path;
-                  Navigator.pop(ctx);
-                } else if (name.isNotEmpty && text.isNotEmpty) {
-                  pendingName = name;
-                  pendingText = text;
-                  Navigator.pop(ctx);
-                }
-              },
-              child: const Text('Ingest & Chunk'),
-            ),
-          ],
+          footer: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                size: VbButtonSize.sm,
+                onPressed: () => Navigator.pop(ctx),
+              ),
+              VbButton(
+                label: 'Ingest & Chunk',
+                variant: VbButtonVariant.primary,
+                size: VbButtonSize.sm,
+                onPressed: () {
+                  final path = pathCtrl.text.trim();
+                  final name = nameCtrl.text.trim();
+                  final text = textCtrl.text.trim();
+                  if (path.isNotEmpty) {
+                    pendingPath = path;
+                    Navigator.pop(ctx);
+                  } else if (name.isNotEmpty && text.isNotEmpty) {
+                    pendingName = name;
+                    pendingText = text;
+                    Navigator.pop(ctx);
+                  }
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -1047,77 +1226,92 @@ class KnowledgeScreen extends StatelessWidget {
   Future<void> _showChunkRagSearchDialog(BuildContext context) async {
     final queryCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 600,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) {
             final matches = queryCtrl.text.trim().isEmpty
                 ? const <DocumentChunkRecord>[]
                 : state.searchDocumentChunks(queryCtrl.text.trim(), limit: 8);
-            return AlertDialog(
-              title: const Text('Document Chunk RAG Search'),
-              content: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(maxWidth: 560, maxHeight: 400),
-                child: Column(
-                  children: [
-                    TextField(
-                      controller: queryCtrl,
-                      autofocus: true,
-                      onChanged: (_) => setDialogState(() {}),
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search, size: 18),
-                        hintText: 'Search ingested PDF/DOCX/MD chunks...',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: matches.isEmpty
-                          ? Center(
-                              child: Text(
-                                queryCtrl.text.trim().isEmpty
-                                    ? 'Type a query to score chunks by BM25-style keyword relevance.'
-                                    : 'No matching chunks found.',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: matches.length,
-                              itemBuilder: (_, i) {
-                                final chunk = matches[i];
-                                final docTitle = state.documents
-                                        .where((d) => d.id == chunk.documentId)
-                                        .firstOrNull
-                                        ?.title ??
-                                    chunk.documentId;
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  child: ListTile(
-                                    title: Text(
-                                      '$docTitle · chunk #${chunk.chunkIndex + 1} (${chunk.tokenEstimate} tok)',
-                                      style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                    subtitle: Text(
-                                      chunk.content,
-                                      maxLines: 4,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                );
-                              },
+            return VbModalFrame(
+              title: 'Document Chunk RAG Search',
+              icon: Icons.manage_search_rounded,
+              scrollableBody: false,
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  VbInput(
+                    controller: queryCtrl,
+                    autofocus: true,
+                    showClear: true,
+                    prefixIcon: Icons.search_rounded,
+                    hint: 'Search ingested PDF/DOCX/MD chunks...',
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? Center(
+                            child: Text(
+                              queryCtrl.text.trim().isEmpty
+                                  ? 'Type a query to score chunks by BM25-style keyword relevance.'
+                                  : 'No matching chunks found.',
+                              style: Theme.of(ctx).textTheme.bodySmall,
+                              textAlign: TextAlign.center,
                             ),
-                    ),
-                  ],
-                ),
+                          )
+                        : ListView.builder(
+                            itemCount: matches.length,
+                            itemBuilder: (_, i) {
+                              final chunk = matches[i];
+                              final docTitle = state.documents
+                                      .where((d) => d.id == chunk.documentId)
+                                      .firstOrNull
+                                      ?.title ??
+                                  chunk.documentId;
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: VbCard(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '$docTitle · chunk #${chunk.chunkIndex + 1} (${chunk.tokenEstimate} tok)',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        chunk.content,
+                                        maxLines: 4,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(ctx).textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               ),
-              actions: [
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Close'),
-                ),
-              ],
+              footer: Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  VbButton(
+                    label: 'Close',
+                    variant: VbButtonVariant.primary,
+                    size: VbButtonSize.sm,
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
             );
           },
         ),
@@ -1130,7 +1324,7 @@ class KnowledgeScreen extends StatelessWidget {
   Widget _buildPeople(BuildContext context) {
     final c = context.vox;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       children: [
         Wrap(
           spacing: 10,
@@ -1144,64 +1338,104 @@ class KnowledgeScreen extends StatelessWidget {
             ),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
-                OutlinedButton.icon(
+                VbButton(
+                  label: 'Auto-Discover',
+                  icon: Icons.person_search_outlined,
+                  variant: VbButtonVariant.outline,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => state.discoverContactsFromHistory(),
-                  icon: const Icon(Icons.person_search_outlined, size: 16),
-                  label: const Text('Auto-Discover'),
                 ),
-                FilledButton.icon(
+                VbButton(
+                  label: 'Add Contact',
+                  icon: Icons.person_add_outlined,
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
                   onPressed: () => _showAddContactDialog(context),
-                  icon: const Icon(Icons.person_add_outlined, size: 16),
-                  label: const Text('Add Contact'),
                 ),
               ],
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         if (state.contacts.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No contacts yet. Click "Auto-Discover" to extract speakers and calendar attendees into Contacts.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+          VbEmptyState(
+            icon: Icons.people_outline_rounded,
+            title: 'No contacts yet',
+            subtitle:
+                'Click "Auto-Discover" to extract speakers and calendar attendees into Contacts.',
+            action: VbButton(
+              label: 'Add Contact',
+              icon: Icons.person_add_outlined,
+              variant: VbButtonVariant.primary,
+              size: VbButtonSize.sm,
+              onPressed: () => _showAddContactDialog(context),
             ),
           )
         else
           ...state.contacts.map((person) {
             final tl = state.timelineForContact(person);
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
+            final subtitleParts = [
+              person.role,
+              person.company,
+              person.email,
+              if (tl.sessions.isNotEmpty) '${tl.sessions.length} meeting(s)',
+              if (tl.openActionItems.isNotEmpty)
+                '${tl.openActionItems.length} open item(s)',
+            ].where((e) => e.isNotEmpty).join(' · ');
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
                 onTap: () => _showContactTimelineDialog(context, person),
-                leading: CircleAvatar(
-                  backgroundColor: c.accentSoft,
-                  foregroundColor: c.accent,
-                  child: Text(
-                    person.name.isNotEmpty
-                        ? person.name[0].toUpperCase()
-                        : '?',
+                child: VbCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 19,
+                        backgroundColor: c.accentSoft,
+                        foregroundColor: c.accent,
+                        child: Text(
+                          person.name.isNotEmpty
+                              ? person.name[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              person.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                            if (subtitleParts.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitleParts,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: c.inkMuted,
+                      ),
+                    ],
                   ),
                 ),
-                title: Text(person.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(
-                  [
-                    person.role,
-                    person.company,
-                    person.email,
-                    if (tl.sessions.isNotEmpty)
-                      '${tl.sessions.length} meeting(s)',
-                    if (tl.openActionItems.isNotEmpty)
-                      '${tl.openActionItems.length} open item(s)',
-                  ].where((e) => e.isNotEmpty).join(' · '),
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
               ),
             );
           }),
@@ -1216,66 +1450,65 @@ class KnowledgeScreen extends StatelessWidget {
     final companyCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Add Contact'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Full Name'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: emailCtrl,
-                    decoration: const InputDecoration(labelText: 'Email'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: roleCtrl,
-                    decoration:
-                        const InputDecoration(labelText: 'Role / Title'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: companyCtrl,
-                    decoration: const InputDecoration(labelText: 'Company'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: notesCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Notes'),
-                  ),
-                ],
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
+        builder: (ctx) => VbModalFrame(
+          title: 'Add Contact',
+          icon: Icons.person_add_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VbInput(
+                controller: nameCtrl,
+                label: 'Full Name',
+                autofocus: true,
               ),
-            ),
+              const SizedBox(height: 10),
+              VbInput(controller: emailCtrl, label: 'Email'),
+              const SizedBox(height: 10),
+              VbInput(controller: roleCtrl, label: 'Role / Title'),
+              const SizedBox(height: 10),
+              VbInput(controller: companyCtrl, label: 'Company'),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: notesCtrl,
+                label: 'Notes',
+                minLines: 2,
+                maxLines: 3,
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                await state.addContact(
-                  name: nameCtrl.text.trim(),
-                  email: emailCtrl.text.trim(),
-                  role: roleCtrl.text.trim(),
-                  company: companyCtrl.text.trim(),
-                  notes: notesCtrl.text.trim(),
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
-            ),
-          ],
+          footer: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                size: VbButtonSize.sm,
+                onPressed: () => Navigator.pop(ctx),
+              ),
+              VbButton(
+                label: 'Save',
+                variant: VbButtonVariant.primary,
+                size: VbButtonSize.sm,
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  await state.addContact(
+                    name: nameCtrl.text.trim(),
+                    email: emailCtrl.text.trim(),
+                    role: roleCtrl.text.trim(),
+                    company: companyCtrl.text.trim(),
+                    notes: notesCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -1292,127 +1525,246 @@ class KnowledgeScreen extends StatelessWidget {
     ContactRecord person,
   ) {
     final tl = state.timelineForContact(person);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${person.name} — Meeting History'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 440),
-          child: SizedBox(
-            width: 560,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                if (person.role.isNotEmpty ||
-                    person.company.isNotEmpty ||
-                    person.email.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      [person.role, person.company, person.email]
-                          .where((e) => e.isNotEmpty)
-                          .join(' · '),
-                      style: Theme.of(context).textTheme.bodySmall,
+    final c = context.vox;
+    VbModal.show<void>(
+      context,
+      maxWidth: 580,
+      builder: (ctx) => VbModalFrame(
+        title: '${person.name} — Meeting History',
+        subtitle: [person.role, person.company, person.email]
+            .where((e) => e.isNotEmpty)
+            .join(' · '),
+        icon: Icons.person_outline_rounded,
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Open Action Items (${tl.openActionItems.length})',
+              style: Theme.of(ctx).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 6),
+            if (tl.openActionItems.isEmpty)
+              Text(
+                'No open action items.',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              )
+            else
+              ...tl.openActionItems.map(
+                (it) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.check_box_outline_blank,
+                        size: 16,
+                        color: c.inkMuted,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(it.title, style: const TextStyle(fontSize: 13)),
+                            Text(
+                              '${it.kind.label} · ${it.owner}',
+                              style: Theme.of(ctx).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const Divider(height: 22),
+            Text(
+              'Past Meetings (${tl.sessions.length})',
+              style: Theme.of(ctx).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 6),
+            if (tl.sessions.isEmpty)
+              Text(
+                'No linked sessions yet.',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              )
+            else
+              ...tl.sessions.map(
+                (s) => InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    state.openSessionDetail(s.id);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 16,
+                          color: c.accent,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.title,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              Text(
+                                (s.summary?.overview ?? '').isNotEmpty
+                                    ? s.summary!.overview
+                                    : s.durationLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(ctx).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                Text('Open Action Items (${tl.openActionItems.length})',
-                    style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 6),
-                if (tl.openActionItems.isEmpty)
-                  Text('No open action items.',
-                      style: Theme.of(context).textTheme.bodySmall)
-                else
-                  ...tl.openActionItems.map((it) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.check_box_outline_blank,
-                            size: 16),
-                        title: Text(it.title,
-                            style: const TextStyle(fontSize: 13)),
-                        subtitle: Text('${it.kind.label} · ${it.owner}'),
-                      )),
-                const Divider(height: 22),
-                Text('Past Meetings (${tl.sessions.length})',
-                    style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 6),
-                if (tl.sessions.isEmpty)
-                  Text('No linked sessions yet.',
-                      style: Theme.of(context).textTheme.bodySmall)
-                else
-                  ...tl.sessions.map((s) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading:
-                            const Icon(Icons.graphic_eq_rounded, size: 16),
-                        title: Text(s.title,
-                            style: const TextStyle(fontSize: 13)),
-                        subtitle: Text(
-                          (s.summary?.overview ?? '').isNotEmpty
-                              ? s.summary!.overview
-                              : s.durationLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            if (tl.upcomingEvents.isNotEmpty) ...[
+              const Divider(height: 22),
+              Text(
+                'Upcoming Meetings (${tl.upcomingEvents.length})',
+                style: Theme.of(ctx).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 6),
+              ...tl.upcomingEvents.map(
+                (e) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.event_outlined, size: 16, color: c.inkMuted),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(e.title, style: const TextStyle(fontSize: 13)),
+                            if (e.location.isNotEmpty)
+                              Text(
+                                e.location,
+                                style: Theme.of(ctx).textTheme.bodySmall,
+                              ),
+                          ],
                         ),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          state.openSessionDetail(s.id);
-                        },
-                      )),
-                if (tl.upcomingEvents.isNotEmpty) ...[
-                  const Divider(height: 22),
-                  Text('Upcoming Meetings (${tl.upcomingEvents.length})',
-                      style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 6),
-                  ...tl.upcomingEvents.map((e) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.event_outlined, size: 16),
-                        title: Text(e.title,
-                            style: const TextStyle(fontSize: 13)),
-                        subtitle: Text(e.location),
-                      )),
-                ],
-              ],
-            ),
-          ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
+        footer: Wrap(
+          alignment: WrapAlignment.end,
+          children: [
+            VbButton(
+              label: 'Close',
+              variant: VbButtonVariant.primary,
+              size: VbButtonSize.sm,
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildCompanies(BuildContext context) {
+    final c = context.vox;
     if (state.organizations.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            'No companies tracked yet. Run Knowledge Scan on a session to extract organizations.',
-            style: Theme.of(context).textTheme.bodySmall,
+          child: VbEmptyState(
+            icon: Icons.business_outlined,
+            title: 'No companies tracked yet',
+            subtitle:
+                'Run Knowledge Scan on a session to extract organizations.',
           ),
         ),
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       itemCount: state.organizations.length,
       itemBuilder: (_, idx) {
         final org = state.organizations[idx];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            leading: const Icon(Icons.business_outlined),
-            title: Text(org.name,
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              [org.industry, org.notes].where((e) => e.isNotEmpty).join(' · '),
+        final subtitle =
+            [org.industry, org.notes].where((e) => e.isNotEmpty).join(' · ');
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: VbCard(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: c.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.business_outlined,
+                    color: c.accent,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            org.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                          if (org.website.isNotEmpty)
+                            VbStatusBadge(
+                              label: org.website,
+                              tone: VbTone.neutral,
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
-            trailing: org.website.isNotEmpty ? Text(org.website) : null,
           ),
         );
       },
@@ -1420,30 +1772,72 @@ class KnowledgeScreen extends StatelessWidget {
   }
 
   Widget _buildActionItems(BuildContext context) {
+    final c = context.vox;
     if (state.actionItems.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            'No action items captured yet. Summarize a session or run Knowledge Scan to populate follow-ups.',
-            style: Theme.of(context).textTheme.bodySmall,
+          child: VbEmptyState(
+            icon: Icons.task_alt_rounded,
+            title: 'No action items captured yet',
+            subtitle:
+                'Summarize a session or run Knowledge Scan to populate follow-ups.',
           ),
         ),
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       itemCount: state.actionItems.length,
       itemBuilder: (_, idx) {
         final item = state.actionItems[idx];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: CheckboxListTile(
-            value: item.isDone,
-            onChanged: (_) => state.toggleActionItemDone(item),
-            title: Text(item.title),
-            subtitle: Text(
-              '${item.kind.label}${item.owner.isNotEmpty ? ' · ${item.owner}' : ''}${item.answer.isNotEmpty ? ' · Answer: ${item.answer}' : ''}',
+        final meta =
+            '${item.kind.label}${item.owner.isNotEmpty ? ' · ${item.owner}' : ''}${item.answer.isNotEmpty ? ' · Answer: ${item.answer}' : ''}';
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => state.toggleActionItemDone(item),
+            child: VbCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      item.isDone
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      size: 20,
+                      color: item.isDone ? c.olive : c.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            decoration:
+                                item.isDone ? TextDecoration.lineThrough : null,
+                            color: item.isDone ? c.inkMuted : c.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          meta,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -1456,60 +1850,71 @@ class KnowledgeScreen extends StatelessWidget {
     final bodyCtrl = TextEditingController();
     var category = KnowledgeCategory.fact;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('New Memory Card'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<KnowledgeCategory>(
-                      initialValue: category,
-                      items: KnowledgeCategory.values
-                          .map((k) =>
-                              DropdownMenuItem(value: k, child: Text(k.label)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => category = v);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: 'Title'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: bodyCtrl,
-                      maxLines: 4,
-                      decoration: const InputDecoration(labelText: 'Content'),
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            title: 'New Memory Card',
+            icon: Icons.auto_stories_outlined,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Category', style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                VbSelect<KnowledgeCategory>(
+                  value: category,
+                  fullWidth: true,
+                  title: 'Memory Category',
+                  options: KnowledgeCategory.values
+                      .map((k) => VbSelectOption(value: k, label: k.label))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => category = v),
                 ),
-              ),
+                const SizedBox(height: 12),
+                VbInput(
+                  controller: titleCtrl,
+                  label: 'Title',
+                  autofocus: true,
+                ),
+                const SizedBox(height: 12),
+                VbInput(
+                  controller: bodyCtrl,
+                  label: 'Content',
+                  minLines: 4,
+                  maxLines: 6,
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
+            footer: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Cancel')),
-              FilledButton(
-                onPressed: () {
-                  if (titleCtrl.text.trim().isNotEmpty) {
-                    state.addKnowledgeCard(
-                      title: titleCtrl.text.trim(),
-                      body: bodyCtrl.text.trim(),
-                      category: category,
-                    );
-                  }
-                  Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+                ),
+                VbButton(
+                  label: 'Save',
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
+                  onPressed: () {
+                    if (titleCtrl.text.trim().isNotEmpty) {
+                      state.addKnowledgeCard(
+                        title: titleCtrl.text.trim(),
+                        body: bodyCtrl.text.trim(),
+                        category: category,
+                      );
+                    }
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );

@@ -4,6 +4,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/parity_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 class WorkspaceSwitcherTile extends StatelessWidget {
   const WorkspaceSwitcherTile({
@@ -146,8 +147,10 @@ class WorkspaceManagerDialog extends StatefulWidget {
   final AppState state;
 
   static Future<void> show(BuildContext context, AppState state) {
-    return showDialog<void>(
-      context: context,
+    return VbModal.show<void>(
+      context,
+      maxWidth: 560,
+      maxHeightFraction: 0.84,
       builder: (_) => WorkspaceManagerDialog(state: state),
     );
   }
@@ -194,101 +197,67 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
         final trashed = widget.state.trashedWorkspaces;
         final isNarrow = MediaQuery.sizeOf(context).width < 520;
         final createControls = [
-          TextField(
+          VbInput(
             controller: _nameCtrl,
             onSubmitted: (_) => _createWorkspace(),
-            decoration: InputDecoration(
-              isDense: true,
-              labelText: zh ? '新建工作区名称' : 'New workspace name',
-              hintText: zh ? '例如：客户项目' : 'e.g. Client Engagements',
-            ),
+            hint: zh ? '新建工作区名称（例如：客户项目）' : 'New workspace name (e.g. Client)',
           ),
-          DropdownButtonFormField<String>(
-            key: ValueKey(_selectedProfile),
-            initialValue: _selectedProfile,
-            isDense: true,
-            decoration: InputDecoration(
-              isDense: true,
-              labelText: zh ? '场景模板' : 'Profile',
-            ),
-            items: [
-              DropdownMenuItem(
-                  value: 'work', child: Text(zh ? '工作' : 'Work')),
-              DropdownMenuItem(
-                  value: 'personal', child: Text(zh ? '个人' : 'Personal')),
-              DropdownMenuItem(
-                  value: 'research', child: Text(zh ? '研究' : 'Research')),
-              DropdownMenuItem(
-                  value: 'sales', child: Text(zh ? '销售' : 'Sales')),
+          VbSelect<String>(
+            value: _selectedProfile,
+            fullWidth: true,
+            title: zh ? '场景模板' : 'Profile',
+            options: [
+              VbSelectOption(value: 'work', label: zh ? '工作' : 'Work'),
+              VbSelectOption(value: 'personal', label: zh ? '个人' : 'Personal'),
+              VbSelectOption(value: 'research', label: zh ? '研究' : 'Research'),
+              VbSelectOption(value: 'sales', label: zh ? '销售' : 'Sales'),
             ],
-            onChanged: (v) {
-              if (v != null) setState(() => _selectedProfile = v);
-            },
+            onChanged: (v) => setState(() => _selectedProfile = v),
           ),
-          FilledButton(
+          VbButton(
+            label: zh ? '创建' : 'Create',
+            variant: VbButtonVariant.primary,
+            loading: _creating,
             onPressed: _creating ? null : _createWorkspace,
-            child: Text(zh ? '创建' : 'Create'),
           ),
         ];
 
-        return Dialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540, maxHeight: 580),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.workspaces_outline, color: c.accent),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          zh ? '工作区管理' : 'Workspaces',
-                          style: const TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: zh ? '关闭' : 'Close',
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close, size: 18),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (isNarrow)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        createControls[0],
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(child: createControls[1]),
-                            const SizedBox(width: 8),
-                            createControls[2],
-                          ],
-                        ),
-                      ],
-                    )
-                  else
+        return VbModalFrame(
+          title: zh ? '工作区管理' : 'Workspaces',
+          icon: Icons.workspaces_outline,
+          scrollableBody: false,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isNarrow)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    createControls[0],
+                    const SizedBox(height: 8),
                     Row(
                       children: [
-                        Expanded(flex: 2, child: createControls[0]),
-                        const SizedBox(width: 8),
                         Expanded(child: createControls[1]),
                         const SizedBox(width: 8),
                         createControls[2],
                       ],
                     ),
-                  const SizedBox(height: 14),
-                  Expanded(
-                    child: ListView(
-                      children: [
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(flex: 2, child: createControls[0]),
+                    const SizedBox(width: 8),
+                    Expanded(child: createControls[1]),
+                    const SizedBox(width: 8),
+                    createControls[2],
+                  ],
+                ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: ListView(
+                  children: [
                         ...activeList.map((ws) => _workspaceRow(ws, c, zh)),
                         if (trashed.isNotEmpty) ...[
                           const SizedBox(height: 14),
@@ -320,8 +289,6 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                   ),
                 ],
               ),
-            ),
-          ),
         );
       },
     );

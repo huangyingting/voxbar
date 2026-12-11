@@ -15,6 +15,7 @@ import '../screens/sessions_list_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/tasks_board_screen.dart';
 import '../screens/workflows_screen.dart';
+import '../components/vb_components.dart';
 import '../widgets/compact_session_bar.dart';
 import '../widgets/dictation_overlay_hud.dart';
 import '../widgets/global_chat_drawer.dart';
@@ -428,21 +429,18 @@ class _AppShellState extends State<AppShell> {
   void _showMobileMoreSheet(
       BuildContext context, AppState state, VoxStrings strings) {
     final c = context.vox;
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 12),
+    VbModal.show<void>(
+      context,
+      maxWidth: 440,
+      maxHeightFraction: 0.84,
+      builder: (ctx) => VbModalFrame(
+        title: strings.moreTools,
+        icon: Icons.apps_rounded,
+        onClose: () => Navigator.of(ctx).pop(),
+        bodyPadding: const EdgeInsets.symmetric(vertical: 6),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                strings.moreTools,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
             ListTile(
               leading: Icon(Icons.auto_awesome_rounded, color: c.accent),
               title: Text(strings.modelSetupTitle),
@@ -981,8 +979,10 @@ class CommandPaletteDialog extends StatefulWidget {
   final AppState state;
 
   static Future<void> show(BuildContext context, AppState state) {
-    return showDialog<void>(
-      context: context,
+    return VbModal.show<void>(
+      context,
+      maxWidth: 600,
+      maxHeightFraction: 0.78,
       builder: (_) => CommandPaletteDialog(state: state),
     );
   }
@@ -1139,39 +1139,34 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
               (safeIndex - 1 + filtered.length) % filtered.length);
         },
       },
-      child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580, maxHeight: 520),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
-                child: TextField(
-                  controller: _ctrl,
-                  autofocus: true,
-                  onChanged: (v) => setState(() {
-                    _query = v;
-                    _selectedIndex = 0;
-                  }),
-                  onSubmitted: (_) {
-                    if (filtered.isNotEmpty) filtered[safeIndex].onRun();
-                  },
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIcon: Icon(Icons.bolt_rounded, color: c.accent),
-                    hintText: zh
-                        ? '跳转至会话、笔记、任务、记忆或快捷操作…'
-                        : 'Jump to session, note, task, memory or action...',
-                    suffixIcon: IconButton(
-                      tooltip: strings.close,
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+            child: VbInput(
+              controller: _ctrl,
+              autofocus: true,
+              prefixIcon: Icons.bolt_rounded,
+              hint: zh
+                  ? '跳转至会话、笔记、任务、记忆或快捷操作…'
+                  : 'Jump to session, note, task, memory or action...',
+              onChanged: (v) => setState(() {
+                _query = v;
+                _selectedIndex = 0;
+              }),
+              onSubmitted: (_) {
+                if (filtered.isNotEmpty) filtered[safeIndex].onRun();
+              },
+              suffix: VbIconButton(
+                tooltip: strings.close,
+                icon: Icons.close_rounded,
+                size: 28,
+                iconSize: 16,
+                onPressed: () => Navigator.pop(context),
               ),
+            ),
+          ),
               Divider(height: 1, color: c.border),
               Flexible(
                 child: filtered.isEmpty
@@ -1205,10 +1200,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                           );
                         },
                       ),
-              ),
-            ],
           ),
-        ),
+        ],
       ),
     );
   }

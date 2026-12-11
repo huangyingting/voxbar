@@ -6,6 +6,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 class GlobalChatDrawerOverlay extends StatefulWidget {
   const GlobalChatDrawerOverlay({super.key, required this.state});
@@ -143,23 +144,16 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(currentThread.id),
-                        initialValue: currentThread.id,
-                        isDense: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                        ),
-                        items: threads
+                      child: VbSelect<String>(
+                        value: currentThread.id,
+                        compact: true,
+                        fullWidth: true,
+                        title: strings.isChinese ? '切换对话' : 'Switch thread',
+                        options: threads
                             .map(
-                              (t) => DropdownMenuItem(
+                              (t) => VbSelectOption(
                                 value: t.id,
-                                child: Text(
-                                  t.title,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                label: t.title,
                               ),
                             )
                             .toList(),

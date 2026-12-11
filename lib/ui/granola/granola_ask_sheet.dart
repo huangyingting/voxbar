@@ -5,10 +5,11 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 enum _AskScope { thisNote, folder, allNotes }
 
-/// Folded Ask AI sheet grounded in the current note, folder, or all notes.
+/// Centered Ask AI modal grounded in the current note, folder, or all notes.
 class GranolaAskSheet extends StatefulWidget {
   const GranolaAskSheet({
     super.key,
@@ -27,26 +28,14 @@ class GranolaAskSheet extends StatefulWidget {
     String? sessionId,
     String? folderId,
   }) {
-    final colors = context.voxColors;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: colors.paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: FractionallySizedBox(
-          heightFactor: 0.78,
-          child: GranolaAskSheet(
-            state: state,
-            sessionId: sessionId,
-            folderId: folderId,
-          ),
-        ),
+    return VbModal.show<void>(
+      context,
+      maxWidth: 660,
+      maxHeightFraction: 0.86,
+      builder: (_) => GranolaAskSheet(
+        state: state,
+        sessionId: sessionId,
+        folderId: folderId,
       ),
     );
   }
@@ -147,61 +136,53 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
+              padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
               child: Row(
                 children: [
                   Expanded(
-                    child: Row(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 18,
-                          color: colors.olive,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          isZh ? 'AI 提问' : 'Ask VoxBar',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: colors.ink,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.elevated,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: colors.border),
-                            ),
-                            child: Text(
-                              engineLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: colors.inkSecondary,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: colors.oliveSoft,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: colors.oliveBorder),
+                              ),
+                              child: Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 15,
+                                color: colors.olive,
                               ),
                             ),
-                          ),
+                            const SizedBox(width: 9),
+                            Text(
+                              isZh ? 'AI 提问' : 'Ask VoxBar',
+                              style: TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
+                                color: colors.ink,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          ],
                         ),
+                        VbStatusBadge(label: engineLabel, compact: true),
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: colors.inkSecondary,
-                    ),
+                  const SizedBox(width: 8),
+                  VbIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: isZh ? '关闭' : 'Close',
+                    onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ],
               ),
@@ -212,9 +193,10 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                 alignment: Alignment.centerLeft,
                 child: Wrap(
                   spacing: 6,
+                  runSpacing: 6,
                   children: [
                     if (widget.sessionId != null)
-                      _ScopeChip(
+                      VbChip(
                         label: strings.gScopeThisNote,
                         selected: _scope == _AskScope.thisNote,
                         onTap: () => setState(() {
@@ -223,7 +205,7 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                         }),
                       ),
                     if (widget.folderId != null && widget.folderId!.isNotEmpty)
-                      _ScopeChip(
+                      VbChip(
                         label: strings.gScopeFolder,
                         selected: _scope == _AskScope.folder,
                         onTap: () => setState(() {
@@ -231,7 +213,7 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                           _threadId = null;
                         }),
                       ),
-                    _ScopeChip(
+                    VbChip(
                       label: strings.gScopeAllNotes,
                       selected: _scope == _AskScope.allNotes,
                       onTap: () => setState(() {
@@ -264,20 +246,10 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                           runSpacing: 8,
                           children: [
                             for (final prompt in suggestions)
-                              ActionChip(
-                                label: Text(
-                                  prompt,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: colors.ink,
-                                  ),
-                                ),
-                                backgroundColor: colors.elevated,
-                                side: BorderSide(color: colors.border),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                onPressed: () => _submit(prompt),
+                              VbChip(
+                                label: prompt,
+                                icon: Icons.subdirectory_arrow_right_rounded,
+                                onTap: () => _submit(prompt),
                               ),
                           ],
                         ),
@@ -328,68 +300,29 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                                     runSpacing: 4,
                                     children: [
                                       for (final c in msg.citations.take(3))
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.paper,
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            border: Border.all(
-                                              color: colors.border,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            c.sourceTitle,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: colors.inkSecondary,
-                                            ),
-                                          ),
+                                        VbStatusBadge(
+                                          label: c.sourceTitle,
+                                          icon: Icons.description_outlined,
+                                          compact: true,
                                         ),
                                     ],
                                   ),
                                 ],
                                 if (!isUser) ...[
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 8),
                                   Align(
                                     alignment: Alignment.centerRight,
-                                    child: TextButton.icon(
+                                    child: VbButton(
+                                      label: isZh ? '复制回答' : 'Copy',
+                                      icon: Icons.content_copy_rounded,
+                                      variant: VbButtonVariant.ghost,
+                                      size: VbButtonSize.sm,
                                       onPressed: () {
                                         Clipboard.setData(
                                           ClipboardData(text: msg.content),
                                         );
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            content: Text(strings.gCopied),
-                                            duration:
-                                                const Duration(seconds: 2),
-                                          ),
-                                        );
+                                        VbToast.show(context, strings.gCopied);
                                       },
-                                      style: TextButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        minimumSize: const Size(0, 26),
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        foregroundColor: colors.inkSecondary,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.content_copy_rounded,
-                                        size: 13,
-                                      ),
-                                      label: Text(
-                                        isZh ? '复制回答' : 'Copy',
-                                        style: const TextStyle(fontSize: 11.5),
-                                      ),
                                     ),
                                   ),
                                 ],
@@ -401,7 +334,7 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                     ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               decoration: BoxDecoration(
                 color: colors.paper,
                 border: Border(top: BorderSide(color: colors.border)),
@@ -409,36 +342,23 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
+                    child: VbInput(
                       controller: _promptController,
                       onSubmitted: (_) => _submit(),
                       textInputAction: TextInputAction.send,
-                      style: TextStyle(fontSize: 14, color: colors.ink),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: widget.sessionId != null
-                            ? strings.gAskThisNote
-                            : strings.gAskAnything,
-                      ),
+                      hint: widget.sessionId != null
+                          ? strings.gAskThisNote
+                          : strings.gAskAnything,
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filled(
+                  VbButton(
+                    label: isZh ? '发送' : 'Send',
+                    icon: Icons.arrow_upward_rounded,
+                    variant: VbButtonVariant.primary,
+                    size: VbButtonSize.md,
+                    loading: _sending,
                     onPressed: _sending ? null : () => _submit(),
-                    style: IconButton.styleFrom(
-                      backgroundColor: colors.olive,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: _sending
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.arrow_upward_rounded, size: 18),
                   ),
                 ],
               ),
@@ -446,41 +366,6 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
           ],
         );
       },
-    );
-  }
-}
-
-class _ScopeChip extends StatelessWidget {
-  const _ScopeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          color: selected ? colors.olive : colors.inkSecondary,
-        ),
-      ),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      showCheckmark: false,
-      backgroundColor: colors.elevated,
-      selectedColor: colors.oliveSoft,
-      side: BorderSide(color: selected ? colors.oliveBorder : colors.border),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      visualDensity: VisualDensity.compact,
     );
   }
 }

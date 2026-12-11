@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/vox_strings.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 class OnboardingTourDialog extends StatefulWidget {
   const OnboardingTourDialog({super.key, required this.state});
@@ -10,8 +11,10 @@ class OnboardingTourDialog extends StatefulWidget {
   final AppState state;
 
   static Future<void> show(BuildContext context, AppState state) {
-    return showDialog<void>(
-      context: context,
+    return VbModal.show<void>(
+      context,
+      maxWidth: 540,
+      maxHeightFraction: 0.86,
       barrierDismissible: false,
       builder: (_) => OnboardingTourDialog(state: state),
     );
@@ -135,16 +138,12 @@ class _OnboardingTourDialogState extends State<OnboardingTourDialog> {
     final current = steps[_step];
     final isLast = _step == steps.length - 1;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
               Row(
                 children: [
                   Container(
@@ -251,33 +250,33 @@ class _OnboardingTourDialogState extends State<OnboardingTourDialog> {
                   ),
                   const Spacer(),
                   if (_step > 0)
-                    TextButton(
+                    VbButton(
+                      label: zh ? '上一步' : 'Back',
+                      variant: VbButtonVariant.ghost,
                       onPressed: () => setState(() => _step--),
-                      child: Text(zh ? '上一步' : 'Back'),
                     )
                   else
-                    TextButton(
+                    VbButton(
+                      label: zh ? '跳过' : 'Skip',
+                      variant: VbButtonVariant.ghost,
                       onPressed: _finish,
-                      child: Text(zh ? '跳过' : 'Skip'),
                     ),
                   const SizedBox(width: 8),
-                  FilledButton(
+                  VbButton(
+                    label: isLast
+                        ? (zh ? '开始使用' : 'Get Started')
+                        : (zh ? '下一步' : 'Next'),
+                    variant: VbButtonVariant.primary,
+                    loading: _finishing,
                     onPressed: _finishing
                         ? null
                         : (isLast
                             ? _finish
                             : () => setState(() => _step++)),
-                    child: Text(
-                      isLast
-                          ? (zh ? '开始使用' : 'Get Started')
-                          : (zh ? '下一步' : 'Next'),
-                    ),
                   ),
                 ],
               ),
             ],
-          ),
-        ),
       ),
     );
   }

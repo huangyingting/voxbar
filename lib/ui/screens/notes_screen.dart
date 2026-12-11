@@ -8,6 +8,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 class NotesScreen extends StatefulWidget {
   const NotesScreen({super.key, required this.state});
@@ -71,42 +72,46 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _showVoiceMemoDialog(BuildContext context) async {
-    final titleCtrl = TextEditingController(text: 'Quick Voice Memo');
+    final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
+    final titleCtrl = TextEditingController(
+      text: isZh ? '快捷语音备忘' : 'Quick Voice Memo',
+    );
     final transcriptCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('New Voice Memo Note'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(labelText: 'Title'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: transcriptCtrl,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Voice memo transcript',
-                      hintText: 'Spoken memo captured locally...',
-                    ),
-                  ),
-                ],
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
+        builder: (ctx) => VbModalFrame(
+          title: isZh ? '新建语音备忘笔记' : 'New Voice Memo Note',
+          icon: Icons.mic_none_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: titleCtrl,
+                label: isZh ? '标题' : 'Title',
               ),
-            ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: transcriptCtrl,
+                minLines: 4,
+                maxLines: 6,
+                label: isZh ? '语音备忘内容' : 'Voice memo transcript',
+                hint: isZh
+                    ? '本地口述备忘内容…'
+                    : 'Spoken memo captured locally...',
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: isZh ? '取消' : 'Cancel',
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
             ),
-            FilledButton(
+            VbButton(
+              label: isZh ? '保存备忘' : 'Save Memo',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 final text = transcriptCtrl.text.trim().isNotEmpty
                     ? transcriptCtrl.text.trim()
@@ -121,7 +126,6 @@ class _NotesScreenState extends State<NotesScreen> {
                 );
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: const Text('Save Memo'),
             ),
           ],
         ),
@@ -134,26 +138,16 @@ class _NotesScreenState extends State<NotesScreen> {
 
   Future<void> _confirmEmptyNotesTrash(BuildContext context) async {
     final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isZh ? '清空笔记回收站？' : 'Empty Notes Trash?'),
-        content: Text(
-          isZh
-              ? '这将永久删除 ${widget.state.trashedNotes.length} 篇已删除笔记，无法恢复。'
-              : 'This permanently deletes ${widget.state.trashedNotes.length} trashed note(s) and cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(isZh ? '取消' : 'Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(isZh ? '永久清空' : 'Empty Trash'),
-          ),
-        ],
-      ),
+    final confirmed = await VbConfirmModal.show(
+      context,
+      title: isZh ? '清空笔记回收站？' : 'Empty Notes Trash?',
+      message: isZh
+          ? '这将永久删除 ${widget.state.trashedNotes.length} 篇已删除笔记，无法恢复。'
+          : 'This permanently deletes ${widget.state.trashedNotes.length} trashed note(s) and cannot be undone.',
+      confirmLabel: isZh ? '永久清空' : 'Empty Trash',
+      cancelLabel: isZh ? '取消' : 'Cancel',
+      destructive: true,
+      icon: Icons.delete_forever_outlined,
     );
     if (confirmed == true) {
       await widget.state.emptyNotesTrash();
@@ -165,26 +159,16 @@ class _NotesScreenState extends State<NotesScreen> {
     NoteRecord note,
   ) async {
     final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isZh ? '永久删除笔记？' : 'Delete Note Permanently?'),
-        content: Text(
-          isZh
-              ? '确定要永久删除 “${note.title.isEmpty ? '无标题笔记' : note.title}” 吗？此操作无法撤销。'
-              : 'Permanently delete "${note.title.isEmpty ? 'Untitled Note' : note.title}"? This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(isZh ? '取消' : 'Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(isZh ? '永久删除' : 'Delete Forever'),
-          ),
-        ],
-      ),
+    final confirmed = await VbConfirmModal.show(
+      context,
+      title: isZh ? '永久删除笔记？' : 'Delete Note Permanently?',
+      message: isZh
+          ? '确定要永久删除 “${note.title.isEmpty ? '无标题笔记' : note.title}” 吗？此操作无法撤销。'
+          : 'Permanently delete "${note.title.isEmpty ? 'Untitled Note' : note.title}"? This cannot be undone.',
+      confirmLabel: isZh ? '永久删除' : 'Delete Forever',
+      cancelLabel: isZh ? '取消' : 'Cancel',
+      destructive: true,
+      icon: Icons.delete_forever_outlined,
     );
     if (confirmed == true) {
       _flushPendingSave();
@@ -218,66 +202,64 @@ class _NotesScreenState extends State<NotesScreen> {
       text: '# Custom Note\n\n## Summary\n-\n\n## Action Items\n- [ ] ',
     );
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 540,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setModal) => AlertDialog(
-            title: const Text('Custom Note Templates'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (widget.state.customNoteTemplates.isNotEmpty) ...[
-                      ...widget.state.customNoteTemplates.map(
-                        (tpl) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(tpl.name),
-                          subtitle: Text(
-                            tpl.bodyTemplate.replaceAll('\n', ' '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () async {
-                              await widget.state.deleteCustomTemplate(tpl.id);
-                              if (ctx.mounted) setModal(() {});
-                            },
-                          ),
-                        ),
+          builder: (ctx, setModal) => VbModalFrame(
+            title: 'Custom Note Templates',
+            icon: Icons.description_outlined,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (widget.state.customNoteTemplates.isNotEmpty) ...[
+                  ...widget.state.customNoteTemplates.map(
+                    (tpl) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(tpl.name),
+                      subtitle: Text(
+                        tpl.bodyTemplate.replaceAll('\n', ' '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const Divider(),
-                    ],
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'New template name',
-                        hintText: 'e.g. Incident Postmortem',
+                      trailing: VbIconButton(
+                        icon: Icons.delete_outline,
+                        size: 28,
+                        iconSize: 16,
+                        onPressed: () async {
+                          await widget.state.deleteCustomTemplate(tpl.id);
+                          if (ctx.mounted) setModal(() {});
+                        },
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: bodyCtrl,
-                      minLines: 4,
-                      maxLines: 7,
-                      decoration: const InputDecoration(
-                        labelText: 'Markdown starter body',
-                      ),
-                    ),
-                  ],
+                  ),
+                  const Divider(),
+                ],
+                VbInput(
+                  controller: nameCtrl,
+                  label: 'New template name',
+                  hint: 'e.g. Incident Postmortem',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: bodyCtrl,
+                  minLines: 4,
+                  maxLines: 7,
+                  label: 'Markdown starter body',
+                ),
+              ],
             ),
             actions: [
-              TextButton(
+              VbButton(
+                label: 'Close',
+                variant: VbButtonVariant.ghost,
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Close'),
               ),
-              FilledButton(
+              VbButton(
+                label: 'Save Template',
+                variant: VbButtonVariant.primary,
                 onPressed: () async {
                   if (nameCtrl.text.trim().isEmpty) return;
                   await widget.state.saveCustomTemplate(
@@ -288,7 +270,6 @@ class _NotesScreenState extends State<NotesScreen> {
                   nameCtrl.clear();
                   if (ctx.mounted) setModal(() {});
                 },
-                child: const Text('Save Template'),
               ),
             ],
           ),
@@ -304,67 +285,65 @@ class _NotesScreenState extends State<NotesScreen> {
     final nameCtrl = TextEditingController();
     final instrCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 520,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setModal) => AlertDialog(
-            title: const Text('Custom Note AI Commands'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (widget.state.noteAiCommands.isNotEmpty) ...[
-                      ...widget.state.noteAiCommands.map(
-                        (cmd) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(cmd.name),
-                          subtitle: Text(
-                            cmd.instruction,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () async {
-                              await widget.state.deleteNoteAiCommand(cmd.id);
-                              if (ctx.mounted) setModal(() {});
-                            },
-                          ),
-                        ),
+          builder: (ctx, setModal) => VbModalFrame(
+            title: 'Custom Note AI Commands',
+            icon: Icons.auto_awesome_outlined,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.state.noteAiCommands.isNotEmpty) ...[
+                  ...widget.state.noteAiCommands.map(
+                    (cmd) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(cmd.name),
+                      subtitle: Text(
+                        cmd.instruction,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const Divider(),
-                    ],
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Command label',
-                        hintText: 'e.g. Executive TL;DR',
+                      trailing: VbIconButton(
+                        icon: Icons.delete_outline,
+                        size: 28,
+                        iconSize: 16,
+                        onPressed: () async {
+                          await widget.state.deleteNoteAiCommand(cmd.id);
+                          if (ctx.mounted) setModal(() {});
+                        },
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: instrCtrl,
-                      minLines: 3,
-                      maxLines: 5,
-                      decoration: const InputDecoration(
-                        labelText: 'Prompt instruction',
-                        hintText:
-                            'Rewrite this note into 3 crisp bullet points for leadership...',
-                      ),
-                    ),
-                  ],
+                  ),
+                  const Divider(),
+                ],
+                VbInput(
+                  controller: nameCtrl,
+                  label: 'Command label',
+                  hint: 'e.g. Executive TL;DR',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: instrCtrl,
+                  minLines: 3,
+                  maxLines: 5,
+                  label: 'Prompt instruction',
+                  hint:
+                      'Rewrite this note into 3 crisp bullet points for leadership...',
+                ),
+              ],
             ),
             actions: [
-              TextButton(
+              VbButton(
+                label: 'Close',
+                variant: VbButtonVariant.ghost,
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Close'),
               ),
-              FilledButton(
+              VbButton(
+                label: 'Add Command',
+                variant: VbButtonVariant.primary,
                 onPressed: () async {
                   if (nameCtrl.text.trim().isEmpty ||
                       instrCtrl.text.trim().isEmpty) {
@@ -378,7 +357,6 @@ class _NotesScreenState extends State<NotesScreen> {
                   instrCtrl.clear();
                   if (ctx.mounted) setModal(() {});
                 },
-                child: const Text('Add Command'),
               ),
             ],
           ),
@@ -435,23 +413,25 @@ class _NotesScreenState extends State<NotesScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  SegmentedButton<bool>(
-                    segments: [
-                      ButtonSegment(
+                  VbSegmentedControl<bool>(
+                    expand: true,
+                    compact: true,
+                    value: _showTrash,
+                    options: [
+                      VbSegmentOption(
                         value: false,
-                        label: Text(
-                            '${strings.activeLabel} (${state.activeNotes.length})'),
+                        label: strings.activeLabel,
+                        badge: '${state.activeNotes.length}',
                       ),
-                      ButtonSegment(
+                      VbSegmentOption(
                         value: true,
-                        label: Text(
-                            '${strings.trashLabel} (${state.trashedNotes.length})'),
+                        label: strings.trashLabel,
+                        badge: '${state.trashedNotes.length}',
                       ),
                     ],
-                    selected: {_showTrash},
-                    onSelectionChanged: (sel) {
+                    onChanged: (v) {
                       _flushPendingSave();
-                      setState(() => _showTrash = sel.first);
+                      setState(() => _showTrash = v);
                     },
                   ),
                   if (_showTrash && state.trashedNotes.isNotEmpty) ...[

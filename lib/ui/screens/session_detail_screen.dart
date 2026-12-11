@@ -11,6 +11,7 @@ import '../../services/export_service.dart';
 import '../../services/wav_waveform_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/vox_design_kit.dart';
 
 class SessionDetailScreen extends StatefulWidget {
@@ -102,8 +103,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
           _ => fmt.name.toUpperCase(),
         };
 
-    showDialog<void>(
-      context: context,
+    VbModal.show<void>(
+      context,
+      maxWidth: 720,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
@@ -114,146 +116,108 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
               format: selected,
               anonymize: anonymize,
             );
-            return Dialog(
-              child: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(maxWidth: 720, maxHeight: 660),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            return VbModalFrame(
+              title: isZh ? '导出与分享会话' : 'Export & Share Session',
+              subtitle:
+                  '${isZh ? '建议文件名' : 'Filename'}: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
+              icon: Icons.ios_share_rounded,
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Row(
-                        children: [
-                          Text(
-                            isZh ? '导出与分享会话' : 'Export & Share Session',
-                            style: Theme.of(ctx).textTheme.titleLarge,
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          ...ExportFormat.values.map((fmt) {
-                            return ChoiceChip(
-                              label: Text(formatLabel(fmt)),
-                              selected: selected == fmt,
-                              onSelected: (_) =>
-                                  setDialogState(() => selected = fmt),
-                            );
-                          }),
-                          FilterChip(
-                            avatar: const Icon(Icons.shield_outlined, size: 15),
-                            label: Text(isZh ? '脱敏 PII' : 'Anonymize PII'),
-                            selected: anonymize,
-                            onSelected: (v) =>
-                                setDialogState(() => anonymize = v),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: ctx.vox.elevated,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: ctx.vox.border),
-                          ),
-                          child: SingleChildScrollView(
-                            child: SelectableText(
-                              output,
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 12.5,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        alignment: WrapAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${isZh ? '建议文件名' : 'Filename'}: ${session.id}${anonymize ? '_redacted' : ''}.${ExportService.extensionFor(selected)}',
-                            style: Theme.of(ctx).textTheme.bodySmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: () async {
-                                  final saved =
-                                      await widget.state.saveSessionExportFile(
-                                    sessionId: session.id,
-                                    format: selected,
-                                    anonymize: anonymize,
-                                  );
-                                  if (ctx.mounted) Navigator.of(ctx).pop();
-                                  if (mounted && saved != null) {
-                                    ScaffoldMessenger.of(this.context)
-                                        .showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          isZh
-                                              ? '已保存到本地：$saved'
-                                              : 'Saved export to $saved',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                                icon: const Icon(Icons.save_alt_rounded,
-                                    size: 16),
-                                label: Text(strings.saveToFile),
-                              ),
-                              const SizedBox(width: 8),
-                              FilledButton.icon(
-                                onPressed: () async {
-                                  await Clipboard.setData(
-                                      ClipboardData(text: output));
-                                  if (ctx.mounted) {
-                                    Navigator.of(ctx).pop();
-                                  }
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(this.context)
-                                        .showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          isZh
-                                              ? '已复制 ${formatLabel(selected)} 导出内容到剪贴板。'
-                                              : 'Copied ${anonymize ? 'anonymized ' : ''}${formatLabel(selected)} export to clipboard.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                                icon: const Icon(Icons.copy, size: 16),
-                                label: Text(isZh ? '复制内容' : 'Copy Export'),
-                              ),
-                            ],
-                          ),
-                        ],
+                      ...ExportFormat.values.map((fmt) {
+                        return VbChip(
+                          label: formatLabel(fmt),
+                          selected: selected == fmt,
+                          onTap: () => setDialogState(() => selected = fmt),
+                        );
+                      }),
+                      VbChip(
+                        icon: Icons.shield_outlined,
+                        label: isZh ? '脱敏 PII' : 'Anonymize PII',
+                        selected: anonymize,
+                        onTap: () =>
+                            setDialogState(() => anonymize = !anonymize),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    constraints:
+                        const BoxConstraints(minHeight: 180, maxHeight: 360),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: ctx.vox.elevated,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: ctx.vox.border),
+                    ),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        output,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              actions: [
+                VbButton(
+                  label: strings.close,
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                VbButton(
+                  label: strings.saveToFile,
+                  icon: Icons.save_alt_rounded,
+                  variant: VbButtonVariant.secondary,
+                  onPressed: () async {
+                    final saved = await widget.state.saveSessionExportFile(
+                      sessionId: session.id,
+                      format: selected,
+                      anonymize: anonymize,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    if (mounted && saved != null) {
+                      VbToast.show(
+                        this.context,
+                        isZh
+                            ? '已保存到本地：$saved'
+                            : 'Saved export to $saved',
+                        tone: VbTone.success,
+                      );
+                    }
+                  },
+                ),
+                VbButton(
+                  label: isZh ? '复制内容' : 'Copy Export',
+                  icon: Icons.copy_rounded,
+                  variant: VbButtonVariant.primary,
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: output));
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    }
+                    if (mounted) {
+                      VbToast.show(
+                        this.context,
+                        isZh
+                            ? '已复制 ${formatLabel(selected)} 导出内容到剪贴板。'
+                            : 'Copied ${anonymize ? 'anonymized ' : ''}${formatLabel(selected)} export to clipboard.',
+                        tone: VbTone.success,
+                      );
+                    }
+                  },
+                ),
+              ],
             );
           },
         );
@@ -264,8 +228,9 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   void _showBrandedShareDialog(BuildContext context, SessionRecord session) {
     var format = 'html';
     var anonymize = widget.state.settings.shareBranding.hideParticipantNames;
-    showDialog<void>(
-      context: context,
+    VbModal.show<void>(
+      context,
+      maxWidth: 680,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final preview = widget.state.previewBrandedShareForSession(
@@ -273,133 +238,109 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
             format: format,
             anonymizeOverride: anonymize,
           );
-          return Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          return VbModalFrame(
+            title: 'Branded Share Bundle',
+            subtitle:
+                'Brand: ${widget.state.settings.shareBranding.brandName}',
+            icon: Icons.link_rounded,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Row(
-                      children: [
-                        Text('Branded Share Bundle',
-                            style: Theme.of(ctx).textTheme.titleLarge),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
+                    VbChip(
+                      label: 'HTML Page',
+                      selected: format == 'html',
+                      onTap: () => setDialogState(() => format = 'html'),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('HTML Page'),
-                          selected: format == 'html',
-                          onSelected: (_) =>
-                              setDialogState(() => format = 'html'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Markdown'),
-                          selected: format == 'markdown',
-                          onSelected: (_) =>
-                              setDialogState(() => format = 'markdown'),
-                        ),
-                        FilterChip(
-                          avatar: const Icon(Icons.shield_outlined, size: 15),
-                          label: const Text('Anonymize PII'),
-                          selected: anonymize,
-                          onSelected: (v) =>
-                              setDialogState(() => anonymize = v),
-                        ),
-                      ],
+                    VbChip(
+                      label: 'Markdown',
+                      selected: format == 'markdown',
+                      onTap: () => setDialogState(() => format = 'markdown'),
                     ),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: ctx.vox.elevated,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: ctx.vox.border),
-                        ),
-                        child: SingleChildScrollView(
-                          child: SelectableText(
-                            preview?.content ?? 'Preview unavailable.',
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Brand: ${widget.state.settings.shareBranding.brandName}',
-                            style: Theme.of(ctx).textTheme.bodySmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        OutlinedButton.icon(
-                          onPressed: preview == null
-                              ? null
-                              : () async {
-                                  await Clipboard.setData(
-                                      ClipboardData(text: preview.content));
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(this.context)
-                                        .showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                            'Copied branded share output.'),
-                                      ),
-                                    );
-                                  }
-                                },
-                          icon: const Icon(Icons.copy, size: 16),
-                          label: const Text('Copy'),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.icon(
-                          onPressed: () async {
-                            final record = await widget.state
-                                .publishBrandedShareForSession(
-                              sessionId: session.id,
-                              format: format,
-                              anonymizeOverride: anonymize,
-                            );
-                            if (ctx.mounted) {
-                              Navigator.of(ctx).pop();
-                            }
-                            if (mounted && record != null) {
-                              ScaffoldMessenger.of(this.context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                      'Published share link: ${record.filePath}'),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.link_rounded, size: 16),
-                          label: const Text('Publish Revocable Link'),
-                        ),
-                      ],
+                    VbChip(
+                      icon: Icons.shield_outlined,
+                      label: 'Anonymize PII',
+                      selected: anonymize,
+                      onTap: () =>
+                          setDialogState(() => anonymize = !anonymize),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  constraints:
+                      const BoxConstraints(minHeight: 180, maxHeight: 340),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: ctx.vox.elevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: ctx.vox.border),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      preview?.content ?? 'Preview unavailable.',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
+            actions: [
+              VbButton(
+                label: 'Close',
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              VbButton(
+                label: 'Copy',
+                icon: Icons.copy_rounded,
+                variant: VbButtonVariant.secondary,
+                onPressed: preview == null
+                    ? null
+                    : () async {
+                        await Clipboard.setData(
+                            ClipboardData(text: preview.content));
+                        if (mounted) {
+                          VbToast.show(
+                            this.context,
+                            'Copied branded share output.',
+                            tone: VbTone.success,
+                          );
+                        }
+                      },
+              ),
+              VbButton(
+                label: 'Publish Revocable Link',
+                icon: Icons.link_rounded,
+                variant: VbButtonVariant.primary,
+                onPressed: () async {
+                  final record =
+                      await widget.state.publishBrandedShareForSession(
+                    sessionId: session.id,
+                    format: format,
+                    anonymizeOverride: anonymize,
+                  );
+                  if (ctx.mounted) {
+                    Navigator.of(ctx).pop();
+                  }
+                  if (mounted && record != null) {
+                    VbToast.show(
+                      this.context,
+                      'Published share link: ${record.filePath}',
+                      tone: VbTone.success,
+                    );
+                  }
+                },
+              ),
+            ],
           );
         },
       ),
@@ -411,43 +352,60 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         .where((s) => s.id != session.id)
         .toList();
     if (targets.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Create another session to carry pending tasks into.'),
-        ),
+      VbToast.show(
+        context,
+        'Create another session to carry pending tasks into.',
+        tone: VbTone.info,
       );
       return;
     }
     var targetId = targets.first.id;
-    showDialog<void>(
-      context: context,
+    VbModal.show<void>(
+      context,
+      maxWidth: 440,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Carry Over Pending Tasks'),
-          content: SizedBox(
-            width: 400,
-            child: DropdownButtonFormField<String>(
-              initialValue: targetId,
-              decoration: const InputDecoration(
-                labelText: 'Destination session',
+        builder: (ctx, setDialogState) => VbModalFrame(
+          title: 'Carry Over Pending Tasks',
+          icon: Icons.forward_to_inbox_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Destination session',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: ctx.vox.inkSecondary,
+                ),
               ),
-              items: targets
-                  .map((s) => DropdownMenuItem(
+              const SizedBox(height: 6),
+              VbSelect<String>(
+                value: targetId,
+                fullWidth: true,
+                title: 'Destination session',
+                searchable: targets.length > 6,
+                options: targets
+                    .map(
+                      (s) => VbSelectOption(
                         value: s.id,
-                        child: Text(s.title, overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setDialogState(() => targetId = v);
-              },
-            ),
+                        label: s.title,
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) => setDialogState(() => targetId = v),
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: 'Cancel',
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
             ),
-            FilledButton(
+            VbButton(
+              label: 'Carry Over',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 Navigator.of(ctx).pop();
                 await widget.state.carryOverPendingTasks(
@@ -455,7 +413,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   toSessionId: targetId,
                 );
               },
-              child: const Text('Carry Over'),
             ),
           ],
         ),
@@ -472,41 +429,38 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     final nameCtrl = TextEditingController(text: speaker.name);
     final roleCtrl = TextEditingController(text: speaker.role);
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.isChinese
+      await VbModal.show<void>(
+        context,
+        maxWidth: 420,
+        builder: (ctx) => VbModalFrame(
+          title: strings.isChinese
               ? '重命名发言人「${speaker.name}」'
-              : 'Rename Speaker "${speaker.name}"'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese ? '发言人姓名' : 'Speaker name',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: roleCtrl,
-                  decoration: InputDecoration(
-                    labelText:
-                        strings.isChinese ? '角色（可选）' : 'Role (optional)',
-                  ),
-                ),
-              ],
-            ),
+              : 'Rename Speaker "${speaker.name}"',
+          icon: Icons.person_outline_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: nameCtrl,
+                autofocus: true,
+                label: strings.isChinese ? '发言人姓名' : 'Speaker name',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: roleCtrl,
+                label: strings.isChinese ? '角色（可选）' : 'Role (optional)',
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.isChinese ? '重命名' : 'Rename',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 final trimmed = nameCtrl.text.trim();
                 if (trimmed.isEmpty) return;
@@ -518,7 +472,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 );
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: Text(strings.isChinese ? '重命名' : 'Rename'),
             ),
           ],
         ),
@@ -538,30 +491,51 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
         session.speakers.where((s) => s.id != source.id).toList();
     if (others.isEmpty) return;
     var targetId = others.first.id;
-    showDialog<void>(
-      context: context,
+    VbModal.show<void>(
+      context,
+      maxWidth: 420,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Merge "${source.name}" into Speaker'),
-          content: DropdownButtonFormField<String>(
-            initialValue: targetId,
-            decoration: const InputDecoration(labelText: 'Target speaker'),
-            items: others
-                .map((s) => DropdownMenuItem(
-                      value: s.id,
-                      child: Text(s.name),
-                    ))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) setDialogState(() => targetId = v);
-            },
+        builder: (ctx, setDialogState) => VbModalFrame(
+          title: 'Merge "${source.name}" into Speaker',
+          icon: Icons.merge_type_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Target speaker',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: ctx.vox.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              VbSelect<String>(
+                value: targetId,
+                fullWidth: true,
+                title: 'Target speaker',
+                options: others
+                    .map(
+                      (s) => VbSelectOption(
+                        value: s.id,
+                        label: s.name,
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) => setDialogState(() => targetId = v),
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: 'Cancel',
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
             ),
-            FilledButton(
+            VbButton(
+              label: 'Merge',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 Navigator.of(ctx).pop();
                 await widget.state.mergeSpeakersInSession(
@@ -570,7 +544,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   targetSpeakerId: targetId,
                 );
               },
-              child: const Text('Merge'),
             ),
           ],
         ),
@@ -579,57 +552,54 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   }
 
   void _showRevisionsDialog(BuildContext context, SessionRecord session) {
-    showDialog<void>(
-      context: context,
+    VbModal.show<void>(
+      context,
+      maxWidth: 520,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final revisions = widget.state.revisionsForSession(session.id);
-          return AlertDialog(
-            title: Text('Transcript Revisions (${revisions.length})'),
-            content: SizedBox(
-              width: 480,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await widget.state.saveTranscriptRevision(
-                          session.id,
-                          label:
-                              'Manual snapshot (${DateFormat('HH:mm:ss').format(DateTime.now())})',
-                        );
-                        setDialogState(() {});
-                      },
-                      icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                      label: const Text('Save Snapshot'),
+          return VbModalFrame(
+            title: 'Transcript Revisions (${revisions.length})',
+            icon: Icons.history_rounded,
+            headerActions: [
+              VbButton(
+                label: 'Save Snapshot',
+                icon: Icons.bookmark_add_outlined,
+                variant: VbButtonVariant.secondary,
+                size: VbButtonSize.sm,
+                onPressed: () async {
+                  await widget.state.saveTranscriptRevision(
+                    session.id,
+                    label:
+                        'Manual snapshot (${DateFormat('HH:mm:ss').format(DateTime.now())})',
+                  );
+                  setDialogState(() {});
+                },
+              ),
+            ],
+            body: revisions.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                      'No revisions yet. Edits, splits, merges, and speaker renames automatically snapshot here.',
+                      style: TextStyle(color: ctx.vox.inkSecondary),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (revisions.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child: Text(
-                        'No revisions yet. Edits, splits, merges, and speaker renames automatically snapshot here.',
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 300),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: revisions.length,
-                        itemBuilder: (_, i) {
-                          final rev = revisions[i];
-                          return ListTile(
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: revisions
+                        .map(
+                          (rev) => ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(rev.label),
                             subtitle: Text(
                               '${DateFormat('MMM d, HH:mm:ss').format(rev.createdAt)} · ${rev.turnCount} turns',
                             ),
-                            trailing: TextButton(
+                            trailing: VbButton(
+                              label: 'Restore',
+                              variant: VbButtonVariant.ghost,
+                              size: VbButtonSize.sm,
                               onPressed: () async {
                                 await widget.state.restoreTranscriptRevision(
                                   session.id,
@@ -637,19 +607,16 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                                 );
                                 if (ctx.mounted) Navigator.of(ctx).pop();
                               },
-                              child: const Text('Restore'),
                             ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
             actions: [
-              TextButton(
+              VbButton(
+                label: 'Close',
+                variant: VbButtonVariant.secondary,
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Close'),
               ),
             ],
           );
@@ -667,41 +634,39 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     final speakerCtrl = TextEditingController(text: turn.speakerName);
     final textCtrl = TextEditingController(text: turn.text);
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.isChinese
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
+        builder: (ctx) => VbModalFrame(
+          title: strings.isChinese
               ? '编辑转写 (${turn.timestampLabel})'
-              : 'Edit Turn (${turn.timestampLabel})'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: speakerCtrl,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese ? '发言人姓名' : 'Speaker name',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: textCtrl,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    labelText:
-                        strings.isChinese ? '转写内容' : 'Transcript text',
-                  ),
-                ),
-              ],
-            ),
+              : 'Edit Turn (${turn.timestampLabel})',
+          icon: Icons.edit_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: speakerCtrl,
+                label: strings.isChinese ? '发言人姓名' : 'Speaker name',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: textCtrl,
+                minLines: 4,
+                maxLines: 6,
+                label: strings.isChinese ? '转写内容' : 'Transcript text',
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.isChinese ? '保存' : 'Save Turn',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 await widget.state.editTranscriptTurn(
                   session.id,
@@ -711,7 +676,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 );
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: Text(strings.isChinese ? '保存' : 'Save Turn'),
             ),
           ],
         ),
@@ -748,30 +712,30 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     };
     final ctrl = TextEditingController(text: initialText);
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: TextField(
-              controller: ctrl,
-              autofocus: true,
-              minLines: 4,
-              maxLines: 10,
-              decoration: InputDecoration(
-                hintText: strings.isChinese
-                    ? '输入更新后的内容...'
-                    : 'Enter updated content...',
-              ),
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 540,
+        builder: (ctx) => VbModalFrame(
+          title: title,
+          icon: Icons.edit_note_rounded,
+          body: VbInput(
+            controller: ctrl,
+            autofocus: true,
+            minLines: 5,
+            maxLines: 10,
+            hint: strings.isChinese
+                ? '输入更新后的内容...'
+                : 'Enter updated content...',
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.save,
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 final raw = ctrl.text.trim();
                 final lines = raw
@@ -787,7 +751,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 );
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: Text(strings.save),
             ),
           ],
         ),
@@ -797,32 +760,23 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     }
   }
 
-  void _showDeleteAudioConfirmDialog(
+  Future<void> _showDeleteAudioConfirmDialog(
     BuildContext context,
     SessionRecord session,
-  ) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Audio File?'),
-        content: const Text(
+  ) async {
+    final confirmed = await VbConfirmModal.show(
+      context,
+      title: 'Delete Audio File?',
+      message:
           'This removes the local WAV recording from disk to save storage while keeping the transcript, notes, action items, and summary intact.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await widget.state.deleteSessionAudio(session.id);
-            },
-            child: const Text('Delete Audio'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete Audio',
+      cancelLabel: 'Cancel',
+      destructive: true,
+      icon: Icons.delete_outline_rounded,
     );
+    if (confirmed == true) {
+      await widget.state.deleteSessionAudio(session.id);
+    }
   }
 
   @override
@@ -846,26 +800,20 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     final isZh = strings.isChinese;
 
     Future<void> showDetailActionsSheet() async {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: Text(
-                      isZh ? '会话操作' : 'Session Actions',
-                      style: Theme.of(ctx).textTheme.titleMedium,
-                    ),
-                  ),
-                  if (session.status == SessionStatus.completed)
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
+        maxHeightFraction: 0.84,
+        builder: (ctx) => VbModalFrame(
+          title: isZh ? '会话操作' : 'Session Actions',
+          icon: Icons.more_horiz_rounded,
+          onClose: () => Navigator.of(ctx).pop(),
+          bodyPadding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (session.status == SessionStatus.completed)
                     ListTile(
                       dense: true,
                       leading: const Icon(Icons.mic_rounded, size: 20),
@@ -993,24 +941,23 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                                         sk.id, session.id);
                                     if (context.mounted) {
                                       final skillTitle = state.lastSkillName;
-                                      showDialog<void>(
-                                        context: context,
-                                        builder: (dCtx) => AlertDialog(
-                                          title: Text((skillTitle != null &&
+                                      VbModal.show<void>(
+                                        context,
+                                        maxWidth: 600,
+                                        builder: (dCtx) => VbModalFrame(
+                                          title: (skillTitle != null &&
                                                   skillTitle.isNotEmpty)
                                               ? skillTitle
-                                              : 'Skill Output'),
-                                          content: SizedBox(
-                                            width: 560,
-                                            child: SingleChildScrollView(
-                                              child: SelectableText(out),
-                                            ),
-                                          ),
+                                              : 'Skill Output',
+                                          icon: Icons.auto_awesome_outlined,
+                                          body: SelectableText(out),
                                           actions: [
-                                            TextButton(
+                                            VbButton(
+                                              label: strings.close,
+                                              variant:
+                                                  VbButtonVariant.secondary,
                                               onPressed: () =>
                                                   Navigator.of(dCtx).pop(),
-                                              child: Text(strings.close),
                                             ),
                                           ],
                                         ),
@@ -1083,9 +1030,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                       state.closeSessionSubView();
                     },
                   ),
-                ],
-              ),
-            ),
+            ],
           ),
         ),
       );
@@ -2133,51 +2078,63 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     var kind = ActionItemKind.task;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 440,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(strings.isChinese ? '添加行动项' : 'Add Action Item'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<ActionItemKind>(
-                    initialValue: kind,
-                    items: ActionItemKind.values
-                        .map((k) =>
-                            DropdownMenuItem(value: k, child: Text(k.label)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => kind = v);
-                    },
+          builder: (ctx, setDialogState) => VbModalFrame(
+            title: strings.isChinese ? '添加行动项' : 'Add Action Item',
+            icon: Icons.check_circle_outline_rounded,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  strings.isChinese ? '类型' : 'Kind',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.inkSecondary,
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: titleCtrl,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: strings.isChinese ? '标题' : 'Title',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: ownerCtrl,
-                    decoration: InputDecoration(
-                      labelText:
-                          strings.isChinese ? '负责人（可选）' : 'Owner (optional)',
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 6),
+                VbSelect<ActionItemKind>(
+                  value: kind,
+                  fullWidth: true,
+                  title: strings.isChinese ? '类型' : 'Kind',
+                  options: ActionItemKind.values
+                      .map(
+                        (k) => VbSelectOption(
+                          value: k,
+                          label: k.label,
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => kind = v),
+                ),
+                const SizedBox(height: 12),
+                VbInput(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  label: strings.isChinese ? '标题' : 'Title',
+                ),
+                const SizedBox(height: 12),
+                VbInput(
+                  controller: ownerCtrl,
+                  label:
+                      strings.isChinese ? '负责人（可选）' : 'Owner (optional)',
+                ),
+              ],
             ),
             actions: [
-              TextButton(
+              VbButton(
+                label: strings.cancel,
+                variant: VbButtonVariant.ghost,
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(strings.cancel),
               ),
-              FilledButton(
+              VbButton(
+                label: strings.isChinese ? '添加' : 'Add',
+                variant: VbButtonVariant.primary,
                 onPressed: () {
                   if (titleCtrl.text.trim().isEmpty) return;
                   widget.state.addActionItem(
@@ -2189,7 +2146,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   );
                   Navigator.of(ctx).pop();
                 },
-                child: Text(strings.isChinese ? '添加' : 'Add'),
               ),
             ],
           ),
@@ -2671,41 +2627,40 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.isChinese ? '附加文档' : 'Attach Document'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese ? '标题' : 'Title',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: contentCtrl,
-                  maxLines: 5,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese
-                        ? '文档正文 / 摘录'
-                        : 'Document content / excerpt',
-                  ),
-                ),
-              ],
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
+        builder: (ctx) => VbModalFrame(
+          title: strings.isChinese ? '附加文档' : 'Attach Document',
+          icon: Icons.attach_file_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: titleCtrl,
+                autofocus: true,
+                label: strings.isChinese ? '标题' : 'Title',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: contentCtrl,
+                minLines: 4,
+                maxLines: 6,
+                label: strings.isChinese
+                    ? '文档正文 / 摘录'
+                    : 'Document content / excerpt',
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.isChinese ? '附加' : 'Attach',
+              variant: VbButtonVariant.primary,
               onPressed: () {
                 if (titleCtrl.text.trim().isNotEmpty) {
                   widget.state.addDocument(
@@ -2717,7 +2672,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                 }
                 Navigator.of(ctx).pop();
               },
-              child: Text(strings.isChinese ? '附加' : 'Attach'),
             ),
           ],
         ),

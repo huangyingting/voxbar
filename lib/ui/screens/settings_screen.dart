@@ -7,6 +7,7 @@ import '../../models/domain_models.dart';
 import '../../services/mcp_server_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 import '../widgets/vox_design_kit.dart';
 
@@ -37,53 +38,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final srcCtrl = TextEditingController();
     final dstCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.addGlossaryRule),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: srcCtrl,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '误识别词 / 原词' : 'Misheard term / source',
-                    hintText: isZh ? '例如：夸克转写' : 'e.g. co here',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: dstCtrl,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '替换为（正确术语）' : 'Replace with (canonical term)',
-                    hintText: isZh ? '例如：Cohere Transcribe' : 'e.g. Cohere Transcribe',
-                  ),
-                ),
-              ],
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
+        builder: (ctx) => VbModalFrame(
+          icon: Icons.spellcheck_rounded,
+          title: strings.addGlossaryRule,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: srcCtrl,
+                autofocus: true,
+                label: isZh ? '误识别词 / 原词' : 'Misheard term / source',
+                hint: isZh ? '例如：夸克转写' : 'e.g. co here',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: dstCtrl,
+                label: isZh ? '替换为（正确术语）' : 'Replace with (canonical term)',
+                hint: isZh ? '例如：Cohere Transcribe' : 'e.g. Cohere Transcribe',
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (srcCtrl.text.trim().isEmpty || dstCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                await widget.state.upsertGlossaryReplacement(
-                  srcCtrl.text.trim(),
-                  dstCtrl.text.trim(),
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: Text(strings.save),
-            ),
-          ],
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              VbButton(
+                label: strings.cancel,
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: 8),
+              VbButton(
+                label: strings.save,
+                onPressed: () async {
+                  if (srcCtrl.text.trim().isEmpty || dstCtrl.text.trim().isEmpty) {
+                    return;
+                  }
+                  await widget.state.upsertGlossaryReplacement(
+                    srcCtrl.text.trim(),
+                    dstCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -102,79 +103,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     var replaceAll = false;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 520,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(strings.bulkGlossaryImport),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isZh
-                        ? '每行一条，支持 `原词 -> 正确词`、`原词 = 正确词` 或逗号分隔。'
-                        : 'One rule per line: `source -> target`, `source = target`, or `source, target`.',
-                    style: Theme.of(ctx).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: bulkCtrl,
-                    minLines: 6,
-                    maxLines: 12,
-                    decoration: const InputDecoration(
-                      hintText: 'co here -> Cohere\nllama cpp -> llama.cpp',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    value: replaceAll,
-                    onChanged: (v) =>
-                        setDialogState(() => replaceAll = v ?? false),
-                    title: Text(
-                      isZh
-                          ? '覆盖现有全部词条（取消勾选则增量合并）'
-                          : 'Replace all existing rules (unchecked merges)',
-                    ),
-                  ),
-                ],
-              ),
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.upload_file_outlined,
+            title: strings.bulkGlossaryImport,
+            subtitle: isZh
+                ? '每行一条，支持 `原词 -> 正确词`、`原词 = 正确词` 或逗号分隔。'
+                : 'One rule per line: `source -> target`, `source = target`, or `source, target`.',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                VbInput(
+                  controller: bulkCtrl,
+                  minLines: 6,
+                  maxLines: 12,
+                  hint: 'co here -> Cohere\nllama cpp -> llama.cpp',
+                ),
+                const SizedBox(height: 12),
+                VbSwitchTile(
+                  value: replaceAll,
+                  onChanged: (v) => setDialogState(() => replaceAll = v),
+                  title: isZh
+                      ? '覆盖现有全部词条（关闭则增量合并）'
+                      : 'Replace all existing rules (off merges)',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: bulkCtrl.text));
-                  if (ctx.mounted) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          isZh ? '已复制术语表到剪贴板' : 'Copied glossary to clipboard',
-                        ),
-                      ),
+            footer: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                VbButton(
+                  label: isZh ? '复制全部' : 'Copy All',
+                  variant: VbButtonVariant.outline,
+                  icon: Icons.copy_rounded,
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: bulkCtrl.text));
+                    if (ctx.mounted) {
+                      VbToast.show(
+                        ctx,
+                        isZh ? '已复制术语表到剪贴板' : 'Copied glossary to clipboard',
+                      );
+                    }
+                  },
+                ),
+                VbButton(
+                  label: strings.cancel,
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                VbButton(
+                  label: strings.save,
+                  onPressed: () async {
+                    await widget.state.importGlossaryBulk(
+                      bulkCtrl.text,
+                      replaceAll: replaceAll,
                     );
-                  }
-                },
-                child: Text(isZh ? '复制全部' : 'Copy All'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(strings.cancel),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  await widget.state.importGlossaryBulk(
-                    bulkCtrl.text,
-                    replaceAll: replaceAll,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: Text(strings.save),
-              ),
-            ],
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -205,28 +199,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String message,
     String confirmLabel = 'Delete',
-  }) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Text(message),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
+  }) {
+    return VbConfirmModal.show(
+      context,
+      title: title,
+      message: message,
+      confirmLabel: confirmLabel,
+      destructive: confirmLabel.toLowerCase().contains('delete') ||
+          confirmLabel.toLowerCase().contains('remove') ||
+          confirmLabel.toLowerCase().contains('clear'),
     );
-    return confirmed == true;
   }
 
   Future<void> _openRuntimeConfigDialog(BuildContext context) async {
@@ -241,130 +223,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final gpuCtrl = TextEditingController(text: '${s.localGpuLayers}');
 
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Local Runtime Endpoints & Binaries'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 560,
+        builder: (ctx) => VbModalFrame(
+          icon: Icons.tune_rounded,
+          title: 'Local Runtime Endpoints & Binaries',
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: llmUrlCtrl,
+                label: 'llama-server URL (Local LLM)',
+                hint: 'http://127.0.0.1:8081',
+              ),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: whisperUrlCtrl,
+                label: 'ASR Server URL (whisper-server / crispasr-server)',
+                hint: 'http://127.0.0.1:8082',
+              ),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: embedUrlCtrl,
+                label: 'BGE-M3 Embedding Server URL',
+                hint: 'http://127.0.0.1:8083',
+              ),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: onnxUrlCtrl,
+                label: 'ONNX Speech Worker URL (VAD/Diarization/Parakeet)',
+                hint: 'http://127.0.0.1:8084',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: llamaBinCtrl,
+                label: 'llama-server binary path (optional override)',
+                hint: 'Leave empty for auto-discovery',
+              ),
+              const SizedBox(height: 10),
+              VbInput(
+                controller: whisperBinCtrl,
+                label: 'whisper-server binary path (optional override)',
+                hint: 'Leave empty for auto-discovery',
+              ),
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  TextField(
-                    controller: llmUrlCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'llama-server URL (Local LLM)',
-                      hintText: 'http://127.0.0.1:8081',
+                  Expanded(
+                    child: VbInput(
+                      controller: ctxCtrl,
+                      keyboardType: TextInputType.number,
+                      label: 'Context Size (-c)',
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: whisperUrlCtrl,
-                    decoration: const InputDecoration(
-                      labelText:
-                          'ASR Server URL (whisper-server / crispasr-server)',
-                      hintText: 'http://127.0.0.1:8082',
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: VbInput(
+                      controller: gpuCtrl,
+                      keyboardType: TextInputType.number,
+                      label: 'GPU Layers (-ngl)',
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: embedUrlCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'BGE-M3 Embedding Server URL',
-                      hintText: 'http://127.0.0.1:8083',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: onnxUrlCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'ONNX Speech Worker URL (VAD/Diarization/Parakeet)',
-                      hintText: 'http://127.0.0.1:8084',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: llamaBinCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'llama-server binary path (optional override)',
-                      hintText: 'Leave empty for auto-discovery',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: whisperBinCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'whisper-server binary path (optional override)',
-                      hintText: 'Leave empty for auto-discovery',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: ctxCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Context Size (-c)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: gpuCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'GPU Layers (-ngl)',
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
-            ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final parsedCtx = int.tryParse(ctxCtrl.text.trim());
-                final parsedGpu = int.tryParse(gpuCtrl.text.trim());
-                final updated = s.copyWith(
-                  llamaServerUrl: llmUrlCtrl.text.trim().isEmpty
-                      ? s.llamaServerUrl
-                      : llmUrlCtrl.text.trim(),
-                  whisperServerUrl: whisperUrlCtrl.text.trim().isEmpty
-                      ? s.whisperServerUrl
-                      : whisperUrlCtrl.text.trim(),
-                  embeddingServerUrl: embedUrlCtrl.text.trim().isEmpty
-                      ? s.embeddingServerUrl
-                      : embedUrlCtrl.text.trim(),
-                  onnxWorkerUrl: onnxUrlCtrl.text.trim().isEmpty
-                      ? s.onnxWorkerUrl
-                      : onnxUrlCtrl.text.trim(),
-                  llamaServerPath: llamaBinCtrl.text.trim(),
-                  whisperServerPath: whisperBinCtrl.text.trim(),
-                  localContextSize: parsedCtx != null && parsedCtx >= 256
-                      ? parsedCtx.clamp(256, 131072)
-                      : s.localContextSize,
-                  localGpuLayers: parsedGpu != null && parsedGpu >= 0
-                      ? parsedGpu.clamp(0, 999)
-                      : s.localGpuLayers,
-                );
-                await widget.state.updateSettings(updated);
-                await widget.state.refreshRuntimeStatuses();
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Save'),
-            ),
-          ],
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: 8),
+              VbButton(
+                label: 'Save',
+                onPressed: () async {
+                  final parsedCtx = int.tryParse(ctxCtrl.text.trim());
+                  final parsedGpu = int.tryParse(gpuCtrl.text.trim());
+                  final updated = s.copyWith(
+                    llamaServerUrl: llmUrlCtrl.text.trim().isEmpty
+                        ? s.llamaServerUrl
+                        : llmUrlCtrl.text.trim(),
+                    whisperServerUrl: whisperUrlCtrl.text.trim().isEmpty
+                        ? s.whisperServerUrl
+                        : whisperUrlCtrl.text.trim(),
+                    embeddingServerUrl: embedUrlCtrl.text.trim().isEmpty
+                        ? s.embeddingServerUrl
+                        : embedUrlCtrl.text.trim(),
+                    onnxWorkerUrl: onnxUrlCtrl.text.trim().isEmpty
+                        ? s.onnxWorkerUrl
+                        : onnxUrlCtrl.text.trim(),
+                    llamaServerPath: llamaBinCtrl.text.trim(),
+                    whisperServerPath: whisperBinCtrl.text.trim(),
+                    localContextSize: parsedCtx != null && parsedCtx >= 256
+                        ? parsedCtx.clamp(256, 131072)
+                        : s.localContextSize,
+                    localGpuLayers: parsedGpu != null && parsedGpu >= 0
+                        ? parsedGpu.clamp(0, 999)
+                        : s.localGpuLayers,
+                  );
+                  await widget.state.updateSettings(updated);
+                  await widget.state.refreshRuntimeStatuses();
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -390,40 +357,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : settings.huggingFaceMirror;
     final ctrl = TextEditingController(text: initial);
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            strings.isChinese
-                ? '自定义 Hugging Face 镜像地址'
-                : 'Custom Hugging Face Mirror URL',
-          ),
-          content: TextField(
+      await VbModal.show<void>(
+        context,
+        maxWidth: 440,
+        builder: (ctx) => VbModalFrame(
+          icon: Icons.public_rounded,
+          title: strings.isChinese
+              ? '自定义 Hugging Face 镜像地址'
+              : 'Custom Hugging Face Mirror URL',
+          body: VbInput(
             controller: ctrl,
             autofocus: true,
-            decoration: InputDecoration(
-              labelText: strings.isChinese ? '镜像根地址' : 'Mirror origin URL',
-              hintText: 'https://hf-mirror.com',
-            ),
+            label: strings.isChinese ? '镜像根地址' : 'Mirror origin URL',
+            hint: 'https://hf-mirror.com',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final value = ctrl.text.trim();
-                await widget.state.updateSettings(
-                  settings.copyWith(
-                    huggingFaceMirror: value.isEmpty ? 'official' : value,
-                  ),
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: Text(strings.isChinese ? '保存' : 'Save'),
-            ),
-          ],
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              VbButton(
+                label: strings.cancel,
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: 8),
+              VbButton(
+                label: strings.isChinese ? '保存' : 'Save',
+                onPressed: () async {
+                  final value = ctrl.text.trim();
+                  await widget.state.updateSettings(
+                    settings.copyWith(
+                      huggingFaceMirror: value.isEmpty ? 'official' : value,
+                    ),
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -445,101 +415,106 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var isLocal = existing?.isLocal ?? false;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 500,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(existing == null ? 'Add AI Provider' : 'Edit Provider'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Provider Name'),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<AiProviderType>(
-                      initialValue: selectedType,
-                      decoration: const InputDecoration(labelText: 'Protocol Type'),
-                      items: AiProviderType.values
-                          .map((t) => DropdownMenuItem(
-                                value: t,
-                                child: Text(t.name),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setDialogState(() {
-                            selectedType = v;
-                            if (v == AiProviderType.builtInLocal ||
-                                v == AiProviderType.ollama) {
-                              isLocal = true;
-                            }
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: urlCtrl,
-                      decoration: const InputDecoration(labelText: 'Base URL'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: modelCtrl,
-                      decoration: const InputDecoration(labelText: 'Model ID'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: keyCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'API Key (optional for local)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: isLocal,
-                      onChanged: (v) => setDialogState(() => isLocal = v),
-                      title: const Text('Local / Trusted LAN Provider'),
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.hub_outlined,
+            title: existing == null ? 'Add AI Provider' : 'Edit Provider',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                VbInput(
+                  controller: nameCtrl,
+                  label: 'Provider Name',
                 ),
-              ),
+                const SizedBox(height: 10),
+                Text(
+                  'Protocol Type',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                VbSelect<AiProviderType>(
+                  value: selectedType,
+                  fullWidth: true,
+                  title: 'Protocol Type',
+                  options: AiProviderType.values
+                      .map((t) => VbSelectOption(value: t, label: t.name))
+                      .toList(),
+                  onChanged: (v) {
+                    setDialogState(() {
+                      selectedType = v;
+                      if (v == AiProviderType.builtInLocal ||
+                          v == AiProviderType.ollama) {
+                        isLocal = true;
+                      }
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: urlCtrl,
+                  label: 'Base URL',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: modelCtrl,
+                  label: 'Model ID',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: keyCtrl,
+                  obscureText: true,
+                  label: 'API Key (optional for local)',
+                ),
+                const SizedBox(height: 10),
+                VbSwitchTile(
+                  value: isLocal,
+                  onChanged: (v) => setDialogState(() => isLocal = v),
+                  title: 'Local / Trusted LAN Provider',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final name = nameCtrl.text.trim();
-                  final baseUrl = urlCtrl.text.trim();
-                  if (name.isEmpty || baseUrl.isEmpty) return;
-                  final profile = AiProviderProfile(
-                    id: existing?.id ??
-                        'custom_${DateTime.now().millisecondsSinceEpoch}',
-                    name: name,
-                    type: selectedType,
-                    baseUrl: baseUrl,
-                    modelId: modelCtrl.text.trim().isEmpty
-                        ? 'default'
-                        : modelCtrl.text.trim(),
-                    apiKey: keyCtrl.text.trim(),
-                    isLocal: isLocal,
-                    enabled: existing?.enabled ?? true,
-                  );
-                  await widget.state.upsertProvider(profile);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: Text(existing == null ? 'Add' : 'Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: existing == null ? 'Add' : 'Save',
+                  onPressed: () async {
+                    final name = nameCtrl.text.trim();
+                    final baseUrl = urlCtrl.text.trim();
+                    if (name.isEmpty || baseUrl.isEmpty) return;
+                    final profile = AiProviderProfile(
+                      id: existing?.id ??
+                          'custom_${DateTime.now().millisecondsSinceEpoch}',
+                      name: name,
+                      type: selectedType,
+                      baseUrl: baseUrl,
+                      modelId: modelCtrl.text.trim().isEmpty
+                          ? 'default'
+                          : modelCtrl.text.trim(),
+                      apiKey: keyCtrl.text.trim(),
+                      isLocal: isLocal,
+                      enabled: existing?.enabled ?? true,
+                    );
+                    await widget.state.upsertProvider(profile);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -554,41 +529,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _exportBackupDialog(BuildContext context) async {
     final json = await widget.state.exportWorkspaceBackupJson();
     if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Workspace JSON Backup'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 360),
-          child: SingleChildScrollView(
-            child: SelectableText(
-              json,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-            ),
+    await VbModal.show<void>(
+      context,
+      maxWidth: 580,
+      builder: (ctx) => VbModalFrame(
+        icon: Icons.data_object_rounded,
+        title: 'Workspace JSON Backup',
+        body: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: ctx.vox.elevated,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: ctx.vox.border),
+          ),
+          child: SelectableText(
+            json,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: json));
-              if (ctx.mounted) {
-                Navigator.of(ctx).pop();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Copied workspace backup JSON to clipboard.')),
-                  );
+        footer: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            VbButton(
+              label: 'Close',
+              variant: VbButtonVariant.ghost,
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            const SizedBox(width: 8),
+            VbButton(
+              label: 'Copy JSON',
+              icon: Icons.copy_rounded,
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: json));
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop();
+                  if (context.mounted) {
+                    VbToast.show(
+                      context,
+                      'Copied workspace backup JSON to clipboard.',
+                    );
+                  }
                 }
-              }
-            },
-            icon: const Icon(Icons.copy, size: 16),
-            label: const Text('Copy JSON'),
-          ),
-        ],
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -596,44 +581,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _importBackupDialog(BuildContext context) async {
     final ctrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Restore Workspace Backup'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: TextField(
-              controller: ctrl,
-              maxLines: 8,
-              decoration: const InputDecoration(
-                labelText: 'Paste exported VoxBar JSON backup',
-                alignLabelWithHint: true,
-              ),
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 540,
+        builder: (ctx) => VbModalFrame(
+          icon: Icons.restore_rounded,
+          title: 'Restore Workspace Backup',
+          body: VbInput(
+            controller: ctrl,
+            minLines: 6,
+            maxLines: 10,
+            label: 'Paste exported VoxBar JSON backup',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final payload = ctrl.text.trim();
-                if (payload.isEmpty) return;
-                try {
-                  await widget.state.importWorkspaceBackupJson(payload);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Restore failed: $e')),
-                    );
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: 8),
+              VbButton(
+                label: 'Restore',
+                onPressed: () async {
+                  final payload = ctrl.text.trim();
+                  if (payload.isEmpty) return;
+                  try {
+                    await widget.state.importWorkspaceBackupJson(payload);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  } catch (e) {
+                    if (context.mounted) {
+                      VbToast.show(
+                        context,
+                        'Restore failed: $e',
+                        tone: VbTone.danger,
+                      );
+                    }
                   }
-                }
-              },
-              child: const Text('Restore'),
-            ),
-          ],
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -653,79 +642,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var makeDefault = existing?.isDefault ?? widget.state.identityProfiles.isEmpty;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(existing == null
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.badge_outlined,
+            title: existing == null
                 ? 'Add Identity Profile'
-                : 'Edit Identity Profile'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Full Name'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: roleCtrl,
-                      decoration: const InputDecoration(labelText: 'Role / Title'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: emailCtrl,
-                      decoration: const InputDecoration(labelText: 'Email'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: orgCtrl,
-                      decoration: const InputDecoration(labelText: 'Organization'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: bioCtrl,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Context Bio (used in AI summaries & chat)',
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: makeDefault,
-                      onChanged: (v) => setDialogState(() => makeDefault = v),
-                      title: const Text('Set as Active Default Identity'),
-                    ),
-                  ],
+                : 'Edit Identity Profile',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(controller: nameCtrl, label: 'Full Name'),
+                const SizedBox(height: 10),
+                VbInput(controller: roleCtrl, label: 'Role / Title'),
+                const SizedBox(height: 10),
+                VbInput(controller: emailCtrl, label: 'Email'),
+                const SizedBox(height: 10),
+                VbInput(controller: orgCtrl, label: 'Organization'),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: bioCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  label: 'Context Bio (used in AI summaries & chat)',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbSwitchTile(
+                  value: makeDefault,
+                  onChanged: (v) => setDialogState(() => makeDefault = v),
+                  title: 'Set as Active Default Identity',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty) return;
-                  await widget.state.saveIdentityProfile(
-                    id: existing?.id,
-                    name: nameCtrl.text.trim(),
-                    role: roleCtrl.text.trim(),
-                    email: emailCtrl.text.trim(),
-                    organization: orgCtrl.text.trim(),
-                    bio: bioCtrl.text.trim(),
-                    makeDefault: makeDefault,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty) return;
+                    await widget.state.saveIdentityProfile(
+                      id: existing?.id,
+                      name: nameCtrl.text.trim(),
+                      role: roleCtrl.text.trim(),
+                      email: emailCtrl.text.trim(),
+                      organization: orgCtrl.text.trim(),
+                      bio: bioCtrl.text.trim(),
+                      makeDefault: makeDefault,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -751,87 +728,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var enabled = existing?.enabled ?? true;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 500,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(existing == null
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.drive_file_move_outlined,
+            title: existing == null
                 ? 'Add Export Destination'
-                : 'Edit Export Destination'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Name'),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<ExportDestinationKind>(
-                      initialValue: kind,
-                      decoration: const InputDecoration(labelText: 'Destination Kind'),
-                      items: ExportDestinationKind.values
-                          .map((k) => DropdownMenuItem(
-                                value: k,
-                                child: Text(k.name),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => kind = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: targetCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Local Folder Path or Webhook/API URL',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: authCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Authorization Header / Token (optional)',
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: enabled,
-                      onChanged: (v) => setDialogState(() => enabled = v),
-                      title: const Text('Enabled'),
-                    ),
-                  ],
+                : 'Edit Export Destination',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                VbInput(controller: nameCtrl, label: 'Name'),
+                const SizedBox(height: 10),
+                Text(
+                  'Destination Kind',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.textSecondary,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                VbSelect<ExportDestinationKind>(
+                  value: kind,
+                  fullWidth: true,
+                  title: 'Destination Kind',
+                  options: ExportDestinationKind.values
+                      .map((k) => VbSelectOption(value: k, label: k.name))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => kind = v),
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: targetCtrl,
+                  label: 'Local Folder Path or Webhook/API URL',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: authCtrl,
+                  obscureText: true,
+                  label: 'Authorization Header / Token (optional)',
+                ),
+                const SizedBox(height: 10),
+                VbSwitchTile(
+                  value: enabled,
+                  onChanged: (v) => setDialogState(() => enabled = v),
+                  title: 'Enabled',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty ||
-                      targetCtrl.text.trim().isEmpty) {
-                    return;
-                  }
-                  await widget.state.saveExportDestination(
-                    id: existing?.id,
-                    name: nameCtrl.text.trim(),
-                    kind: kind,
-                    targetPathOrUrl: targetCtrl.text.trim(),
-                    authHeader: authCtrl.text.trim(),
-                    enabled: enabled,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty ||
+                        targetCtrl.text.trim().isEmpty) {
+                      return;
+                    }
+                    await widget.state.saveExportDestination(
+                      id: existing?.id,
+                      name: nameCtrl.text.trim(),
+                      kind: kind,
+                      targetPathOrUrl: targetCtrl.text.trim(),
+                      authHeader: authCtrl.text.trim(),
+                      enabled: enabled,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -845,9 +822,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _openExportRuleDialog(BuildContext context, {ExportRule? existing}) async {
     final dests = widget.state.exportDestinations;
     if (dests.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add an export destination first.')),
-      );
+      VbToast.show(context, 'Add an export destination first.');
       return;
     }
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
@@ -863,93 +838,107 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var enabled = existing?.enabled ?? true;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(existing == null ? 'Add Export Rule' : 'Edit Export Rule'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Rule Name'),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: destId,
-                      decoration: const InputDecoration(labelText: 'Destination'),
-                      items: dests
-                          .map((d) => DropdownMenuItem(
-                                value: d.id,
-                                child: Text('${d.name} (${d.kind.name})'),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => destId = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: format,
-                      decoration: const InputDecoration(labelText: 'Format'),
-                      items: formats
-                          .map((f) => DropdownMenuItem(
-                                value: f,
-                                child: Text(f.toUpperCase()),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => format = v);
-                      },
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: anonymize,
-                      onChanged: (v) => setDialogState(() => anonymize = v),
-                      title: const Text('Anonymize PII (redact names/emails)'),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: autoOnEnd,
-                      onChanged: (v) => setDialogState(() => autoOnEnd = v),
-                      title: const Text('Auto-run when session finishes'),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: enabled,
-                      onChanged: (v) => setDialogState(() => enabled = v),
-                      title: const Text('Enabled'),
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.rule_folder_outlined,
+            title: existing == null ? 'Add Export Rule' : 'Edit Export Rule',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                VbInput(controller: nameCtrl, label: 'Rule Name'),
+                const SizedBox(height: 10),
+                Text(
+                  'Destination',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.textSecondary,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                VbSelect<String>(
+                  value: destId,
+                  fullWidth: true,
+                  title: 'Destination',
+                  options: dests
+                      .map((d) => VbSelectOption(
+                            value: d.id,
+                            label: '${d.name} (${d.kind.name})',
+                          ))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => destId = v),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Format',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                VbSelect<String>(
+                  value: format,
+                  fullWidth: true,
+                  title: 'Format',
+                  options: formats
+                      .map((f) => VbSelectOption(
+                            value: f,
+                            label: f.toUpperCase(),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => format = v),
+                ),
+                const SizedBox(height: 8),
+                VbSwitchTile(
+                  value: anonymize,
+                  onChanged: (v) => setDialogState(() => anonymize = v),
+                  title: 'Anonymize PII (redact names/emails)',
+                ),
+                VbSwitchTile(
+                  value: autoOnEnd,
+                  onChanged: (v) => setDialogState(() => autoOnEnd = v),
+                  title: 'Auto-run when session finishes',
+                ),
+                VbSwitchTile(
+                  value: enabled,
+                  onChanged: (v) => setDialogState(() => enabled = v),
+                  title: 'Enabled',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty) return;
-                  await widget.state.saveExportRule(
-                    id: existing?.id,
-                    name: nameCtrl.text.trim(),
-                    destinationId: destId,
-                    format: format,
-                    anonymize: anonymize,
-                    autoOnSessionEnd: autoOnEnd,
-                    enabled: enabled,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty) return;
+                    await widget.state.saveExportRule(
+                      id: existing?.id,
+                      name: nameCtrl.text.trim(),
+                      destinationId: destId,
+                      format: format,
+                      anonymize: anonymize,
+                      autoOnSessionEnd: autoOnEnd,
+                      enabled: enabled,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -967,76 +956,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var hideNames = b.hideParticipantNames;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Branded Share Settings'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: brandCtrl,
-                      decoration: const InputDecoration(labelText: 'Brand Name'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: handleCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Handle / Domain (optional)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: accentCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Accent Hex (e.g. #D97706)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: footerCtrl,
-                      decoration: const InputDecoration(labelText: 'Footer Note'),
-                    ),
-                    const SizedBox(height: 6),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: hideNames,
-                      onChanged: (v) => setDialogState(() => hideNames = v),
-                      title: const Text('Anonymize / Hide Participant Names by Default'),
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.palette_outlined,
+            title: 'Branded Share Settings',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(controller: brandCtrl, label: 'Brand Name'),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: handleCtrl,
+                  label: 'Handle / Domain (optional)',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: accentCtrl,
+                  label: 'Accent Hex (e.g. #D97706)',
+                ),
+                const SizedBox(height: 10),
+                VbInput(controller: footerCtrl, label: 'Footer Note'),
+                const SizedBox(height: 8),
+                VbSwitchTile(
+                  value: hideNames,
+                  onChanged: (v) => setDialogState(() => hideNames = v),
+                  title: 'Anonymize / Hide Participant Names by Default',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  await widget.state.updateShareBranding(
-                    b.copyWith(
-                      brandName: brandCtrl.text.trim().isEmpty
-                          ? 'VoxBar'
-                          : brandCtrl.text.trim(),
-                      handle: handleCtrl.text.trim(),
-                      accentHex: accentCtrl.text.trim().isEmpty
-                          ? '#D97706'
-                          : accentCtrl.text.trim(),
-                      footerNote: footerCtrl.text.trim(),
-                      hideParticipantNames: hideNames,
-                    ),
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    await widget.state.updateShareBranding(
+                      b.copyWith(
+                        brandName: brandCtrl.text.trim().isEmpty
+                            ? 'VoxBar'
+                            : brandCtrl.text.trim(),
+                        handle: handleCtrl.text.trim(),
+                        accentHex: accentCtrl.text.trim().isEmpty
+                            ? '#D97706'
+                            : accentCtrl.text.trim(),
+                        footerNote: footerCtrl.text.trim(),
+                        hideParticipantNames: hideNames,
+                      ),
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1063,104 +1043,102 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var onReminder = existing?.notifyOnCalendarReminder ?? true;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 500,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(existing == null
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.notifications_active_outlined,
+            title: existing == null
                 ? 'Add Notification Channel'
-                : 'Edit Notification Channel'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Channel Name'),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<NotificationChannelKind>(
-                      initialValue: kind,
-                      decoration: const InputDecoration(labelText: 'Channel Type'),
-                      items: NotificationChannelKind.values
-                          .map((k) => DropdownMenuItem(
-                                value: k,
-                                child: Text(k.name),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => kind = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: endpointCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Webhook URL or Telegram Chat ID',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: tokenCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Bot Token / Auth Secret (optional)',
-                      ),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: onSummary,
-                      onChanged: (v) => setDialogState(() => onSummary = v),
-                      title: const Text('Notify on Session Summary'),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: onBrief,
-                      onChanged: (v) => setDialogState(() => onBrief = v),
-                      title: const Text('Notify on Brief Generated'),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: onReminder,
-                      onChanged: (v) => setDialogState(() => onReminder = v),
-                      title: const Text('Notify on Calendar Reminders'),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: enabled,
-                      onChanged: (v) => setDialogState(() => enabled = v),
-                      title: const Text('Enabled'),
-                    ),
-                  ],
+                : 'Edit Notification Channel',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                VbInput(controller: nameCtrl, label: 'Channel Name'),
+                const SizedBox(height: 10),
+                Text(
+                  'Channel Type',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.textSecondary,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                VbSelect<NotificationChannelKind>(
+                  value: kind,
+                  fullWidth: true,
+                  title: 'Channel Type',
+                  options: NotificationChannelKind.values
+                      .map((k) => VbSelectOption(value: k, label: k.name))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => kind = v),
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: endpointCtrl,
+                  label: 'Webhook URL or Telegram Chat ID',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: tokenCtrl,
+                  obscureText: true,
+                  label: 'Bot Token / Auth Secret (optional)',
+                ),
+                const SizedBox(height: 8),
+                VbSwitchTile(
+                  value: onSummary,
+                  onChanged: (v) => setDialogState(() => onSummary = v),
+                  title: 'Notify on Session Summary',
+                ),
+                VbSwitchTile(
+                  value: onBrief,
+                  onChanged: (v) => setDialogState(() => onBrief = v),
+                  title: 'Notify on Brief Generated',
+                ),
+                VbSwitchTile(
+                  value: onReminder,
+                  onChanged: (v) => setDialogState(() => onReminder = v),
+                  title: 'Notify on Calendar Reminders',
+                ),
+                VbSwitchTile(
+                  value: enabled,
+                  onChanged: (v) => setDialogState(() => enabled = v),
+                  title: 'Enabled',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty) return;
-                  await widget.state.saveNotificationChannel(
-                    id: existing?.id,
-                    name: nameCtrl.text.trim(),
-                    kind: kind,
-                    endpointOrChatId: endpointCtrl.text.trim(),
-                    secretToken: tokenCtrl.text.trim(),
-                    enabled: enabled,
-                    notifyOnSessionSummary: onSummary,
-                    notifyOnBrief: onBrief,
-                    notifyOnCalendarReminder: onReminder,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty) return;
+                    await widget.state.saveNotificationChannel(
+                      id: existing?.id,
+                      name: nameCtrl.text.trim(),
+                      kind: kind,
+                      endpointOrChatId: endpointCtrl.text.trim(),
+                      secretToken: tokenCtrl.text.trim(),
+                      enabled: enabled,
+                      notifyOnSessionSummary: onSummary,
+                      notifyOnBrief: onBrief,
+                      notifyOnCalendarReminder: onReminder,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1174,43 +1152,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _importZipBackupDialog(BuildContext context) async {
     final pathCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Restore Full ZIP Backup'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: TextField(
-              controller: pathCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Path to voxbar_backup_*.zip',
-                hintText: '/path/to/voxbar_backup.zip',
-              ),
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
+        builder: (ctx) => VbModalFrame(
+          icon: Icons.folder_zip_outlined,
+          title: 'Restore Full ZIP Backup',
+          body: VbInput(
+            controller: pathCtrl,
+            label: 'Path to voxbar_backup_*.zip',
+            hint: '/path/to/voxbar_backup.zip',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final path = pathCtrl.text.trim();
-                if (path.isEmpty) return;
-                try {
-                  await widget.state.importFullZipBackup(path);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('ZIP restore failed: $e')),
-                    );
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: 8),
+              VbButton(
+                label: 'Restore ZIP',
+                onPressed: () async {
+                  final path = pathCtrl.text.trim();
+                  if (path.isEmpty) return;
+                  try {
+                    await widget.state.importFullZipBackup(path);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  } catch (e) {
+                    if (context.mounted) {
+                      VbToast.show(
+                        context,
+                        'ZIP restore failed: $e',
+                        tone: VbTone.danger,
+                      );
+                    }
                   }
-                }
-              },
-              child: const Text('Restore ZIP'),
-            ),
-          ],
+                },
+              ),
+            ],
+          ),
         ),
       );
     } finally {
@@ -1224,49 +1206,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     String? errorText;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 420,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Configure Local MCP Port'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: TextField(
-                controller: portCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: 'Loopback Port (127.0.0.1)',
-                  hintText: '41892',
-                  errorText: errorText,
-                ),
-                onChanged: (_) {
-                  if (errorText != null) {
-                    setDialogState(() => errorText = null);
-                  }
-                },
-              ),
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.lan_outlined,
+            title: 'Configure Local MCP Port',
+            body: VbInput(
+              controller: portCtrl,
+              keyboardType: TextInputType.number,
+              label: 'Loopback Port (127.0.0.1)',
+              hint: '41892',
+              errorText: errorText,
+              onChanged: (_) {
+                if (errorText != null) {
+                  setDialogState(() => errorText = null);
+                }
+              },
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final port = int.tryParse(portCtrl.text.trim());
-                  if (port == null || port < 1 || port > 65535) {
-                    setDialogState(
-                        () => errorText = 'Enter a valid port (1–65535).');
-                    return;
-                  }
-                  await widget.state.updateSettings(
-                    widget.state.settings.copyWith(mcpServerPort: port),
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    final port = int.tryParse(portCtrl.text.trim());
+                    if (port == null || port < 1 || port > 65535) {
+                      setDialogState(
+                          () => errorText = 'Enter a valid port (1–65535).');
+                      return;
+                    }
+                    await widget.state.updateSettings(
+                      widget.state.settings.copyWith(mcpServerPort: port),
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1387,28 +1371,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
-                    SwitchListTile(
-                      contentPadding: const EdgeInsets.symmetric(
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
                         horizontal: 16,
-                        vertical: 4,
+                        vertical: 10,
                       ),
-                      value: settings.privateAiMode,
-                      onChanged: state.togglePrivateAiMode,
-                      title: Text(
-                        strings.isChinese
+                      child: VbSwitchTile(
+                        value: settings.privateAiMode,
+                        onChanged: state.togglePrivateAiMode,
+                        title: strings.isChinese
                             ? '隐私 AI 模式（100% 本地）'
                             : 'Private AI Mode',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                        ),
-                      ),
-                      subtitle: Text(
-                        strings.isChinese
+                        subtitle: strings.isChinese
                             ? '仅使用设备本地模型，禁用云端请求'
                             : 'Keep all speech and AI strictly on-device',
-                        style: TextStyle(fontSize: 12, color: c.textSecondary),
                       ),
                     ),
                     Divider(height: 1, indent: 16, endIndent: 16, color: c.border),
@@ -1417,37 +1393,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      child: Row(
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(Icons.translate_rounded,
-                              size: 18, color: c.textSecondary),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              strings.isChinese ? '界面语言' : 'Language',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: c.textPrimary,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.translate_rounded,
+                                  size: 18, color: c.textSecondary),
+                              const SizedBox(width: 10),
+                              Text(
+                                strings.isChinese ? '界面语言' : 'Language',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.textPrimary,
+                                ),
                               ),
-                            ),
-                          ),
-                          SegmentedButton<String>(
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            segments: const [
-                              ButtonSegment(value: 'en', label: Text('EN')),
-                              ButtonSegment(value: 'zh-CN', label: Text('中文')),
                             ],
-                            selected: {
-                              settings.uiLocale.startsWith('zh')
-                                  ? 'zh-CN'
-                                  : 'en',
-                            },
-                            onSelectionChanged: (sel) =>
-                                state.setUiLocale(sel.first),
+                          ),
+                          VbSegmentedControl<String>(
+                            compact: true,
+                            value: settings.uiLocale.startsWith('zh')
+                                ? 'zh-CN'
+                                : 'en',
+                            options: const [
+                              VbSegmentOption(value: 'en', label: 'EN'),
+                              VbSegmentOption(value: 'zh-CN', label: '中文'),
+                            ],
+                            onChanged: state.setUiLocale,
                           ),
                         ],
                       ),
@@ -1458,51 +1435,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      child: Row(
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(Icons.contrast_rounded,
-                              size: 18, color: c.textSecondary),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              strings.isChinese ? '外观主题' : 'Theme',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                          ),
-                          SegmentedButton<String>(
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            segments: [
-                              ButtonSegment(
-                                value: 'system',
-                                label:
-                                    Text(strings.isChinese ? '自动' : 'Auto'),
-                              ),
-                              ButtonSegment(
-                                value: 'light',
-                                label:
-                                    Text(strings.isChinese ? '浅色' : 'Light'),
-                              ),
-                              ButtonSegment(
-                                value: 'dark',
-                                label:
-                                    Text(strings.isChinese ? '深色' : 'Dark'),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.contrast_rounded,
+                                  size: 18, color: c.textSecondary),
+                              const SizedBox(width: 10),
+                              Text(
+                                strings.isChinese ? '外观主题' : 'Theme',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.textPrimary,
+                                ),
                               ),
                             ],
-                            selected: {
-                              const {'light', 'dark', 'system'}
-                                      .contains(settings.themeMode)
-                                  ? settings.themeMode
-                                  : 'system',
-                            },
-                            onSelectionChanged: (sel) => state.updateSettings(
-                              settings.copyWith(themeMode: sel.first),
+                          ),
+                          VbSegmentedControl<String>(
+                            compact: true,
+                            value: const {'light', 'dark', 'system'}
+                                    .contains(settings.themeMode)
+                                ? settings.themeMode
+                                : 'system',
+                            options: [
+                              VbSegmentOption(
+                                value: 'system',
+                                label: strings.isChinese ? '自动' : 'Auto',
+                              ),
+                              VbSegmentOption(
+                                value: 'light',
+                                label: strings.isChinese ? '浅色' : 'Light',
+                              ),
+                              VbSegmentOption(
+                                value: 'dark',
+                                label: strings.isChinese ? '深色' : 'Dark',
+                              ),
+                            ],
+                            onChanged: (v) => state.updateSettings(
+                              settings.copyWith(themeMode: v),
                             ),
                           ),
                         ],
@@ -1603,31 +1579,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                       const Divider(height: 22),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
+                      VbSwitchTile(
                         value: settings.pocketMode,
                         onChanged: (v) =>
                             state.updatePocketPreferences(pocketMode: v),
-                        title: Text(strings.pocketModeToggle),
-                        subtitle: Text(strings.pocketModeSub),
+                        title: strings.pocketModeToggle,
+                        subtitle: strings.pocketModeSub,
                       ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
+                      const SizedBox(height: 6),
+                      VbSwitchTile(
                         value: settings.wifiOnlyModelDownloads,
                         onChanged: (v) => state.updatePocketPreferences(
                           wifiOnlyModelDownloads: v,
                         ),
-                        title: Text(strings.wifiOnlyToggle),
-                        subtitle: Text(strings.wifiOnlySub),
+                        title: strings.wifiOnlyToggle,
+                        subtitle: strings.wifiOnlySub,
                       ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
+                      const SizedBox(height: 6),
+                      VbSwitchTile(
                         value: settings.keepScreenAwakeWhileRecording,
                         onChanged: (v) => state.updatePocketPreferences(
                           keepScreenAwakeWhileRecording: v,
                         ),
-                        title: Text(strings.keepAwakeToggle),
-                        subtitle: Text(strings.keepAwakeSub),
+                        title: strings.keepAwakeToggle,
+                        subtitle: strings.keepAwakeSub,
                       ),
                     ],
                   ),
@@ -1656,37 +1631,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(strings.isChinese ? '主题模式' : 'Theme'),
-                          SegmentedButton<String>(
-                            segments: [
-                              ButtonSegment(
+                          VbSegmentedControl<String>(
+                            compact: true,
+                            value: const {'light', 'dark', 'system'}
+                                    .contains(settings.themeMode)
+                                ? settings.themeMode
+                                : 'system',
+                            options: [
+                              VbSegmentOption(
                                 value: 'light',
-                                label: Text(strings.isChinese ? '浅色' : 'Light'),
-                                icon: const Icon(Icons.light_mode_outlined,
-                                    size: 16),
+                                label: strings.isChinese ? '浅色' : 'Light',
+                                icon: Icons.light_mode_outlined,
                               ),
-                              ButtonSegment(
+                              VbSegmentOption(
                                 value: 'dark',
-                                label: Text(strings.isChinese ? '深色' : 'Dark'),
-                                icon: const Icon(Icons.dark_mode_outlined,
-                                    size: 16),
+                                label: strings.isChinese ? '深色' : 'Dark',
+                                icon: Icons.dark_mode_outlined,
                               ),
-                              ButtonSegment(
+                              VbSegmentOption(
                                 value: 'system',
-                                label:
-                                    Text(strings.isChinese ? '系统' : 'System'),
-                                icon: const Icon(
-                                    Icons.brightness_auto_outlined,
-                                    size: 16),
+                                label: strings.isChinese ? '系统' : 'System',
+                                icon: Icons.brightness_auto_outlined,
                               ),
                             ],
-                            selected: {
-                              const {'light', 'dark', 'system'}
-                                      .contains(settings.themeMode)
-                                  ? settings.themeMode
-                                  : 'system'
-                            },
-                            onSelectionChanged: (sel) =>
-                                state.setThemeMode(sel.first),
+                            onChanged: state.setThemeMode,
                           ),
                         ],
                       ),
@@ -1704,32 +1672,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         children: AccentPreset.values.map((preset) {
                           final color = AppCatalogs.accentSwatch(preset);
                           final selected = settings.accentPreset == preset;
-                          return ChoiceChip(
-                            avatar: CircleAvatar(
-                              radius: 7,
-                              backgroundColor: color,
-                            ),
-                            label: Text(preset.label),
+                          return VbChip(
+                            label: preset.label,
+                            dotColor: color,
                             selected: selected,
-                            onSelected: (_) => state.setAccentPreset(preset),
+                            onTap: () => state.setAccentPreset(preset),
                           );
                         }).toList(),
                       ),
                       const Divider(height: 24),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      VbSwitchTile(
                         value: settings.privateAiMode,
                         onChanged: state.setPrivateAiMode,
-                        title: Text(strings.isChinese
+                        title: strings.isChinese
                             ? '私有 AI 模式（100% 本地）'
-                            : 'Private AI Mode (100% Local)'),
-                        subtitle: Text(
-                          strings.isChinese
-                              ? '硬防火墙拦截一切云端请求，仅允许本机引擎与受信任局域网主机。'
-                              : 'Hard firewall blocking all outbound cloud API calls. Routes summaries, scans, and chat strictly to local engines & trusted LAN hosts.',
-                        ),
+                            : 'Private AI Mode (100% Local)',
+                        subtitle: strings.isChinese
+                            ? '硬防火墙拦截一切云端请求，仅允许本机引擎与受信任局域网主机。'
+                            : 'Hard firewall blocking all outbound cloud API calls. Routes summaries, scans, and chat strictly to local engines & trusted LAN hosts.',
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Text(
                         strings.isChinese
                             ? '受信任的本机 / 局域网主机'
@@ -1741,10 +1703,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         spacing: 6,
                         runSpacing: 6,
                         children: settings.trustedLocalHosts
-                            .map((h) => InputChip(
-                                  label: Text(h,
-                                      style: const TextStyle(fontSize: 12)),
-                                  onDeleted: () =>
+                            .map((h) => VbChip(
+                                  label: h,
+                                  compact: true,
+                                  onDelete: () =>
                                       state.removeTrustedLocalHost(h),
                                 ))
                             .toList(),
@@ -1784,28 +1746,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const Divider(height: 24),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final langDropdown =
-                              DropdownButtonFormField<String>(
-                            initialValue: SupportedLocaleInfo.all
+                          final langSelect = VbSelect<String>(
+                            value: SupportedLocaleInfo.all
                                     .any((l) => l.code == settings.uiLocale)
                                 ? settings.uiLocale
                                 : 'en',
-                            isExpanded: true,
-                            isDense: true,
-                            items: SupportedLocaleInfo.all
+                            fullWidth: true,
+                            searchable: true,
+                            title: strings.interfaceLanguageLabel,
+                            options: SupportedLocaleInfo.all
                                 .map(
-                                  (l) => DropdownMenuItem(
+                                  (l) => VbSelectOption(
                                     value: l.code,
-                                    child: Text(
-                                      '${l.nativeName} (${l.label})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                    label: '${l.nativeName} (${l.label})',
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) {
-                              if (v != null) state.setUiLocale(v);
-                            },
+                            onChanged: state.setUiLocale,
                           );
                           if (constraints.maxWidth < 460) {
                             return Column(
@@ -1813,7 +1770,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               children: [
                                 Text(strings.interfaceLanguageLabel),
                                 const SizedBox(height: 8),
-                                langDropdown,
+                                langSelect,
                               ],
                             );
                           }
@@ -1826,7 +1783,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              SizedBox(width: 240, child: langDropdown),
+                              SizedBox(width: 240, child: langSelect),
                             ],
                           );
                         },
@@ -1844,25 +1801,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 : 'Guided Setup & Privacy Tour',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          OutlinedButton.icon(
-                            onPressed: state.openOnboardingTour,
-                            icon: const Icon(Icons.explore_outlined, size: 16),
-                            label: Text(strings.isChinese
+                          VbButton(
+                            label: strings.isChinese
                                 ? '重播引导教程'
-                                : 'Replay Onboarding Tour'),
+                                : 'Replay Onboarding Tour',
+                            icon: Icons.explore_outlined,
+                            variant: VbButtonVariant.outline,
+                            size: VbButtonSize.sm,
+                            onPressed: state.openOnboardingTour,
                           ),
                         ],
                       ),
                       const Divider(height: 24),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      VbSwitchTile(
                         value: settings.keepAudioLocally,
                         onChanged: (v) => state.updateSettings(
                             settings.copyWith(keepAudioLocally: v)),
-                        title: const Text('Keep recorded audio locally'),
-                        subtitle: const Text(
-                          'Store WAV recordings inside your local VoxBar workspace folder for offline playback and re-transcription.',
-                        ),
+                        title: 'Keep recorded audio locally',
+                        subtitle:
+                            'Store WAV recordings inside your local VoxBar workspace folder for offline playback and re-transcription.',
                       ),
                     ],
                   ),
@@ -2028,39 +1985,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      VbSwitchTile(
                         value: settings.liveTranslationEnabled,
                         onChanged: (v) => state.updateSettings(
                           settings.copyWith(liveTranslationEnabled: v),
                         ),
-                        title: Text(
-                          strings.isChinese
-                              ? '实时字幕翻译'
-                              : 'Live Transcript Translation',
-                        ),
-                        subtitle: Text(
-                          strings.isChinese
-                              ? '自动将实时转写结果翻译为 ${settings.translationTargetLanguage}。'
-                              : 'Automatically translate live turns into ${settings.translationTargetLanguage}.',
-                        ),
+                        title: strings.isChinese
+                            ? '实时字幕翻译'
+                            : 'Live Transcript Translation',
+                        subtitle: strings.isChinese
+                            ? '自动将实时转写结果翻译为 ${settings.translationTargetLanguage}。'
+                            : 'Automatically translate live turns into ${settings.translationTargetLanguage}.',
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      const SizedBox(height: 6),
+                      VbSwitchTile(
                         value: settings.compactBarAutoShow,
                         onChanged: (v) => state.updateSettings(
                           settings.copyWith(compactBarAutoShow: v),
                         ),
-                        title: Text(
-                          strings.isChinese
-                              ? '录音时自动显示迷你悬浮控制条'
-                              : 'Auto-show Compact Session Bar HUD',
-                        ),
-                        subtitle: Text(
-                          strings.isChinese
-                              ? '录音时悬浮展示实时字幕、音量电平与快捷控制。'
-                              : 'Display floating live captions, meters, and quick controls whenever recording.',
-                        ),
+                        title: strings.isChinese
+                            ? '录音时自动显示迷你悬浮控制条'
+                            : 'Auto-show Compact Session Bar HUD',
+                        subtitle: strings.isChinese
+                            ? '录音时悬浮展示实时字幕、音量电平与快捷控制。'
+                            : 'Display floating live captions, meters, and quick controls whenever recording.',
                       ),
                       Row(
                         children: [
@@ -2184,24 +2132,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
+                    VbSwitchTile(
                       value: settings.meetingDetectorEnabled,
                       onChanged: (v) => state.setMeetingDetectorEnabled(v),
-                      title: Text(
-                        strings.isChinese
-                            ? '后台自动侦测 Zoom / Teams / 腾讯会议 / 飞书 / 钉钉'
-                            : 'Auto-detect Zoom, Teams, Tencent Meeting, Feishu & DingTalk',
-                      ),
-                      subtitle: Text(
-                        state.detectedMeetingApp != null
-                            ? (strings.isChinese
-                                ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
-                                : 'Currently detected: ${state.detectedMeetingApp!.nameEn}')
-                            : (strings.isChinese
-                                ? '检测到会议进程后，顶部将弹出非打扰的一键录制提醒横幅。'
-                                : 'Shows a non-intrusive 1-click record banner at the top when a meeting starts.'),
-                      ),
+                      title: strings.isChinese
+                          ? '后台自动侦测 Zoom / Teams / 腾讯会议 / 飞书 / 钉钉'
+                          : 'Auto-detect Zoom, Teams, Tencent Meeting, Feishu & DingTalk',
+                      subtitle: state.detectedMeetingApp != null
+                          ? (strings.isChinese
+                              ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
+                              : 'Currently detected: ${state.detectedMeetingApp!.nameEn}')
+                          : (strings.isChinese
+                              ? '检测到会议进程后，顶部将弹出非打扰的一键录制提醒横幅。'
+                              : 'Shows a non-intrusive 1-click record banner at the top when a meeting starts.'),
                     ),
                   ],
                 ),
@@ -2267,22 +2210,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      VbSwitchTile(
                         value: settings.autoStartLocalRuntime,
                         onChanged: (v) => state.updateSettings(
                           settings.copyWith(autoStartLocalRuntime: v),
                         ),
-                        title: Text(
-                          strings.isChinese
-                              ? '自动启动已安装的本地推理服务'
-                              : 'Auto-start installed local runtimes',
-                        ),
-                        subtitle: Text(
-                          strings.isChinese
-                              ? '上下文：${settings.localContextSize} tokens · GPU 层数：${settings.localGpuLayers}'
-                              : 'Context: ${settings.localContextSize} tokens · GPU layers: ${settings.localGpuLayers}',
-                        ),
+                        title: strings.isChinese
+                            ? '自动启动已安装的本地推理服务'
+                            : 'Auto-start installed local runtimes',
+                        subtitle: strings.isChinese
+                            ? '上下文：${settings.localContextSize} tokens · GPU 层数：${settings.localGpuLayers}'
+                            : 'Context: ${settings.localContextSize} tokens · GPU layers: ${settings.localGpuLayers}',
                       ),
                       const SizedBox(height: 8),
                       ...['llm', 'whisper', 'embedding', 'onnx'].map((role) {
@@ -2807,24 +2745,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           padding: const EdgeInsets.only(bottom: 10),
                           child: LayoutBuilder(
                             builder: (context, constraints) {
-                              final dropdown = DropdownButtonFormField<String>(
-                                initialValue: selectedId,
-                                isExpanded: true,
-                                isDense: true,
-                                items: state.providers
-                                    .map((p) => DropdownMenuItem(
+                              final dropdown = VbSelect<String>(
+                                value: selectedId,
+                                fullWidth: true,
+                                compact: true,
+                                title: op.label,
+                                options: state.providers
+                                    .map((p) => VbSelectOption(
                                           value: p.id,
-                                          child: Text(
-                                            '${p.name}${p.isLocal ? ' (Local)' : ' (Cloud)'}',
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                          label:
+                                              '${p.name}${p.isLocal ? ' (Local)' : ' (Cloud)'}',
                                         ))
                                     .toList(),
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    state.updateOperationProvider(op, v);
-                                  }
-                                },
+                                onChanged: (v) =>
+                                    state.updateOperationProvider(op, v),
                               );
                               if (constraints.maxWidth < 460) {
                                 return Column(
@@ -3515,72 +3449,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 8),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final trashDropdown = DropdownButtonFormField<int>(
-                            initialValue: const [0, 7, 14, 30, 90]
-                                    .contains(settings.trashRetentionDays)
-                                ? settings.trashRetentionDays
-                                : 30,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Auto-Purge Trash After',
-                              isDense: true,
-                            ),
-                            items: const [
-                              DropdownMenuItem(value: 0, child: Text('Never')),
-                              DropdownMenuItem(value: 7, child: Text('7 days')),
-                              DropdownMenuItem(
-                                  value: 14, child: Text('14 days')),
-                              DropdownMenuItem(
-                                  value: 30, child: Text('30 days')),
-                              DropdownMenuItem(
-                                  value: 90, child: Text('90 days')),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                state.updateSettings(
+                          final trashDropdown = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Auto-Purge Trash After',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              VbSelect<int>(
+                                value: const [0, 7, 14, 30, 90]
+                                        .contains(settings.trashRetentionDays)
+                                    ? settings.trashRetentionDays
+                                    : 30,
+                                fullWidth: true,
+                                compact: true,
+                                title: 'Auto-Purge Trash After',
+                                options: const [
+                                  VbSelectOption(value: 0, label: 'Never'),
+                                  VbSelectOption(value: 7, label: '7 days'),
+                                  VbSelectOption(value: 14, label: '14 days'),
+                                  VbSelectOption(value: 30, label: '30 days'),
+                                  VbSelectOption(value: 90, label: '90 days'),
+                                ],
+                                onChanged: (v) => state.updateSettings(
                                   settings.copyWith(trashRetentionDays: v),
-                                );
-                              }
-                            },
-                          );
-                          final audioDropdown = DropdownButtonFormField<int>(
-                            initialValue: const [0, 7, 30, 90, 365]
-                                    .contains(settings.audioRetentionDays)
-                                ? settings.audioRetentionDays
-                                : 0,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Auto-Clean Local Audio After',
-                              isDense: true,
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                  value: 0, child: Text('Keep forever')),
-                              DropdownMenuItem(value: 7, child: Text('7 days')),
-                              DropdownMenuItem(
-                                  value: 30, child: Text('30 days')),
-                              DropdownMenuItem(
-                                  value: 90, child: Text('90 days')),
-                              DropdownMenuItem(
-                                  value: 365, child: Text('365 days')),
+                                ),
+                              ),
                             ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                state.updateSettings(
-                                  settings.copyWith(audioRetentionDays: v),
-                                );
-                              }
-                            },
                           );
-                          final purgeBtn = OutlinedButton.icon(
+                          final audioDropdown = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Auto-Clean Local Audio After',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              VbSelect<int>(
+                                value: const [0, 7, 30, 90, 365]
+                                        .contains(settings.audioRetentionDays)
+                                    ? settings.audioRetentionDays
+                                    : 0,
+                                fullWidth: true,
+                                compact: true,
+                                title: 'Auto-Clean Local Audio After',
+                                options: const [
+                                  VbSelectOption(
+                                      value: 0, label: 'Keep forever'),
+                                  VbSelectOption(value: 7, label: '7 days'),
+                                  VbSelectOption(value: 30, label: '30 days'),
+                                  VbSelectOption(value: 90, label: '90 days'),
+                                  VbSelectOption(value: 365, label: '365 days'),
+                                ],
+                                onChanged: (v) => state.updateSettings(
+                                  settings.copyWith(audioRetentionDays: v),
+                                ),
+                              ),
+                            ],
+                          );
+                          final purgeBtn = VbButton(
+                            label: state.lastAutoPurgedCount > 0
+                                ? 'Purge Now (${state.lastAutoPurgedCount})'
+                                : 'Purge Now',
+                            icon: Icons.cleaning_services_outlined,
+                            variant: VbButtonVariant.outline,
+                            size: VbButtonSize.sm,
                             onPressed: state.applyRetentionPolicies,
-                            icon: const Icon(Icons.cleaning_services_outlined,
-                                size: 15),
-                            label: Text(
-                              state.lastAutoPurgedCount > 0
-                                  ? 'Purge Now (${state.lastAutoPurgedCount})'
-                                  : 'Purge Now',
-                            ),
                           );
                           if (constraints.maxWidth < 560) {
                             return Column(
@@ -3981,79 +3924,71 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final remoteCtrl = TextEditingController(text: cfg.webdavRemotePath);
     var enabled = cfg.webdavEnabled;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('WebDAV Encrypted Vault Sync'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Enable WebDAV Sync'),
-                      value: enabled,
-                      onChanged: (v) => setDialogState(() => enabled = v),
-                    ),
-                    TextField(
-                      controller: urlCtrl,
-                      decoration: const InputDecoration(
-                        labelText:
-                            'WebDAV Base URL (Nextcloud / OwnCloud / Nutstore)',
-                        hintText:
-                            'https://cloud.example.com/remote.php/dav/files/user',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: userCtrl,
-                      decoration: const InputDecoration(labelText: 'Username'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'App Password (stored in OS Keystore)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: remoteCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Remote Vault File Path',
-                      ),
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.cloud_sync_outlined,
+            title: 'WebDAV Encrypted Vault Sync',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbSwitchTile(
+                  title: 'Enable WebDAV Sync',
+                  value: enabled,
+                  onChanged: (v) => setDialogState(() => enabled = v),
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: urlCtrl,
+                  label: 'WebDAV Base URL (Nextcloud / OwnCloud / Nutstore)',
+                  hint:
+                      'https://cloud.example.com/remote.php/dav/files/user',
+                ),
+                const SizedBox(height: 10),
+                VbInput(controller: userCtrl, label: 'Username'),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: passCtrl,
+                  obscureText: true,
+                  label: 'App Password (stored in OS Keystore)',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: remoteCtrl,
+                  label: 'Remote Vault File Path',
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  await widget.state.saveSyncPeerConfig(
-                    cfg.copyWith(
-                      webdavEnabled: enabled,
-                      webdavUrl: urlCtrl.text.trim(),
-                      webdavUsername: userCtrl.text.trim(),
-                      webdavPassword: passCtrl.text,
-                      webdavRemotePath: remoteCtrl.text.trim().isEmpty
-                          ? '/VoxBar/voxbar_sync.voxvault'
-                          : remoteCtrl.text.trim(),
-                    ),
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Save'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save',
+                  onPressed: () async {
+                    await widget.state.saveSyncPeerConfig(
+                      cfg.copyWith(
+                        webdavEnabled: enabled,
+                        webdavUrl: urlCtrl.text.trim(),
+                        webdavUsername: userCtrl.text.trim(),
+                        webdavPassword: passCtrl.text,
+                        webdavRemotePath: remoteCtrl.text.trim().isEmpty
+                            ? '/VoxBar/voxbar_sync.voxvault'
+                            : remoteCtrl.text.trim(),
+                      ),
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -4074,45 +4009,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? errorText;
     String? submittedPassphrase;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 440,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(title),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Zero-Knowledge Vault Passphrase (min 4 chars)',
-                  errorText: errorText,
-                ),
-                onChanged: (_) {
-                  if (errorText != null) {
-                    setDialogState(() => errorText = null);
-                  }
-                },
-              ),
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.key_rounded,
+            title: title,
+            body: VbInput(
+              controller: passCtrl,
+              obscureText: true,
+              autofocus: true,
+              label: 'Zero-Knowledge Vault Passphrase (min 4 chars)',
+              errorText: errorText,
+              onChanged: (_) {
+                if (errorText != null) {
+                  setDialogState(() => errorText = null);
+                }
+              },
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (passCtrl.text.length < 4) {
-                    setDialogState(
-                        () => errorText = 'Passphrase must be at least 4 characters.');
-                    return;
-                  }
-                  submittedPassphrase = passCtrl.text;
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Continue'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Continue',
+                  onPressed: () {
+                    if (passCtrl.text.length < 4) {
+                      setDialogState(() =>
+                          errorText = 'Passphrase must be at least 4 characters.');
+                      return;
+                    }
+                    submittedPassphrase = passCtrl.text;
+                    Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -4148,89 +4086,86 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? passphrase;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(
-                isPush ? 'Push Vault to LAN Peer' : 'Pull Vault from LAN Peer'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: hostCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Peer LAN IP / Hostname',
-                        hintText: '192.168.1.42',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: portCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Peer Port'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: codeCtrl,
-                      decoration:
-                          const InputDecoration(labelText: '6-Digit Pairing Code'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: 'Vault Encryption Passphrase',
-                        errorText: errorText,
-                      ),
-                      onChanged: (_) {
-                        if (errorText != null) {
-                          setDialogState(() => errorText = null);
-                        }
-                      },
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.wifi_tethering_rounded,
+            title:
+                isPush ? 'Push Vault to LAN Peer' : 'Pull Vault from LAN Peer',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(
+                  controller: hostCtrl,
+                  label: 'Peer LAN IP / Hostname',
+                  hint: '192.168.1.42',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: portCtrl,
+                  keyboardType: TextInputType.number,
+                  label: 'Peer Port',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: codeCtrl,
+                  label: '6-Digit Pairing Code',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: passCtrl,
+                  obscureText: true,
+                  label: 'Vault Encryption Passphrase',
+                  errorText: errorText,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final trimmedHost = hostCtrl.text.trim();
-                  final parsedPort = int.tryParse(portCtrl.text.trim());
-                  if (trimmedHost.isEmpty) {
-                    setDialogState(() => errorText = 'Enter a peer LAN host.');
-                    return;
-                  }
-                  if (parsedPort == null ||
-                      parsedPort < 1 ||
-                      parsedPort > 65535) {
-                    setDialogState(
-                        () => errorText = 'Enter a valid port (1–65535).');
-                    return;
-                  }
-                  if (passCtrl.text.length < 4) {
-                    setDialogState(
-                        () => errorText = 'Passphrase must be at least 4 characters.');
-                    return;
-                  }
-                  host = trimmedHost;
-                  port = parsedPort;
-                  code = codeCtrl.text.trim();
-                  passphrase = passCtrl.text;
-                  Navigator.pop(ctx);
-                },
-                child: Text(isPush ? 'Push' : 'Pull'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: isPush ? 'Push' : 'Pull',
+                  onPressed: () {
+                    final trimmedHost = hostCtrl.text.trim();
+                    final parsedPort = int.tryParse(portCtrl.text.trim());
+                    if (trimmedHost.isEmpty) {
+                      setDialogState(() => errorText = 'Enter a peer LAN host.');
+                      return;
+                    }
+                    if (parsedPort == null ||
+                        parsedPort < 1 ||
+                        parsedPort > 65535) {
+                      setDialogState(
+                          () => errorText = 'Enter a valid port (1–65535).');
+                      return;
+                    }
+                    if (passCtrl.text.length < 4) {
+                      setDialogState(() =>
+                          errorText = 'Passphrase must be at least 4 characters.');
+                      return;
+                    }
+                    host = trimmedHost;
+                    port = parsedPort;
+                    code = codeCtrl.text.trim();
+                    passphrase = passCtrl.text;
+                    Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -4388,75 +4323,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var biometric = widget.state.vaultConfig.biometricEnabled;
     String? errorText;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Configure Local Vault Lock'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: 'Vault Passphrase (min 4 characters)',
-                        errorText: errorText,
-                      ),
-                      onChanged: (_) {
-                        if (errorText != null) {
-                          setDialogState(() => errorText = null);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: minCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText:
-                            'Auto-lock after idle minutes (0 = manual only)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Allow Biometric Unlock'),
-                      subtitle: const Text(
-                          'Windows Hello / Face ID / BiometricPrompt'),
-                      value: biometric,
-                      onChanged: (v) => setDialogState(() => biometric = v),
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.lock_outline_rounded,
+            title: 'Configure Local Vault Lock',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(
+                  controller: passCtrl,
+                  obscureText: true,
+                  label: 'Vault Passphrase (min 4 characters)',
+                  errorText: errorText,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: minCtrl,
+                  keyboardType: TextInputType.number,
+                  label: 'Auto-lock after idle minutes (0 = manual only)',
+                ),
+                const SizedBox(height: 10),
+                VbSwitchTile(
+                  title: 'Allow Biometric Unlock',
+                  subtitle: 'Windows Hello / Face ID / BiometricPrompt',
+                  value: biometric,
+                  onChanged: (v) => setDialogState(() => biometric = v),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (passCtrl.text.length < 4) {
-                    setDialogState(
-                        () => errorText = 'Passphrase must be at least 4 characters.');
-                    return;
-                  }
-                  final mins = int.tryParse(minCtrl.text.trim()) ?? 15;
-                  await widget.state.enableVaultPassphrase(
-                    passphrase: passCtrl.text,
-                    biometricEnabled: biometric,
-                    autoLockMinutes: mins.clamp(0, 1440),
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Save Passphrase'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save Passphrase',
+                  onPressed: () async {
+                    if (passCtrl.text.length < 4) {
+                      setDialogState(() =>
+                          errorText = 'Passphrase must be at least 4 characters.');
+                      return;
+                    }
+                    final mins = int.tryParse(minCtrl.text.trim()) ?? 15;
+                    await widget.state.enableVaultPassphrase(
+                      passphrase: passCtrl.text,
+                      biometricEnabled: biometric,
+                      autoLockMinutes: mins.clamp(0, 1440),
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -4475,65 +4405,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? destinationPath;
     String? passphrase;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Export Encrypted .voxvault Backup'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: pathCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Destination .voxvault path',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: 'Encryption passphrase (min 4 chars)',
-                        errorText: errorText,
-                      ),
-                      onChanged: (_) {
-                        if (errorText != null) {
-                          setDialogState(() => errorText = null);
-                        }
-                      },
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.enhanced_encryption_outlined,
+            title: 'Export Encrypted .voxvault Backup',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(
+                  controller: pathCtrl,
+                  label: 'Destination .voxvault path',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: passCtrl,
+                  obscureText: true,
+                  label: 'Encryption passphrase (min 4 chars)',
+                  errorText: errorText,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final path = pathCtrl.text.trim();
-                  if (path.isEmpty) {
-                    setDialogState(() => errorText = 'Enter a destination path.');
-                    return;
-                  }
-                  if (passCtrl.text.length < 4) {
-                    setDialogState(
-                        () => errorText = 'Passphrase must be at least 4 characters.');
-                    return;
-                  }
-                  destinationPath = path;
-                  passphrase = passCtrl.text;
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Encrypt & Export'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Encrypt & Export',
+                  onPressed: () {
+                    final path = pathCtrl.text.trim();
+                    if (path.isEmpty) {
+                      setDialogState(() => errorText = 'Enter a destination path.');
+                      return;
+                    }
+                    if (passCtrl.text.length < 4) {
+                      setDialogState(() =>
+                          errorText = 'Passphrase must be at least 4 characters.');
+                      return;
+                    }
+                    destinationPath = path;
+                    passphrase = passCtrl.text;
+                    Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -4549,9 +4477,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
       } catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Export failed: $e')),
-          );
+          VbToast.show(context, 'Export failed: $e', tone: VbTone.danger);
         }
       }
     }
@@ -4566,64 +4492,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? vaultPath;
     String? passphrase;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Restore Encrypted .voxvault Backup'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: pathCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Source .voxvault path',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: 'Decryption passphrase',
-                        errorText: errorText,
-                      ),
-                      onChanged: (_) {
-                        if (errorText != null) {
-                          setDialogState(() => errorText = null);
-                        }
-                      },
-                    ),
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.lock_open_rounded,
+            title: 'Restore Encrypted .voxvault Backup',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(
+                  controller: pathCtrl,
+                  label: 'Source .voxvault path',
                 ),
-              ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: passCtrl,
+                  obscureText: true,
+                  label: 'Decryption passphrase',
+                  errorText: errorText,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final path = pathCtrl.text.trim();
-                  if (path.isEmpty) {
-                    setDialogState(() => errorText = 'Enter a source path.');
-                    return;
-                  }
-                  if (passCtrl.text.isEmpty) {
-                    setDialogState(() => errorText = 'Enter the decryption passphrase.');
-                    return;
-                  }
-                  vaultPath = path;
-                  passphrase = passCtrl.text;
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Decrypt & Restore'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Decrypt & Restore',
+                  onPressed: () {
+                    final path = pathCtrl.text.trim();
+                    if (path.isEmpty) {
+                      setDialogState(() => errorText = 'Enter a source path.');
+                      return;
+                    }
+                    if (passCtrl.text.isEmpty) {
+                      setDialogState(
+                          () => errorText = 'Enter the decryption passphrase.');
+                      return;
+                    }
+                    vaultPath = path;
+                    passphrase = passCtrl.text;
+                    Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -4639,9 +4564,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
       } catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Restore failed: $e')),
-          );
+          VbToast.show(context, 'Restore failed: $e', tone: VbTone.danger);
         }
       }
     }
@@ -5023,178 +4946,177 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var detectedChats = <TelegramChatCandidate>[];
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 500,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Add External Export Connector'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<ExternalConnectorKind>(
-                      initialValue: kind,
-                      decoration:
-                          const InputDecoration(labelText: 'Connector Type'),
-                      items: ExternalConnectorKind.values
-                          .map((k) =>
-                              DropdownMenuItem(value: k, child: Text(k.label)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => kind = v);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Connector Name',
-                        hintText: kind == ExternalConnectorKind.telegram
-                            ? 'My Telegram Notes'
-                            : 'Team Obsidian Vault',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: endpointCtrl,
-                      decoration: InputDecoration(
-                        labelText: kind == ExternalConnectorKind.obsidian
-                            ? 'Local Obsidian Vault Directory Path'
-                            : (kind == ExternalConnectorKind.telegram
-                                ? 'Telegram Chat ID (e.g. -1001234567890)'
-                                : 'Endpoint / Webhook URL'),
-                        hintText: kind == ExternalConnectorKind.obsidian
-                            ? '/home/user/ObsidianVault'
-                            : (kind == ExternalConnectorKind.telegram
-                                ? 'Click Auto-Detect Chats or paste numeric chat_id'
-                                : 'https://hooks.slack.com/services/...'),
-                      ),
-                    ),
-                    if (kind == ExternalConnectorKind.obsidian) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: folderCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Subfolder inside Vault',
-                        ),
-                      ),
-                    ],
-                    if (kind == ExternalConnectorKind.notion) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: tokenCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Notion Integration Token',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: parentCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Parent Database or Page ID',
-                        ),
-                      ),
-                    ],
-                    if (kind == ExternalConnectorKind.telegram) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: tokenCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Telegram Bot Token (from @BotFather)',
-                          hintText: '123456789:ABCdef...',
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () async {
-                              final msg = await widget.state
-                                  .probeTelegramBot(tokenCtrl.text.trim());
-                              if (!ctx.mounted) return;
-                              setDialogState(() => telegramProbeStatus = msg);
-                            },
-                            icon: const Icon(Icons.verified_outlined, size: 15),
-                            label: Text(strings.telegramProbeBot),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () async {
-                              final chats = await widget.state
-                                  .detectTelegramChats(tokenCtrl.text.trim());
-                              if (!ctx.mounted) return;
-                              setDialogState(() => detectedChats = chats);
-                            },
-                            icon: const Icon(Icons.search_rounded, size: 15),
-                            label: Text(strings.telegramDetectChats),
-                          ),
-                        ],
-                      ),
-                      if (telegramProbeStatus != null) ...[
-                        const SizedBox(height: 6),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            telegramProbeStatus!,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                      if (detectedChats.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: detectedChats
-                              .map((ch) => ActionChip(
-                                    label: Text('${ch.title} (${ch.chatId})'),
-                                    onPressed: () {
-                                      endpointCtrl.text = ch.chatId;
-                                      if (nameCtrl.text.trim().isEmpty) {
-                                        nameCtrl.text = ch.title;
-                                      }
-                                    },
-                                  ))
-                              .toList(),
-                        ),
-                      ],
-                    ],
-                  ],
+          builder: (ctx, setDialogState) => VbModalFrame(
+            icon: Icons.cable_rounded,
+            title: 'Add External Export Connector',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Connector Type',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.vox.textSecondary,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                VbSelect<ExternalConnectorKind>(
+                  value: kind,
+                  fullWidth: true,
+                  title: 'Connector Type',
+                  options: ExternalConnectorKind.values
+                      .map((k) => VbSelectOption(value: k, label: k.label))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => kind = v),
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: nameCtrl,
+                  label: 'Connector Name',
+                  hint: kind == ExternalConnectorKind.telegram
+                      ? 'My Telegram Notes'
+                      : 'Team Obsidian Vault',
+                ),
+                const SizedBox(height: 10),
+                VbInput(
+                  controller: endpointCtrl,
+                  label: kind == ExternalConnectorKind.obsidian
+                      ? 'Local Obsidian Vault Directory Path'
+                      : (kind == ExternalConnectorKind.telegram
+                          ? 'Telegram Chat ID (e.g. -1001234567890)'
+                          : 'Endpoint / Webhook URL'),
+                  hint: kind == ExternalConnectorKind.obsidian
+                      ? '/home/user/ObsidianVault'
+                      : (kind == ExternalConnectorKind.telegram
+                          ? 'Click Auto-Detect Chats or paste numeric chat_id'
+                          : 'https://hooks.slack.com/services/...'),
+                ),
+                if (kind == ExternalConnectorKind.obsidian) ...[
+                  const SizedBox(height: 10),
+                  VbInput(
+                    controller: folderCtrl,
+                    label: 'Subfolder inside Vault',
+                  ),
+                ],
+                if (kind == ExternalConnectorKind.notion) ...[
+                  const SizedBox(height: 10),
+                  VbInput(
+                    controller: tokenCtrl,
+                    obscureText: true,
+                    label: 'Notion Integration Token',
+                  ),
+                  const SizedBox(height: 10),
+                  VbInput(
+                    controller: parentCtrl,
+                    label: 'Parent Database or Page ID',
+                  ),
+                ],
+                if (kind == ExternalConnectorKind.telegram) ...[
+                  const SizedBox(height: 10),
+                  VbInput(
+                    controller: tokenCtrl,
+                    obscureText: true,
+                    label: 'Telegram Bot Token (from @BotFather)',
+                    hint: '123456789:ABCdef...',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      VbButton(
+                        label: strings.telegramProbeBot,
+                        icon: Icons.verified_outlined,
+                        variant: VbButtonVariant.outline,
+                        size: VbButtonSize.sm,
+                        onPressed: () async {
+                          final msg = await widget.state
+                              .probeTelegramBot(tokenCtrl.text.trim());
+                          if (!ctx.mounted) return;
+                          setDialogState(() => telegramProbeStatus = msg);
+                        },
+                      ),
+                      VbButton(
+                        label: strings.telegramDetectChats,
+                        icon: Icons.search_rounded,
+                        variant: VbButtonVariant.secondary,
+                        size: VbButtonSize.sm,
+                        onPressed: () async {
+                          final chats = await widget.state
+                              .detectTelegramChats(tokenCtrl.text.trim());
+                          if (!ctx.mounted) return;
+                          setDialogState(() => detectedChats = chats);
+                        },
+                      ),
+                    ],
+                  ),
+                  if (telegramProbeStatus != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      telegramProbeStatus!,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  if (detectedChats.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: detectedChats
+                          .map((ch) => VbChip(
+                                label: '${ch.title} (${ch.chatId})',
+                                compact: true,
+                                onTap: () {
+                                  endpointCtrl.text = ch.chatId;
+                                  if (nameCtrl.text.trim().isEmpty) {
+                                    nameCtrl.text = ch.title;
+                                  }
+                                },
+                              ))
+                          .toList(),
+                    ),
+                  ],
+                ],
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty ||
-                      endpointCtrl.text.trim().isEmpty) {
-                    return;
-                  }
-                  final conn = ExternalConnectorRecord(
-                    id: 'conn_${DateTime.now().millisecondsSinceEpoch}',
-                    kind: kind,
-                    name: nameCtrl.text.trim(),
-                    endpointOrPath: endpointCtrl.text.trim(),
-                    apiToken: tokenCtrl.text.trim(),
-                    databaseOrParentId: parentCtrl.text.trim(),
-                    channelOrFolder: folderCtrl.text.trim(),
-                    createdAt: DateTime.now(),
-                  );
-                  await widget.state.saveExternalConnector(conn);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Save Connector'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Save Connector',
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty ||
+                        endpointCtrl.text.trim().isEmpty) {
+                      return;
+                    }
+                    final conn = ExternalConnectorRecord(
+                      id: 'conn_${DateTime.now().millisecondsSinceEpoch}',
+                      kind: kind,
+                      name: nameCtrl.text.trim(),
+                      endpointOrPath: endpointCtrl.text.trim(),
+                      apiToken: tokenCtrl.text.trim(),
+                      databaseOrParentId: parentCtrl.text.trim(),
+                      channelOrFolder: folderCtrl.text.trim(),
+                      createdAt: DateTime.now(),
+                    );
+                    await widget.state.saveExternalConnector(conn);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );

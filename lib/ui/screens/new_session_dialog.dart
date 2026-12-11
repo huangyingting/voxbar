@@ -5,6 +5,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 class NewSessionDialog extends StatefulWidget {
   const NewSessionDialog({super.key, required this.state});
@@ -12,8 +13,10 @@ class NewSessionDialog extends StatefulWidget {
   final AppState state;
 
   static Future<SessionRecord?> show(BuildContext context, AppState state) {
-    return showDialog<SessionRecord>(
-      context: context,
+    return VbModal.show<SessionRecord>(
+      context,
+      maxWidth: 660,
+      maxHeightFraction: 0.90,
       builder: (_) => NewSessionDialog(state: state),
     );
   }
@@ -164,16 +167,9 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
     final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final isCompact = MediaQuery.sizeOf(context).width < 520;
 
-    return Dialog(
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isCompact ? 12 : 40,
-        vertical: isCompact ? 16 : 24,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 660, maxHeight: 740),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
                 isCompact ? 16 : 24,
@@ -326,40 +322,51 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                     const SizedBox(height: 18),
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final projectDropdown =
-                            DropdownButtonFormField<String?>(
-                          initialValue: _projectId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText:
-                                strings.isChinese ? '项目 / 空间' : 'Project / Space',
-                          ),
-                          items: [
-                            DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text(
-                                  strings.isChinese ? '无项目' : 'No project'),
+                        final projectDropdown = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              strings.isChinese ? '项目 / 空间' : 'Project / Space',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: c.inkSecondary,
+                              ),
                             ),
-                            ...widget.state.projects.map(
-                              (p) => DropdownMenuItem<String?>(
-                                value: p.id,
-                                child: Text(p.name,
-                                    overflow: TextOverflow.ellipsis),
+                            const SizedBox(height: 6),
+                            VbSelect<String>(
+                              value: _projectId ?? '',
+                              fullWidth: true,
+                              title: strings.isChinese
+                                  ? '选择项目 / 空间'
+                                  : 'Select Project / Space',
+                              options: [
+                                VbSelectOption(
+                                  value: '',
+                                  label: strings.isChinese ? '无项目' : 'No project',
+                                ),
+                                ...widget.state.projects.map(
+                                  (p) => VbSelectOption(
+                                    value: p.id,
+                                    label: p.name,
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) => setState(
+                                () => _projectId = v.isEmpty ? null : v,
                               ),
                             ),
                           ],
-                          onChanged: (v) => setState(() => _projectId = v),
                         );
-                        final seriesField = TextField(
+                        final seriesField = VbInput(
                           controller: _seriesController,
-                          decoration: InputDecoration(
-                            labelText: strings.isChinese
-                                ? '系列（可选）'
-                                : 'Series (optional)',
-                            hintText: strings.isChinese
-                                ? '例如：产品周会'
-                                : 'e.g. Weekly Sync',
-                          ),
+                          label: strings.isChinese
+                              ? '系列（可选）'
+                              : 'Series (optional)',
+                          hint: strings.isChinese
+                              ? '例如：产品周会'
+                              : 'e.g. Weekly Sync',
                         );
                         if (constraints.maxWidth < 460) {
                           return Column(
@@ -371,6 +378,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                           );
                         }
                         return Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Expanded(child: projectDropdown),
                             const SizedBox(width: 12),
@@ -438,16 +446,14 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
+                    VbSwitchTile(
                       value: _privateAiOnly,
                       onChanged: (v) => setState(() => _privateAiOnly = v),
-                      title: Text(strings.privateSessionOnly),
-                      subtitle: Text(
-                        strings.isChinese
-                            ? '强制使用本机大模型 / Ollama，拦截一切云端请求。'
-                            : 'Force local on-device LLM / Ollama and block cloud providers.',
-                      ),
+                      leadingIcon: Icons.shield_outlined,
+                      title: strings.privateSessionOnly,
+                      subtitle: strings.isChinese
+                          ? '强制使用本机大模型 / Ollama，拦截一切云端请求。'
+                          : 'Force local on-device LLM / Ollama and block cloud providers.',
                     ),
                   ],
                 ),
@@ -485,8 +491,6 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
               ),
             ),
           ],
-        ),
-      ),
     );
   }
 }

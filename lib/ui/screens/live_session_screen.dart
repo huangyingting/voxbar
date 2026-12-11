@@ -6,6 +6,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 import '../widgets/vox_design_kit.dart';
 
@@ -106,32 +107,31 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     final ctrl = TextEditingController();
     String? label;
     try {
-      label = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.isChinese ? '添加会话标记' : 'Drop Session Marker'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: TextField(
-              controller: ctrl,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: strings.isChinese ? '标记名称' : 'Marker label',
-                hintText: strings.isChinese
-                    ? '例如：定价决定、架构风险'
-                    : 'e.g. Pricing decision, Architecture risk',
-              ),
-              onSubmitted: (v) => Navigator.of(ctx).pop(v),
-            ),
+      label = await VbModal.show<String>(
+        context,
+        maxWidth: 440,
+        builder: (ctx) => VbModalFrame(
+          title: strings.isChinese ? '添加会话标记' : 'Drop Session Marker',
+          icon: Icons.bookmark_add_outlined,
+          body: VbInput(
+            controller: ctrl,
+            autofocus: true,
+            label: strings.isChinese ? '标记名称' : 'Marker label',
+            hint: strings.isChinese
+                ? '例如：定价决定、架构风险'
+                : 'e.g. Pricing decision, Architecture risk',
+            onSubmitted: (v) => Navigator.of(ctx).pop(v),
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.isChinese ? '添加标记' : 'Drop Marker',
+              variant: VbButtonVariant.primary,
               onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-              child: Text(strings.isChinese ? '添加标记' : 'Drop Marker'),
             ),
           ],
         ),
@@ -153,89 +153,75 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     var showKnowledgeCues = true;
     var compactHeader = false;
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text(strings.isChinese
+          builder: (ctx, setDialogState) => VbModalFrame(
+            title: strings.isChinese
                 ? '保存自定义实时布局'
-                : 'Save Custom Live Layout'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        labelText:
-                            strings.isChinese ? '预设名称' : 'Preset name',
-                        hintText: strings.isChinese
-                            ? '例如：转写 + 笔记专注模式'
-                            : 'e.g. Transcript + Notes Focus',
-                      ),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(strings.isChinese
-                          ? '显示实时转写面板'
-                          : 'Show Transcript pane'),
-                      value: showTranscript,
-                      onChanged: (v) =>
-                          setDialogState(() => showTranscript = v ?? true),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(strings.isChinese
-                          ? '显示时间线面板'
-                          : 'Show Timeline pane'),
-                      value: showTimeline,
-                      onChanged: (v) =>
-                          setDialogState(() => showTimeline = v ?? true),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(strings.isChinese
-                          ? '显示实时笔记面板'
-                          : 'Show Live Notes pane'),
-                      value: showNotes,
-                      onChanged: (v) =>
-                          setDialogState(() => showNotes = v ?? true),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(strings.isChinese
-                          ? '显示记忆卡提示面板'
-                          : 'Show Knowledge Cues pane'),
-                      value: showKnowledgeCues,
-                      onChanged: (v) =>
-                          setDialogState(() => showKnowledgeCues = v ?? true),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title:
-                          Text(strings.isChinese ? '紧凑顶部栏' : 'Compact header'),
-                      value: compactHeader,
-                      onChanged: (v) =>
-                          setDialogState(() => compactHeader = v ?? false),
-                    ),
-                  ],
+                : 'Save Custom Live Layout',
+            icon: Icons.dashboard_customize_outlined,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VbInput(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  label: strings.isChinese ? '预设名称' : 'Preset name',
+                  hint: strings.isChinese
+                      ? '例如：转写 + 笔记专注模式'
+                      : 'e.g. Transcript + Notes Focus',
                 ),
-              ),
+                const SizedBox(height: 12),
+                VbSwitchTile(
+                  value: showTranscript,
+                  onChanged: (v) => setDialogState(() => showTranscript = v),
+                  title: strings.isChinese
+                      ? '显示实时转写面板'
+                      : 'Show Transcript pane',
+                ),
+                const SizedBox(height: 6),
+                VbSwitchTile(
+                  value: showTimeline,
+                  onChanged: (v) => setDialogState(() => showTimeline = v),
+                  title: strings.isChinese
+                      ? '显示时间线面板'
+                      : 'Show Timeline pane',
+                ),
+                const SizedBox(height: 6),
+                VbSwitchTile(
+                  value: showNotes,
+                  onChanged: (v) => setDialogState(() => showNotes = v),
+                  title: strings.isChinese
+                      ? '显示实时笔记面板'
+                      : 'Show Live Notes pane',
+                ),
+                const SizedBox(height: 6),
+                VbSwitchTile(
+                  value: showKnowledgeCues,
+                  onChanged: (v) => setDialogState(() => showKnowledgeCues = v),
+                  title: strings.isChinese
+                      ? '显示记忆卡提示面板'
+                      : 'Show Knowledge Cues pane',
+                ),
+                const SizedBox(height: 6),
+                VbSwitchTile(
+                  value: compactHeader,
+                  onChanged: (v) => setDialogState(() => compactHeader = v),
+                  title: strings.isChinese ? '紧凑顶部栏' : 'Compact header',
+                ),
+              ],
             ),
             actions: [
-              TextButton(
+              VbButton(
+                label: strings.cancel,
+                variant: VbButtonVariant.ghost,
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(strings.cancel),
               ),
-              FilledButton(
+              VbButton(
+                label: strings.isChinese ? '保存预设' : 'Save Preset',
+                variant: VbButtonVariant.primary,
                 onPressed: () async {
                   final trimmed = nameCtrl.text.trim();
                   if (trimmed.isEmpty) return;
@@ -249,7 +235,6 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                   );
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 },
-                child: Text(strings.isChinese ? '保存预设' : 'Save Preset'),
               ),
             ],
           ),
@@ -270,176 +255,171 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     final c = context.vox;
     final layout = state.activeLiveLayout;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isZh ? '录制工具' : 'Recording Tools',
-                  style: Theme.of(ctx).textTheme.titleMedium,
+    await VbModal.show<void>(
+      context,
+      maxWidth: 500,
+      maxHeightFraction: 0.84,
+      builder: (ctx) => VbModalFrame(
+        title: isZh ? '录制工具' : 'Recording Tools',
+        icon: Icons.tune_rounded,
+        onClose: () => Navigator.of(ctx).pop(),
+        bodyPadding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+              // Audio levels & channel mute
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.elevated,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.border),
                 ),
-                const SizedBox(height: 10),
-                // Audio levels & channel mute
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: c.elevated,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _DualChannelMeters(
-                          micLevel: state.liveMicLevel,
-                          systemLevel: state.liveSystemLevel,
-                          isMicMuted: state.isMicMuted,
-                          micEnabled: state.micStreamEnabled,
-                          systemEnabled: state.systemStreamEnabled,
-                          onToggleMic: () {
-                            state.toggleMicMute();
-                            Navigator.of(ctx).pop();
-                          },
-                          onToggleSystem: () {
-                            state.setCaptureStreamEnabled(
-                              system: !state.systemStreamEnabled,
-                            );
-                            Navigator.of(ctx).pop();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: c.accentSoft,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          state.liveTranscriptionBackend,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: c.accent,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.bolt_rounded, size: 20),
-                  title: Text(strings.liveCatchUp),
-                  subtitle: Text(strings.liveCatchUpHint,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  onTap: state.isGeneratingLiveCatchUp
-                      ? null
-                      : () {
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _DualChannelMeters(
+                        micLevel: state.liveMicLevel,
+                        systemLevel: state.liveSystemLevel,
+                        isMicMuted: state.isMicMuted,
+                        micEnabled: state.micStreamEnabled,
+                        systemEnabled: state.systemStreamEnabled,
+                        onToggleMic: () {
+                          state.toggleMicMute();
                           Navigator.of(ctx).pop();
-                          state.requestLiveCatchUp();
                         },
-                ),
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.translate_rounded, size: 20),
-                  title: Text(isZh ? '实时双语字幕' : 'Live Bilingual Subtitles'),
-                  trailing: Switch(
-                    value: state.settings.liveTranslationEnabled,
-                    onChanged: (v) {
-                      state.setLiveTranslation(enabled: v);
-                      Navigator.of(ctx).pop();
-                    },
-                  ),
-                ),
-                ListTile(
-                  dense: true,
-                  leading: Icon(
-                    state.compactBarVisible
-                        ? Icons.picture_in_picture_alt
-                        : Icons.picture_in_picture_alt_outlined,
-                    size: 20,
-                  ),
-                  title: Text(state.compactBarVisible
-                      ? (isZh ? '隐藏悬浮录制条' : 'Hide Floating HUD')
-                      : (isZh ? '显示悬浮录制条' : 'Show Floating HUD')),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    state.setCompactBarVisible(!state.compactBarVisible);
-                  },
-                ),
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.tune_rounded, size: 20),
-                  title: Text(strings.modelSetupTitle),
-                  subtitle: Text(state.modelReadiness.sttSourceLabel),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    ModelSetupSheet.show(context, state,
-                        focus: ModelSetupFocus.stt);
-                  },
-                ),
-                ListTile(
-                  dense: true,
-                  leading:
-                      const Icon(Icons.record_voice_over_outlined, size: 20),
-                  title: Text(isZh ? '模拟语音测试' : 'Simulate Speech Turn'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    state.simulateNextDemoTurn();
-                  },
-                ),
-                if (state.liveLayouts.isNotEmpty) ...[
-                  const Divider(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      isZh ? '布局预设' : 'Layout Preset',
-                      style: Theme.of(ctx).textTheme.bodySmall,
+                        onToggleSystem: () {
+                          state.setCaptureStreamEnabled(
+                            system: !state.systemStreamEnabled,
+                          );
+                          Navigator.of(ctx).pop();
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      ...state.liveLayouts.map((l) => ChoiceChip(
-                            label: Text(l.name,
-                                style: const TextStyle(fontSize: 12)),
-                            selected: l.id == layout?.id,
-                            onSelected: (_) {
-                              state.selectLiveLayout(l.id);
-                              Navigator.of(ctx).pop();
-                            },
-                          )),
-                      ActionChip(
-                        avatar: const Icon(Icons.add, size: 15),
-                        label: Text(isZh ? '新建布局' : 'Save Layout',
-                            style: const TextStyle(fontSize: 12)),
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          _showNewLayoutDialog(context);
-                        },
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: c.accentSoft,
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                    ],
+                      child: Text(
+                        state.liveTranscriptionBackend,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: c.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.bolt_rounded, size: 20),
+                title: Text(strings.liveCatchUp),
+                subtitle: Text(strings.liveCatchUpHint,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: state.isGeneratingLiveCatchUp
+                    ? null
+                    : () {
+                        Navigator.of(ctx).pop();
+                        state.requestLiveCatchUp();
+                      },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.translate_rounded, size: 20),
+                title: Text(isZh ? '实时双语字幕' : 'Live Bilingual Subtitles'),
+                trailing: VbSwitch(
+                  value: state.settings.liveTranslationEnabled,
+                  onChanged: (v) {
+                    state.setLiveTranslation(enabled: v);
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+              ),
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  state.compactBarVisible
+                      ? Icons.picture_in_picture_alt
+                      : Icons.picture_in_picture_alt_outlined,
+                  size: 20,
+                ),
+                title: Text(state.compactBarVisible
+                    ? (isZh ? '隐藏悬浮录制条' : 'Hide Floating HUD')
+                    : (isZh ? '显示悬浮录制条' : 'Show Floating HUD')),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  state.setCompactBarVisible(!state.compactBarVisible);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.tune_rounded, size: 20),
+                title: Text(strings.modelSetupTitle),
+                subtitle: Text(state.modelReadiness.sttSourceLabel),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  ModelSetupSheet.show(context, state,
+                      focus: ModelSetupFocus.stt);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading:
+                    const Icon(Icons.record_voice_over_outlined, size: 20),
+                title: Text(isZh ? '模拟语音测试' : 'Simulate Speech Turn'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  state.simulateNextDemoTurn();
+                },
+              ),
+              if (state.liveLayouts.isNotEmpty) ...[
+                const Divider(height: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    isZh ? '布局预设' : 'Layout Preset',
+                    style: Theme.of(ctx).textTheme.bodySmall,
                   ),
-                ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ...state.liveLayouts.map((l) => VbChip(
+                          label: l.name,
+                          selected: l.id == layout?.id,
+                          compact: true,
+                          onTap: () {
+                            state.selectLiveLayout(l.id);
+                            Navigator.of(ctx).pop();
+                          },
+                        )),
+                    VbButton(
+                      label: isZh ? '新建布局' : 'Save Layout',
+                      icon: Icons.add,
+                      variant: VbButtonVariant.outline,
+                      size: VbButtonSize.xs,
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _showNewLayoutDialog(context);
+                      },
+                    ),
+                  ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   @override

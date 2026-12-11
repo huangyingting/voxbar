@@ -167,33 +167,23 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                       onTap: () => ModelSetupSheet.show(context, state),
                     ),
                   ],
-                  IconButton(
+                  VbIconButton(
                     tooltip: strings.gAskAnything,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(6),
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
+                    icon: Icons.auto_awesome_outlined,
+                    size: 32,
+                    iconSize: 17,
                     onPressed: () => GranolaAskSheet.show(
                       context,
                       state,
                       folderId: _folderId,
                     ),
-                    icon: Icon(
-                      Icons.auto_awesome_outlined,
-                      size: 18,
-                      color: colors.inkSecondary,
-                    ),
                   ),
-                  IconButton(
+                  const SizedBox(width: 2),
+                  VbIconButton(
                     tooltip: strings.navSettings,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(6),
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
+                    icon: Icons.tune_rounded,
+                    size: 32,
+                    iconSize: 17,
                     onPressed: () => GranolaSettingsSheet.show(
                       context,
                       state,
@@ -202,11 +192,6 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                                 VbWorkspaceModule.settings,
                               )
                           : null,
-                    ),
-                    icon: Icon(
-                      Icons.tune_rounded,
-                      size: 18,
-                      color: colors.inkSecondary,
                     ),
                   ),
                 ],
@@ -253,35 +238,26 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-              child: TextField(
+              child: VbInput(
                 controller: _searchController,
                 focusNode: widget.searchFocusNode,
                 onChanged: (v) => setState(() => _query = v),
-                style: TextStyle(fontSize: 13.5, color: colors.ink),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: widget.compactRail
-                      ? '${strings.gSearchNotesHint} (Ctrl+K)'
-                      : strings.gSearchNotesHint,
-                  prefixIcon: Icon(
-                    Icons.search_rounded,
-                    size: 17,
-                    color: colors.inkMuted,
-                  ),
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: colors.inkMuted,
-                          ),
-                        ),
-                ),
+                hint: widget.compactRail
+                    ? '${strings.gSearchNotesHint} (Ctrl+K)'
+                    : strings.gSearchNotesHint,
+                prefixIcon: Icons.search_rounded,
+                suffix: _query.isEmpty
+                    ? null
+                    : VbIconButton(
+                        icon: Icons.close_rounded,
+                        size: 26,
+                        iconSize: 15,
+                        tooltip: isZh ? '清除搜索' : 'Clear search',
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
               ),
             ),
             if (folders.isNotEmpty)
@@ -291,16 +267,18 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   children: [
-                    _FolderChip(
+                    VbChip(
                       label: strings.gAllNotes,
                       selected: _folderId == null,
+                      compact: true,
                       onTap: () => setState(() => _folderId = null),
                     ),
                     const SizedBox(width: 6),
                     for (final folder in folders) ...[
-                      _FolderChip(
+                      VbChip(
                         label: folder.name,
                         selected: _folderId == folder.id,
+                        compact: true,
                         onTap: () => setState(() => _folderId = folder.id),
                       ),
                       const SizedBox(width: 6),
@@ -349,12 +327,17 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          strings.gTapToReturnLive,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: colors.olive,
+                        Flexible(
+                          flex: 0,
+                          child: Text(
+                            strings.gTapToReturnLive,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.olive,
+                            ),
                           ),
                         ),
                       ],
@@ -394,60 +377,31 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                     const SizedBox(height: 16),
                   ],
                   if (groups.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 48, 12, 24),
-                      child: Column(
-                        children: [
-                          Icon(
-                            (_query.trim().isNotEmpty || _folderId != null)
-                                ? Icons.search_off_rounded
-                                : Icons.edit_note_rounded,
-                            size: 36,
-                            color: colors.inkMuted.withAlpha(170),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            (_query.trim().isNotEmpty || _folderId != null)
-                                ? (isZh ? '未找到匹配的笔记' : 'No matching notes')
-                                : strings.gNoNotesYet,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: colors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            (_query.trim().isNotEmpty || _folderId != null)
-                                ? (isZh
-                                    ? '尝试更换关键词或清除文件夹筛选'
-                                    : 'Try another search term or clear active filters')
-                                : strings.gNoNotesHint,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.5,
-                              color: colors.inkMuted,
-                            ),
-                          ),
-                          if (_query.trim().isNotEmpty ||
-                              _folderId != null) ...[
-                            const SizedBox(height: 12),
-                            TextButton.icon(
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {
-                                  _query = '';
-                                  _folderId = null;
-                                });
-                              },
-                              icon: const Icon(Icons.filter_alt_off_rounded,
-                                  size: 16),
-                              label: Text(isZh ? '清除筛选' : 'Clear filters'),
-                            ),
-                          ],
-                        ],
-                      ),
+                    VbEmptyState(
+                      icon: (_query.trim().isNotEmpty || _folderId != null)
+                          ? Icons.search_off_rounded
+                          : Icons.edit_note_rounded,
+                      title: (_query.trim().isNotEmpty || _folderId != null)
+                          ? (isZh ? '未找到匹配的笔记' : 'No matching notes')
+                          : strings.gNoNotesYet,
+                      subtitle: (_query.trim().isNotEmpty || _folderId != null)
+                          ? (isZh
+                              ? '尝试更换关键词或清除文件夹筛选'
+                              : 'Try another search term or clear active filters')
+                          : strings.gNoNotesHint,
+                      actionLabel:
+                          (_query.trim().isNotEmpty || _folderId != null)
+                              ? (isZh ? '清除筛选' : 'Clear filters')
+                              : null,
+                      onAction: (_query.trim().isNotEmpty || _folderId != null)
+                          ? () {
+                              _searchController.clear();
+                              setState(() {
+                                _query = '';
+                                _folderId = null;
+                              });
+                            }
+                          : null,
                     )
                   else
                     for (final group in groups) ...[
@@ -478,27 +432,13 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: widget.onCreateNewNote,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.olive,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.mic_none_rounded, size: 18),
-                  label: Text(
-                    strings.gNewNote,
-                    style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+              child: VbButton(
+                label: strings.gNewNote,
+                icon: Icons.mic_none_rounded,
+                variant: VbButtonVariant.primary,
+                size: VbButtonSize.lg,
+                fullWidth: true,
+                onPressed: widget.onCreateNewNote,
               ),
             ),
           ],
@@ -513,44 +453,6 @@ class _NoteGroup {
 
   final String label;
   final List<SessionRecord> notes;
-}
-
-class _FolderChip extends StatelessWidget {
-  const _FolderChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? colors.oliveSoft : colors.paper,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? colors.oliveBorder : colors.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? colors.olive : colors.inkSecondary,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _UpcomingEventCard extends StatelessWidget {
@@ -607,21 +509,11 @@ class _UpcomingEventCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          TextButton(
-            style: TextButton.styleFrom(
-              backgroundColor: colors.oliveSoft,
-              foregroundColor: colors.olive,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 32),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
+          VbButton(
+            label: strings.gTakeNotes,
+            variant: VbButtonVariant.secondary,
+            size: VbButtonSize.xs,
             onPressed: onTakeNotes,
-            child: Text(
-              strings.gTakeNotes,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
           ),
         ],
       ),

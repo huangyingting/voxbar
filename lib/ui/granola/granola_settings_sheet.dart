@@ -25,22 +25,13 @@ class GranolaSettingsSheet extends StatefulWidget {
     AppState state, {
     VoidCallback? onOpenFullSettings,
   }) {
-    final colors = context.voxColors;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: colors.paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: 0.84,
-        child: GranolaSettingsSheet(
-          state: state,
-          onOpenFullSettings: onOpenFullSettings,
-        ),
+    return VbModal.show<void>(
+      context,
+      maxWidth: 620,
+      maxHeightFraction: 0.88,
+      builder: (_) => GranolaSettingsSheet(
+        state: state,
+        onOpenFullSettings: onOpenFullSettings,
       ),
     );
   }
@@ -91,26 +82,24 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 16, 12),
+              padding: const EdgeInsets.fromLTRB(20, 14, 14, 12),
               child: Row(
                 children: [
-                  Text(
-                    strings.navSettings,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: colors.ink,
-                      letterSpacing: -0.3,
+                  Expanded(
+                    child: Text(
+                      strings.navSettings,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: colors.ink,
+                        letterSpacing: -0.3,
+                      ),
                     ),
                   ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: colors.inkSecondary,
-                    ),
+                  VbIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: isZh ? '关闭' : 'Close',
+                    onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ],
               ),
@@ -118,48 +107,77 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
             Divider(height: 1, color: colors.border),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                 children: [
                   _SectionLabel(isZh ? 'AI 与语音模型' : 'AI & SPEECH MODELS'),
                   const SizedBox(height: 8),
                   _SettingsCard(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 4,
-                      ),
-                      leading: Icon(
-                        readiness.allReady
-                            ? Icons.check_circle_rounded
-                            : Icons.tune_rounded,
-                        color: readiness.allReady
-                            ? colors.decisionGreen
-                            : colors.olive,
-                      ),
-                      title: Text(
-                        isZh ? '本地模型与云端 API' : 'On-Device & Cloud Models',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.ink,
-                        ),
-                      ),
-                      subtitle: Text(
-                        readiness.allReady
-                            ? '${readiness.llmModeLabel} · ${readiness.sttModeLabel}'
-                            : (isZh
-                                ? '下载本地模型或配置 OpenAI / Azure 语音'
-                                : 'Download on-device models or connect OpenAI / Azure Speech'),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: colors.inkSecondary,
-                        ),
-                      ),
-                      trailing: Icon(
-                        Icons.chevron_right_rounded,
-                        color: colors.inkMuted,
-                      ),
+                    child: InkWell(
                       onTap: () => ModelSetupSheet.show(context, state),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: readiness.allReady
+                                    ? colors.decisionGreen.withAlpha(24)
+                                    : colors.oliveSoft,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Icon(
+                                readiness.allReady
+                                    ? Icons.check_circle_rounded
+                                    : Icons.tune_rounded,
+                                size: 18,
+                                color: readiness.allReady
+                                    ? colors.decisionGreen
+                                    : colors.olive,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isZh
+                                        ? '本地模型与云端 API'
+                                        : 'On-Device & Cloud Models',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    readiness.allReady
+                                        ? '${readiness.llmModeLabel} · ${readiness.sttModeLabel}'
+                                        : (isZh
+                                            ? '下载本地模型或配置 OpenAI / Azure 语音'
+                                            : 'Download on-device models or connect OpenAI / Azure Speech'),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: colors.inkSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: colors.inkMuted,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -168,78 +186,72 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                   _SettingsCard(
                     child: Column(
                       children: [
-                        SwitchListTile(
+                        VbSwitchTile(
                           value: state.settings.meetingDetectorEnabled,
                           onChanged: (v) => state.setMeetingDetectorEnabled(v),
-                          title: Text(
-                            isZh
-                                ? '自动检测会议软件'
-                                : 'Auto-detect meeting apps',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: colors.ink,
-                            ),
-                          ),
-                          subtitle: Text(
-                            isZh
-                                ? '检测到 Teams、Zoom、腾讯会议、飞书、钉钉或 Webex 时提醒一键记录'
-                                : 'Prompt to record when Teams, Zoom, Tencent Meeting, Feishu, DingTalk, or Webex runs',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.inkMuted,
-                            ),
-                          ),
+                          title: isZh
+                              ? '自动检测会议软件'
+                              : 'Auto-detect meeting apps',
+                          subtitle: isZh
+                              ? '检测到 Teams、Zoom、腾讯会议、飞书、钉钉或 Webex 时提醒一键记录'
+                              : 'Prompt to record when Teams, Zoom, Tencent Meeting, Feishu, DingTalk, or Webex runs',
                         ),
                         Divider(height: 1, color: colors.border),
-                        ListTile(
-                          dense: true,
-                          contentPadding: const EdgeInsets.symmetric(
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 2,
+                            vertical: 10,
                           ),
-                          leading: Icon(
-                            Icons.radar_rounded,
-                            size: 18,
-                            color: colors.olive,
-                          ),
-                          title: Text(
-                            state.detectedMeetingApp != null
-                                ? (isZh
-                                    ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
-                                    : 'Detected: ${state.detectedMeetingApp!.nameEn}')
-                                : (isZh
-                                    ? '立即扫描运行中的会议软件'
-                                    : 'Scan for running meeting apps now'),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: colors.ink,
-                            ),
-                          ),
-                          subtitle: _scanFeedback != null
-                              ? Text(
-                                  _scanFeedback!,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colors.inkSecondary,
-                                  ),
-                                )
-                              : null,
-                          trailing: TextButton(
-                            onPressed: _scanningMeetings
-                                ? null
-                                : () => _scanMeetingsNow(isZh),
-                            child: _scanningMeetings
-                                ? SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: colors.olive,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.radar_rounded,
+                                size: 18,
+                                color: colors.olive,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      state.detectedMeetingApp != null
+                                          ? (isZh
+                                              ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
+                                              : 'Detected: ${state.detectedMeetingApp!.nameEn}')
+                                          : (isZh
+                                              ? '立即扫描运行中的会议软件'
+                                              : 'Scan for running meeting apps now'),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                        color: colors.ink,
+                                      ),
                                     ),
-                                  )
-                                : Text(isZh ? '扫描' : 'Scan'),
+                                    if (_scanFeedback != null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _scanFeedback!,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: colors.inkSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              VbButton(
+                                label: isZh ? '扫描' : 'Scan',
+                                variant: VbButtonVariant.secondary,
+                                size: VbButtonSize.sm,
+                                loading: _scanningMeetings,
+                                onPressed: _scanningMeetings
+                                    ? null
+                                    : () => _scanMeetingsNow(isZh),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -252,52 +264,50 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                     child: Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                          child: Row(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.spaceBetween,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  isZh ? '默认音源' : 'Default source',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    color: colors.ink,
-                                  ),
+                              Text(
+                                isZh ? '默认音源' : 'Default source',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.ink,
                                 ),
                               ),
-                              DropdownButton<AudioSourceMode>(
+                              VbSelect<AudioSourceMode>(
                                 value: state.settings.defaultAudioMode ==
                                         AudioSourceMode.uploadedFile
                                     ? AudioSourceMode.micAndSystem
                                     : state.settings.defaultAudioMode,
-                                underline: const SizedBox.shrink(),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.olive,
-                                ),
-                                items: [
-                                  DropdownMenuItem(
+                                options: [
+                                  VbSelectOption(
                                     value: AudioSourceMode.micAndSystem,
-                                    child: Text(
-                                      isZh ? '麦克风 + 系统音频' : 'Mic + System',
-                                    ),
+                                    label: isZh
+                                        ? '麦克风 + 系统音频'
+                                        : 'Mic + System',
+                                    icon: Icons.hearing_rounded,
                                   ),
-                                  DropdownMenuItem(
+                                  VbSelectOption(
                                     value: AudioSourceMode.microphone,
-                                    child: Text(
-                                      isZh ? '仅麦克风' : 'Microphone only',
-                                    ),
+                                    label: isZh
+                                        ? '仅麦克风'
+                                        : 'Microphone only',
+                                    icon: Icons.mic_none_rounded,
                                   ),
-                                  DropdownMenuItem(
+                                  VbSelectOption(
                                     value: AudioSourceMode.systemAudio,
-                                    child: Text(
-                                      isZh ? '仅系统音频' : 'System audio only',
-                                    ),
+                                    label: isZh
+                                        ? '仅系统音频'
+                                        : 'System audio only',
+                                    icon: Icons.volume_up_outlined,
                                   ),
                                 ],
                                 onChanged: (mode) {
-                                  if (mode == null) return;
                                   state.updateSettings(
                                     state.settings
                                         .copyWith(defaultAudioMode: mode),
@@ -308,50 +318,28 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                           ),
                         ),
                         Divider(height: 1, color: colors.border),
-                        SwitchListTile(
+                        VbSwitchTile(
                           value: state.settings.privateAiMode,
                           onChanged: (v) => state.setPrivateAiMode(v),
-                          title: Text(
-                            isZh ? '仅限本地 AI 隐私模式' : 'On-device only privacy',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: colors.ink,
-                            ),
-                          ),
-                          subtitle: Text(
-                            isZh
-                                ? '绝不将音频或笔记发送到云端'
-                                : 'Never send audio or notes to cloud APIs',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.inkMuted,
-                            ),
-                          ),
+                          title: isZh
+                              ? '仅限本地 AI 隐私模式'
+                              : 'On-device only privacy',
+                          subtitle: isZh
+                              ? '绝不将音频或笔记发送到云端'
+                              : 'Never send audio or notes to cloud APIs',
                         ),
                         Divider(height: 1, color: colors.border),
-                        SwitchListTile(
+                        VbSwitchTile(
                           value: state.settings.pocketMode,
                           onChanged: (v) => state.updateSettings(
                             state.settings.copyWith(pocketMode: v),
                           ),
-                          title: Text(
-                            isZh ? '口袋模式（现场会议）' : 'Pocket mode (in-person)',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: colors.ink,
-                            ),
-                          ),
-                          subtitle: Text(
-                            isZh
-                                ? '仅用麦克风录音，适合面对面沟通'
-                                : 'Mic-only capture for in-person conversations',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.inkMuted,
-                            ),
-                          ),
+                          title: isZh
+                              ? '口袋模式（现场会议）'
+                              : 'Pocket mode (in-person)',
+                          subtitle: isZh
+                              ? '仅用麦克风录音，适合面对面沟通'
+                              : 'Mic-only capture for in-person conversations',
                         ),
                       ],
                     ),
@@ -363,48 +351,32 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                     child: Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                          child: Row(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.spaceBetween,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  isZh ? '界面语言' : 'Language',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    color: colors.ink,
-                                  ),
+                              Text(
+                                isZh ? '界面语言' : 'Language',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.ink,
                                 ),
                               ),
-                              DropdownButton<String>(
+                              VbSelect<String>(
                                 value: const ['en', 'zh-CN', 'zh-TW']
                                         .contains(state.settings.uiLocale)
                                     ? state.settings.uiLocale
                                     : 'en',
-                                underline: const SizedBox.shrink(),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.olive,
-                                ),
-                                items: const [
-                                  DropdownMenuItem(
-                                    value: 'en',
-                                    child: Text('English'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'zh-CN',
-                                    child: Text('简体中文'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'zh-TW',
-                                    child: Text('繁體中文'),
-                                  ),
+                                options: const [
+                                  VbSelectOption(value: 'en', label: 'English'),
+                                  VbSelectOption(value: 'zh-CN', label: '简体中文'),
+                                  VbSelectOption(value: 'zh-TW', label: '繁體中文'),
                                 ],
-                                onChanged: (loc) {
-                                  if (loc == null) return;
-                                  state.setUiLocale(loc);
-                                },
+                                onChanged: (loc) => state.setUiLocale(loc),
                               ),
                             ],
                           ),
@@ -418,39 +390,32 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                               Text(
                                 isZh ? '主题模式' : 'Theme',
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w500,
                                   color: colors.ink,
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: SegmentedButton<String>(
-                                  showSelectedIcon: false,
-                                  style: SegmentedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
+                              VbSegmentedControl<String>(
+                                value: state.settings.themeMode,
+                                options: [
+                                  VbSegmentOption(
+                                    value: 'system',
+                                    label: isZh ? '自动' : 'Auto',
+                                    icon: Icons.brightness_auto_rounded,
                                   ),
-                                  segments: [
-                                    ButtonSegment(
-                                      value: 'system',
-                                      label: Text(isZh ? '自动' : 'Auto'),
-                                    ),
-                                    ButtonSegment(
-                                      value: 'light',
-                                      label: Text(isZh ? '浅色' : 'Light'),
-                                    ),
-                                    ButtonSegment(
-                                      value: 'dark',
-                                      label: Text(isZh ? '深色' : 'Dark'),
-                                    ),
-                                  ],
-                                  selected: {state.settings.themeMode},
-                                  onSelectionChanged: (set) {
-                                    if (set.isEmpty) return;
-                                    state.setThemeMode(set.first);
-                                  },
-                                ),
+                                  VbSegmentOption(
+                                    value: 'light',
+                                    label: isZh ? '浅色' : 'Light',
+                                    icon: Icons.light_mode_outlined,
+                                  ),
+                                  VbSegmentOption(
+                                    value: 'dark',
+                                    label: isZh ? '深色' : 'Dark',
+                                    icon: Icons.dark_mode_outlined,
+                                  ),
+                                ],
+                                onChanged: (mode) => state.setThemeMode(mode),
                               ),
                             ],
                           ),
@@ -460,40 +425,60 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                   ),
                   if (widget.onOpenFullSettings != null) ...[
                     const SizedBox(height: 20),
-                    VbSurface(
-                      backgroundColor: colors.canvas,
-                      padding: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: Icon(
-                          Icons.settings_applications_outlined,
-                          color: colors.olive,
-                        ),
-                        title: Text(
-                          isZh ? '打开完整高级设置' : 'Open Full Workspace Settings',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: colors.ink,
-                          ),
-                        ),
-                        subtitle: Text(
-                          isZh
-                              ? '本地引擎诊断、存储路径、词典、快捷键与全部选项'
-                              : 'Native FFI diagnostics, storage, glossary, hotkeys & all controls',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.inkMuted,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.open_in_new_rounded,
-                          size: 16,
-                          color: colors.inkMuted,
-                        ),
+                    _SettingsCard(
+                      child: InkWell(
                         onTap: () {
-                          Navigator.of(context).pop();
+                          Navigator.of(context).maybePop();
                           widget.onOpenFullSettings!();
                         },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.settings_applications_outlined,
+                                color: colors.olive,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      isZh
+                                          ? '打开完整高级设置'
+                                          : 'Open Full Workspace Settings',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isZh
+                                          ? '本地引擎诊断、存储路径、词典、快捷键与全部选项'
+                                          : 'Native FFI diagnostics, storage, glossary, hotkeys & all controls',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.inkMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(
+                                Icons.open_in_new_rounded,
+                                size: 16,
+                                color: colors.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ],

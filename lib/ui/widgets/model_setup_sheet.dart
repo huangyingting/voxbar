@@ -30,7 +30,7 @@ class ModelSetupSheet extends StatefulWidget {
   final VoidCallback? onContinueAnyway;
   final String? continueLabel;
 
-  /// Presents the minimalist model setup sheet. Returns `true` if the user
+  /// Presents the centered model setup modal. Returns `true` if the user
   /// chose to proceed (either after configuring/downloading or tapping continue).
   static Future<bool> show(
     BuildContext context,
@@ -39,27 +39,17 @@ class ModelSetupSheet extends StatefulWidget {
     bool allowContinueAnyway = false,
     String? continueLabel,
   }) async {
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-        ),
-        child: ModelSetupSheet(
-          state: state,
-          focus: focus,
-          continueLabel: continueLabel,
-          onContinueAnyway: allowContinueAnyway
-              ? () => Navigator.of(ctx).pop(true)
-              : null,
-        ),
+    final result = await VbModal.show<bool>(
+      context,
+      maxWidth: 620,
+      maxHeightFraction: 0.88,
+      builder: (ctx) => ModelSetupSheet(
+        state: state,
+        focus: focus,
+        continueLabel: continueLabel,
+        onContinueAnyway: allowContinueAnyway
+            ? () => Navigator.of(ctx).pop(true)
+            : null,
       ),
     );
     return result ?? false;
@@ -177,104 +167,142 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     final strings = VoxStrings.of(state.settings.uiLocale);
     final zh = strings.isChinese;
     final c = context.vox;
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {
         final readiness = state.modelReadiness;
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-            maxWidth: 560,
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  strings.modelSetupTitle,
-                  style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  strings.modelSetupSubtitle,
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 16),
-                // Minimal 2-segment toggle: On-Device Default | Cloud Models
-                SegmentedButton<int>(
-                  segments: [
-                    ButtonSegment<int>(
-                      value: 0,
-                      icon: const Icon(Icons.smartphone_rounded, size: 18),
-                      label: Text(strings.onDeviceDefault),
-                    ),
-                    ButtonSegment<int>(
-                      value: 1,
-                      icon: const Icon(Icons.cloud_outlined, size: 18),
-                      label: Text(strings.cloudModels),
-                    ),
-                  ],
-                  selected: {_tab},
-                  onSelectionChanged: (sel) {
-                    setState(() {
-                      _tab = sel.first;
-                      _statusMessage = null;
-                    });
-                  },
-                ),
-                const SizedBox(height: 18),
-                if (_tab == 0)
-                  _buildOnDeviceTab(context, state, strings, readiness, zh)
-                else
-                  _buildCloudTab(context, state, strings, zh),
-                if (_statusMessage != null) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.decisionGreen.withAlpha(28),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      _statusMessage!,
-                      style: tt.bodySmall?.copyWith(
-                        color: c.decisionGreen,
-                        fontWeight: FontWeight.w600,
+        return Container(
+          color: c.paper,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Modal header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            strings.modelSetupTitle,
+                            style: tt.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: c.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            strings.modelSetupSubtitle,
+                            style: tt.bodySmall?.copyWith(
+                              color: c.inkSecondary,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    if (widget.onContinueAnyway != null)
-                      Expanded(
-                        child: TextButton(
-                          onPressed: widget.onContinueAnyway,
+                    const SizedBox(width: 8),
+                    VbIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: zh ? '关闭' : 'Close',
+                      onPressed: () => Navigator.of(context).maybePop(false),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              // Scrollable body
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      VbSegmentedControl<int>(
+                        value: _tab,
+                        expand: true,
+                        options: [
+                          VbSegmentOption<int>(
+                            value: 0,
+                            label: strings.onDeviceDefault,
+                            icon: Icons.smartphone_rounded,
+                          ),
+                          VbSegmentOption<int>(
+                            value: 1,
+                            label: strings.cloudModels,
+                            icon: Icons.cloud_outlined,
+                          ),
+                        ],
+                        onChanged: (next) {
+                          setState(() {
+                            _tab = next;
+                            _statusMessage = null;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      if (_tab == 0)
+                        _buildOnDeviceTab(context, state, strings, readiness, zh)
+                      else
+                        _buildCloudTab(context, state, strings, zh),
+                      if (_statusMessage != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.decisionGreen.withAlpha(24),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: c.decisionGreen.withAlpha(70),
+                            ),
+                          ),
                           child: Text(
-                            widget.continueLabel ??
-                                strings.continueWithoutModel,
+                            _statusMessage!,
+                            style: tt.bodySmall?.copyWith(
+                              color: c.decisionGreen,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    if (widget.onContinueAnyway != null)
+                      VbButton(
+                        label: widget.continueLabel ??
+                            strings.continueWithoutModel,
+                        variant: VbButtonVariant.ghost,
+                        onPressed: widget.onContinueAnyway,
                       ),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () => Navigator.of(context).pop(true),
-                        child: Text(zh ? '完成' : 'Done'),
-                      ),
+                    VbButton(
+                      label: zh ? '完成' : 'Done',
+                      variant: VbButtonVariant.primary,
+                      onPressed: () => Navigator.of(context).maybePop(true),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -489,7 +517,11 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
         ],
         const SizedBox(height: 12),
         if (readiness.sttIsCloud || readiness.llmIsCloud)
-          OutlinedButton.icon(
+          VbButton(
+            label: zh ? '恢复全部为端侧本地模型' : 'Switch All Back to On-Device',
+            icon: Icons.shield_outlined,
+            variant: VbButtonVariant.outline,
+            fullWidth: true,
             onPressed: () async {
               await state.useOnDeviceDefaultModels(enablePrivateAi: true);
               if (mounted) {
@@ -500,10 +532,6 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                 });
               }
             },
-            icon: const Icon(Icons.shield_outlined, size: 18),
-            label: Text(
-              zh ? '恢复全部为端侧本地模型' : 'Switch All Back to On-Device',
-            ),
           ),
       ],
     );
@@ -515,7 +543,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     VoxStrings strings,
     bool zh,
   ) {
-    final cs = Theme.of(context).colorScheme;
+    final c = context.voxColors;
     final tt = Theme.of(context).textTheme;
     final showStt = widget.focus != ModelSetupFocus.llm;
     final showLlm = widget.focus != ModelSetupFocus.stt;
@@ -526,7 +554,10 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
         if (showStt) ...[
           Text(
             strings.speechModelLabel,
-            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: tt.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: c.ink,
+            ),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -534,10 +565,10 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             runSpacing: 8,
             children: [
               for (final preset in AppCatalogs.cloudSttPresets)
-                ChoiceChip(
-                  label: Text(preset.name),
+                VbChip(
+                  label: preset.name,
                   selected: _selectedSttMode == preset.mode,
-                  onSelected: (_) {
+                  onTap: () {
                     setState(() {
                       _selectedSttMode = preset.mode;
                       _syncSttControllers();
@@ -547,90 +578,66 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          Material(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
+          VbCard(
+            padding: const EdgeInsets.all(14),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   _currentSttPreset.subtitle,
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  style: tt.bodySmall?.copyWith(color: c.inkSecondary),
                 ),
                 const SizedBox(height: 10),
-                TextField(
+                VbInput(
                   controller: _sttKeyCtrl,
                   obscureText: !_showSttKey,
-                  decoration: InputDecoration(
-                    labelText: _currentSttPreset.mode == 'azure'
-                        ? (zh ? 'Azure Speech 订阅密钥' : 'Azure Speech Key')
-                        : 'API Key',
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      tooltip: _showSttKey
-                          ? (zh ? '隐藏密钥' : 'Hide key')
-                          : (zh ? '显示密钥' : 'Show key'),
-                      icon: Icon(
-                        _showSttKey
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 18,
-                      ),
-                      onPressed: () =>
-                          setState(() => _showSttKey = !_showSttKey),
-                    ),
+                  label: _currentSttPreset.mode == 'azure'
+                      ? (zh ? 'Azure Speech 订阅密钥' : 'Azure Speech Key')
+                      : 'API Key',
+                  suffix: VbIconButton(
+                    tooltip: _showSttKey
+                        ? (zh ? '隐藏密钥' : 'Hide key')
+                        : (zh ? '显示密钥' : 'Show key'),
+                    icon: _showSttKey
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 28,
+                    iconSize: 16,
+                    onPressed: () =>
+                        setState(() => _showSttKey = !_showSttKey),
                   ),
                 ),
                 const SizedBox(height: 10),
                 if (_currentSttPreset.requiresRegion) ...[
-                  TextField(
+                  VbInput(
                     controller: _azureRegionCtrl,
-                    decoration: InputDecoration(
-                      labelText: zh
-                          ? 'Azure 区域 (例如 eastus / eastasia)'
-                          : 'Azure Region (e.g. eastus, westus2)',
-                      isDense: true,
-                    ),
+                    label: zh
+                        ? 'Azure 区域 (例如 eastus / eastasia)'
+                        : 'Azure Region (e.g. eastus, westus2)',
                   ),
                   const SizedBox(height: 10),
                 ] else ...[
-                  TextField(
+                  VbInput(
                     controller: _sttModelCtrl,
-                    decoration: InputDecoration(
-                      labelText: zh ? '转写模型' : 'STT Model',
-                      isDense: true,
-                    ),
+                    label: zh ? '转写模型' : 'STT Model',
                   ),
                   const SizedBox(height: 10),
                 ],
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(
-                    zh ? '自定义端点 (可选)' : 'Custom Endpoint (Optional)',
-                    style: tt.bodySmall,
+                VbCollapsibleSection(
+                  title: zh ? '自定义端点 (可选)' : 'Custom Endpoint (Optional)',
+                  leadingIcon: Icons.link_rounded,
+                  child: VbInput(
+                    controller: _sttEndpointCtrl,
+                    label: 'Endpoint URL',
                   ),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: TextField(
-                        controller: _sttEndpointCtrl,
-                        decoration: InputDecoration(
-                          labelText: zh ? 'Endpoint URL' : 'Endpoint URL',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
-                const SizedBox(height: 8),
-                FilledButton.tonalIcon(
+                const SizedBox(height: 10),
+                VbButton(
+                  label: zh ? '保存并启用语音模型' : 'Save Cloud STT',
+                  icon: Icons.check_rounded,
+                  variant: VbButtonVariant.secondary,
+                  loading: _savingCloud,
+                  fullWidth: true,
                   onPressed: _savingCloud
                       ? null
                       : () async {
@@ -662,11 +669,8 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                             if (mounted) setState(() => _savingCloud = false);
                           }
                         },
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: Text(zh ? '保存并启用语音模型' : 'Save Cloud STT'),
                 ),
               ],
-            ),
             ),
           ),
         ],
@@ -674,7 +678,10 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
         if (showLlm) ...[
           Text(
             strings.aiModelLabel,
-            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: tt.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: c.ink,
+            ),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -682,10 +689,10 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             runSpacing: 8,
             children: [
               for (final preset in AppCatalogs.cloudLlmPresets)
-                ChoiceChip(
-                  label: Text(preset.name),
+                VbChip(
+                  label: preset.name,
                   selected: _selectedLlmPresetId == preset.id,
-                  onSelected: (_) {
+                  onTap: () {
                     setState(() {
                       _selectedLlmPresetId = preset.id;
                       _syncLlmControllers();
@@ -695,87 +702,63 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          Material(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
+          VbCard(
+            padding: const EdgeInsets.all(14),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   _currentLlmPreset.subtitle,
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  style: tt.bodySmall?.copyWith(color: c.inkSecondary),
                 ),
                 const SizedBox(height: 10),
-                TextField(
+                VbInput(
                   controller: _llmKeyCtrl,
                   obscureText: !_showLlmKey,
-                  decoration: InputDecoration(
-                    labelText: 'API Key',
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      tooltip: _showLlmKey
-                          ? (zh ? '隐藏密钥' : 'Hide key')
-                          : (zh ? '显示密钥' : 'Show key'),
-                      icon: Icon(
-                        _showLlmKey
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 18,
-                      ),
-                      onPressed: () =>
-                          setState(() => _showLlmKey = !_showLlmKey),
-                    ),
+                  label: 'API Key',
+                  suffix: VbIconButton(
+                    tooltip: _showLlmKey
+                        ? (zh ? '隐藏密钥' : 'Hide key')
+                        : (zh ? '显示密钥' : 'Show key'),
+                    icon: _showLlmKey
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 28,
+                    iconSize: 16,
+                    onPressed: () =>
+                        setState(() => _showLlmKey = !_showLlmKey),
                   ),
                 ),
                 const SizedBox(height: 10),
-                TextField(
+                VbInput(
                   controller: _llmModelCtrl,
-                  decoration: InputDecoration(
-                    labelText: _currentLlmPreset.modelLabel,
-                    isDense: true,
-                  ),
+                  label: _currentLlmPreset.modelLabel,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 if (_currentLlmPreset.providerType ==
                         AiProviderType.azureOpenAi ||
                     _currentLlmPreset.endpointHint != null)
-                  TextField(
+                  VbInput(
                     controller: _llmEndpointCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Endpoint URL',
-                      hintText: _currentLlmPreset.endpointHint,
-                      isDense: true,
-                    ),
+                    label: 'Endpoint URL',
+                    hint: _currentLlmPreset.endpointHint,
                   )
                 else
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      zh ? '高级端点 URL (可选)' : 'Base URL (Optional)',
-                      style: tt.bodySmall,
+                  VbCollapsibleSection(
+                    title: zh ? '高级端点 URL (可选)' : 'Base URL (Optional)',
+                    leadingIcon: Icons.link_rounded,
+                    child: VbInput(
+                      controller: _llmEndpointCtrl,
+                      label: 'Base URL',
                     ),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: TextField(
-                          controller: _llmEndpointCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Base URL',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
-                const SizedBox(height: 8),
-                FilledButton.tonalIcon(
+                const SizedBox(height: 10),
+                VbButton(
+                  label: zh ? '保存并启用 AI 模型' : 'Save Cloud AI',
+                  icon: Icons.check_rounded,
+                  variant: VbButtonVariant.secondary,
+                  loading: _savingCloud,
+                  fullWidth: true,
                   onPressed: _savingCloud
                       ? null
                       : () async {
@@ -806,11 +789,8 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                             if (mounted) setState(() => _savingCloud = false);
                           }
                         },
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: Text(zh ? '保存并启用 AI 模型' : 'Save Cloud AI'),
                 ),
               ],
-            ),
             ),
           ),
         ],
@@ -849,124 +829,131 @@ class _OnDeviceModelRow extends StatelessWidget {
     final progress = spec.downloadProgress;
     final downloading = progress != null && !downloaded;
 
+    final Widget actionWidget;
+    if (isWarmingUp) {
+      actionWidget = SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 2, color: colors.olive),
+      );
+    } else if (downloaded) {
+      actionWidget = VbButton(
+        label: isActive ? (zh ? '已启用' : 'Active') : (zh ? '已下载 · 使用' : 'Use'),
+        variant: isActive ? VbButtonVariant.secondary : VbButtonVariant.outline,
+        size: VbButtonSize.sm,
+        onPressed: onSelectActive,
+      );
+    } else if (downloading) {
+      actionWidget = Text(
+        '${(progress * 100).round()}%',
+        style: tt.labelLarge?.copyWith(
+          color: colors.olive,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    } else {
+      actionWidget = VbButton(
+        label: zh ? '下载' : 'Download',
+        icon: Icons.download_rounded,
+        variant: VbButtonVariant.primary,
+        size: VbButtonSize.sm,
+        onPressed: onDownload,
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isActive
-            ? colors.oliveSoft.withValues(alpha: 0.65)
-            : cs.surfaceContainerHighest.withValues(alpha: 0.32),
-        borderRadius: BorderRadius.circular(16),
+        color: isActive ? colors.oliveSoft.withAlpha(165) : colors.canvas,
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isActive
-              ? colors.oliveBorder
-              : cs.outlineVariant.withValues(alpha: 0.6),
+          color: isActive ? colors.oliveBorder : colors.border,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackAction = constraints.maxWidth < 360;
+          final infoColumn = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: tt.labelMedium?.copyWith(
+                      color: colors.inkSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (fit != null) VbModelFitBadge(fit: fit!, isChinese: zh),
+                  if (isActive && downloaded)
+                    VbStatusBadge(
+                      label: zh ? '使用中' : 'Active',
+                      tone: VbTone.success,
+                      showDot: true,
+                      compact: true,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${spec.name} · ${spec.sizeLabel}',
+                style: tt.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.ink,
+                ),
+              ),
+            ],
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (stackAction) ...[
+                infoColumn,
+                const SizedBox(height: 10),
+                Align(alignment: Alignment.centerRight, child: actionWidget),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          title,
-                          style: tt.labelMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (fit != null)
-                          VbModelFitBadge(fit: fit!, isChinese: zh),
-                        if (isActive && downloaded)
-                          VbStatusBadge(
-                            label: zh ? '使用中' : 'Active',
-                            tone: VbTone.success,
-                            showDot: true,
-                            compact: true,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${spec.name} · ${spec.sizeLabel}',
-                      style: tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    Expanded(child: infoColumn),
+                    const SizedBox(width: 10),
+                    actionWidget,
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              if (isWarmingUp)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else if (downloaded)
-                FilledButton.tonal(
-                  onPressed: onSelectActive,
-                  child: Text(
-                    isActive
-                        ? (zh ? '已启用' : 'Active')
-                        : (zh ? '已下载 · 使用' : 'Use'),
-                  ),
-                )
-              else if (downloading)
+              if (fit != null && fit!.summaryZh.isNotEmpty) ...[
+                const SizedBox(height: 6),
                 Text(
-                  '${(progress * 100).round()}%',
-                  style: tt.labelLarge?.copyWith(
-                    color: cs.primary,
-                    fontWeight: FontWeight.w700,
+                  zh ? fit!.summaryZh : fit!.summaryEn,
+                  style: tt.bodySmall?.copyWith(
+                    color: colors.inkSecondary,
+                    fontSize: 11.5,
                   ),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: onDownload,
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                  label: Text(zh ? '下载' : 'Download'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
+              ],
+              if (downloading) ...[
+                const SizedBox(height: 10),
+                VbProgressBar(value: progress > 0 ? progress : null),
+              ],
+              if (spec.downloadError != null &&
+                  spec.downloadError!.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  spec.downloadError!,
+                  style: tt.bodySmall?.copyWith(color: cs.error),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ],
-          ),
-          if (fit != null && fit!.summaryZh.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              zh ? fit!.summaryZh : fit!.summaryEn,
-              style: tt.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontSize: 11.5,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          if (downloading) ...[
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: progress > 0 ? progress : null,
-              ),
-            ),
-          ],
-          if (spec.downloadError != null && spec.downloadError!.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              spec.downloadError!,
-              style: tt.bodySmall?.copyWith(color: cs.error),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ],
+          );
+        },
       ),
     );
   }

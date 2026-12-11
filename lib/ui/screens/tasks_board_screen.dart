@@ -6,6 +6,9 @@ import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
+
+enum _TasksSection { tasks, decisions, questions }
 
 class TasksBoardScreen extends StatefulWidget {
   const TasksBoardScreen({super.key, required this.state});
@@ -19,11 +22,13 @@ class TasksBoardScreen extends StatefulWidget {
 class _TasksBoardScreenState extends State<TasksBoardScreen> {
   String? _selectedLabelId;
   bool _showBoardView = true;
+  _TasksSection _section = _TasksSection.tasks;
 
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
+    final c = context.vox;
 
     final allItems = _selectedLabelId == null
         ? state.actionItems
@@ -40,179 +45,180 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
     final questions =
         allItems.where((a) => a.kind == ActionItemKind.question).toList();
 
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(strings.tasksBoardTitle,
-                            style: Theme.of(context).textTheme.headlineMedium),
-                        const SizedBox(height: 4),
-                        Text(
-                          strings.isChinese
-                              ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。'
-                              : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
-                          style: Theme.of(context).textTheme.bodySmall,
+    final activeContent = switch (_section) {
+      _TasksSection.tasks => _showBoardView
+          ? _buildKanbanBoard(context, tasksOnly)
+          : _buildFlatList(context, tasksOnly),
+      _TasksSection.decisions => _buildFlatList(context, decisions),
+      _TasksSection.questions => _buildFlatList(context, questions),
+    };
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              VbPageHeader(
+                title: strings.tasksBoardTitle,
+                subtitle: strings.isChinese
+                    ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。'
+                    : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
+                icon: Icons.check_box_outlined,
+                actions: [
+                  VbButton(
+                    label: _showBoardView
+                        ? strings.listView
+                        : strings.kanbanView,
+                    icon: _showBoardView
+                        ? Icons.view_list_rounded
+                        : Icons.view_kanban_outlined,
+                    variant: VbButtonVariant.outline,
+                    size: VbButtonSize.sm,
+                    onPressed: () =>
+                        setState(() => _showBoardView = !_showBoardView),
+                  ),
+                  VbButton(
+                    label: strings.newLabel,
+                    icon: Icons.label_outline,
+                    variant: VbButtonVariant.outline,
+                    size: VbButtonSize.sm,
+                    onPressed: () => _showAddLabelDialog(context),
+                  ),
+                  VbButton(
+                    label: strings.carryOver,
+                    icon: Icons.forward_to_inbox_outlined,
+                    variant: VbButtonVariant.outline,
+                    size: VbButtonSize.sm,
+                    onPressed: state.activeSessions.length < 2
+                        ? null
+                        : () => _showCarryOverDialog(context),
+                  ),
+                  VbMenuButton<String>(
+                    tooltip: 'Export tasks',
+                    icon: Icons.ios_share_rounded,
+                    items: [
+                      VbMenuItem<String>(
+                        value: 'md',
+                        label: strings.exportMd,
+                        icon: Icons.copy_outlined,
+                      ),
+                      VbMenuItem<String>(
+                        value: 'csv',
+                        label: strings.exportCsv,
+                        icon: Icons.table_view_outlined,
+                      ),
+                    ],
+                    onSelected: (choice) async {
+                      if (choice == 'md') {
+                        final md = ExportService.exportTasksMarkdown(
+                          allItems,
+                          state.taskLabels,
+                        );
+                        await Clipboard.setData(ClipboardData(text: md));
+                        if (context.mounted) {
+                          VbToast.show(
+                            context,
+                            strings.isChinese
+                                ? '已复制任务 Markdown 到剪贴板。'
+                                : 'Copied tasks as Markdown.',
+                          );
+                        }
+                      } else if (choice == 'csv') {
+                        final csv = state.exportActionItemsCsv();
+                        await Clipboard.setData(ClipboardData(text: csv));
+                        final savedPath = await state.saveTasksCsvFile();
+                        if (context.mounted) {
+                          VbToast.show(
+                            context,
+                            savedPath.isNotEmpty
+                                ? (strings.isChinese
+                                    ? '已复制并保存 CSV：$savedPath'
+                                    : 'Copied & saved CSV: $savedPath')
+                                : (strings.isChinese
+                                    ? '已复制任务 CSV 到剪贴板。'
+                                    : 'Copied tasks CSV to clipboard.'),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                  VbButton(
+                    label: strings.newItem,
+                    icon: Icons.add_rounded,
+                    variant: VbButtonVariant.primary,
+                    size: VbButtonSize.sm,
+                    onPressed: () => _showAddTaskDialog(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // Section switcher + label filter chips
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: VbSegmentedControl<_TasksSection>(
+                      value: _section,
+                      onChanged: (v) => setState(() => _section = v),
+                      options: [
+                        VbSegmentOption(
+                          value: _TasksSection.tasks,
+                          label: strings.isChinese
+                              ? '任务 (${tasksOnly.length})'
+                              : 'Tasks (${tasksOnly.length})',
+                        ),
+                        VbSegmentOption(
+                          value: _TasksSection.decisions,
+                          label: strings.isChinese
+                              ? '决策 (${decisions.length})'
+                              : 'Decisions (${decisions.length})',
+                        ),
+                        VbSegmentOption(
+                          value: _TasksSection.questions,
+                          label: strings.isChinese
+                              ? '问题 (${questions.length})'
+                              : 'Questions (${questions.length})',
                         ),
                       ],
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              setState(() => _showBoardView = !_showBoardView),
-                          icon: Icon(
-                            _showBoardView
-                                ? Icons.view_list_rounded
-                                : Icons.view_kanban_outlined,
-                            size: 17,
-                          ),
-                          label: Text(_showBoardView
-                              ? strings.listView
-                              : strings.kanbanView),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _showAddLabelDialog(context),
-                          icon: const Icon(Icons.label_outline, size: 17),
-                          label: Text(strings.newLabel),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: state.activeSessions.length < 2
-                              ? null
-                              : () => _showCarryOverDialog(context),
-                          icon: const Icon(Icons.forward_to_inbox_outlined,
-                              size: 16),
-                          label: Text(strings.carryOver),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final md = ExportService.exportTasksMarkdown(
-                              allItems,
-                              state.taskLabels,
-                            );
-                            await Clipboard.setData(ClipboardData(text: md));
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(strings.isChinese
-                                      ? '已复制任务 Markdown 到剪贴板。'
-                                      : 'Copied tasks as Markdown.'),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.copy_outlined, size: 16),
-                          label: Text(strings.exportMd),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final csv = state.exportActionItemsCsv();
-                            await Clipboard.setData(ClipboardData(text: csv));
-                            final savedPath = await state.saveTasksCsvFile();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    savedPath.isNotEmpty
-                                        ? (strings.isChinese
-                                            ? '已复制并保存 CSV：$savedPath'
-                                            : 'Copied & saved CSV: $savedPath')
-                                        : (strings.isChinese
-                                            ? '已复制任务 CSV 到剪贴板。'
-                                            : 'Copied tasks CSV to clipboard.'),
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.table_view_outlined, size: 16),
-                          label: Text(strings.exportCsv),
-                        ),
-                        FilledButton.icon(
-                          onPressed: () => _showAddTaskDialog(context),
-                          icon: const Icon(Icons.add_rounded, size: 18),
-                          label: Text(strings.newItem),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Label filter bar
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: Text(strings.isChinese
-                          ? '全部标签 (${state.actionItems.length})'
-                          : 'All Labels (${state.actionItems.length})'),
-                      selected: _selectedLabelId == null,
-                      onSelected: (_) => setState(() => _selectedLabelId = null),
-                    ),
-                    ...state.taskLabels.map((lbl) {
-                      final col = parseHexColor(lbl.colorHex);
-                      return InputChip(
-                        avatar: CircleAvatar(backgroundColor: col, radius: 5),
-                        label: Text(lbl.name),
-                        selected: _selectedLabelId == lbl.id,
-                        onSelected: (_) => setState(() => _selectedLabelId =
-                            _selectedLabelId == lbl.id ? null : lbl.id),
-                        onDeleted: () => state.deleteTaskLabel(lbl.id),
-                      );
-                    }),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          TabBar(
-            tabs: [
-              Tab(
-                text: strings.isChinese
-                    ? '任务与跟进 (${tasksOnly.length})'
-                    : 'Tasks & Follow-ups (${tasksOnly.length})',
-              ),
-              Tab(
-                text: strings.isChinese
-                    ? '决策 (${decisions.length})'
-                    : 'Decisions (${decisions.length})',
-              ),
-              Tab(
-                text: strings.isChinese
-                    ? '待解答问题 (${questions.length})'
-                    : 'Questions (${questions.length})',
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      VbChip(
+                        label: strings.isChinese
+                            ? '全部标签 (${state.actionItems.length})'
+                            : 'All Labels (${state.actionItems.length})',
+                        selected: _selectedLabelId == null,
+                        onTap: () => setState(() => _selectedLabelId = null),
+                      ),
+                      ...state.taskLabels.map((lbl) {
+                        final col = parseHexColor(lbl.colorHex);
+                        return VbChip(
+                          label: lbl.name,
+                          dotColor: col,
+                          selected: _selectedLabelId == lbl.id,
+                          onTap: () => setState(() => _selectedLabelId =
+                              _selectedLabelId == lbl.id ? null : lbl.id),
+                          onDelete: () => state.deleteTaskLabel(lbl.id),
+                        );
+                      }),
+                    ],
+                  ),
+                ],
               ),
             ],
           ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _showBoardView
-                    ? _buildKanbanBoard(context, tasksOnly)
-                    : _buildFlatList(context, tasksOnly),
-                _buildFlatList(context, decisions),
-                _buildFlatList(context, questions),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+        Divider(height: 1, thickness: 1, color: c.border),
+        Expanded(child: activeContent),
+      ],
     );
   }
 
@@ -223,7 +229,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
         final columns = TaskBoardColumn.values.map((col) {
           final colItems = items.where((i) => i.boardColumn == col).toList();
           return Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: c.elevated,
               borderRadius: BorderRadius.circular(14),
@@ -234,41 +240,49 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
               children: [
                 Row(
                   children: [
-                    Text(col.label,
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: c.border),
+                    Expanded(
+                      child: Text(
+                        col.label,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: c.ink,
+                            ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      child: Text('${colItems.length}',
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                    const SizedBox(width: 8),
+                    VbStatusBadge(
+                      label: '${colItems.length}',
+                      tone: VbTone.neutral,
+                      compact: true,
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (colItems.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text('No items in ${col.label}.',
-                        style: Theme.of(context).textTheme.bodySmall),
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      'No items in ${col.label}.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: c.inkMuted),
+                    ),
                   )
                 else
-                  ...colItems.map((item) => _TaskCard(
-                        item: item,
-                        state: widget.state,
-                      )),
+                  ...colItems.map(
+                    (item) => _TaskCard(
+                      item: item,
+                      state: widget.state,
+                    ),
+                  ),
               ],
             ),
           );
         }).toList();
 
-        if (constraints.maxWidth >= 820) {
+        if (constraints.maxWidth >= 860) {
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Row(
@@ -297,15 +311,29 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
     final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
     if (items.isEmpty) {
       return Center(
-        child: Text(isZh ? '暂无条目。' : 'Nothing here yet.',
-            style: Theme.of(context).textTheme.bodySmall),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: VbEmptyState(
+            icon: Icons.check_circle_outline_rounded,
+            title: isZh ? '暂无条目' : 'Nothing here yet',
+            subtitle: isZh
+                ? '点击右上角“新建条目”或通过 AI 会话自动提取。'
+                : 'Click New Item above or let Private AI extract items from your meetings.',
+          ),
+        ),
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: items.length,
-      itemBuilder: (_, idx) =>
-          _TaskCard(item: items[idx], state: widget.state),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 880),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(20),
+          itemCount: items.length,
+          itemBuilder: (_, idx) =>
+              _TaskCard(item: items[idx], state: widget.state),
+        ),
+      ),
     );
   }
 
@@ -321,62 +349,91 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
       '#0D9488',
     ];
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 420,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setModal) => AlertDialog(
-            title: const Text('New Task Label'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Label name'),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    children: swatches
-                        .map((hex) => InkWell(
-                              onTap: () => setModal(() => colorHex = hex),
-                              child: Container(
-                                width: 26,
-                                height: 26,
-                                decoration: BoxDecoration(
-                                  color: parseHexColor(hex),
-                                  shape: BoxShape.circle,
-                                  border: colorHex == hex
-                                      ? Border.all(
-                                          color: ctx.vox.ink, width: 2.5)
-                                      : null,
-                                ),
-                              ),
-                            ))
-                        .toList(),
-                  ),
-                ],
-              ),
+          builder: (ctx, setModal) => VbModalFrame(
+            title: 'New Task Label',
+            subtitle: 'Organize tasks and decisions with color-coded tags.',
+            icon: Icons.label_outline_rounded,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VbInput(
+                  controller: nameCtrl,
+                  label: 'Label name',
+                  hint: 'e.g. Launch, Engineering, Follow-up',
+                  autofocus: true,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Color',
+                  style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                        color: ctx.vox.inkSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: swatches
+                      .map(
+                        (hex) => GestureDetector(
+                          onTap: () => setModal(() => colorHex = hex),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: parseHexColor(hex),
+                              shape: BoxShape.circle,
+                              border: colorHex == hex
+                                  ? Border.all(
+                                      color: ctx.vox.ink,
+                                      width: 2.5,
+                                    )
+                                  : null,
+                            ),
+                            child: colorHex == hex
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    size: 14,
+                                    color: Colors.white,
+                                  )
+                                : null,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final trimmed = nameCtrl.text.trim();
-                  if (trimmed.isEmpty) return;
-                  await widget.state.addTaskLabel(
-                    name: trimmed,
-                    colorHex: colorHex,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Create'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Create',
+                  variant: VbButtonVariant.primary,
+                  onPressed: () async {
+                    final trimmed = nameCtrl.text.trim();
+                    if (trimmed.isEmpty) return;
+                    await widget.state.addTaskLabel(
+                      name: trimmed,
+                      colorHex: colorHex,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -387,83 +444,84 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
 
   Future<void> _showAddTaskDialog(BuildContext context) async {
     final titleCtrl = TextEditingController();
-    final ownerCtrl = TextEditingController(text: widget.state.settings.userName);
+    final ownerCtrl =
+        TextEditingController(text: widget.state.settings.userName);
     var kind = ActionItemKind.task;
     var priority = TaskPriority.medium;
 
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setModal) => AlertDialog(
-            title: const Text('New Action Item'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: 'Title'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: ownerCtrl,
-                      decoration: const InputDecoration(labelText: 'Owner'),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<ActionItemKind>(
-                      initialValue: kind,
-                      decoration: const InputDecoration(labelText: 'Kind'),
-                      items: ActionItemKind.values
-                          .map((k) => DropdownMenuItem(
-                                value: k,
-                                child: Text(k.label),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setModal(() => kind = v);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<TaskPriority>(
-                      initialValue: priority,
-                      decoration: const InputDecoration(labelText: 'Priority'),
-                      items: TaskPriority.values
-                          .map((p) => DropdownMenuItem(
-                                value: p,
-                                child: Text(p.label),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setModal(() => priority = v);
-                      },
-                    ),
-                  ],
+          builder: (ctx, setModal) => VbModalFrame(
+            title: 'New Action Item',
+            subtitle: 'Add a task, follow-up, decision, or open question.',
+            icon: Icons.add_task_rounded,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VbInput(
+                  controller: titleCtrl,
+                  label: 'Title',
+                  hint: 'What needs to happen?',
+                  autofocus: true,
                 ),
-              ),
+                const SizedBox(height: 12),
+                VbInput(
+                  controller: ownerCtrl,
+                  label: 'Owner',
+                  hint: 'Assignee name',
+                ),
+                const SizedBox(height: 12),
+                VbSelect<ActionItemKind>(
+                  label: 'Kind',
+                  value: kind,
+                  title: 'Action Item Kind',
+                  options: ActionItemKind.values
+                      .map((k) => VbSelectOption(value: k, label: k.label))
+                      .toList(),
+                  onChanged: (v) => setModal(() => kind = v),
+                ),
+                const SizedBox(height: 12),
+                VbSelect<TaskPriority>(
+                  label: 'Priority',
+                  value: priority,
+                  title: 'Priority',
+                  options: TaskPriority.values
+                      .map((p) => VbSelectOption(value: p, label: p.label))
+                      .toList(),
+                  onChanged: (v) => setModal(() => priority = v),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final title = titleCtrl.text.trim();
-                  if (title.isEmpty) return;
-                  await widget.state.addActionItem(
-                    kind: kind,
-                    title: title,
-                    owner: ownerCtrl.text.trim(),
-                    priority: priority,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Add'),
-              ),
-            ],
+            footer: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                VbButton(
+                  label: 'Cancel',
+                  variant: VbButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 8),
+                VbButton(
+                  label: 'Add',
+                  variant: VbButtonVariant.primary,
+                  onPressed: () async {
+                    final title = titleCtrl.text.trim();
+                    if (title.isEmpty) return;
+                    await widget.state.addActionItem(
+                      kind: kind,
+                      title: title,
+                      owner: ownerCtrl.text.trim(),
+                      priority: priority,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -472,69 +530,69 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
       ownerCtrl.dispose();
     }
   }
+
   Future<void> _showCarryOverDialog(BuildContext context) async {
     final sessions = widget.state.activeSessions;
     if (sessions.length < 2) return;
     var fromId = sessions[1].id;
     var toId = sessions[0].id;
-    await showDialog<void>(
-      context: context,
+    final options = sessions
+        .map((s) => VbSelectOption<String>(value: s.id, label: s.title))
+        .toList();
+    await VbModal.show<void>(
+      context,
+      maxWidth: 460,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Carry Over Pending Tasks'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: fromId,
-                  decoration: const InputDecoration(labelText: 'From session'),
-                  items: sessions
-                      .map((s) => DropdownMenuItem(
-                            value: s.id,
-                            child: Text(s.title, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => fromId = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: toId,
-                  decoration: const InputDecoration(labelText: 'Into session'),
-                  items: sessions
-                      .map((s) => DropdownMenuItem(
-                            value: s.id,
-                            child: Text(s.title, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModal(() => toId = v);
-                  },
-                ),
-              ],
-            ),
+        builder: (ctx, setModal) => VbModalFrame(
+          title: 'Carry Over Pending Tasks',
+          subtitle:
+              'Copy unfinished action items from an earlier meeting into a newer one.',
+          icon: Icons.forward_to_inbox_outlined,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VbSelect<String>(
+                label: 'From session',
+                value: fromId,
+                options: options,
+                title: 'Source Session',
+                onChanged: (v) => setModal(() => fromId = v),
+              ),
+              const SizedBox(height: 12),
+              VbSelect<String>(
+                label: 'Into session',
+                value: toId,
+                options: options,
+                title: 'Target Session',
+                onChanged: (v) => setModal(() => toId = v),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: fromId == toId
-                  ? null
-                  : () async {
-                      await widget.state.carryOverPendingTasks(
-                        fromSessionId: fromId,
-                        toSessionId: toId,
-                      );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    },
-              child: const Text('Carry Over'),
-            ),
-          ],
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              VbButton(
+                label: 'Cancel',
+                variant: VbButtonVariant.ghost,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              const SizedBox(width: 8),
+              VbButton(
+                label: 'Carry Over',
+                variant: VbButtonVariant.primary,
+                onPressed: fromId == toId
+                    ? null
+                    : () async {
+                        await widget.state.carryOverPendingTasks(
+                          fromSessionId: fromId,
+                          toSessionId: toId,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -551,27 +609,46 @@ class _TaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vox;
     final labelMap = {for (final l in state.taskLabels) l.id: l};
-    final priorityColor = switch (item.priority) {
-      TaskPriority.urgent => c.liveRed,
-      TaskPriority.high => c.taskRose,
-      TaskPriority.medium => c.accent,
-      TaskPriority.low => c.inkMuted,
+    final priorityTone = switch (item.priority) {
+      TaskPriority.urgent => VbTone.danger,
+      TaskPriority.high => VbTone.warning,
+      TaskPriority.medium => VbTone.accent,
+      TaskPriority.low => VbTone.neutral,
     };
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: VbCard(
+        padding: const EdgeInsets.all(13),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Checkbox(
-                  value: item.isDone,
-                  visualDensity: VisualDensity.compact,
-                  onChanged: (_) => state.toggleActionItemDone(item),
+                GestureDetector(
+                  onTap: () => state.toggleActionItemDone(item),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 20,
+                    height: 20,
+                    margin: const EdgeInsets.only(top: 1, right: 10),
+                    decoration: BoxDecoration(
+                      color: item.isDone ? c.accent : c.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: item.isDone ? c.accent : c.border,
+                        width: 1.4,
+                      ),
+                    ),
+                    child: item.isDone
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          )
+                        : null,
+                  ),
                 ),
                 Expanded(
                   child: Column(
@@ -581,21 +658,49 @@ class _TaskCard extends StatelessWidget {
                         item.title,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
+                          color: item.isDone ? c.inkMuted : c.ink,
                           decoration:
                               item.isDone ? TextDecoration.lineThrough : null,
                         ),
                       ),
-                      if (item.owner.isNotEmpty)
+                      if (item.owner.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
                           'Owner: ${item.owner} · ${item.kind.label}',
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: c.inkMuted),
                         ),
+                      ],
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
+                VbMenuButton<String>(
                   tooltip: 'Task options',
-                  iconSize: 18,
+                  icon: Icons.more_horiz_rounded,
+                  items: [
+                    ...TaskBoardColumn.values.map(
+                      (col) => VbMenuItem<String>(
+                        value: 'col:${col.name}',
+                        label: 'Move to ${col.label}',
+                        icon: Icons.drive_file_move_outlined,
+                      ),
+                    ),
+                    ...TaskPriority.values.map(
+                      (p) => VbMenuItem<String>(
+                        value: 'pri:${p.name}',
+                        label: 'Priority: ${p.label}',
+                        icon: Icons.flag_outlined,
+                      ),
+                    ),
+                    const VbMenuItem<String>(
+                      value: 'delete',
+                      label: 'Delete',
+                      icon: Icons.delete_outline_rounded,
+                      destructive: true,
+                    ),
+                  ],
                   onSelected: (val) {
                     if (val.startsWith('col:')) {
                       final col = TaskBoardColumn.values.firstWhere(
@@ -613,80 +718,46 @@ class _TaskCard extends StatelessWidget {
                       state.deleteActionItem(item.id);
                     }
                   },
-                  itemBuilder: (_) => [
-                    ...TaskBoardColumn.values.map((col) => PopupMenuItem(
-                          value: 'col:${col.name}',
-                          child: Text('Move to ${col.label}'),
-                        )),
-                    const PopupMenuDivider(),
-                    ...TaskPriority.values.map((p) => PopupMenuItem(
-                          value: 'pri:${p.name}',
-                          child: Text('Priority: ${p.label}'),
-                        )),
-                    const PopupMenuDivider(),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Delete'),
-                    ),
-                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 6,
-              runSpacing: 4,
+              runSpacing: 6,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: priorityColor.withAlpha(26),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    item.priority.label,
-                    style: TextStyle(
-                      color: priorityColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                VbStatusBadge(
+                  label: item.priority.label,
+                  tone: priorityTone,
+                  compact: true,
                 ),
                 if (item.carriedOverFromSessionId != null)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: c.followUpAmber.withAlpha(32),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Carried Over',
-                      style: TextStyle(
-                        color: c.followUpAmber,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  const VbStatusBadge(
+                    label: 'Carried Over',
+                    tone: VbTone.warning,
+                    compact: true,
                   ),
                 ...item.labelIds.map((id) {
                   final lbl = labelMap[id];
                   if (lbl == null) return const SizedBox.shrink();
                   final col = parseHexColor(lbl.colorHex);
                   return Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2.5,
+                    ),
                     decoration: BoxDecoration(
-                      color: col.withAlpha(25),
-                      borderRadius: BorderRadius.circular(8),
+                      color: col.withAlpha(24),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: col.withAlpha(70)),
                     ),
                     child: Text(
                       lbl.name,
                       style: TextStyle(
-                          color: col,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600),
+                        color: col,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   );
                 }),

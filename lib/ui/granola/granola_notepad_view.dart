@@ -11,6 +11,7 @@ import '../../services/audio_capture_service.dart';
 import '../../services/live_transcription_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 import 'granola_ask_sheet.dart';
 import 'granola_transcript_sheet.dart';
@@ -187,56 +188,20 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
   }
 
   Future<void> _showTemplatePicker(SessionRecord session) async {
-    final colors = context.voxColors;
     final strings = VoxStrings.of(widget.state.settings.uiLocale);
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: colors.paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-            child: Text(
-              strings.gTemplate,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: colors.ink,
-              ),
-            ),
+    final selected = await VbPickerModal.show<String>(
+      context,
+      title: strings.gTemplate,
+      selectedValue: session.templateId,
+      options: [
+        for (final tpl in AppCatalogs.sessionTemplates)
+          VbSelectOption<String>(
+            value: tpl.id,
+            label: tpl.name,
+            subtitle: tpl.description,
+            icon: Icons.auto_awesome_mosaic_outlined,
           ),
-          for (final tpl in AppCatalogs.sessionTemplates)
-            ListTile(
-              title: Text(
-                tpl.name,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: tpl.id == session.templateId
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                  color: colors.ink,
-                ),
-              ),
-              subtitle: Text(
-                tpl.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
-              ),
-              trailing: tpl.id == session.templateId
-                  ? Icon(Icons.check_rounded, color: colors.olive, size: 18)
-                  : null,
-              onTap: () => Navigator.of(ctx).pop(tpl.id),
-            ),
-        ],
-      ),
+      ],
     );
     if (selected != null && selected != session.templateId) {
       await widget.state.updateSessionTemplate(
@@ -248,51 +213,26 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
   }
 
   Future<void> _showFolderPicker(SessionRecord session) async {
-    final colors = context.voxColors;
     final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final folders =
         widget.state.projects.where((p) => !p.isTrashed).toList();
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: colors.paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-            child: Text(
-              strings.gFolder,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: colors.ink,
-              ),
-            ),
+    final selected = await VbPickerModal.show<String>(
+      context,
+      title: strings.gFolder,
+      selectedValue: session.projectId ?? '',
+      options: [
+        VbSelectOption<String>(
+          value: '',
+          label: strings.gAllNotes,
+          icon: Icons.inbox_outlined,
+        ),
+        for (final folder in folders)
+          VbSelectOption<String>(
+            value: folder.id,
+            label: folder.name,
+            icon: Icons.folder_outlined,
           ),
-          ListTile(
-            title: Text(strings.gAllNotes),
-            trailing: session.projectId == null
-                ? Icon(Icons.check_rounded, color: colors.olive, size: 18)
-                : null,
-            onTap: () => Navigator.of(ctx).pop(''),
-          ),
-          for (final folder in folders)
-            ListTile(
-              leading: const Icon(Icons.folder_outlined, size: 18),
-              title: Text(folder.name),
-              trailing: session.projectId == folder.id
-                  ? Icon(Icons.check_rounded, color: colors.olive, size: 18)
-                  : null,
-              onTap: () => Navigator.of(ctx).pop(folder.id),
-            ),
-        ],
-      ),
+      ],
     );
     if (selected != null) {
       await widget.state.updateSessionFolder(
@@ -612,14 +552,11 @@ class _NotepadTopBar extends StatelessWidget {
       child: Row(
         children: [
           if (showBackButton)
-            IconButton(
-              visualDensity: VisualDensity.compact,
+            VbIconButton(
+              icon: Icons.arrow_back_ios_new_rounded,
+              iconSize: 16,
+              tooltip: strings.isChinese ? '返回' : 'Back',
               onPressed: onBack,
-              icon: Icon(
-                Icons.arrow_back_ios_new_rounded,
-                size: 18,
-                color: colors.ink,
-              ),
             )
           else
             const SizedBox(width: 8),
@@ -654,13 +591,9 @@ class _NotepadTopBar extends StatelessWidget {
               ),
             ),
           ),
-          PopupMenuButton<String>(
+          VbMenuButton<String>(
             tooltip: strings.isChinese ? '更多操作' : 'More actions',
-            icon: Icon(
-              Icons.more_horiz_rounded,
-              size: 20,
-              color: colors.inkSecondary,
-            ),
+            icon: Icons.more_horiz_rounded,
             onSelected: (value) {
               switch (value) {
                 case 'copy':
@@ -675,34 +608,35 @@ class _NotepadTopBar extends StatelessWidget {
                   onDelete();
               }
             },
-            itemBuilder: (ctx) => [
-              PopupMenuItem(
+            items: [
+              VbMenuItem(
                 value: 'copy',
-                child: Text(strings.gCopyMarkdown),
+                label: strings.gCopyMarkdown,
+                icon: Icons.content_copy_rounded,
               ),
-              PopupMenuItem(
+              VbMenuItem(
                 value: 'template',
-                child: Text(strings.gTemplate),
+                label: strings.gTemplate,
+                icon: Icons.auto_fix_high_outlined,
               ),
-              PopupMenuItem(
+              VbMenuItem(
                 value: 'folder',
-                child: Text(strings.gFolder),
+                label: strings.gFolder,
+                icon: Icons.folder_outlined,
               ),
-              PopupMenuItem(
+              VbMenuItem(
                 value: 'private',
-                child: Text(
-                  isPrivateOnly
-                      ? '✓ ${strings.gPrivateNote}'
-                      : strings.gPrivateNote,
-                ),
+                label: isPrivateOnly
+                    ? '✓ ${strings.gPrivateNote}'
+                    : strings.gPrivateNote,
+                icon: Icons.lock_outline_rounded,
               ),
-              const PopupMenuDivider(),
-              PopupMenuItem(
+              VbMenuItem(
                 value: 'delete',
-                child: Text(
-                  strings.gDeleteNote,
-                  style: TextStyle(color: colors.liveRed),
-                ),
+                label: strings.gDeleteNote,
+                icon: Icons.delete_outline_rounded,
+                destructive: true,
+                dividerBefore: true,
               ),
             ],
           ),
@@ -887,7 +821,10 @@ class _LiveCaptionStrip extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     ValueListenableBuilder<AudioLevelsSnapshot>(
                       valueListenable: state.liveAudioLevelsNotifier,
@@ -898,7 +835,6 @@ class _LiveCaptionStrip extends StatelessWidget {
                         );
                       },
                     ),
-                    const SizedBox(width: 8),
                     Text(
                       isPaused
                           ? (isZh ? '录音已暂停' : 'Paused')
@@ -909,7 +845,6 @@ class _LiveCaptionStrip extends StatelessWidget {
                         color: isRecording ? colors.olive : colors.inkSecondary,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -931,26 +866,15 @@ class _LiveCaptionStrip extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Spacer(),
                     if (needsSetup)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 26),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
+                      VbButton(
+                        label: isZh ? '配置语音模型' : 'Setup Speech',
+                        variant: VbButtonVariant.secondary,
+                        size: VbButtonSize.xs,
                         onPressed: () => ModelSetupSheet.show(
                           context,
                           state,
                           focus: ModelSetupFocus.stt,
-                        ),
-                        child: Text(
-                          isZh ? '配置语音模型' : 'Setup Speech',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: colors.olive,
-                          ),
                         ),
                       )
                     else if (turnCount > 0)
@@ -1080,25 +1004,12 @@ class _EnhancedNotesBody extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            FilledButton.icon(
+            VbButton(
+              label: enhancing ? strings.gEnhancing : strings.gEnhanceNotes,
+              icon: Icons.auto_awesome_rounded,
+              variant: VbButtonVariant.primary,
+              loading: enhancing,
               onPressed: enhancing ? null : onEnhance,
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.olive,
-                foregroundColor: Colors.white,
-              ),
-              icon: enhancing
-                  ? const SizedBox(
-                      width: 15,
-                      height: 15,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.auto_awesome_rounded, size: 17),
-              label: Text(
-                enhancing ? strings.gEnhancing : strings.gEnhanceNotes,
-              ),
             ),
           ],
         ),
@@ -1116,55 +1027,27 @@ class _EnhancedNotesBody extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            OutlinedButton.icon(
+            VbButton(
+              label: isZh ? '复制纪要' : 'Copy summary',
+              icon: Icons.content_copy_rounded,
+              variant: VbButtonVariant.outline,
+              size: VbButtonSize.sm,
               onPressed: onCopyMarkdown,
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                side: BorderSide(color: colors.border),
-              ),
-              icon: const Icon(Icons.content_copy_rounded, size: 14),
-              label: Text(
-                isZh ? '复制纪要' : 'Copy summary',
-                style: const TextStyle(fontSize: 12.5),
-              ),
             ),
-            OutlinedButton.icon(
+            VbButton(
+              label: isZh ? '更换模板' : 'Template',
+              icon: Icons.auto_fix_high_outlined,
+              variant: VbButtonVariant.outline,
+              size: VbButtonSize.sm,
               onPressed: onPickTemplate,
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                side: BorderSide(color: colors.border),
-              ),
-              icon: const Icon(Icons.auto_fix_high_outlined, size: 14),
-              label: Text(
-                isZh ? '更换模板' : 'Template',
-                style: const TextStyle(fontSize: 12.5),
-              ),
             ),
             if (tasks.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.oliveSoft,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: colors.oliveBorder),
-                ),
-                child: Text(
-                  isZh
-                      ? '待办 $completedTasks/${tasks.length}'
-                      : '$completedTasks/${tasks.length} tasks done',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: colors.olive,
-                  ),
-                ),
+              VbStatusBadge(
+                label: isZh
+                    ? '待办 $completedTasks/${tasks.length}'
+                    : '$completedTasks/${tasks.length} tasks done',
+                tone: VbTone.accent,
+                compact: true,
               ),
           ],
         ),

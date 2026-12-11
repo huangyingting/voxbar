@@ -9,6 +9,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/vox_design_kit.dart';
 import 'live_session_screen.dart';
 import 'new_session_dialog.dart';
@@ -53,53 +54,51 @@ class SessionsScreen extends StatelessWidget {
     final pathCtrl = TextEditingController();
     final titleCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.isChinese ? '导入音频 / 视频' : 'Import Audio / Video'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  strings.isChinese
-                      ? '支持 WAV、MP3、M4A、OGG、FLAC、Opus、MP4、MKV、WebM、MOV。非 WAV 文件会自动通过 ffmpeg 转码为 16 kHz 单声道 PCM 进行 VAD 与转写。'
-                      : 'Supports WAV, MP3, M4A, OGG, FLAC, Opus, MP4, MKV, WebM, MOV. Non-WAV files are automatically transcoded to 16 kHz mono PCM via ffmpeg before VAD + STT.',
-                  style: const TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese
-                        ? '会话标题（可选）'
-                        : 'Session title (optional)',
-                    hintText: strings.isChinese
-                        ? '客户访谈录音'
-                        : 'Customer Discovery Recording',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: pathCtrl,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese
-                        ? '本地音频/视频文件路径'
-                        : 'Local audio/video file path',
-                    hintText: '/path/to/meeting.m4a (or .wav / .mp3 / .mp4)',
-                  ),
-                ),
-              ],
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 500,
+        builder: (ctx) => VbModalFrame(
+          title: strings.isChinese ? '导入音频 / 视频' : 'Import Audio / Video',
+          icon: Icons.upload_file_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                strings.isChinese
+                    ? '支持 WAV、MP3、M4A、OGG、FLAC、Opus、MP4、MKV、WebM、MOV。非 WAV 文件会自动通过 ffmpeg 转码为 16 kHz 单声道 PCM 进行 VAD 与转写。'
+                    : 'Supports WAV, MP3, M4A, OGG, FLAC, Opus, MP4, MKV, WebM, MOV. Non-WAV files are automatically transcoded to 16 kHz mono PCM via ffmpeg before VAD + STT.',
+                style: TextStyle(fontSize: 13, color: ctx.vox.inkSecondary),
+              ),
+              const SizedBox(height: 14),
+              VbInput(
+                controller: titleCtrl,
+                label: strings.isChinese
+                    ? '会话标题（可选）'
+                    : 'Session title (optional)',
+                hint: strings.isChinese
+                    ? '客户访谈录音'
+                    : 'Customer Discovery Recording',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: pathCtrl,
+                label: strings.isChinese
+                    ? '本地音频/视频文件路径'
+                    : 'Local audio/video file path',
+                hint: '/path/to/meeting.m4a (or .wav / .mp3 / .mp4)',
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            OutlinedButton(
+            VbButton(
+              label: strings.isChinese ? '导入示例 WAV' : 'Import Demo WAV',
+              variant: VbButtonVariant.secondary,
               onPressed: () async {
                 final title = titleCtrl.text.trim().isNotEmpty
                     ? titleCtrl.text.trim()
@@ -111,9 +110,10 @@ class SessionsScreen extends StatelessWidget {
                   title: title,
                 );
               },
-              child: Text(strings.isChinese ? '导入示例 WAV' : 'Import Demo WAV'),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.isChinese ? '导入文件' : 'Import File',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 final p = pathCtrl.text.trim();
                 if (p.isEmpty) return;
@@ -121,12 +121,12 @@ class SessionsScreen extends StatelessWidget {
                 final exists = await f.exists();
                 if (!exists) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(strings.isChinese
-                            ? '文件不存在：$p'
-                            : 'File not found: $p'),
-                      ),
+                    VbToast.show(
+                      context,
+                      strings.isChinese
+                          ? '文件不存在：$p'
+                          : 'File not found: $p',
+                      tone: VbTone.danger,
                     );
                   }
                   return;
@@ -140,7 +140,6 @@ class SessionsScreen extends StatelessWidget {
                   title: title,
                 );
               },
-              child: Text(strings.isChinese ? '导入文件' : 'Import File'),
             ),
           ],
         ),
@@ -156,42 +155,40 @@ class SessionsScreen extends StatelessWidget {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.newTopic),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: strings.isChinese ? '话题名称' : 'Topic name',
-                    hintText: strings.isChinese
-                        ? '例如：Q3 定价、企业安全'
-                        : 'e.g. Q3 Pricing, Enterprise Security',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  decoration: InputDecoration(
-                    labelText:
-                        strings.isChinese ? '描述（可选）' : 'Description (optional)',
-                  ),
-                ),
-              ],
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 440,
+        builder: (ctx) => VbModalFrame(
+          title: strings.newTopic,
+          icon: Icons.tag_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VbInput(
+                controller: nameCtrl,
+                autofocus: true,
+                label: strings.isChinese ? '话题名称' : 'Topic name',
+                hint: strings.isChinese
+                    ? '例如：Q3 定价、企业安全'
+                    : 'e.g. Q3 Pricing, Enterprise Security',
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: descCtrl,
+                label:
+                    strings.isChinese ? '描述（可选）' : 'Description (optional)',
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton(
+            VbButton(
+              label: strings.isChinese ? '创建话题' : 'Create Topic',
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 if (nameCtrl.text.trim().isEmpty) return;
                 await state.createTopic(
@@ -200,7 +197,6 @@ class SessionsScreen extends StatelessWidget {
                 );
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: Text(strings.isChinese ? '创建话题' : 'Create Topic'),
             ),
           ],
         ),
@@ -216,57 +212,60 @@ class SessionsScreen extends StatelessWidget {
     final isZh = strings.isChinese;
     final pathsCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(strings.batchImportAudio),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isZh
-                      ? '每行输入一个本地音频文件路径（WAV / MP3 / M4A / FLAC / OGG），队列将自动串行转写并建档。'
-                      : 'Enter one local audio path per line (WAV / MP3 / M4A / FLAC / OGG). Files are transcribed sequentially in the background queue.',
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: pathsCtrl,
-                  minLines: 4,
-                  maxLines: 8,
-                  decoration: InputDecoration(
-                    hintText: isZh
-                        ? '/path/to/meeting_1.wav\n/path/to/meeting_2.m4a'
-                        : '/path/to/meeting_1.wav\n/path/to/meeting_2.m4a',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final dir = Directory.systemTemp;
-                    final stamp = DateTime.now().millisecondsSinceEpoch;
-                    final f1 = File('${dir.path}/voxbar_batch_demo_${stamp}_1.wav');
-                    final f2 = File('${dir.path}/voxbar_batch_demo_${stamp}_2.wav');
-                    final wav = _buildSyntheticDemoWav();
-                    await f1.writeAsBytes(wav, flush: true);
-                    await f2.writeAsBytes(wav, flush: true);
-                    pathsCtrl.text = '${f1.path}\n${f2.path}';
-                  },
-                  icon: const Icon(Icons.auto_fix_high_outlined, size: 15),
-                  label: Text(isZh ? '生成 2 个测试 WAV' : 'Generate 2 Demo WAVs'),
-                ),
-              ],
-            ),
+      await VbModal.show<void>(
+        context,
+        maxWidth: 560,
+        builder: (ctx) => VbModalFrame(
+          title: strings.batchImportAudio,
+          icon: Icons.playlist_add_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isZh
+                    ? '每行输入一个本地音频文件路径（WAV / MP3 / M4A / FLAC / OGG），队列将自动串行转写并建档。'
+                    : 'Enter one local audio path per line (WAV / MP3 / M4A / FLAC / OGG). Files are transcribed sequentially in the background queue.',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              VbInput(
+                controller: pathsCtrl,
+                minLines: 4,
+                maxLines: 8,
+                hint: '/path/to/meeting_1.wav\n/path/to/meeting_2.m4a',
+              ),
+              const SizedBox(height: 12),
+              VbButton(
+                label: isZh ? '生成 2 个测试 WAV' : 'Generate 2 Demo WAVs',
+                icon: Icons.auto_fix_high_outlined,
+                variant: VbButtonVariant.secondary,
+                size: VbButtonSize.sm,
+                onPressed: () async {
+                  final dir = Directory.systemTemp;
+                  final stamp = DateTime.now().millisecondsSinceEpoch;
+                  final f1 =
+                      File('${dir.path}/voxbar_batch_demo_${stamp}_1.wav');
+                  final f2 =
+                      File('${dir.path}/voxbar_batch_demo_${stamp}_2.wav');
+                  final wav = _buildSyntheticDemoWav();
+                  await f1.writeAsBytes(wav, flush: true);
+                  await f2.writeAsBytes(wav, flush: true);
+                  pathsCtrl.text = '${f1.path}\n${f2.path}';
+                },
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            VbButton(
+              label: strings.cancel,
+              variant: VbButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(strings.cancel),
             ),
-            FilledButton.icon(
+            VbButton(
+              label: isZh ? '加入队列' : 'Enqueue Batch',
+              icon: Icons.playlist_add_rounded,
+              variant: VbButtonVariant.primary,
               onPressed: () async {
                 final paths = pathsCtrl.text
                     .split('\n')
@@ -277,8 +276,6 @@ class SessionsScreen extends StatelessWidget {
                 Navigator.of(ctx).pop();
                 await state.enqueueBatchAudioFiles(paths);
               },
-              icon: const Icon(Icons.playlist_add_rounded, size: 16),
-              label: Text(isZh ? '加入队列' : 'Enqueue Batch'),
             ),
           ],
         ),
@@ -292,115 +289,116 @@ class SessionsScreen extends StatelessWidget {
     final strings = VoxStrings.of(state.settings.uiLocale);
     final nameCtrl = TextEditingController();
     try {
-      await showDialog<void>(
-        context: context,
+      await VbModal.show<void>(
+        context,
+        maxWidth: 520,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) {
             final active = state.activeProjects;
             final trashed = state.trashedProjects;
-            return AlertDialog(
-              title: Text(strings.isChinese
+            return VbModalFrame(
+              title: strings.isChinese
                   ? '管理项目与回收站'
-                  : 'Manage Projects & Trash'),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  : 'Manage Projects & Trash',
+              icon: Icons.folder_outlined,
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: nameCtrl,
-                              decoration: InputDecoration(
-                                labelText: strings.isChinese
-                                    ? '新项目名称'
-                                    : 'New project name',
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: () async {
-                              if (nameCtrl.text.trim().isEmpty) return;
-                              await state.createProject(name: nameCtrl.text);
-                              nameCtrl.clear();
-                              setDialogState(() {});
-                            },
-                            child: Text(strings.isChinese ? '添加' : 'Add'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        strings.isChinese
-                            ? '进行中的项目 (${active.length})'
-                            : 'Active Projects (${active.length})',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 6),
-                      ...active.map((p) => ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(p.name),
-                            trailing: IconButton(
-                              tooltip: strings.isChinese
-                                  ? '移至回收站'
-                                  : 'Move project to Trash',
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                              onPressed: () async {
-                                await state.trashProject(p.id);
-                                setDialogState(() {});
-                              },
-                            ),
-                          )),
-                      if (trashed.isNotEmpty) ...[
-                        const Divider(),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                strings.isChinese
-                                    ? '回收站中的项目 (${trashed.length})'
-                                    : 'Trashed Projects (${trashed.length})',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () async {
-                                await state.emptyProjectTrash();
-                                setDialogState(() {});
-                              },
-                              child: Text(strings.emptyTrash),
-                            ),
-                          ],
+                      Expanded(
+                        child: VbInput(
+                          controller: nameCtrl,
+                          hint: strings.isChinese
+                              ? '新项目名称'
+                              : 'New project name',
                         ),
-                        ...trashed.map((p) => ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(p.name),
-                              trailing: TextButton(
-                                onPressed: () async {
-                                  await state.restoreProject(p.id);
-                                  setDialogState(() {});
-                                },
-                                child:
-                                    Text(strings.isChinese ? '恢复' : 'Restore'),
-                              ),
-                            )),
-                      ],
+                      ),
+                      const SizedBox(width: 8),
+                      VbButton(
+                        label: strings.isChinese ? '添加' : 'Add',
+                        variant: VbButtonVariant.primary,
+                        onPressed: () async {
+                          if (nameCtrl.text.trim().isEmpty) return;
+                          await state.createProject(name: nameCtrl.text);
+                          nameCtrl.clear();
+                          setDialogState(() {});
+                        },
+                      ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  Text(
+                    strings.isChinese
+                        ? '进行中的项目 (${active.length})'
+                        : 'Active Projects (${active.length})',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  ...active.map((p) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(p.name),
+                        trailing: VbIconButton(
+                          tooltip: strings.isChinese
+                              ? '移至回收站'
+                              : 'Move project to Trash',
+                          icon: Icons.delete_outline,
+                          size: 28,
+                          iconSize: 16,
+                          onPressed: () async {
+                            await state.trashProject(p.id);
+                            setDialogState(() {});
+                          },
+                        ),
+                      )),
+                  if (trashed.isNotEmpty) ...[
+                    const Divider(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            strings.isChinese
+                                ? '回收站中的项目 (${trashed.length})'
+                                : 'Trashed Projects (${trashed.length})',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        VbButton(
+                          label: strings.emptyTrash,
+                          variant: VbButtonVariant.ghost,
+                          size: VbButtonSize.sm,
+                          onPressed: () async {
+                            await state.emptyProjectTrash();
+                            setDialogState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                    ...trashed.map((p) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(p.name),
+                          trailing: VbButton(
+                            label: strings.isChinese ? '恢复' : 'Restore',
+                            variant: VbButtonVariant.ghost,
+                            size: VbButtonSize.sm,
+                            onPressed: () async {
+                              await state.restoreProject(p.id);
+                              setDialogState(() {});
+                            },
+                          ),
+                        )),
+                  ],
+                ],
               ),
               actions: [
-                TextButton(
+                VbButton(
+                  label: strings.close,
+                  variant: VbButtonVariant.secondary,
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(strings.close),
                 ),
               ],
             );
@@ -416,26 +414,16 @@ class SessionsScreen extends StatelessWidget {
     BuildContext context,
     VoxStrings strings,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(strings.emptyTrash),
-        content: Text(
-          strings.isChinese
-              ? '确定永久删除回收站中的 ${state.trashedSessions.length} 条会话吗？此操作无法撤销。'
-              : 'Permanently delete ${state.trashedSessions.length} trashed sessions? This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(strings.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(strings.emptyTrash),
-          ),
-        ],
-      ),
+    final confirmed = await VbConfirmModal.show(
+      context,
+      title: strings.emptyTrash,
+      message: strings.isChinese
+          ? '确定永久删除回收站中的 ${state.trashedSessions.length} 条会话吗？此操作无法撤销。'
+          : 'Permanently delete ${state.trashedSessions.length} trashed sessions? This action cannot be undone.',
+      confirmLabel: strings.emptyTrash,
+      cancelLabel: strings.cancel,
+      destructive: true,
+      icon: Icons.delete_forever_outlined,
     );
     if (confirmed == true) {
       await state.emptySessionTrash();
@@ -448,26 +436,20 @@ class SessionsScreen extends StatelessWidget {
   ) async {
     final inTrash = state.showSessionTrash;
     final isZh = strings.isChinese;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                  child: Text(
-                    isZh ? '会话工具与筛选' : 'Session Tools & Filters',
-                    style: Theme.of(ctx).textTheme.titleMedium,
-                  ),
-                ),
-                ListTile(
+    await VbModal.show<void>(
+      context,
+      maxWidth: 480,
+      maxHeightFraction: 0.84,
+      builder: (ctx) => VbModalFrame(
+        title: isZh ? '会话工具与筛选' : 'Session Tools & Filters',
+        icon: Icons.tune_rounded,
+        onClose: () => Navigator.of(ctx).pop(),
+        bodyPadding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
                   dense: true,
                   leading: const Icon(Icons.folder_open_outlined, size: 20),
                   title: Text(strings.pickAudioFile),
@@ -545,18 +527,20 @@ class SessionsScreen extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        ChoiceChip(
-                          label: Text(strings.allTopics),
+                        VbChip(
+                          label: strings.allTopics,
                           selected: state.selectedTopicFilter == null,
-                          onSelected: (_) {
+                          compact: true,
+                          onTap: () {
                             state.setTopicFilter(null);
                             Navigator.of(ctx).pop();
                           },
                         ),
-                        ...state.topics.map((t) => InputChip(
-                              label: Text(t.name),
+                        ...state.topics.map((t) => VbChip(
+                              label: t.name,
                               selected: state.selectedTopicFilter == t.id,
-                              onSelected: (_) {
+                              compact: true,
+                              onTap: () {
                                 state.setTopicFilter(
                                   state.selectedTopicFilter == t.id
                                       ? null
@@ -564,14 +548,16 @@ class SessionsScreen extends StatelessWidget {
                                 );
                                 Navigator.of(ctx).pop();
                               },
-                              onDeleted: () {
+                              onDelete: () {
                                 state.deleteTopic(t.id);
                                 Navigator.of(ctx).pop();
                               },
                             )),
-                        ActionChip(
-                          avatar: const Icon(Icons.add, size: 15),
-                          label: Text(strings.newTopic),
+                        VbButton(
+                          label: strings.newTopic,
+                          icon: Icons.add,
+                          variant: VbButtonVariant.outline,
+                          size: VbButtonSize.xs,
                           onPressed: () {
                             Navigator.of(ctx).pop();
                             _showNewTopicDialog(context);
@@ -581,12 +567,10 @@ class SessionsScreen extends StatelessWidget {
                     ),
                   ),
                 ],
-              ],
-            ),
+            ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   @override

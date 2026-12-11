@@ -7,9 +7,10 @@ import '../../services/audio_capture_service.dart';
 import '../../services/live_transcription_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 
-/// Folded live & historical transcript sheet for a single meeting note.
+/// Centered live & historical transcript modal for a single meeting note.
 ///
 /// Uses [ValueListenableBuilder] on [AppState.livePartialNotifier] and
 /// [AppState.liveAudioLevelsNotifier] so interim captions and audio bars update
@@ -29,20 +30,11 @@ class GranolaTranscriptSheet extends StatefulWidget {
     AppState state,
     String sessionId,
   ) {
-    final colors = context.voxColors;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: colors.paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: 0.84,
-        child: GranolaTranscriptSheet(state: state, sessionId: sessionId),
-      ),
+    return VbModal.show<void>(
+      context,
+      maxWidth: 700,
+      maxHeightFraction: 0.88,
+      builder: (_) => GranolaTranscriptSheet(state: state, sessionId: sessionId),
     );
   }
 
@@ -93,41 +85,35 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 16, 12),
+              padding: const EdgeInsets.fromLTRB(20, 14, 14, 12),
               child: Row(
                 children: [
-                  Text(
-                    strings.gTranscript,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: colors.ink,
-                      letterSpacing: -0.3,
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          strings.gTranscript,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: colors.ink,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        if (allTurns.isNotEmpty)
+                          VbStatusBadge(
+                            label: '${allTurns.length}',
+                            compact: true,
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  if (allTurns.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.elevated,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '${allTurns.length}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  const Spacer(),
-                  if (allTurns.isNotEmpty)
-                    IconButton(
+                  if (allTurns.isNotEmpty) ...[
+                    VbIconButton(
+                      icon: Icons.copy_rounded,
                       tooltip: strings.gCopyMarkdown,
                       onPressed: () {
                         final text = allTurns
@@ -135,26 +121,15 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                                 '[${_formatOffset(t.startSeconds)}] ${t.speakerName}: ${t.text}')
                             .join('\n');
                         Clipboard.setData(ClipboardData(text: text));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(strings.gCopied),
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
+                        VbToast.show(context, strings.gCopied);
                       },
-                      icon: Icon(
-                        Icons.copy_rounded,
-                        size: 18,
-                        color: colors.inkSecondary,
-                      ),
                     ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: colors.inkSecondary,
-                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  VbIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: isZh ? '关闭' : 'Close',
+                    onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ],
               ),
@@ -172,28 +147,38 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: colors.oliveBorder),
                   ),
-                  child: Row(
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Icon(
-                        Icons.graphic_eq_rounded,
-                        size: 16,
-                        color: colors.olive,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          isZh
-                              ? '尚未配置语音转写模型，正在仅记录音频。请下载本地 Whisper 或配置云端 STT。'
-                              : 'Speech model not configured yet. Set up on-device Whisper or Cloud STT to see live words.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: colors.ink,
-                            height: 1.35,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 16,
+                            color: colors.olive,
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              isZh
+                                  ? '尚未配置语音转写模型，正在仅记录音频。请下载本地 Whisper 或配置云端 STT。'
+                                  : 'Speech model not configured yet. Set up on-device Whisper or Cloud STT to see live words.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: colors.ink,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      TextButton(
+                      VbButton(
+                        label: isZh ? '去配置' : 'Setup',
+                        variant: VbButtonVariant.secondary,
+                        size: VbButtonSize.sm,
                         onPressed: () {
                           ModelSetupSheet.show(
                             context,
@@ -201,13 +186,6 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                             focus: ModelSetupFocus.stt,
                           );
                         },
-                        child: Text(
-                          isZh ? '去配置' : 'Setup',
-                          style: TextStyle(
-                            color: colors.olive,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
                       ),
                     ],
                   ),
@@ -216,32 +194,13 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
             if (allTurns.length > 3)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: TextField(
+                child: VbInput(
                   controller: _filterController,
                   onChanged: (v) => setState(() => _filter = v),
-                  style: TextStyle(fontSize: 13.5, color: colors.ink),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: isZh ? '筛选逐字稿…' : 'Filter transcript…',
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      size: 17,
-                      color: colors.inkMuted,
-                    ),
-                    suffixIcon: _filter.isEmpty
-                        ? null
-                        : IconButton(
-                            onPressed: () {
-                              _filterController.clear();
-                              setState(() => _filter = '');
-                            },
-                            icon: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: colors.inkMuted,
-                            ),
-                          ),
-                  ),
+                  hint: isZh ? '筛选逐字稿…' : 'Filter transcript…',
+                  prefixIcon: Icons.search_rounded,
+                  showClear: true,
+                  onClear: () => setState(() => _filter = ''),
                 ),
               ),
             Divider(height: 1, color: colors.border),
@@ -253,42 +212,24 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
               ),
             Expanded(
               child: turns.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              q.isNotEmpty
-                                  ? (isZh
-                                      ? '未找到匹配的逐字稿'
-                                      : 'No matching transcript lines')
-                                  : strings.gNoTranscriptYet,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                height: 1.5,
-                                color: colors.inkMuted,
-                              ),
-                            ),
-                            if (q.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              TextButton.icon(
-                                onPressed: () {
-                                  _filterController.clear();
-                                  setState(() => _filter = '');
-                                },
-                                icon: const Icon(
-                                  Icons.filter_alt_off_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(isZh ? '清除筛选' : 'Clear filter'),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+                  ? VbEmptyState(
+                      icon: q.isNotEmpty
+                          ? Icons.search_off_rounded
+                          : Icons.subtitles_outlined,
+                      title: q.isNotEmpty
+                          ? (isZh
+                              ? '未找到匹配的逐字稿'
+                              : 'No matching transcript lines')
+                          : strings.gNoTranscriptYet,
+                      actionLabel: q.isNotEmpty
+                          ? (isZh ? '清除筛选' : 'Clear filter')
+                          : null,
+                      onAction: q.isNotEmpty
+                          ? () {
+                              _filterController.clear();
+                              setState(() => _filter = '');
+                            }
+                          : null,
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),

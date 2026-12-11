@@ -4,6 +4,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 import '../widgets/vox_design_kit.dart';
 
@@ -49,26 +50,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   Future<void> _confirmEmptyChatTrash(BuildContext context) async {
     final isZh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isZh ? '清空对话回收站？' : 'Empty Chat Trash?'),
-        content: Text(
-          isZh
-              ? '这将永久删除回收站中的 ${widget.state.trashedChatThreads.length} 个对话，无法恢复。'
-              : 'This permanently deletes ${widget.state.trashedChatThreads.length} trashed chat thread(s) and cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(isZh ? '取消' : 'Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(isZh ? '永久清空' : 'Empty Trash'),
-          ),
-        ],
-      ),
+    final confirmed = await VbConfirmModal.show(
+      context,
+      title: isZh ? '清空对话回收站？' : 'Empty Chat Trash?',
+      message: isZh
+          ? '这将永久删除回收站中的 ${widget.state.trashedChatThreads.length} 个对话，无法恢复。'
+          : 'This permanently deletes ${widget.state.trashedChatThreads.length} trashed chat thread(s) and cannot be undone.',
+      confirmLabel: isZh ? '永久清空' : 'Empty Trash',
+      cancelLabel: isZh ? '取消' : 'Cancel',
+      destructive: true,
+      icon: Icons.delete_forever_outlined,
     );
     if (confirmed == true) {
       await widget.state.emptyChatTrash();
@@ -210,34 +201,23 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: SegmentedButton<bool>(
-                      segments: [
-                        ButtonSegment(
-                          value: false,
-                          label: Text(
-                            isZh
-                                ? '活跃 (${widget.state.activeChatThreads.length})'
-                                : 'Active (${widget.state.activeChatThreads.length})',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: true,
-                          label: Text(
-                            '${strings.trashLabel} (${widget.state.trashedChatThreads.length})',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ),
-                      ],
-                      selected: {widget.state.showChatTrash},
-                      onSelectionChanged: (s) =>
-                          widget.state.toggleChatTrashView(s.first),
-                    ),
+              VbSegmentedControl<bool>(
+                expand: true,
+                compact: true,
+                value: widget.state.showChatTrash,
+                options: [
+                  VbSegmentOption(
+                    value: false,
+                    label: isZh ? '活跃' : 'Active',
+                    badge: '${widget.state.activeChatThreads.length}',
+                  ),
+                  VbSegmentOption(
+                    value: true,
+                    label: strings.trashLabel,
+                    badge: '${widget.state.trashedChatThreads.length}',
                   ),
                 ],
+                onChanged: widget.state.toggleChatTrashView,
               ),
               if (widget.state.showChatTrash &&
                   widget.state.trashedChatThreads.isNotEmpty) ...[
@@ -464,27 +444,25 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        SegmentedButton<String>(
-                          segments: [
-                            ButtonSegment(
+                        VbSegmentedControl<String>(
+                          compact: true,
+                          value: thread.groundingMode,
+                          options: [
+                            VbSegmentOption(
                               value: 'workspace',
-                              label: Text(isZh ? '工作区' : 'Workspace',
-                                  style: const TextStyle(fontSize: 11.5)),
+                              label: isZh ? '工作区' : 'Workspace',
                             ),
-                            ButtonSegment(
+                            VbSegmentOption(
                               value: 'sources',
-                              label: Text(isZh ? '仅选定源' : 'Sources',
-                                  style: const TextStyle(fontSize: 11.5)),
+                              label: isZh ? '仅选定源' : 'Sources',
                             ),
-                            ButtonSegment(
+                            VbSegmentOption(
                               value: 'assistant',
-                              label: Text(isZh ? '通用助手' : 'Assistant',
-                                  style: const TextStyle(fontSize: 11.5)),
+                              label: isZh ? '通用助手' : 'Assistant',
                             ),
                           ],
-                          selected: {thread.groundingMode},
-                          onSelectionChanged: (s) => widget.state
-                              .setChatGroundingMode(thread.id, s.first),
+                          onChanged: (v) =>
+                              widget.state.setChatGroundingMode(thread.id, v),
                         ),
                         if (thread.groundingMode != 'assistant') ...[
                           FilterChip(

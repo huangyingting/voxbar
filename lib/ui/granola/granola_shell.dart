@@ -184,7 +184,7 @@ class _GranolaShellState extends State<GranolaShell> {
         child: Column(
           children: [
             Container(
-              height: 48,
+              height: 50,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: colors.paper,
@@ -192,24 +192,13 @@ class _GranolaShellState extends State<GranolaShell> {
               ),
               child: Row(
                 children: [
-                  TextButton.icon(
+                  VbButton(
+                    label: isZh ? '返回会议笔记' : 'Back to Notes',
+                    icon: Icons.arrow_back_rounded,
+                    variant: VbButtonVariant.ghost,
+                    size: VbButtonSize.sm,
                     onPressed: () =>
                         setState(() => _activeModule = VbWorkspaceModule.notes),
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.olive,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                    ),
-                    icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                    label: Text(
-                      isZh ? '返回会议笔记' : 'Back to Notes',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                   ),
                   const SizedBox(width: 8),
                   Icon(activeItem.icon, size: 16, color: colors.inkSecondary),
@@ -317,11 +306,13 @@ class _GranolaShellState extends State<GranolaShell> {
                   final activeDesktopId = _openSessionId ??
                       state.activeLiveSessionId ??
                       (notes.isNotEmpty ? notes.first.id : null);
+                  final railWidth =
+                      (constraints.maxWidth * 0.27).clamp(250.0, 296.0);
 
                   return Row(
                     children: [
                       SizedBox(
-                        width: 304,
+                        width: railWidth,
                         child: GranolaHomeView(
                           state: state,
                           compactRail: true,
@@ -425,18 +416,12 @@ class _EmptyDesktopPaper extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                FilledButton.icon(
+                VbButton(
+                  label: strings.gNewNote,
+                  icon: Icons.mic_none_rounded,
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.lg,
                   onPressed: onCreateNewNote,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.olive,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                  ),
-                  icon: const Icon(Icons.mic_none_rounded, size: 18),
-                  label: Text(strings.gNewNote),
                 ),
                 const SizedBox(height: 14),
                 Text(
