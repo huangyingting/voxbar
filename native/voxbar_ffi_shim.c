@@ -26,6 +26,7 @@
 #endif
 
 #include <limits.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,6 +95,103 @@ static int voxbar_str_eq(const char* a, const char* b) {
 #ifdef VOXBAR_WITH_WHISPER
 static struct whisper_context* g_whisper_ctx = NULL;
 static char* g_whisper_path = NULL;
+
+static const char* voxbar_normalize_whisper_lang(
+    const char* raw,
+    char* out,
+    size_t out_size) {
+  if (!raw || !out || out_size < 2) {
+    return "auto";
+  }
+  while (*raw == ' ' || *raw == '\t') {
+    raw++;
+  }
+  if (!raw[0]) {
+    return "auto";
+  }
+  size_t n = 0;
+  while (raw[n] && raw[n] != '-' && raw[n] != '_' && raw[n] != ' ' &&
+         raw[n] != '\t' && n + 1 < out_size) {
+    char c = raw[n];
+    if (c >= 'A' && c <= 'Z') {
+      c = (char)(c - 'A' + 'a');
+    }
+    out[n++] = c;
+  }
+  out[n] = '\0';
+  if (n == 0 || strcmp(out, "auto") == 0) {
+    return "auto";
+  }
+  return out;
+}
+
+static struct whisper_context* voxbar_whisper_load_locked(
+    const char* model_path) {
+  if (!model_path || !model_path[0]) {
+    return NULL;
+  }
+  if (g_whisper_ctx && voxbar_str_eq(g_whisper_path, model_path)) {
+    return g_whisper_ctx;
+  }
+  if (g_whisper_ctx) {
+    whisper_free(g_whisper_ctx);
+    g_whisper_ctx = NULL;
+  }
+  free(g_whisper_path);
+  g_whisper_path = NULL;
+
+  struct whisper_context_params cparams = whisper_context_default_params();
+  struct whisper_context* ctx =
+      whisper_init_from_file_with_params(model_path, cparams);
+
+#if defined(_WIN32)
+  /* Windows fopen() uses the active ANSI code page, so non-ASCII user paths
+   * (e.g. C:\Users\张三\...) can fail in whisper_init_from_file_with_params.
+   * Fall back to UTF-8 -> UTF-16 _wfopen() and load from memory buffer. */
+  if (!ctx) {
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, model_path, -1, NULL, 0);
+    if (wlen > 0) {
+      wchar_t* wpath = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+      if (wpath) {
+        if (MultiByteToWideChar(CP_UTF8, 0, model_path, -1, wpath, wlen) > 0) {
+          FILE* f = _wfopen(wpath, L"rb");
+          if (f) {
+            if (_fseeki64(f, 0, SEEK_END) == 0) {
+              __int64 fsize = _ftelli64(f);
+              if (fsize > 0 && _fseeki64(f, 0, SEEK_SET) == 0) {
+                size_t byte_len = (size_t)fsize;
+                void* buf = malloc(byte_len);
+                if (buf) {
+                  size_t got = fread(buf, 1, byte_len, f);
+                  if (got == byte_len) {
+                    ctx = whisper_init_from_buffer_with_params(
+                        buf, byte_len, cparams);
+                  }
+                  free(buf);
+                }
+              }
+            }
+            fclose(f);
+          }
+        }
+        free(wpath);
+      }
+    }
+  }
+#endif
+
+  if (!ctx) {
+    return NULL;
+  }
+  char* path_copy = voxbar_strdup(model_path);
+  if (!path_copy) {
+    whisper_free(ctx);
+    return NULL;
+  }
+  g_whisper_ctx = ctx;
+  g_whisper_path = path_copy;
+  return g_whisper_ctx;
+}
 #endif
 
 #ifdef VOXBAR_WITH_CRISPASR
@@ -224,6 +322,21 @@ VOXBAR_EXPORT void voxbar_free_string(char* ptr) {
   }
 }
 
+VOXBAR_EXPORT int32_t voxbar_whisper_warmup(const char* model_path) {
+#ifdef VOXBAR_WITH_WHISPER
+  if (!model_path || !model_path[0]) {
+    return 0;
+  }
+  voxbar_lock();
+  struct whisper_context* ctx = voxbar_whisper_load_locked(model_path);
+  voxbar_unlock();
+  return ctx != NULL ? 1 : 0;
+#else
+  (void)model_path;
+  return 0;
+#endif
+}
+
 VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
     const char* model_path,
     const float* pcm_float,
@@ -235,28 +348,9 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
     return NULL;
   }
   voxbar_lock();
-  if (!g_whisper_ctx || !voxbar_str_eq(g_whisper_path, model_path)) {
-    if (g_whisper_ctx) {
-      whisper_free(g_whisper_ctx);
-      g_whisper_ctx = NULL;
-    }
-    free(g_whisper_path);
-    g_whisper_path = NULL;
-
-    struct whisper_context_params cparams = whisper_context_default_params();
-    struct whisper_context* ctx = whisper_init_from_file_with_params(model_path, cparams);
-    if (!ctx) {
-      voxbar_unlock();
-      return NULL;
-    }
-    char* path_copy = voxbar_strdup(model_path);
-    if (!path_copy) {
-      whisper_free(ctx);
-      voxbar_unlock();
-      return NULL;
-    }
-    g_whisper_ctx = ctx;
-    g_whisper_path = path_copy;
+  if (!voxbar_whisper_load_locked(model_path)) {
+    voxbar_unlock();
+    return NULL;
   }
 
   struct whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -264,9 +358,12 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
   wparams.print_progress = false;
   wparams.print_realtime = false;
   wparams.print_timestamps = false;
-  if (language && strcmp(language, "auto") != 0 && strlen(language) > 0) {
-    wparams.language = language;
-  }
+  wparams.print_special = false;
+  wparams.no_timestamps = true;
+
+  char lang_buf[16];
+  wparams.language = voxbar_normalize_whisper_lang(
+      language, lang_buf, sizeof(lang_buf));
 
   int rc = whisper_full(g_whisper_ctx, wparams, pcm_float, sample_count);
   if (rc != 0) {
@@ -687,5 +784,53 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
   (void)max_tokens;
   (void)threads;
   return NULL;
+#endif
+}
+
+/* Pre-loads a GGUF LLM into the cached llama_model handle so subsequent
+ * generations skip disk I/O and weight initialization. Returns 1 on success,
+ * 0 if llama.cpp is not compiled in or the model file cannot be loaded. */
+VOXBAR_EXPORT int32_t voxbar_llama_warmup(
+    const char* model_path,
+    int32_t threads) {
+#ifdef VOXBAR_WITH_LLAMA
+  (void)threads;
+  if (!model_path || !model_path[0]) {
+    return 0;
+  }
+  voxbar_lock();
+  if (!g_llama_backend_ready) {
+    llama_backend_init();
+    g_llama_backend_ready = 1;
+  }
+  if (!g_llama_model || !voxbar_str_eq(g_llama_path, model_path)) {
+    if (g_llama_model) {
+      llama_model_free(g_llama_model);
+      g_llama_model = NULL;
+    }
+    free(g_llama_path);
+    g_llama_path = NULL;
+
+    struct llama_model_params mparams = llama_model_default_params();
+    struct llama_model* model = llama_model_load_from_file(model_path, mparams);
+    if (!model) {
+      voxbar_unlock();
+      return 0;
+    }
+    char* path_copy = voxbar_strdup(model_path);
+    if (!path_copy) {
+      llama_model_free(model);
+      voxbar_unlock();
+      return 0;
+    }
+    g_llama_model = model;
+    g_llama_path = path_copy;
+  }
+  voxbar_unlock();
+  return 1;
+#else
+  (void)model_path;
+  (void)threads;
+  return 0;
 #endif
 }

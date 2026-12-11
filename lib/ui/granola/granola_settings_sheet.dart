@@ -4,16 +4,27 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 
 /// Folded, minimalist settings sheet keeping configuration out of the main
-/// notepad workspace while making models, audio, language, and privacy 1-tap.
+/// notepad workspace while making models, meeting detection, audio, language,
+/// and privacy 1-tap.
 class GranolaSettingsSheet extends StatelessWidget {
-  const GranolaSettingsSheet({super.key, required this.state});
+  const GranolaSettingsSheet({
+    super.key,
+    required this.state,
+    this.onOpenFullSettings,
+  });
 
   final AppState state;
+  final VoidCallback? onOpenFullSettings;
 
-  static Future<void> show(BuildContext context, AppState state) {
+  static Future<void> show(
+    BuildContext context,
+    AppState state, {
+    VoidCallback? onOpenFullSettings,
+  }) {
     final colors = context.voxColors;
     return showModalBottomSheet<void>(
       context: context,
@@ -26,7 +37,10 @@ class GranolaSettingsSheet extends StatelessWidget {
       ),
       builder: (ctx) => FractionallySizedBox(
         heightFactor: 0.84,
-        child: GranolaSettingsSheet(state: state),
+        child: GranolaSettingsSheet(
+          state: state,
+          onOpenFullSettings: onOpenFullSettings,
+        ),
       ),
     );
   }
@@ -113,6 +127,69 @@ class GranolaSettingsSheet extends StatelessWidget {
                         color: colors.inkMuted,
                       ),
                       onTap: () => ModelSetupSheet.show(context, state),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _SectionLabel(isZh ? '自动会议检测' : 'MEETING DETECTION'),
+                  const SizedBox(height: 8),
+                  _SettingsCard(
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          value: state.settings.meetingDetectorEnabled,
+                          onChanged: (v) => state.setMeetingDetectorEnabled(v),
+                          title: Text(
+                            isZh
+                                ? '自动检测会议软件'
+                                : 'Auto-detect meeting apps',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: colors.ink,
+                            ),
+                          ),
+                          subtitle: Text(
+                            isZh
+                                ? '检测到 Teams、Zoom、腾讯会议、飞书、钉钉或 Webex 时提醒一键记录'
+                                : 'Prompt to record when Teams, Zoom, Tencent Meeting, Feishu, DingTalk, or Webex runs',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.inkMuted,
+                            ),
+                          ),
+                        ),
+                        Divider(height: 1, color: colors.border),
+                        ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 2,
+                          ),
+                          leading: Icon(
+                            Icons.radar_rounded,
+                            size: 18,
+                            color: colors.olive,
+                          ),
+                          title: Text(
+                            state.detectedMeetingApp != null
+                                ? (isZh
+                                    ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
+                                    : 'Detected: ${state.detectedMeetingApp!.nameEn}')
+                                : (isZh
+                                    ? '立即扫描运行中的会议软件'
+                                    : 'Scan for running meeting apps now'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: colors.ink,
+                            ),
+                          ),
+                          trailing: TextButton(
+                            onPressed: () => state.pollMeetingDetectorNow(),
+                            child: Text(isZh ? '扫描' : 'Scan'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -325,6 +402,45 @@ class GranolaSettingsSheet extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (onOpenFullSettings != null) ...[
+                    const SizedBox(height: 20),
+                    VbSurface(
+                      backgroundColor: colors.canvas,
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: Icon(
+                          Icons.settings_applications_outlined,
+                          color: colors.olive,
+                        ),
+                        title: Text(
+                          isZh ? '打开完整高级设置' : 'Open Full Workspace Settings',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: colors.ink,
+                          ),
+                        ),
+                        subtitle: Text(
+                          isZh
+                              ? '本地引擎诊断、存储路径、词典、快捷键与全部选项'
+                              : 'Native FFI diagnostics, storage, glossary, hotkeys & all controls',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.inkMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.open_in_new_rounded,
+                          size: 16,
+                          color: colors.inkMuted,
+                        ),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          onOpenFullSettings!();
+                        },
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

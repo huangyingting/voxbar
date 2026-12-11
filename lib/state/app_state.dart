@@ -19,6 +19,7 @@ import '../services/audio_playback_service.dart';
 import '../services/audio_transcode_service.dart';
 import '../services/branded_share_service.dart';
 import '../services/calendar_sync_service.dart';
+import '../services/device_benchmark_service.dart';
 import '../services/document_ingest_service.dart';
 import '../services/encrypted_sync_service.dart';
 import '../services/export_service.dart';
@@ -79,6 +80,7 @@ class AppState extends ChangeNotifier {
     VaultSecurityService? vaultSecurity,
     NativePlatformBridge? nativePlatform,
     MobileFfiEngineService? mobileFfi,
+    DeviceBenchmarkService? deviceBenchmarkService,
     CalendarSyncService? calendarSync,
     ExternalConnectorsService? externalConnectors,
     EncryptedSyncService? encryptedSync,
@@ -99,6 +101,8 @@ class AppState extends ChangeNotifier {
         vaultSecurity = vaultSecurity ?? const VaultSecurityService(),
         nativePlatform = nativePlatform ?? NativePlatformBridge(),
         mobileFfi = mobileFfi ?? MobileFfiEngineService(),
+        deviceBenchmarkService =
+            deviceBenchmarkService ?? DeviceBenchmarkService(),
         calendarSync = calendarSync ?? CalendarSyncService(),
         externalConnectors = externalConnectors ?? ExternalConnectorsService(),
         encryptedSync = encryptedSync ??
@@ -173,6 +177,7 @@ class AppState extends ChangeNotifier {
   final VaultSecurityService vaultSecurity;
   final NativePlatformBridge nativePlatform;
   final MobileFfiEngineService mobileFfi;
+  final DeviceBenchmarkService deviceBenchmarkService;
   final CalendarSyncService calendarSync;
   final ExternalConnectorsService externalConnectors;
   final EncryptedSyncService encryptedSync;
@@ -226,7 +231,13 @@ class AppState extends ChangeNotifier {
   DateTime _lastUserActivity = DateTime.now();
   PlaybackStateSnapshot playbackState = const PlaybackStateSnapshot();
   MicSelfTestResult? lastMicSelfTest;
+  MobileFfiStatusSnapshot? ffiStatusSnapshot;
   List<FfiEngineAvailability> ffiEngineStatuses = [];
+  DeviceBenchmarkReport? deviceBenchmark;
+  bool benchmarkRunning = false;
+  bool warmingUpLocalModel = false;
+  String? warmingUpModelId;
+  String? lastLocalModelActivationNote;
   NativePlatformCapabilities? nativePlatformCaps;
   Map<String, HotkeyRegistrationStatus> hotkeyStatuses = {};
   bool trayConfigured = false;
@@ -455,6 +466,7 @@ class AppState extends ChangeNotifier {
       _startupTasksLaunched = true;
       _runStartupTask(refreshAudioDevices);
       _runStartupTask(refreshRuntimeStatuses);
+      _runStartupTask(() => runDeviceBenchmark(silent: true));
       if (settings.autoStartLocalRuntime) {
         _runStartupTask(autoStartInstalledRuntimes);
       }
@@ -1151,37 +1163,8 @@ class AppState extends ChangeNotifier {
     _setBanner('Removed local model ${model.name}.');
   }
 
-  Future<void> selectActiveLocalModel(String modelId) async {
-    final spec = localModels.firstWhere(
-      (m) => m.id == modelId,
-      orElse: () =>
-          AppCatalogs.modelById(modelId) ?? AppCatalogs.localModels.first,
-    );
-    switch (spec.kind) {
-      case LocalModelKind.llm:
-        settings = settings.copyWith(activeLocalModelId: spec.id);
-        providers = [
-          for (final p in providers)
-            p.id == 'builtin-local'
-                ? p.copyWith(
-                    baseUrl: settings.llamaServerUrl,
-                    modelId: spec.id,
-                  )
-                : p,
-        ];
-        await db.saveProviders(providers);
-      case LocalModelKind.embedding:
-        settings = settings.copyWith(activeEmbeddingModelId: spec.id);
-      case LocalModelKind.asr:
-        settings = settings.copyWith(activeAsrModelId: spec.id);
-      case LocalModelKind.vad:
-        settings = settings.copyWith(activeVadModelId: spec.id);
-      case LocalModelKind.diarizer:
-        settings = settings.copyWith(activeDiarizerModelId: spec.id);
-    }
-    await db.saveSettings(settings);
-    _setBanner('Active ${spec.kind.name.toUpperCase()} model set to ${spec.name}.');
-  }
+  Future<void> selectActiveLocalModel(String modelId) =>
+      activateLocalModel(modelId);
 
   Future<void> refreshRuntimeStatuses() async {
     runtimeStatuses = await localRuntime.inspectAllStatuses(settings);

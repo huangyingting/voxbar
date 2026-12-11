@@ -51,10 +51,13 @@ jobs:
           python3 -m unittest scripts/test_voxbar_onnx_worker.py -v
           bash -n scripts/*.sh
 
-      - name: Verify C FFI shim compiles cleanly (Linux)
+      - name: Verify C FFI shim compiles cleanly (Linux dual-target CMake)
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC native/voxbar_ffi_shim.c -o /tmp/libvoxbar_ai.so -ldl -lpthread
-          ls -lh /tmp/libvoxbar_ai.so
+          cmake -S native -B /tmp/voxbar-ai-check -DVOXBAR_TARGET=ai
+          cmake --build /tmp/voxbar-ai-check -j
+          cmake -S native -B /tmp/voxbar-llm-check -DVOXBAR_TARGET=llm
+          cmake --build /tmp/voxbar-llm-check -j
+          ls -lh /tmp/voxbar-ai-check/libvoxbar_ai.so /tmp/voxbar-llm-check/libvoxbar_llm.so
 
   build-android:
     name: Build Android APK
@@ -72,6 +75,38 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      - name: Build bundled in-process native FFI libraries (Android arm64-v8a)
+        run: |
+          NDK_DIR="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "$NDK_DIR" && -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]]; then
+            git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
+            git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+            cmake -S native -B /tmp/build-android-ai \
+              -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DVOXBAR_TARGET=ai \
+              -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
+            cmake --build /tmp/build-android-ai -j
+            cmake -S native -B /tmp/build-android-llm \
+              -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DVOXBAR_TARGET=llm \
+              -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
+            cmake --build /tmp/build-android-llm -j
+            mkdir -p android/app/src/main/jniLibs/arm64-v8a
+            cp /tmp/build-android-ai/libvoxbar_ai.so android/app/src/main/jniLibs/arm64-v8a/
+            cp /tmp/build-android-llm/libvoxbar_llm.so android/app/src/main/jniLibs/arm64-v8a/
+            ls -lh android/app/src/main/jniLibs/arm64-v8a/
+          else
+            echo "Android NDK not found; skipping native FFI prebuild."
+          fi
 
       - run: flutter pub get
 
@@ -97,17 +132,35 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Verify C FFI shim compiles cleanly (Windows MSVC)
+      - name: Build bundled in-process native FFI libraries (voxbar_ai.dll + voxbar_llm.dll)
         shell: pwsh
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -property installationPath
-          cmd /c "`"$vsPath\Common7\Tools\VsDevCmd.bat`" -arch=x64 && cl /nologo /std:c11 /W4 /WX /LD native\voxbar_ffi_shim.c /Fe:voxbar_ai.dll"
+          git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git "$env:TEMP\whisper.cpp"
+          git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git "$env:TEMP\llama.cpp"
+          cmake -S native -B "$env:TEMP\build-win-ai" -A x64 `
+            -DVOXBAR_TARGET=ai `
+            -DVOXBAR_WHISPER_DIR="$env:TEMP\whisper.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Remove-Item -Force voxbar_ai.dll, voxbar_ai.exp, voxbar_ai.lib, voxbar_ffi_shim.obj -ErrorAction SilentlyContinue
+          cmake --build "$env:TEMP\build-win-ai" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake -S native -B "$env:TEMP\build-win-llm" -A x64 `
+            -DVOXBAR_TARGET=llm `
+            -DVOXBAR_LLAMA_DIR="$env:TEMP\llama.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$env:TEMP\build-win-llm" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Windows release bundle
         run: flutter build windows --release
+
+      - name: Bundle voxbar_ai.dll and voxbar_llm.dll into Windows Release
+        shell: pwsh
+        run: |
+          $releaseDir = "build\windows\x64\runner\Release"
+          Copy-Item -Force "$env:TEMP\build-win-ai\Release\voxbar_ai.dll" "$releaseDir\voxbar_ai.dll"
+          Copy-Item -Force "$env:TEMP\build-win-llm\Release\voxbar_llm.dll" "$releaseDir\voxbar_llm.dll"
+          Get-Item "$releaseDir\voxbar_ai.dll", "$releaseDir\voxbar_llm.dll" | Format-Table Name, Length
 
       - name: Package Windows ZIP
         shell: pwsh
@@ -137,8 +190,30 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Build bundled in-process native FFI libraries (libvoxbar_ai.so + libvoxbar_llm.so)
+        run: |
+          git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
+          git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+          cmake -S native -B /tmp/build-linux-ai -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=ai \
+            -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
+          cmake --build /tmp/build-linux-ai -j
+          cmake -S native -B /tmp/build-linux-llm -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=llm \
+            -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
+          cmake --build /tmp/build-linux-llm -j
+
       - name: Build Linux release bundle
         run: flutter build linux --release
+
+      - name: Bundle libvoxbar_ai.so and libvoxbar_llm.so into Linux Release
+        run: |
+          mkdir -p build/linux/x64/release/bundle/lib
+          cp /tmp/build-linux-ai/libvoxbar_ai.so build/linux/x64/release/bundle/lib/
+          cp /tmp/build-linux-llm/libvoxbar_llm.so build/linux/x64/release/bundle/lib/
+          ls -lh build/linux/x64/release/bundle/lib/libvoxbar_*.so
 
       - name: Package Linux tarball
         run: tar -czf voxbar-linux-x64.tar.gz -C build/linux/x64/release/bundle .
@@ -162,8 +237,36 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Build bundled in-process native FFI libraries (iOS arm64)
+        run: |
+          git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
+          git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+          cmake -S native -B /tmp/build-ios-ai \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=ai \
+            -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
+          cmake --build /tmp/build-ios-ai -j
+          cmake -S native -B /tmp/build-ios-llm \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVOXBAR_TARGET=llm \
+            -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
+          cmake --build /tmp/build-ios-llm -j
+
       - name: Build iOS release (no codesign)
         run: flutter build ios --release --no-codesign
+
+      - name: Bundle libvoxbar_ai.dylib and libvoxbar_llm.dylib into Runner.app
+        run: |
+          mkdir -p build/ios/iphoneos/Runner.app/Frameworks
+          cp /tmp/build-ios-ai/libvoxbar_ai.dylib build/ios/iphoneos/Runner.app/Frameworks/
+          cp /tmp/build-ios-llm/libvoxbar_llm.dylib build/ios/iphoneos/Runner.app/Frameworks/
+          ls -lh build/ios/iphoneos/Runner.app/Frameworks/libvoxbar_*.dylib
 
       - name: Package unsigned .app archive
         run: |

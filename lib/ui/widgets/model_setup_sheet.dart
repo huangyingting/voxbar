@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/app_catalogs.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
+import '../../services/device_benchmark_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 enum ModelSetupFocus { stt, llm, both }
 
@@ -284,92 +286,205 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     ModelReadinessReport readiness,
     bool zh,
   ) {
-    final asrSpec = state.liveLocalModelById(readiness.recommendedAsrModelId) ??
-        state.localModels.firstWhere(
-          (m) => m.kind == LocalModelKind.asr,
-          orElse: () => AppCatalogs.localModels.firstWhere(
-            (m) => m.kind == LocalModelKind.asr,
-          ),
-        );
-    final llmSpec = state.liveLocalModelById(readiness.recommendedLlmModelId) ??
-        state.localModels.firstWhere(
-          (m) => m.kind == LocalModelKind.llm,
-          orElse: () => AppCatalogs.localModels.firstWhere(
-            (m) => m.kind == LocalModelKind.llm,
-          ),
-        );
+    final allAsr = state.localModels
+        .where((m) => m.kind == LocalModelKind.asr)
+        .toList();
+    final allLlm = state.localModels
+        .where((m) => m.kind == LocalModelKind.llm)
+        .toList();
+
+    final primaryAsr =
+        state.liveLocalModelById(readiness.recommendedAsrModelId) ??
+            (allAsr.isNotEmpty
+                ? allAsr.first
+                : AppCatalogs.localModels.firstWhere(
+                    (m) => m.kind == LocalModelKind.asr,
+                  ));
+    final primaryLlm =
+        state.liveLocalModelById(readiness.recommendedLlmModelId) ??
+            (allLlm.isNotEmpty
+                ? allLlm.first
+                : AppCatalogs.localModels.firstWhere(
+                    (m) => m.kind == LocalModelKind.llm,
+                  ));
+
+    final extraAsr = allAsr.where((m) => m.id != primaryAsr.id).toList();
+    final extraLlm = allLlm.where((m) => m.id != primaryLlm.id).toList();
 
     final showStt = widget.focus != ModelSetupFocus.llm;
     final showLlm = widget.focus != ModelSetupFocus.stt;
+    final colors = context.voxColors;
+
+    Future<void> handleDownload(LocalModelSpec spec) async {
+      await state.downloadLocalModel(spec);
+      final live = state.liveLocalModelById(spec.id) ?? spec;
+      if (live.isInstalled) {
+        await state.activateLocalModel(live.id, warmUp: true);
+      }
+      if (mounted) {
+        setState(() {
+          _statusMessage = state.lastLocalModelActivationNote ??
+              (zh
+                  ? '已下载并激活本地模型 ${spec.name}'
+                  : 'Downloaded and activated ${spec.name}');
+        });
+      }
+    }
+
+    Future<void> handleActivate(LocalModelSpec spec) async {
+      await state.activateLocalModel(spec.id, warmUp: true);
+      if (mounted) {
+        setState(() {
+          _statusMessage = state.lastLocalModelActivationNote ??
+              (zh
+                  ? '已启用本地模型 ${spec.name}'
+                  : 'Active local model: ${spec.name}');
+        });
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showStt)
+        VbDeviceBenchmarkCard(
+          report: state.deviceBenchmark,
+          isRunning: state.benchmarkRunning,
+          isChinese: zh,
+          onRerun: () => state.runDeviceBenchmark(),
+          onApplyRecommended: () async {
+            await state.applyBenchmarkRecommendation();
+            if (!mounted) return;
+            final bench = state.deviceBenchmark;
+            setState(() {
+              _statusMessage = bench != null && bench.isHybridRecommended
+                  ? (zh
+                      ? '已应用混合建议：本地语音转写 + 云端 AI（你仍可随时手动切换本地 LLM）'
+                      : 'Applied Hybrid profile: Local ASR + Cloud AI (local LLM remains manually selectable anytime)')
+                  : (zh
+                      ? '已应用当前设备的推荐本地模型组合'
+                      : 'Applied benchmark-recommended local models');
+            });
+          },
+          onSwitchToCloudLlmTab: () => setState(() => _tab = 1),
+        ),
+        if ((showStt && !readiness.sttEngineReady && readiness.sttEngineHint.isNotEmpty) ||
+            (showLlm && !readiness.llmEngineReady && readiness.llmEngineHint.isNotEmpty)) ...[
+          const SizedBox(height: 10),
+          VbSurface(
+            tone: VbTone.warning,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: colors.followUpAmber,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    [
+                      if (showStt && !readiness.sttEngineReady && readiness.sttEngineHint.isNotEmpty)
+                        readiness.sttEngineHint,
+                      if (showLlm && !readiness.llmEngineReady && readiness.llmEngineHint.isNotEmpty)
+                        readiness.llmEngineHint,
+                    ].join('\n'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.4,
+                      color: colors.inkSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (showStt) ...[
           _OnDeviceModelRow(
             title: strings.speechModelLabel,
-            spec: asrSpec,
+            spec: primaryAsr,
             zh: zh,
-            onDownload: () async {
-              await state.useOnDeviceDefaultModels(enablePrivateAi: true);
-              await state.downloadLocalModel(asrSpec);
-              if (mounted) {
-                setState(() {
-                  _statusMessage = zh
-                      ? '已选择并准备端侧语音模型 ${asrSpec.name}'
-                      : 'Selected on-device STT ${asrSpec.name}';
-                });
-              }
-            },
-            onSelectActive: () async {
-              await state.updateSettings(
-                state.settings.copyWith(
-                  sttBackendMode: 'local',
-                  activeAsrModelId: asrSpec.id,
-                ),
-              );
-              if (mounted) {
-                setState(() {
-                  _statusMessage = zh
-                      ? '已切换为端侧语音模型 ${asrSpec.name}'
-                      : 'Using on-device STT ${asrSpec.name}';
-                });
-              }
-            },
+            isActive: state.settings.sttBackendMode == 'local' &&
+                state.settings.activeAsrModelId == primaryAsr.id,
+            isWarmingUp: state.warmingUpModelId == primaryAsr.id,
+            fit: state.modelFitFor(primaryAsr.id),
+            onDownload: () => handleDownload(primaryAsr),
+            onSelectActive: () => handleActivate(primaryAsr),
           ),
+          if (extraAsr.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            VbCollapsibleSection(
+              title: zh ? '更多本地语音模型 (${extraAsr.length})' : 'More local speech models (${extraAsr.length})',
+              subtitle: zh
+                  ? 'Whisper / SenseVoice / 离线语音识别，所有平台统一引擎'
+                  : 'Whisper / SenseVoice on-device models (unified cross-platform FFI)',
+              leadingIcon: Icons.graphic_eq_rounded,
+              child: Column(
+                children: [
+                  for (var i = 0; i < extraAsr.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _OnDeviceModelRow(
+                      title: extraAsr[i].runtimeEngine,
+                      spec: extraAsr[i],
+                      zh: zh,
+                      isActive: state.settings.sttBackendMode == 'local' &&
+                          state.settings.activeAsrModelId == extraAsr[i].id,
+                      isWarmingUp: state.warmingUpModelId == extraAsr[i].id,
+                      fit: state.modelFitFor(extraAsr[i].id),
+                      onDownload: () => handleDownload(extraAsr[i]),
+                      onSelectActive: () => handleActivate(extraAsr[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
         if (showStt && showLlm) const SizedBox(height: 12),
-        if (showLlm)
+        if (showLlm) ...[
           _OnDeviceModelRow(
             title: strings.aiModelLabel,
-            spec: llmSpec,
+            spec: primaryLlm,
             zh: zh,
-            onDownload: () async {
-              await state.useOnDeviceDefaultModels(enablePrivateAi: true);
-              await state.downloadLocalModel(llmSpec);
-              if (mounted) {
-                setState(() {
-                  _statusMessage = zh
-                      ? '已选择并准备端侧 AI 模型 ${llmSpec.name}'
-                      : 'Selected on-device AI ${llmSpec.name}';
-                });
-              }
-            },
-            onSelectActive: () async {
-              await state.useOnDeviceDefaultModels(enablePrivateAi: true);
-              await state.updateSettings(
-                state.settings.copyWith(
-                  activeLocalModelId: llmSpec.id,
-                ),
-              );
-              if (mounted) {
-                setState(() {
-                  _statusMessage = zh
-                      ? '已切换为端侧 AI 模型 ${llmSpec.name}'
-                      : 'Using on-device AI ${llmSpec.name}';
-                });
-              }
-            },
+            isActive: state.activeLlmProviderId == 'builtin-local' &&
+                state.settings.activeLocalModelId == primaryLlm.id,
+            isWarmingUp: state.warmingUpModelId == primaryLlm.id,
+            fit: state.modelFitFor(primaryLlm.id),
+            onDownload: () => handleDownload(primaryLlm),
+            onSelectActive: () => handleActivate(primaryLlm),
           ),
+          if (extraLlm.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            VbCollapsibleSection(
+              title: zh ? '更多本地 AI 模型 (${extraLlm.length})' : 'More local LLM models (${extraLlm.length})',
+              subtitle: zh
+                  ? '全尺寸 GGUF 模型均可手动下载和切换，绝不锁定远程'
+                  : 'All GGUF models remain manually downloadable & selectable anytime',
+              leadingIcon: Icons.memory_rounded,
+              child: Column(
+                children: [
+                  for (var i = 0; i < extraLlm.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _OnDeviceModelRow(
+                      title: extraLlm[i].runtimeEngine,
+                      spec: extraLlm[i],
+                      zh: zh,
+                      isActive: state.activeLlmProviderId == 'builtin-local' &&
+                          state.settings.activeLocalModelId == extraLlm[i].id,
+                      isWarmingUp: state.warmingUpModelId == extraLlm[i].id,
+                      fit: state.modelFitFor(extraLlm[i].id),
+                      onDownload: () => handleDownload(extraLlm[i]),
+                      onSelectActive: () => handleActivate(extraLlm[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
         const SizedBox(height: 12),
         if (readiness.sttIsCloud || readiness.llmIsCloud)
           OutlinedButton.icon(
@@ -667,6 +782,9 @@ class _OnDeviceModelRow extends StatelessWidget {
     required this.zh,
     required this.onDownload,
     required this.onSelectActive,
+    this.isActive = false,
+    this.isWarmingUp = false,
+    this.fit,
   });
 
   final String title;
@@ -674,11 +792,15 @@ class _OnDeviceModelRow extends StatelessWidget {
   final bool zh;
   final VoidCallback onDownload;
   final VoidCallback onSelectActive;
+  final bool isActive;
+  final bool isWarmingUp;
+  final ModelFitAssessment? fit;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final colors = context.voxColors;
     final downloaded = spec.isInstalled;
     final progress = spec.downloadProgress;
     final downloading = progress != null && !downloaded;
@@ -686,9 +808,15 @@ class _OnDeviceModelRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.32),
+        color: isActive
+            ? colors.oliveSoft.withValues(alpha: 0.65)
+            : cs.surfaceContainerHighest.withValues(alpha: 0.32),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+        border: Border.all(
+          color: isActive
+              ? colors.oliveBorder
+              : cs.outlineVariant.withValues(alpha: 0.6),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -699,14 +827,30 @@ class _OnDeviceModelRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: tt.labelMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          style: tt.labelMedium?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (fit != null)
+                          VbModelFitBadge(fit: fit!, isChinese: zh),
+                        if (isActive && downloaded)
+                          VbStatusBadge(
+                            label: zh ? '使用中' : 'Active',
+                            tone: VbTone.success,
+                            showDot: true,
+                            compact: true,
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       '${spec.name} · ${spec.sizeLabel}',
                       style: tt.titleSmall?.copyWith(
@@ -716,10 +860,21 @@ class _OnDeviceModelRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (downloaded)
+              const SizedBox(width: 8),
+              if (isWarmingUp)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else if (downloaded)
                 FilledButton.tonal(
                   onPressed: onSelectActive,
-                  child: Text(zh ? '已下载 · 使用' : 'Use'),
+                  child: Text(
+                    isActive
+                        ? (zh ? '已启用' : 'Active')
+                        : (zh ? '已下载 · 使用' : 'Use'),
+                  ),
                 )
               else if (downloading)
                 Text(
@@ -737,11 +892,25 @@ class _OnDeviceModelRow extends StatelessWidget {
                 ),
             ],
           ),
+          if (fit != null && fit!.summaryZh.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              zh ? fit!.summaryZh : fit!.summaryEn,
+              style: tt.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontSize: 11.5,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
           if (downloading) ...[
             const SizedBox(height: 10),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: progress > 0 ? progress : null),
+              child: LinearProgressIndicator(
+                value: progress > 0 ? progress : null,
+              ),
             ),
           ],
           if (spec.downloadError != null && spec.downloadError!.isNotEmpty) ...[

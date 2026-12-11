@@ -375,12 +375,13 @@ void main() {
         additionalSearchPaths: [p.join(tempDir.path, 'no_libs_here')],
       );
       final snap = ffiService.probeAllEngines(modelsDirectory: tempDir.path);
-      expect(snap.all.length, equals(5));
+      expect(snap.all.length, equals(6));
       expect(snap.llama.engineName, contains('llama.cpp'));
       expect(snap.whisper.engineName, contains('whisper.cpp'));
       expect(snap.crispAsr.engineName, contains('CrispASR'));
       expect(snap.sherpaOnnx.engineName, contains('sherpa-onnx'));
-      expect(snap.voxbarShim?.engineName, contains('VoxBar Unified Mobile AI Shim'));
+      expect(snap.voxbarShim?.engineName, contains('VoxBar'));
+      expect(snap.voxbarLlmShim?.engineName, contains('VoxBar'));
       expect(ffiService.tryInitLlamaBackend(), isFalse);
       expect(ffiService.tryReadWhisperSystemInfo(), isNull);
     });

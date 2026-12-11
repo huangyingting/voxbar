@@ -13,7 +13,8 @@ part of 'app_state.dart';
 extension AppStateV5 on AppState {
   void _initV5Services() {
     nativePlatformCaps = nativePlatform.getCapabilities();
-    ffiEngineStatuses = mobileFfi.probeAllEngines().all;
+    ffiStatusSnapshot = mobileFfi.probeAllEngines();
+    ffiEngineStatuses = ffiStatusSnapshot!.all;
 
     _playbackSub?.cancel();
     _playbackSub = audioPlayback.stateStream.listen((st) {
@@ -589,7 +590,8 @@ extension AppStateV5 on AppState {
   // =========================================================================
 
   List<FfiEngineAvailability> refreshMobileFfiEngines() {
-    ffiEngineStatuses = mobileFfi.probeAllEngines().all;
+    ffiStatusSnapshot = mobileFfi.probeAllEngines();
+    ffiEngineStatuses = ffiStatusSnapshot!.all;
     _notify();
     return ffiEngineStatuses;
   }

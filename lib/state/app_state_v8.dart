@@ -14,6 +14,10 @@ class ModelReadinessReport {
     required this.llmModeLabel,
     required this.recommendedAsrModelId,
     required this.recommendedLlmModelId,
+    this.sttEngineReady = false,
+    this.llmEngineReady = false,
+    this.sttEngineHint = '',
+    this.llmEngineHint = '',
   });
 
   final bool sttReady;
@@ -26,17 +30,30 @@ class ModelReadinessReport {
   final String llmModeLabel;
   final String recommendedAsrModelId;
   final String recommendedLlmModelId;
+  final bool sttEngineReady;
+  final bool llmEngineReady;
+  final String sttEngineHint;
+  final String llmEngineHint;
 
   bool get anyReady => sttReady || llmReady;
   bool get allReady => sttReady && llmReady;
   bool get needsSttSetup => !sttReady;
   bool get needsLlmSetup => !llmReady;
 
+  /// True when one leg runs on-device and the other runs in the cloud
+  /// (most commonly: Local ASR + Cloud LLM on mid-tier devices).
+  bool get isHybridMode => sttIsCloud != llmIsCloud;
+
   String get sttSourceLabel => sttModeLabel;
   String get llmSourceLabel => llmModeLabel;
 
   String summaryLabel({required bool isChinese}) {
     if (allReady) {
+      if (isHybridMode) {
+        return isChinese
+            ? '混合 · ${sttIsCloud ? "云端语音" : "本地语音"} + ${llmIsCloud ? "云端 AI" : "本地 AI"}'
+            : 'Hybrid · ${sttIsCloud ? "Cloud STT" : "Local STT"} + ${llmIsCloud ? "Cloud AI" : "Local AI"}';
+      }
       return isChinese
           ? '${sttIsCloud ? "云端语音" : "端侧语音"} · ${llmIsCloud ? "云端 AI" : "端侧 AI"}'
           : '${sttIsCloud ? "Cloud STT" : "On-Device STT"} · ${llmIsCloud ? "Cloud AI" : "On-Device AI"}';
@@ -116,24 +133,42 @@ extension AppStateV8 on AppState {
       settings.operationProviderMap['summary'] ??
       'builtin-local';
 
-  /// Picks a compact, fast, high-accuracy on-device ASR model as the default
-  /// download suggestion (SenseVoice Small INT8 for Chinese/multilingual or
-  /// Whisper Tiny/Small).
+  /// Picks the benchmark-recommended (or compact default) on-device ASR model
+  /// from [AppCatalogs.localModels] across all platforms.
   String get recommendedDefaultAsrModelId {
     final active = liveLocalModelById(settings.activeAsrModelId);
+    if (active != null &&
+        active.kind == LocalModelKind.asr &&
+        active.isInstalled) {
+      return active.id;
+    }
+    final benchId = deviceBenchmark?.recommendedAsrModelId;
+    if (benchId != null && liveLocalModelById(benchId) != null) {
+      return benchId;
+    }
     if (active != null && active.kind == LocalModelKind.asr) {
       return active.id;
     }
-    return _isChineseLocale ? 'sensevoice-small-int8' : 'whisper-tiny';
+    return _isChineseLocale ? 'sensevoice-small-int8' : 'whisperSmall';
   }
 
-  /// Picks a compact on-device LLM model as the default download suggestion.
+  /// Picks the benchmark-recommended (or compact default) on-device LLM model
+  /// from [AppCatalogs.localModels] across all platforms.
   String get recommendedDefaultLlmModelId {
     final active = liveLocalModelById(settings.activeLocalModelId);
+    if (active != null &&
+        active.kind == LocalModelKind.llm &&
+        active.isInstalled) {
+      return active.id;
+    }
+    final benchId = deviceBenchmark?.recommendedLlmModelId;
+    if (benchId != null && liveLocalModelById(benchId) != null) {
+      return benchId;
+    }
     if (active != null && active.kind == LocalModelKind.llm) {
       return active.id;
     }
-    return 'qwen3-1.7b';
+    return 'qwen3.5-2b';
   }
 
   /// Computes live readiness for Speech-to-Text (STT) and AI (LLM) models so
@@ -269,6 +304,49 @@ extension AppStateV8 on AppState {
       }
     }
 
+    final ffi = ffiStatusSnapshot ?? mobileFfi.lastStatus;
+    var sttEngineReady = sttIsCloud;
+    var llmEngineReady = llmIsCloud;
+    var sttEngineHint = '';
+    var llmEngineHint = '';
+
+    if (!sttIsCloud && sttReady) {
+      final spec = liveLocalModelById(settings.activeAsrModelId);
+      final isWhisper =
+          (spec?.runtimeEngine ?? '').toLowerCase().contains('whisper');
+      final ffiOk = isWhisper
+          ? (ffi?.isWhisperFfiReady ?? false)
+          : ((ffi?.isSherpaFfiReady ?? false) ||
+              (ffi?.isCrispAsrFfiReady ?? false));
+      final httpOk = (runtimeStatuses['whisper']?.running ?? false) ||
+          (runtimeStatuses['onnx']?.running ?? false) ||
+          (runtimeStatuses['asr']?.running ?? false);
+      sttEngineReady = ffiOk || httpOk;
+      if (ffiOk) {
+        sttEngineHint = zh ? '内置 FFI 零依赖引擎' : 'In-process FFI engine';
+      } else if (httpOk) {
+        sttEngineHint = zh ? '本地服务已连接' : 'Local runtime active';
+      } else {
+        sttEngineHint =
+            zh ? '等待内置引擎或本地服务' : 'Engine loading / fallback pending';
+      }
+    }
+
+    if (!llmIsCloud && llmReady) {
+      final ffiOk = ffi?.isLlamaFfiReady ?? false;
+      final httpOk = (runtimeStatuses['llm']?.running ?? false) ||
+          (runtimeStatuses['ollama']?.running ?? false);
+      llmEngineReady = ffiOk || httpOk;
+      if (ffiOk) {
+        llmEngineHint = zh ? '内置 FFI 零依赖引擎' : 'In-process FFI engine';
+      } else if (httpOk) {
+        llmEngineHint = zh ? '本地服务已连接' : 'Local runtime active';
+      } else {
+        llmEngineHint =
+            zh ? '等待内置引擎或本地服务' : 'Engine loading / fallback pending';
+      }
+    }
+
     return ModelReadinessReport(
       sttReady: sttReady,
       llmReady: llmReady,
@@ -280,7 +358,217 @@ extension AppStateV8 on AppState {
       llmModeLabel: llmLabel,
       recommendedAsrModelId: recommendedDefaultAsrModelId,
       recommendedLlmModelId: recommendedDefaultLlmModelId,
+      sttEngineReady: sttEngineReady,
+      llmEngineReady: llmEngineReady,
+      sttEngineHint: sttEngineHint,
+      llmEngineHint: llmEngineHint,
     );
+  }
+
+  /// Runs the cross-platform hardware + FFI capability microbenchmark off the
+  /// UI thread and caches independent ASR / LLM recommendations (including
+  /// Hybrid Mode: Local ASR + Cloud LLM when appropriate).
+  Future<DeviceBenchmarkReport> runDeviceBenchmark({
+    bool silent = false,
+  }) async {
+    if (benchmarkRunning && deviceBenchmark != null) {
+      return deviceBenchmark!;
+    }
+    benchmarkRunning = true;
+    if (!silent) {
+      _notify();
+    }
+    try {
+      ffiStatusSnapshot = mobileFfi.probeAllEngines();
+      ffiEngineStatuses = ffiStatusSnapshot!.all;
+      final engines = LocalEngineAvailability.fromStatus(
+        ffiStatus: ffiStatusSnapshot,
+        runtimeStatuses: runtimeStatuses,
+      );
+      final report = await deviceBenchmarkService.runBenchmark(
+        catalog: localModels.isNotEmpty ? localModels : AppCatalogs.localModels,
+        engines: engines,
+        uiLocale: settings.uiLocale,
+      );
+      deviceBenchmark = report;
+      if (!silent) {
+        statusBanner = _isChineseLocale
+            ? '设备评估完成：${report.strategyTitle(isZh: true)}'
+            : 'Benchmark complete: ${report.strategyTitle(isZh: false)}';
+      }
+      return report;
+    } finally {
+      benchmarkRunning = false;
+      _notify();
+    }
+  }
+
+  /// Returns the latest per-model fit assessment from [deviceBenchmark], or
+  /// null if the benchmark has not completed yet.
+  ModelFitAssessment? modelFitFor(String modelId) =>
+      deviceBenchmark?.fitFor(modelId);
+
+  /// Unified cross-platform activation for ANY local model (ASR, LLM,
+  /// Embedding, VAD, Diarizer) on Windows, Linux, Android, and iOS.
+  ///
+  /// Fixes the issue where selecting a downloaded local model updated the
+  /// model ID without switching the active backend (`sttBackendMode` or
+  /// `operationProviderMap`) or warming up the in-process FFI engine.
+  Future<void> activateLocalModel(
+    String modelId, {
+    bool warmUp = true,
+  }) async {
+    final spec = localModels.firstWhere(
+      (m) => m.id == modelId,
+      orElse: () =>
+          AppCatalogs.modelById(modelId) ?? AppCatalogs.localModels.first,
+    );
+    final zh = _isChineseLocale;
+
+    switch (spec.kind) {
+      case LocalModelKind.llm:
+        final updatedOps =
+            Map<String, String>.from(settings.operationProviderMap);
+        for (final op in _llmOperationKeys) {
+          updatedOps[op] = 'builtin-local';
+        }
+        settings = settings.copyWith(
+          activeLocalModelId: spec.id,
+          operationProviderMap: updatedOps,
+        );
+        providers = [
+          for (final p in providers)
+            p.id == 'builtin-local'
+                ? p.copyWith(
+                    baseUrl: settings.llamaServerUrl,
+                    modelId: spec.id,
+                    enabled: true,
+                  )
+                : p,
+        ];
+        await db.saveProviders(providers);
+      case LocalModelKind.embedding:
+        settings = settings.copyWith(activeEmbeddingModelId: spec.id);
+      case LocalModelKind.asr:
+        settings = settings.copyWith(
+          activeAsrModelId: spec.id,
+          sttBackendMode: 'local',
+        );
+      case LocalModelKind.vad:
+        settings = settings.copyWith(activeVadModelId: spec.id);
+      case LocalModelKind.diarizer:
+        settings = settings.copyWith(activeDiarizerModelId: spec.id);
+    }
+    await db.saveSettings(settings);
+
+    ffiStatusSnapshot ??= mobileFfi.probeAllEngines();
+    ffiEngineStatuses = ffiStatusSnapshot!.all;
+
+    // Warm up in-process FFI engine off the UI thread when installed.
+    final localPath = spec.localPath;
+    if (warmUp && spec.isInstalled && localPath != null && localPath.isNotEmpty) {
+      final engineLower = spec.runtimeEngine.toLowerCase();
+      final canWarmWhisper = spec.kind == LocalModelKind.asr &&
+          engineLower.contains('whisper') &&
+          (ffiStatusSnapshot?.isWhisperFfiReady ?? false);
+      final canWarmLlama = spec.kind == LocalModelKind.llm &&
+          engineLower.contains('llama') &&
+          (ffiStatusSnapshot?.isLlamaFfiReady ?? false);
+
+      if (canWarmWhisper || canWarmLlama) {
+        warmingUpLocalModel = true;
+        warmingUpModelId = spec.id;
+        lastLocalModelActivationNote = zh
+            ? '正在后台预热 ${spec.name}（内置 FFI 引擎）…'
+            : 'Warming up ${spec.name} in-process (FFI)…';
+        _notify();
+        try {
+          final ok = canWarmWhisper
+              ? await mobileFfi.warmupWhisperModel(localPath)
+              : await mobileFfi.warmupLlamaModel(localPath);
+          lastLocalModelActivationNote = ok
+              ? (zh
+                  ? '${spec.name} 已在内置 FFI 引擎就绪，无需额外 .exe'
+                  : '${spec.name} ready in-process via FFI (zero external .exe)')
+              : (zh
+                  ? '${spec.name} 预热失败，请检查模型文件是否完整'
+                  : '${spec.name} warm-up failed; verify model file integrity');
+        } finally {
+          warmingUpLocalModel = false;
+          warmingUpModelId = null;
+        }
+      } else if (spec.kind == LocalModelKind.asr ||
+          spec.kind == LocalModelKind.llm) {
+        lastLocalModelActivationNote = zh
+            ? '已切换至本地 ${spec.name}（将按内置 FFI → 本地服务顺序自动执行）'
+            : 'Activated local ${spec.name} (in-process FFI with local runtime fallback)';
+      }
+    } else if (!spec.isInstalled) {
+      lastLocalModelActivationNote = zh
+          ? '已选择 ${spec.name}，下载完成后即可离线运行'
+          : 'Selected ${spec.name}; download weights to run offline';
+    }
+
+    statusBanner = lastLocalModelActivationNote ??
+        'Active ${spec.kind.name.toUpperCase()} model set to ${spec.name}.';
+    _notify();
+  }
+
+  /// Applies the current [deviceBenchmark] recommendation:
+  /// - Local ASR when recommended (`sttBackendMode = 'local'`, selects best ASR).
+  /// - Local LLM when recommended, OR Hybrid Mode (Local ASR + existing Cloud
+  ///   LLM) when local LLM is too heavy for this device.
+  /// Never permanently locks LLM to remote — the user can switch back anytime.
+  Future<void> applyBenchmarkRecommendation() async {
+    final report = deviceBenchmark ?? await runDeviceBenchmark(silent: true);
+    final zh = _isChineseLocale;
+
+    if (report.recommendedAsrLocation == ModelRunLocation.local &&
+        report.recommendedAsrModelId.isNotEmpty) {
+      await activateLocalModel(report.recommendedAsrModelId, warmUp: false);
+    }
+
+    if (report.recommendedLlmLocation == ModelRunLocation.local &&
+        report.recommendedLlmModelId != null) {
+      await activateLocalModel(report.recommendedLlmModelId!, warmUp: false);
+      statusBanner = zh
+          ? '已应用推荐配置：全本地模式（语音 + AI）'
+          : 'Applied recommendation: Full On-Device (ASR + LLM)';
+      _notify();
+      return;
+    }
+
+    // Hybrid Mode: Local ASR + Cloud LLM (switch LLM ops to first configured
+    // cloud provider if available, without locking out future local LLM use).
+    final readyCloud = providers.cast<AiProviderProfile?>().firstWhere(
+          (p) =>
+              p != null &&
+              !p.isLocal &&
+              p.enabled &&
+              p.apiKey.trim().isNotEmpty,
+          orElse: () => null,
+        );
+    if (readyCloud != null) {
+      final updatedOps =
+          Map<String, String>.from(settings.operationProviderMap);
+      for (final op in _llmOperationKeys) {
+        updatedOps[op] = readyCloud.id;
+      }
+      await updateSettings(
+        settings.copyWith(
+          operationProviderMap: updatedOps,
+          privateAiMode: false,
+        ),
+      );
+      statusBanner = zh
+          ? '已应用混合推荐：本地语音转写 + 云端 AI（${readyCloud.name}）'
+          : 'Applied Hybrid Mode: Local ASR + Cloud AI (${readyCloud.name})';
+    } else {
+      statusBanner = zh
+          ? '已启用本地语音转写；请配置一个云端 AI 密钥以完成混合模式（也可随时手动选用本地小模型）'
+          : 'Local ASR selected; add a Cloud AI key to complete Hybrid Mode (or override with a small local LLM anytime)';
+    }
+    _notify();
   }
 
   /// 1-tap configuration for any curated Cloud LLM preset (OpenAI, Azure

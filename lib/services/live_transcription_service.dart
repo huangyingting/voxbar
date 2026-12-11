@@ -1143,7 +1143,11 @@ class LiveTranscriptionService {
     // -1. In-process Mobile/Desktop FFI (sherpa-onnx, CrispASR, or whisper.cpp)
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     if (ffiEngine != null && segment.pcm16.length >= 2) {
-      final modelPath = activeAsrModelPathResolver?.call(settings.activeAsrModelId);
+      if (ffiEngine!.lastStatus == null) {
+        ffiEngine!.probeAllEngines();
+      }
+      final modelPath =
+          activeAsrModelPathResolver?.call(settings.activeAsrModelId);
       if (modelPath != null && modelPath.isNotEmpty) {
         final samples = Int16List.sublistView(segment.pcm16);
         final engine = activeAsrSpec?.runtimeEngine ?? 'whisper.cpp';

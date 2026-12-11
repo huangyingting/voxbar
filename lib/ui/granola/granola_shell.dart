@@ -3,16 +3,25 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/vox_strings.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
+import '../screens/calendar_screen.dart';
+import '../screens/dictation_screen.dart';
+import '../screens/knowledge_screen.dart';
+import '../screens/settings_screen.dart';
+import '../screens/tasks_board_screen.dart';
+import '../screens/workflows_screen.dart';
 import '../widgets/model_setup_sheet.dart';
 import 'granola_home_view.dart';
 import 'granola_notepad_view.dart';
 
-/// Root responsive Granola-inspired shell for iOS, Android, and Windows.
+/// Root responsive Granola-inspired shell for iOS, Android, Linux, macOS,
+/// and Windows.
 ///
-/// - Wide viewports (`>= 840px`): calm 300px chronological notes rail alongside
-///   a centered warm-paper notepad.
-/// - Compact viewports (`< 840px`): clean single-column stack switching between
-///   the notes feed and the active paper notepad.
+/// - Calm Granola Notes workspace is always the default primary view.
+/// - Mature secondary modules (Calendar & Prep, Tasks Board, Dictation,
+///   Knowledge Base, Workflows, Full Settings) live inside a collapsible
+///   [VbWorkspaceRailSwitcher] so the canvas stays uncluttered while keeping
+///   100% of VoxBar's capabilities 1 tap away.
 class GranolaShell extends StatefulWidget {
   const GranolaShell({super.key, required this.state});
 
@@ -24,6 +33,7 @@ class GranolaShell extends StatefulWidget {
 
 class _GranolaShellState extends State<GranolaShell> {
   String? _openSessionId;
+  VbWorkspaceModule _activeModule = VbWorkspaceModule.notes;
 
   Future<void> _createNewNote() async {
     final state = widget.state;
@@ -50,8 +60,154 @@ class _GranolaShellState extends State<GranolaShell> {
       startRecording: startRecording,
     );
     if (mounted) {
-      setState(() => _openSessionId = created.id);
+      setState(() {
+        _activeModule = VbWorkspaceModule.notes;
+        _openSessionId = created.id;
+      });
     }
+  }
+
+  Future<void> _startFromDetectedMeeting() async {
+    final state = widget.state;
+    final created = await state.startGranolaNoteForDetectedMeeting();
+    if (!mounted || created == null) return;
+    setState(() {
+      _activeModule = VbWorkspaceModule.notes;
+      _openSessionId = created.id;
+    });
+  }
+
+  List<VbWorkspaceNavItem> _buildWorkspaceItems(AppState state) {
+    final openTasks = state.openTasksCount;
+    final upcomingCount = state.upcomingCalendarEvents.length;
+    return [
+      const VbWorkspaceNavItem(
+        module: VbWorkspaceModule.notes,
+        icon: Icons.description_outlined,
+        labelEn: 'Notes',
+        labelZh: '会议笔记',
+      ),
+      VbWorkspaceNavItem(
+        module: VbWorkspaceModule.calendar,
+        icon: Icons.calendar_today_rounded,
+        labelEn: 'Calendar',
+        labelZh: '日历与准备',
+        badgeCount: upcomingCount,
+      ),
+      VbWorkspaceNavItem(
+        module: VbWorkspaceModule.tasks,
+        icon: Icons.check_circle_outline_rounded,
+        labelEn: 'Tasks',
+        labelZh: '待办任务',
+        badgeCount: openTasks,
+      ),
+      const VbWorkspaceNavItem(
+        module: VbWorkspaceModule.dictation,
+        icon: Icons.mic_none_rounded,
+        labelEn: 'Dictation',
+        labelZh: '语音听写',
+      ),
+      const VbWorkspaceNavItem(
+        module: VbWorkspaceModule.knowledge,
+        icon: Icons.auto_stories_outlined,
+        labelEn: 'Knowledge',
+        labelZh: '知识库',
+      ),
+      const VbWorkspaceNavItem(
+        module: VbWorkspaceModule.workflows,
+        icon: Icons.account_tree_outlined,
+        labelEn: 'Workflows',
+        labelZh: '工作流',
+      ),
+      const VbWorkspaceNavItem(
+        module: VbWorkspaceModule.settings,
+        icon: Icons.settings_outlined,
+        labelEn: 'All Settings',
+        labelZh: '完整设置',
+      ),
+    ];
+  }
+
+  Widget _buildSecondaryModulePane(
+    BuildContext context,
+    AppState state, {
+    required bool showBackToNotes,
+  }) {
+    final colors = context.voxColors;
+    final isZh = state.settings.uiLocale.startsWith('zh');
+    final items = _buildWorkspaceItems(state);
+    final activeItem = items.firstWhere(
+      (i) => i.module == _activeModule,
+      orElse: () => items.first,
+    );
+
+    final Widget screen = switch (_activeModule) {
+      VbWorkspaceModule.notes => const SizedBox.shrink(),
+      VbWorkspaceModule.calendar => CalendarScreen(state: state),
+      VbWorkspaceModule.tasks => TasksBoardScreen(state: state),
+      VbWorkspaceModule.dictation => DictationScreen(state: state),
+      VbWorkspaceModule.knowledge => KnowledgeScreen(state: state),
+      VbWorkspaceModule.workflows => WorkflowsScreen(state: state),
+      VbWorkspaceModule.settings => SettingsScreen(state: state),
+    };
+
+    return Container(
+      color: colors.canvas,
+      child: SafeArea(
+        left: !showBackToNotes,
+        child: Column(
+          children: [
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: colors.paper,
+                border: Border(bottom: BorderSide(color: colors.border)),
+              ),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _activeModule = VbWorkspaceModule.notes),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.olive,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                    ),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                    label: Text(
+                      isZh ? '返回会议笔记' : 'Back to Notes',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(activeItem.icon, size: 16, color: colors.inkSecondary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      activeItem.label(isChinese: isZh),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: screen),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -64,6 +220,7 @@ class _GranolaShellState extends State<GranolaShell> {
         builder: (context, _) {
           final state = widget.state;
           final notes = state.granolaNotes();
+          final workspaceItems = _buildWorkspaceItems(state);
 
           // Keep _openSessionId valid if a note was deleted.
           if (_openSessionId != null &&
@@ -76,6 +233,13 @@ class _GranolaShellState extends State<GranolaShell> {
               final isWide = constraints.maxWidth >= 840;
 
               if (!isWide) {
+                if (_activeModule != VbWorkspaceModule.notes) {
+                  return _buildSecondaryModulePane(
+                    context,
+                    state,
+                    showBackToNotes: true,
+                  );
+                }
                 final mobileId = _openSessionId;
                 if (mobileId != null) {
                   return GranolaNotepadView(
@@ -89,9 +253,16 @@ class _GranolaShellState extends State<GranolaShell> {
                 return GranolaHomeView(
                   state: state,
                   selectedSessionId: null,
+                  activeModule: _activeModule,
+                  workspaceItems: workspaceItems,
+                  onSelectModule: (m) => setState(() => _activeModule = m),
+                  onStartDetectedMeeting: _startFromDetectedMeeting,
                   onSelectSession: (id) {
                     state.selectedSessionId = id;
-                    setState(() => _openSessionId = id);
+                    setState(() {
+                      _activeModule = VbWorkspaceModule.notes;
+                      _openSessionId = id;
+                    });
                   },
                   onCreateNewNote: _createNewNote,
                 );
@@ -109,26 +280,39 @@ class _GranolaShellState extends State<GranolaShell> {
                       state: state,
                       compactRail: true,
                       selectedSessionId: activeDesktopId,
+                      activeModule: _activeModule,
+                      workspaceItems: workspaceItems,
+                      onSelectModule: (m) => setState(() => _activeModule = m),
+                      onStartDetectedMeeting: _startFromDetectedMeeting,
                       onSelectSession: (id) {
                         state.selectedSessionId = id;
-                        setState(() => _openSessionId = id);
+                        setState(() {
+                          _activeModule = VbWorkspaceModule.notes;
+                          _openSessionId = id;
+                        });
                       },
                       onCreateNewNote: _createNewNote,
                     ),
                   ),
                   VerticalDivider(width: 1, thickness: 1, color: colors.border),
                   Expanded(
-                    child: activeDesktopId != null
-                        ? GranolaNotepadView(
-                            state: state,
-                            sessionId: activeDesktopId,
-                            onDeleted: () =>
-                                setState(() => _openSessionId = null),
+                    child: _activeModule != VbWorkspaceModule.notes
+                        ? _buildSecondaryModulePane(
+                            context,
+                            state,
+                            showBackToNotes: false,
                           )
-                        : _EmptyDesktopPaper(
-                            state: state,
-                            onCreateNewNote: _createNewNote,
-                          ),
+                        : activeDesktopId != null
+                            ? GranolaNotepadView(
+                                state: state,
+                                sessionId: activeDesktopId,
+                                onDeleted: () =>
+                                    setState(() => _openSessionId = null),
+                              )
+                            : _EmptyDesktopPaper(
+                                state: state,
+                                onCreateNewNote: _createNewNote,
+                              ),
                   ),
                 ],
               );

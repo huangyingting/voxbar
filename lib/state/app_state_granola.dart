@@ -80,6 +80,23 @@ extension AppStateGranola on AppState {
     return session;
   }
 
+  /// Starts a live Granola meeting note directly from an auto-detected
+  /// conferencing app (Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex)
+  /// and dismisses the prompt banner.
+  Future<SessionRecord?> startGranolaNoteForDetectedMeeting() async {
+    final app = detectedMeetingApp;
+    if (app == null) return null;
+    final isZh = settings.uiLocale.startsWith('zh');
+    final appTitle = isZh ? app.nameZh : app.nameEn;
+    final nowLabel = DateFormat('HH:mm').format(DateTime.now());
+    final session = await startNewGranolaNote(
+      title: isZh ? '$appTitle · $nowLabel' : '$appTitle · $nowLabel',
+      startRecording: true,
+    );
+    dismissDetectedMeeting();
+    return session;
+  }
+
   /// Creates and starts a live Granola note linked to a calendar event,
   /// preserving its attendees and pre-meeting brief.
   Future<SessionRecord?> takeNotesForCalendarEvent(

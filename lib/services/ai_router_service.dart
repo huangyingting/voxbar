@@ -459,18 +459,21 @@ class AiRouterService {
     final safeUser = _truncatePromptContext(userPrompt);
 
     // Priority 0: In-process Mobile/Desktop llama.cpp FFI for Built-in Local AI
-    if (provider.type == AiProviderType.builtInLocal &&
-        ffiEngine != null &&
-        ffiEngine!.isLlamaFfiReady) {
-      final modelPath = activeLlmModelPathResolver?.call(provider.modelId);
-      if (modelPath != null && modelPath.isNotEmpty) {
-        final ffiResp = await ffiEngine!.generateLlamaCompletion(
-          modelPath: modelPath,
-          systemPrompt: safeSystem,
-          userPrompt: safeUser,
-        );
-        if (ffiResp != null && ffiResp.text.trim().isNotEmpty) {
-          return ffiResp.text.trim();
+    if (provider.type == AiProviderType.builtInLocal && ffiEngine != null) {
+      if (ffiEngine!.lastStatus == null) {
+        ffiEngine!.probeAllEngines();
+      }
+      if (ffiEngine!.isLlamaFfiReady) {
+        final modelPath = activeLlmModelPathResolver?.call(provider.modelId);
+        if (modelPath != null && modelPath.isNotEmpty) {
+          final ffiResp = await ffiEngine!.generateLlamaCompletion(
+            modelPath: modelPath,
+            systemPrompt: safeSystem,
+            userPrompt: safeUser,
+          );
+          if (ffiResp != null && ffiResp.text.trim().isNotEmpty) {
+            return ffiResp.text.trim();
+          }
         }
       }
     }
@@ -1801,20 +1804,23 @@ class AiRouterService {
     }
 
     // Built-in FFI / Anthropic -> run single-shot then stream smoothly in chunks.
-    if (provider.type == AiProviderType.builtInLocal &&
-        ffiEngine != null &&
-        ffiEngine!.isLlamaFfiReady) {
-      final full = await _tryChatCompletion(
-        provider: provider,
-        privateMode: privateMode,
-        trustedLocalHosts: trustedLocalHosts,
-        systemPrompt: systemPrompt,
-        userPrompt: userPrompt,
-      );
-      if (full != null && full.isNotEmpty) {
-        yield* _chunkTextStream(full, cancelToken: cancelToken);
+    if (provider.type == AiProviderType.builtInLocal && ffiEngine != null) {
+      if (ffiEngine!.lastStatus == null) {
+        ffiEngine!.probeAllEngines();
       }
-      return;
+      if (ffiEngine!.isLlamaFfiReady) {
+        final full = await _tryChatCompletion(
+          provider: provider,
+          privateMode: privateMode,
+          trustedLocalHosts: trustedLocalHosts,
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+        );
+        if (full != null && full.isNotEmpty) {
+          yield* _chunkTextStream(full, cancelToken: cancelToken);
+          return;
+        }
+      }
     }
 
     if (provider.type == AiProviderType.anthropic) {

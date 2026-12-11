@@ -50,12 +50,13 @@ void main() {
       try {
         final service = MobileFfiEngineService(additionalSearchPaths: [tmpDir.path]);
         final snap = service.probeAllEngines(modelsDirectory: tmpDir.path);
-        expect(snap.all.length, 5);
+        expect(snap.all.length, 6);
         expect(snap.llama.engineName, contains('llama'));
         expect(snap.whisper.engineName, contains('whisper'));
         expect(snap.crispAsr.engineName, contains('CrispASR'));
         expect(snap.sherpaOnnx.engineName, contains('sherpa'));
         expect(snap.voxbarShim?.engineName, contains('VoxBar'));
+        expect(snap.voxbarLlmShim?.engineName, contains('VoxBar'));
 
         // Calling execution APIs when no shared library is loaded returns null
         // cleanly instead of throwing so LiveTranscription/AiRouter can fall back.

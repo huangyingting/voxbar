@@ -5,6 +5,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 import 'granola_ask_sheet.dart';
 import 'granola_settings_sheet.dart';
@@ -13,11 +14,11 @@ import 'granola_settings_sheet.dart';
 /// mobile home surface).
 ///
 /// Only shows what directly serves taking, finding, and revisiting notes:
-/// - Minimal header (VoxBar brand, `Setup Model` pill when models are not yet
-///   configured, Ask button, Settings gear)
-/// - Single search input
-/// - Next upcoming calendar meeting card (only when an upcoming event exists)
-/// - Date-grouped meeting notes list (`TODAY`, `YESTERDAY`, `THIS WEEK`, `EARLIER`)
+/// - Minimal header (VoxBar brand, [VbModelStatusPill], Ask button, Settings)
+/// - Contextual [VbMeetingDetectorBanner] when Teams/Zoom/etc. is detected
+/// - Collapsible [VbWorkspaceRailSwitcher] folding Calendar, Tasks, Dictation,
+///   Knowledge, Workflows, and Full Settings cleanly out of the way
+/// - Single search input & date-grouped meeting notes list
 /// - One clear primary button: **New note**
 class GranolaHomeView extends StatefulWidget {
   const GranolaHomeView({
@@ -27,6 +28,10 @@ class GranolaHomeView extends StatefulWidget {
     required this.onSelectSession,
     required this.onCreateNewNote,
     this.compactRail = false,
+    this.activeModule = VbWorkspaceModule.notes,
+    this.workspaceItems = const [],
+    this.onSelectModule,
+    this.onStartDetectedMeeting,
   });
 
   final AppState state;
@@ -34,6 +39,10 @@ class GranolaHomeView extends StatefulWidget {
   final ValueChanged<String> onSelectSession;
   final VoidCallback onCreateNewNote;
   final bool compactRail;
+  final VbWorkspaceModule activeModule;
+  final List<VbWorkspaceNavItem> workspaceItems;
+  final ValueChanged<VbWorkspaceModule>? onSelectModule;
+  final VoidCallback? onStartDetectedMeeting;
 
   @override
   State<GranolaHomeView> createState() => _GranolaHomeViewState();
@@ -101,6 +110,14 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
     final upcoming = state.upcomingCalendarEvents;
     final activeLive = state.activeLiveSession;
     final readiness = state.modelReadiness;
+    final detectedApp = state.detectedMeetingApp;
+    final modelPillLabel = !readiness.allReady
+        ? (isZh ? '配置模型' : 'Setup Model')
+        : readiness.isHybridMode
+            ? (isZh ? '混合模式' : 'Hybrid AI')
+            : (!readiness.sttIsCloud && !readiness.llmIsCloud)
+                ? (isZh ? '本地模型' : 'On-Device')
+                : (isZh ? '云端模型' : 'Cloud AI');
 
     return Container(
       color: widget.compactRail ? colors.rail : colors.canvas,
@@ -139,33 +156,13 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                       ),
                     ),
                   ),
-                  if (!readiness.allReady && !widget.compactRail) ...[
+                  if (!widget.compactRail) ...[
                     const SizedBox(width: 6),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        backgroundColor: colors.oliveSoft,
-                        foregroundColor: colors.olive,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        minimumSize: const Size(0, 28),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                          side: BorderSide(color: colors.oliveBorder),
-                        ),
-                      ),
-                      onPressed: () => ModelSetupSheet.show(context, state),
-                      child: Text(
-                        isZh ? '配置模型' : 'Setup Model',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                    VbModelStatusPill(
+                      label: modelPillLabel,
+                      isReady: readiness.allReady,
+                      isHybrid: readiness.isHybridMode,
+                      onTap: () => ModelSetupSheet.show(context, state),
                     ),
                   ],
                   IconButton(
@@ -195,7 +192,15 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                       minWidth: 32,
                       minHeight: 32,
                     ),
-                    onPressed: () => GranolaSettingsSheet.show(context, state),
+                    onPressed: () => GranolaSettingsSheet.show(
+                      context,
+                      state,
+                      onOpenFullSettings: widget.onSelectModule != null
+                          ? () => widget.onSelectModule!(
+                                VbWorkspaceModule.settings,
+                              )
+                          : null,
+                    ),
                     icon: Icon(
                       Icons.tune_rounded,
                       size: 18,
@@ -205,39 +210,43 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                 ],
               ),
             ),
-            if (!readiness.allReady && widget.compactRail)
+            if (widget.compactRail)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      backgroundColor: colors.oliveSoft,
-                      foregroundColor: colors.olive,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      minimumSize: const Size(0, 30),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      alignment: Alignment.centerLeft,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: colors.oliveBorder),
-                      ),
-                    ),
-                    onPressed: () => ModelSetupSheet.show(context, state),
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
-                    label: Text(
-                      isZh ? '配置模型' : 'Setup Model',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                child: VbModelStatusPill(
+                  label: modelPillLabel,
+                  isReady: readiness.allReady,
+                  isHybrid: readiness.isHybridMode,
+                  fullWidth: true,
+                  onTap: () => ModelSetupSheet.show(context, state),
+                ),
+              ),
+            if (detectedApp != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: VbMeetingDetectorBanner(
+                  appName: isZh ? detectedApp.nameZh : detectedApp.nameEn,
+                  isChinese: isZh,
+                  compact: widget.compactRail,
+                  onStartRecording: () {
+                    if (widget.onStartDetectedMeeting != null) {
+                      widget.onStartDetectedMeeting!();
+                    } else {
+                      state.startGranolaNoteForDetectedMeeting();
+                    }
+                  },
+                  onDismiss: () => state.dismissDetectedMeeting(),
+                ),
+              ),
+            if (widget.workspaceItems.isNotEmpty &&
+                widget.onSelectModule != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: VbWorkspaceRailSwitcher(
+                  activeModule: widget.activeModule,
+                  items: widget.workspaceItems,
+                  isChinese: isZh,
+                  onSelect: widget.onSelectModule!,
                 ),
               ),
             Padding(
