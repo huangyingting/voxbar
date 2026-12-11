@@ -87,6 +87,8 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
   final _llmEndpointCtrl = TextEditingController();
 
   bool _savingCloud = false;
+  bool _showSttKey = false;
+  bool _showLlmKey = false;
   String? _statusMessage;
 
   @override
@@ -564,12 +566,25 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _sttKeyCtrl,
-                  obscureText: true,
+                  obscureText: !_showSttKey,
                   decoration: InputDecoration(
                     labelText: _currentSttPreset.mode == 'azure'
                         ? (zh ? 'Azure Speech 订阅密钥' : 'Azure Speech Key')
                         : 'API Key',
                     isDense: true,
+                    suffixIcon: IconButton(
+                      tooltip: _showSttKey
+                          ? (zh ? '隐藏密钥' : 'Hide key')
+                          : (zh ? '显示密钥' : 'Show key'),
+                      icon: Icon(
+                        _showSttKey
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 18,
+                      ),
+                      onPressed: () =>
+                          setState(() => _showSttKey = !_showSttKey),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -619,6 +634,14 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                   onPressed: _savingCloud
                       ? null
                       : () async {
+                          if (_sttKeyCtrl.text.trim().isEmpty) {
+                            setState(() {
+                              _statusMessage = zh
+                                  ? '请先输入有效的语音服务 API Key'
+                                  : 'Please enter a valid Speech API key first';
+                            });
+                            return;
+                          }
                           setState(() => _savingCloud = true);
                           try {
                             await state.configureCloudSttPreset(
@@ -691,10 +714,23 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _llmKeyCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
+                  obscureText: !_showLlmKey,
+                  decoration: InputDecoration(
                     labelText: 'API Key',
                     isDense: true,
+                    suffixIcon: IconButton(
+                      tooltip: _showLlmKey
+                          ? (zh ? '隐藏密钥' : 'Hide key')
+                          : (zh ? '显示密钥' : 'Show key'),
+                      icon: Icon(
+                        _showLlmKey
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 18,
+                      ),
+                      onPressed: () =>
+                          setState(() => _showLlmKey = !_showLlmKey),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -743,6 +779,14 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                   onPressed: _savingCloud
                       ? null
                       : () async {
+                          if (_llmKeyCtrl.text.trim().isEmpty) {
+                            setState(() {
+                              _statusMessage = zh
+                                  ? '请先输入有效的 AI 模型 API Key'
+                                  : 'Please enter a valid AI model API key first';
+                            });
+                            return;
+                          }
                           setState(() => _savingCloud = true);
                           try {
                             await state.configureCloudLlmPreset(

@@ -38,6 +38,7 @@ class GranolaNotepadView extends StatefulWidget {
     this.showBackButton = false,
     this.onBack,
     this.onDeleted,
+    this.onRestored,
   });
 
   final AppState state;
@@ -45,6 +46,7 @@ class GranolaNotepadView extends StatefulWidget {
   final bool showBackButton;
   final VoidCallback? onBack;
   final VoidCallback? onDeleted;
+  final ValueChanged<String>? onRestored;
 
   @override
   State<GranolaNotepadView> createState() => _GranolaNotepadViewState();
@@ -359,8 +361,33 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                         state.toggleSessionPrivateOnly(session.id),
                     isPrivateOnly: session.privateAiOnly,
                     onDelete: () async {
-                      await state.deleteSessionToTrash(session.id);
+                      final messenger = ScaffoldMessenger.of(context);
+                      final deletedId = session.id;
+                      final deletedTitle = session.title.trim().isEmpty
+                          ? strings.gUntitledNote
+                          : session.title.trim();
+                      final onRestored = widget.onRestored;
+                      await state.deleteSessionToTrash(deletedId);
                       widget.onDeleted?.call();
+                      messenger
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            behavior: SnackBarBehavior.floating,
+                            content: Text(
+                              isZh
+                                  ? '已将“$deletedTitle”移至回收站'
+                                  : 'Moved "$deletedTitle" to Trash',
+                            ),
+                            action: SnackBarAction(
+                              label: isZh ? '撤销' : 'Undo',
+                              onPressed: () {
+                                state.restoreSession(deletedId);
+                                onRestored?.call(deletedId);
+                              },
+                            ),
+                          ),
+                        );
                     },
                   ),
                   Expanded(
@@ -475,8 +502,23 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                                 state: state,
                                 session: session,
                                 strings: strings,
+                                isZh: isZh,
                                 enhancing: _enhancing,
                                 onEnhance: () => _handleEnhance(session),
+                                onPickTemplate: () =>
+                                    _showTemplatePicker(session),
+                                onCopyMarkdown: () {
+                                  _flushPendingEdits(session.id);
+                                  final md =
+                                      state.buildShareMarkdown(session.id);
+                                  Clipboard.setData(ClipboardData(text: md));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(strings.gCopied),
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                },
                               ),
                           ],
                         ),
@@ -613,6 +655,7 @@ class _NotepadTopBar extends StatelessWidget {
             ),
           ),
           PopupMenuButton<String>(
+            tooltip: strings.isChinese ? '更多操作' : 'More actions',
             icon: Icon(
               Icons.more_horiz_rounded,
               size: 20,
@@ -801,6 +844,19 @@ class _LiveCaptionStrip extends StatelessWidget {
   final bool isZh;
   final VoidCallback onOpenTranscript;
 
+  static String _formatElapsed(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    final hours = safe ~/ 3600;
+    final minutes = (safe % 3600) ~/ 60;
+    final seconds = safe % 60;
+    final mm = minutes.toString().padLeft(2, '0');
+    final ss = seconds.toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '${hours.toString().padLeft(2, '0')}:$mm:$ss';
+    }
+    return '$mm:$ss';
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
@@ -851,6 +907,28 @@ class _LiveCaptionStrip extends StatelessWidget {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: isRecording ? colors.olive : colors.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.paper.withAlpha(210),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: colors.border),
+                      ),
+                      child: Text(
+                        _formatElapsed(
+                          state.activeLiveSession?.durationSeconds ?? 0,
+                        ),
+                        style: VoxbarTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: colors.inkSecondary,
+                        ),
                       ),
                     ),
                     const Spacer(),
@@ -955,15 +1033,21 @@ class _EnhancedNotesBody extends StatelessWidget {
     required this.state,
     required this.session,
     required this.strings,
+    required this.isZh,
     required this.enhancing,
     required this.onEnhance,
+    required this.onPickTemplate,
+    required this.onCopyMarkdown,
   });
 
   final AppState state;
   final SessionRecord session;
   final VoxStrings strings;
+  final bool isZh;
   final bool enhancing;
   final VoidCallback onEnhance;
+  final VoidCallback onPickTemplate;
+  final VoidCallback onCopyMarkdown;
 
   @override
   Widget build(BuildContext context) {
@@ -1021,9 +1105,70 @@ class _EnhancedNotesBody extends StatelessWidget {
       );
     }
 
+    final completedTasks =
+        tasks.where((t) => t.status == ActionItemStatus.done).length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: onCopyMarkdown,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                side: BorderSide(color: colors.border),
+              ),
+              icon: const Icon(Icons.content_copy_rounded, size: 14),
+              label: Text(
+                isZh ? '复制纪要' : 'Copy summary',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: onPickTemplate,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                side: BorderSide(color: colors.border),
+              ),
+              icon: const Icon(Icons.auto_fix_high_outlined, size: 14),
+              label: Text(
+                isZh ? '更换模板' : 'Template',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ),
+            if (tasks.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.oliveSoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: colors.oliveBorder),
+                ),
+                child: Text(
+                  isZh
+                      ? '待办 $completedTasks/${tasks.length}'
+                      : '$completedTasks/${tasks.length} tasks done',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.olive,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
         if (summary.overview.trim().isNotEmpty) ...[
           SelectableText(
             summary.overview,
@@ -1240,7 +1385,9 @@ class _FloatingActionPill extends StatelessWidget {
             if (isLiveHere) ...[
               _PillButton(
                 icon: isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                label: isPaused ? strings.gResumeListening : strings.gPaused,
+                label: isPaused
+                    ? (isZh ? '继续' : 'Resume')
+                    : (isZh ? '暂停' : 'Pause'),
                 onTap: onPauseResume,
               ),
               const SizedBox(width: 4),

@@ -256,14 +256,37 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Text(
-                          strings.gNoTranscriptYet,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.5,
-                            color: colors.inkMuted,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              q.isNotEmpty
+                                  ? (isZh
+                                      ? '未找到匹配的逐字稿'
+                                      : 'No matching transcript lines')
+                                  : strings.gNoTranscriptYet,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.5,
+                                color: colors.inkMuted,
+                              ),
+                            ),
+                            if (q.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              TextButton.icon(
+                                onPressed: () {
+                                  _filterController.clear();
+                                  setState(() => _filter = '');
+                                },
+                                icon: const Icon(
+                                  Icons.filter_alt_off_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(isZh ? '清除筛选' : 'Clear filter'),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     )
@@ -399,10 +422,10 @@ class _TranscriptTurnRow extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               timestamp,
-              style: TextStyle(
+              style: VoxbarTypography.mono(
                 fontSize: 11.5,
+                fontWeight: FontWeight.w400,
                 color: colors.inkMuted,
-                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],

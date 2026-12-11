@@ -32,6 +32,7 @@ class GranolaHomeView extends StatefulWidget {
     this.workspaceItems = const [],
     this.onSelectModule,
     this.onStartDetectedMeeting,
+    this.searchFocusNode,
   });
 
   final AppState state;
@@ -43,6 +44,7 @@ class GranolaHomeView extends StatefulWidget {
   final List<VbWorkspaceNavItem> workspaceItems;
   final ValueChanged<VbWorkspaceModule>? onSelectModule;
   final VoidCallback? onStartDetectedMeeting;
+  final FocusNode? searchFocusNode;
 
   @override
   State<GranolaHomeView> createState() => _GranolaHomeViewState();
@@ -253,11 +255,14 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
               padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
               child: TextField(
                 controller: _searchController,
+                focusNode: widget.searchFocusNode,
                 onChanged: (v) => setState(() => _query = v),
                 style: TextStyle(fontSize: 13.5, color: colors.ink),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: strings.gSearchNotesHint,
+                  hintText: widget.compactRail
+                      ? '${strings.gSearchNotesHint} (Ctrl+K)'
+                      : strings.gSearchNotesHint,
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     size: 17,
@@ -394,13 +399,17 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                       child: Column(
                         children: [
                           Icon(
-                            Icons.edit_note_rounded,
+                            (_query.trim().isNotEmpty || _folderId != null)
+                                ? Icons.search_off_rounded
+                                : Icons.edit_note_rounded,
                             size: 36,
-                            color: colors.inkMuted.withAlpha(150),
+                            color: colors.inkMuted.withAlpha(170),
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            strings.gNoNotesYet,
+                            (_query.trim().isNotEmpty || _folderId != null)
+                                ? (isZh ? '未找到匹配的笔记' : 'No matching notes')
+                                : strings.gNoNotesYet,
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -409,7 +418,11 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            strings.gNoNotesHint,
+                            (_query.trim().isNotEmpty || _folderId != null)
+                                ? (isZh
+                                    ? '尝试更换关键词或清除文件夹筛选'
+                                    : 'Try another search term or clear active filters')
+                                : strings.gNoNotesHint,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13,
@@ -417,6 +430,22 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                               color: colors.inkMuted,
                             ),
                           ),
+                          if (_query.trim().isNotEmpty ||
+                              _folderId != null) ...[
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _query = '';
+                                  _folderId = null;
+                                });
+                              },
+                              icon: const Icon(Icons.filter_alt_off_rounded,
+                                  size: 16),
+                              label: Text(isZh ? '清除筛选' : 'Clear filters'),
+                            ),
+                          ],
                         ],
                       ),
                     )
@@ -615,6 +644,15 @@ class _NoteListTile extends StatelessWidget {
   final bool isZh;
   final VoidCallback onTap;
 
+  String _formatShortDuration(int seconds) {
+    if (seconds < 60) return '${seconds}s';
+    final mins = seconds ~/ 60;
+    if (mins < 60) return '${mins}m';
+    final hrs = mins ~/ 60;
+    final rem = mins % 60;
+    return rem == 0 ? '${hrs}h' : '${hrs}h${rem}m';
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
@@ -623,6 +661,7 @@ class _NoteListTile extends StatelessWidget {
         : note.liveNotes.trim();
     final timeStr =
         DateFormat(isZh ? 'HH:mm' : 'h:mm a').format(note.createdAt);
+    final hasSummary = note.summary != null;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
@@ -669,13 +708,31 @@ class _NoteListTile extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      timeStr,
-                      style: TextStyle(
-                        fontSize: 11.5,
+                    if (hasSummary) ...[
+                      const SizedBox(width: 5),
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 12,
+                        color: colors.olive,
+                      ),
+                    ],
+                    if (note.privateAiOnly) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 12,
                         color: colors.inkMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    Text(
+                      note.durationSeconds > 0
+                          ? '$timeStr · ${_formatShortDuration(note.durationSeconds)}'
+                          : timeStr,
+                      style: VoxbarTypography.mono(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        color: colors.inkMuted,
                       ),
                     ),
                   ],

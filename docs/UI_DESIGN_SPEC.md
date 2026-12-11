@@ -37,19 +37,25 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 
 ## 3. Design Tokens (`VoxbarColors`)
 
-- **Surfaces**: `canvas` (`#F7F7F2` light / `#141412` dark), `rail` (`#F2F2EC` / `#161613`), `paper` (`#FFFFFF` / `#1C1C19`), `elevated` (`#EFEFE8` / `#252521`), `border` (`#E6E4DC` / `#2F2F2A`).
+- **Surfaces & Contrast (WCAG AA >= 4.5:1)**:
+  - `canvas` (`#F7F7F2` light / `#141412` dark), `rail` (`#F2F2EC` / `#161613`), `paper` (`#FFFFFF` / `#1C1C19`), `elevated` (`#EFEFE8` / `#252521`), `border` (`#E6E4DC` / `#2F2F2A`).
+  - `ink` (`#181816` / `#F2F1EC`), `inkSecondary` (`#4A4942` / `#C4C2B9`), `inkMuted` (`#6B6961` light ~5.4:1 / `#97948C` dark ~5.6:1 — AA compliant on both `canvas` and `paper`).
 - **Semantic Accents (`VbTone`)**:
   - `accent`: `olive` (`#5B6F00` / `#A7BE3B`) on `oliveSoft`
   - `success`: `decisionGreen` (`#3E6B1E` / `#84CC5C`)
   - `info`: `questionBlue` (`#2563EB` / `#60A5FA`) — used for **Hybrid Mode (Local ASR + Cloud LLM)**
   - `warning`: `followUpAmber` (`#D98218` / `#F5B742`) — used for "Tight on this device"
   - `danger`: `liveRed` (`#D93838` / `#EF5350`) — used for Live recording dot & "Cloud suggested"
-- **Typography Scale**:
-  - Document Title: `26px` w700
-  - Section Title: `15–16px` w700
-  - Body / Notes: `14–15px` w400, line-height `1.55`
-  - UI Labels / Controls: `12–13.5px` w600
-  - Uppercase Eyebrow / Metadata: `10.5–11.5px` w600–w700, tracking `0.9`
+- **Bundled Cross-Platform Typography (`VoxbarTypography`, SIL OFL 1.1)**:
+  - Primary Latin UI: bundled static **Inter** (`Inter-Regular.ttf` 400, `Inter-Medium.ttf` 500, `Inter-SemiBold.ttf` 600, `Inter-Bold.ttf` 700) — consistent metrics and anti-aliasing across Windows, Linux, macOS, Android, and iOS.
+  - Primary Chinese / CJK Fallback: bundled static **Noto Sans SC** (`NotoSansSC-Regular.otf` 400, `NotoSansSC-Medium.otf` 500, `NotoSansSC-Bold.otf` 700) first in `ThemeData.fontFamilyFallback` so mixed Chinese/English notes never drop to jagged system fallback fonts.
+  - Monospace & Timers: bundled static **JetBrains Mono** (`JetBrainsMono-Regular.ttf` 400, `JetBrainsMono-Medium.ttf` 500) via `VoxbarTypography.mono(...)` with `FontFeature.tabularFigures()` for live `MM:SS` timers and transcript timestamps.
+  - Type Scale:
+    - Document Title (`headlineMedium`): `26px` w700, line-height `1.28`, tracking `-0.45`
+    - Section Title (`titleLarge` / `titleMedium`): `18px` / `15px` w600
+    - Editorial Notes (`bodyLarge` / `bodyMedium`): `15.5px` (height `1.65`) / `14px` (height `1.58`) w400 — tuned for comfortable long-form Chinese & English reading
+    - UI Labels / Controls: `12–13.5px` w500–w600
+    - Uppercase Eyebrow / Metadata: `10.5–11.5px` w600–w700, tracking `0.9`
 - **Spacing & Radii**: 4px base grid (`6 / 8 / 10 / 12 / 14 / 16 / 20`), radii `8px` (buttons), `12px` (cards/banners), `14px` (surfaces), `999px` (pills).
 
 ---
@@ -60,6 +66,17 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 |---|---|---|
 | `>= 820px` (Desktop / Tablet Landscape) | Two-column split: `272px` left rail (`GranolaHomeView` + folded `VbWorkspaceRailSwitcher` + `VbMeetingDetectorBanner`) + flexible right canvas (`GranolaNotepadView` or active workspace module). | In-place switching inside the right canvas; zero page push lag. |
 | `< 820px` (Phone / Narrow Window) | Single-column feed (`GranolaHomeView`) with top `VbModelStatusPill`, contextual `VbMeetingDetectorBanner`, and folded `VbWorkspaceRailSwitcher`. | Tapping a note or module switches smoothly to the detail view with a single back bar. |
+
+### Desktop Keyboard Shortcuts (`GranolaShell`)
+- `Ctrl/⌘ + N`: Create a fresh meeting note immediately.
+- `Ctrl/⌘ + K`: Focus the sidebar note search bar.
+- `Esc`: Clear active search or return to the primary Notes view.
+
+### Usability & Safety Guardrails
+1. **Non-destructive deletion**: Deleting a note immediately offers a 5-second **Undo** SnackBar that restores the note and reopens it.
+2. **Recoverable empty states**: Filtered search empty states in both the Note Feed and Transcript drawer always offer a 1-tap **Clear filters** button.
+3. **Zero-click status clarity**: Active recording shows a tabular-figures `MM:SS` timer and accurate **Pause / Resume** state; Enhanced notes expose 1-tap **Copy summary** / **Template** / task progress; Ask AI surfaces the active engine badge (`Local AI` / `Cloud AI` / `Private local` / `Offline fallback`) and 1-tap reply copy.
+4. **Narrow-screen resilience**: Settings theme picker stacks full-width vertically so 360–390px viewports never clip or overflow; API key inputs provide show/hide toggles and blank-key validation.
 
 ### Flutter Best Practices & Anti-Freeze Rules
 1. **Zero UI-thread blocking**: Hardware benchmarks (`DeviceBenchmarkService`), native FFI inference/warmup (`MobileFfiEngineService`), and audio resampling run inside `Isolate.run` / worker isolates.

@@ -46,7 +46,7 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
     accentSoft: Color(0xFFEEF2DF),
     ink: Color(0xFF1A1A17),
     inkSecondary: Color(0xFF5F5E57),
-    inkMuted: Color(0xFF94928A),
+    inkMuted: Color(0xFF6B6961),
     taskRose: Color(0xFFD63B56),
     followUpAmber: Color(0xFFD98218),
     questionBlue: Color(0xFF2563EB),
@@ -63,7 +63,7 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
     accentSoft: Color(0xFF242914),
     ink: Color(0xFFF3F2EC),
     inkSecondary: Color(0xFFA8A69E),
-    inkMuted: Color(0xFF76746D),
+    inkMuted: Color(0xFF97948C),
     taskRose: Color(0xFFFB7185),
     followUpAmber: Color(0xFFF5B742),
     questionBlue: Color(0xFF60A5FA),
@@ -177,7 +177,78 @@ extension VoxbarThemeContext on BuildContext {
   VoxbarColors get voxColors => vox;
 }
 
+/// Bundled cross-platform typography tokens (SIL OFL 1.1).
+///
+/// Primary Latin UI uses static [Inter] weights (400/500/600/700) with bundled
+/// [NotoSansSC] (400/500/700) first in the fallback chain so Chinese and
+/// English copy share balanced metrics, stroke weight, and crisp rendering
+/// across Windows, Linux, macOS, Android, and iOS. Monospace timers,
+/// transcript timestamps, and technical telemetry use [JetBrainsMono].
+class VoxbarTypography {
+  const VoxbarTypography._();
+
+  static const String sansFamily = 'Inter';
+  static const String cjkFamily = 'NotoSansSC';
+  static const String monoFamily = 'JetBrainsMono';
+
+  static const List<String> sansFallback = <String>[
+    cjkFamily,
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Noto Sans CJK SC',
+    'sans-serif',
+  ];
+
+  static const List<String> monoFallback = <String>[
+    cjkFamily,
+    'SF Mono',
+    'Cascadia Mono',
+    'Consolas',
+    'monospace',
+  ];
+
+  /// Monospace tabular-figure style for recording timers, transcript offsets,
+  /// and diagnostic values.
+  static TextStyle mono({
+    double fontSize = 12,
+    FontWeight fontWeight = FontWeight.w500,
+    Color? color,
+    double? height,
+    double? letterSpacing,
+  }) {
+    return TextStyle(
+      fontFamily: monoFamily,
+      fontFamilyFallback: monoFallback,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      letterSpacing: letterSpacing,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+  }
+}
+
 class VoxbarTheme {
+  static TextStyle _uiTextStyle({
+    double? fontSize,
+    FontWeight? fontWeight,
+    Color? color,
+    double? height,
+    double? letterSpacing,
+  }) {
+    return TextStyle(
+      fontFamily: VoxbarTypography.sansFamily,
+      fontFamilyFallback: VoxbarTypography.sansFallback,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      letterSpacing: letterSpacing,
+    );
+  }
+
   static ThemeData build(
     Brightness brightness, {
     AccentPreset accent = AccentPreset.amber,
@@ -224,6 +295,8 @@ class VoxbarTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: VoxbarTypography.sansFamily,
+      fontFamilyFallback: VoxbarTypography.sansFallback,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: c.canvas,
       canvasColor: c.canvas,
@@ -249,7 +322,7 @@ class VoxbarTheme {
         filled: true,
         fillColor: c.elevated,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        hintStyle: TextStyle(color: c.inkMuted, fontSize: 14),
+        hintStyle: _uiTextStyle(color: c.inkMuted, fontSize: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: c.border),
@@ -271,7 +344,7 @@ class VoxbarTheme {
           minimumSize: const Size(0, 42),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: const TextStyle(
+          textStyle: _uiTextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 13.5,
             letterSpacing: -0.1,
@@ -286,7 +359,7 @@ class VoxbarTheme {
           minimumSize: const Size(0, 42),
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: const TextStyle(
+          textStyle: _uiTextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 13.2,
             letterSpacing: -0.1,
@@ -297,7 +370,7 @@ class VoxbarTheme {
         style: TextButton.styleFrom(
           foregroundColor: c.accent,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          textStyle: _uiTextStyle(fontWeight: FontWeight.w600, fontSize: 13),
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -314,8 +387,8 @@ class VoxbarTheme {
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
           ),
-          textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+          textStyle: WidgetStatePropertyAll(
+            _uiTextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
           ),
         ),
       ),
@@ -325,7 +398,7 @@ class VoxbarTheme {
         side: BorderSide(color: c.border),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-        labelStyle: TextStyle(
+        labelStyle: _uiTextStyle(
           color: c.ink,
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
@@ -334,9 +407,9 @@ class VoxbarTheme {
       tabBarTheme: TabBarThemeData(
         labelColor: c.ink,
         unselectedLabelColor: c.inkSecondary,
-        labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+        labelStyle: _uiTextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
         unselectedLabelStyle:
-            const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+            _uiTextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
         indicatorColor: c.accent,
         indicatorSize: TabBarIndicatorSize.label,
         dividerColor: c.border,
@@ -354,11 +427,11 @@ class VoxbarTheme {
           color: c.ink,
           borderRadius: BorderRadius.circular(8),
         ),
-        textStyle: TextStyle(color: c.surface, fontSize: 12),
+        textStyle: _uiTextStyle(color: c.surface, fontSize: 12),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: c.ink,
-        contentTextStyle: TextStyle(color: c.surface, fontSize: 13),
+        contentTextStyle: _uiTextStyle(color: c.surface, fontSize: 13),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
@@ -370,7 +443,7 @@ class VoxbarTheme {
         height: 66,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return TextStyle(
+          return _uiTextStyle(
             fontSize: 11.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? c.accent : c.inkSecondary,
@@ -378,34 +451,75 @@ class VoxbarTheme {
         }),
       ),
       textTheme: TextTheme(
-        headlineMedium: TextStyle(
+        headlineMedium: _uiTextStyle(
           color: c.ink,
-          fontSize: 27,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.65,
-          height: 1.2,
-        ),
-        titleLarge: TextStyle(
-          color: c.ink,
-          fontSize: 18.5,
+          fontSize: 26,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.35,
+          letterSpacing: -0.45,
+          height: 1.28,
         ),
-        titleMedium: TextStyle(
+        headlineSmall: _uiTextStyle(
+          color: c.ink,
+          fontSize: 21,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
+          height: 1.32,
+        ),
+        titleLarge: _uiTextStyle(
+          color: c.ink,
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.25,
+          height: 1.35,
+        ),
+        titleMedium: _uiTextStyle(
           color: c.ink,
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          letterSpacing: -0.15,
+          letterSpacing: -0.1,
+          height: 1.4,
         ),
-        bodyMedium: TextStyle(
+        titleSmall: _uiTextStyle(
+          color: c.ink,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+          height: 1.4,
+        ),
+        bodyLarge: _uiTextStyle(
+          color: c.ink,
+          fontSize: 15.5,
+          fontWeight: FontWeight.w400,
+          height: 1.65,
+        ),
+        bodyMedium: _uiTextStyle(
           color: c.ink,
           fontSize: 14,
-          height: 1.5,
+          fontWeight: FontWeight.w400,
+          height: 1.58,
         ),
-        bodySmall: TextStyle(
+        bodySmall: _uiTextStyle(
           color: c.inkSecondary,
           fontSize: 12.5,
-          height: 1.45,
+          fontWeight: FontWeight.w400,
+          height: 1.48,
+        ),
+        labelLarge: _uiTextStyle(
+          color: c.ink,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+          height: 1.3,
+        ),
+        labelMedium: _uiTextStyle(
+          color: c.inkSecondary,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          height: 1.3,
+        ),
+        labelSmall: _uiTextStyle(
+          color: c.inkMuted,
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          height: 1.3,
         ),
       ),
     );

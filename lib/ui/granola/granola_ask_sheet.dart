@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/vox_strings.dart';
@@ -134,25 +135,66 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                 'Draft a concise follow-up email',
               ];
 
+        final readiness = state.modelReadiness;
+        final engineLabel = state.settings.privateAiMode
+            ? (isZh ? '隐私离线' : 'Private local')
+            : (readiness.llmReady
+                ? (!readiness.llmIsCloud
+                    ? (isZh ? '本地 AI' : 'Local AI')
+                    : (isZh ? '云端 AI' : 'Cloud AI'))
+                : (isZh ? '基础提取' : 'Offline fallback'));
+
         return Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
               child: Row(
                 children: [
-                  Icon(Icons.auto_awesome_rounded,
-                      size: 18, color: colors.olive),
-                  const SizedBox(width: 8),
-                  Text(
-                    isZh ? 'AI 提问' : 'Ask VoxBar',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: colors.ink,
-                      letterSpacing: -0.3,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 18,
+                          color: colors.olive,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          isZh ? 'AI 提问' : 'Ask VoxBar',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: colors.ink,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.elevated,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: colors.border),
+                            ),
+                            child: Text(
+                              engineLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: colors.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(
@@ -310,6 +352,45 @@ class _GranolaAskSheetState extends State<GranolaAskSheet> {
                                           ),
                                         ),
                                     ],
+                                  ),
+                                ],
+                                if (!isUser) ...[
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton.icon(
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: msg.content),
+                                        );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(strings.gCopied),
+                                            duration:
+                                                const Duration(seconds: 2),
+                                          ),
+                                        );
+                                      },
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        minimumSize: const Size(0, 26),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        foregroundColor: colors.inkSecondary,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.content_copy_rounded,
+                                        size: 13,
+                                      ),
+                                      label: Text(
+                                        isZh ? '复制回答' : 'Copy',
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ],

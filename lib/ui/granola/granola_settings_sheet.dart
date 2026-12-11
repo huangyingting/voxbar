@@ -10,7 +10,7 @@ import '../widgets/model_setup_sheet.dart';
 /// Folded, minimalist settings sheet keeping configuration out of the main
 /// notepad workspace while making models, meeting detection, audio, language,
 /// and privacy 1-tap.
-class GranolaSettingsSheet extends StatelessWidget {
+class GranolaSettingsSheet extends StatefulWidget {
   const GranolaSettingsSheet({
     super.key,
     required this.state,
@@ -46,7 +46,40 @@ class GranolaSettingsSheet extends StatelessWidget {
   }
 
   @override
+  State<GranolaSettingsSheet> createState() => _GranolaSettingsSheetState();
+}
+
+class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
+  bool _scanningMeetings = false;
+  String? _scanFeedback;
+
+  Future<void> _scanMeetingsNow(bool isZh) async {
+    if (_scanningMeetings) return;
+    setState(() {
+      _scanningMeetings = true;
+      _scanFeedback = isZh ? '正在扫描运行中的会议软件…' : 'Scanning running meeting apps…';
+    });
+    try {
+      await widget.state.pollMeetingDetectorNow();
+      if (!mounted) return;
+      final detected = widget.state.detectedMeetingApp;
+      setState(() {
+        _scanFeedback = detected != null
+            ? (isZh
+                ? '已检测到 ${detected.nameZh}'
+                : 'Detected ${detected.nameEn}')
+            : (isZh
+                ? '未检测到正在运行的会议软件'
+                : 'No running meeting apps found');
+      });
+    } finally {
+      if (mounted) setState(() => _scanningMeetings = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final colors = context.voxColors;
     return ListenableBuilder(
       listenable: state,
@@ -184,9 +217,29 @@ class GranolaSettingsSheet extends StatelessWidget {
                               color: colors.ink,
                             ),
                           ),
+                          subtitle: _scanFeedback != null
+                              ? Text(
+                                  _scanFeedback!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.inkSecondary,
+                                  ),
+                                )
+                              : null,
                           trailing: TextButton(
-                            onPressed: () => state.pollMeetingDetectorNow(),
-                            child: Text(isZh ? '扫描' : 'Scan'),
+                            onPressed: _scanningMeetings
+                                ? null
+                                : () => _scanMeetingsNow(isZh),
+                            child: _scanningMeetings
+                                ? SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: colors.olive,
+                                    ),
+                                  )
+                                : Text(isZh ? '扫描' : 'Scan'),
                           ),
                         ),
                       ],
@@ -359,42 +412,45 @@ class GranolaSettingsSheet extends StatelessWidget {
                         Divider(height: 1, color: colors.border),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  isZh ? '主题模式' : 'Theme',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    color: colors.ink,
-                                  ),
+                              Text(
+                                isZh ? '主题模式' : 'Theme',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.ink,
                                 ),
                               ),
-                              SegmentedButton<String>(
-                                showSelectedIcon: false,
-                                style: SegmentedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: SegmentedButton<String>(
+                                  showSelectedIcon: false,
+                                  style: SegmentedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  segments: [
+                                    ButtonSegment(
+                                      value: 'system',
+                                      label: Text(isZh ? '自动' : 'Auto'),
+                                    ),
+                                    ButtonSegment(
+                                      value: 'light',
+                                      label: Text(isZh ? '浅色' : 'Light'),
+                                    ),
+                                    ButtonSegment(
+                                      value: 'dark',
+                                      label: Text(isZh ? '深色' : 'Dark'),
+                                    ),
+                                  ],
+                                  selected: {state.settings.themeMode},
+                                  onSelectionChanged: (set) {
+                                    if (set.isEmpty) return;
+                                    state.setThemeMode(set.first);
+                                  },
                                 ),
-                                segments: [
-                                  ButtonSegment(
-                                    value: 'system',
-                                    label: Text(isZh ? '自动' : 'Auto'),
-                                  ),
-                                  ButtonSegment(
-                                    value: 'light',
-                                    label: Text(isZh ? '浅色' : 'Light'),
-                                  ),
-                                  ButtonSegment(
-                                    value: 'dark',
-                                    label: Text(isZh ? '深色' : 'Dark'),
-                                  ),
-                                ],
-                                selected: {state.settings.themeMode},
-                                onSelectionChanged: (set) {
-                                  if (set.isEmpty) return;
-                                  state.setThemeMode(set.first);
-                                },
                               ),
                             ],
                           ),
@@ -402,7 +458,7 @@ class GranolaSettingsSheet extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (onOpenFullSettings != null) ...[
+                  if (widget.onOpenFullSettings != null) ...[
                     const SizedBox(height: 20),
                     VbSurface(
                       backgroundColor: colors.canvas,
@@ -436,7 +492,7 @@ class GranolaSettingsSheet extends StatelessWidget {
                         ),
                         onTap: () {
                           Navigator.of(context).pop();
-                          onOpenFullSettings!();
+                          widget.onOpenFullSettings!();
                         },
                       ),
                     ),
