@@ -264,6 +264,26 @@ class VoxStrings {
   String get newItem => t('new_item');
   String get exportMd => t('export_md');
 
+  // v8 Minimalist UI, On-Device Default & Cloud Model Setup
+  String get modelSetupTitle => t('model_setup_title');
+  String get modelSetupSubtitle => t('model_setup_subtitle');
+  String get onDeviceDefault => t('on_device_default');
+  String get cloudModels => t('cloud_models');
+  String get speechModelLabel => t('speech_model_label');
+  String get aiModelLabel => t('ai_model_label');
+  String get downloadOnDevice => t('download_on_device');
+  String get configureModel => t('configure_model');
+  String get continueWithoutModel => t('continue_without_model');
+  String get modelReady => t('model_ready');
+  String get modelNeedsSetup => t('model_needs_setup');
+  String get advancedTools => t('advanced_tools');
+  String get moreTools => t('more_tools');
+  String get tapToRecord => t('tap_to_record');
+  String get importAudioShort => t('import_audio_short');
+  String get onDeviceShort => t('on_device_short');
+  String get cloudShort => t('cloud_short');
+  String get modelSetupNeeded => t('model_setup_needed');
+
   static const Map<String, String> _en = {
     'app_title': 'VoxBar — Local-First Conversation Intelligence',
     'nav_home': 'Home',
@@ -453,6 +473,25 @@ class VoxStrings {
     'new_label': 'New Label',
     'new_item': 'New Item',
     'export_md': 'Export MD',
+    'model_setup_title': 'Choose Your AI & Speech Model',
+    'model_setup_subtitle':
+        'On-device models run privately by default. Download a compact local model or connect a cloud model anytime.',
+    'on_device_default': 'On-Device (Default)',
+    'cloud_models': 'Cloud Models',
+    'speech_model_label': 'Speech-to-Text (STT)',
+    'ai_model_label': 'AI Summary & Chat (LLM)',
+    'download_on_device': 'Download Built-in Model',
+    'configure_model': 'Configure',
+    'continue_without_model': 'Continue anyway',
+    'model_ready': 'Ready',
+    'model_needs_setup': 'Setup needed',
+    'advanced_tools': 'Advanced',
+    'more_tools': 'More Tools',
+    'tap_to_record': 'Start Recording',
+    'import_audio_short': 'Import Audio',
+    'on_device_short': 'On-Device',
+    'cloud_short': 'Cloud',
+    'model_setup_needed': 'Setup Model',
   };
 
   static const Map<String, Map<String, String>> _tables = {
@@ -739,6 +778,24 @@ class VoxStrings {
       'new_label': '新建标签',
       'new_item': '新建事项',
       'export_md': '导出 MD',
+      'model_setup_title': '配置语音与 AI 模型',
+      'model_setup_subtitle': '默认优先使用端侧本地模型保护隐私。可一键下载内置轻量模型，或配置 OpenAI / Azure 等云端模型。',
+      'on_device_default': '端侧默认模型',
+      'cloud_models': '云端大模型',
+      'speech_model_label': '语音转写 (STT)',
+      'ai_model_label': 'AI 总结与对话 (LLM)',
+      'download_on_device': '一键下载端侧模型',
+      'configure_model': '去配置',
+      'continue_without_model': '暂不配置，继续使用',
+      'model_ready': '已就绪',
+      'model_needs_setup': '待下载 / 配置',
+      'advanced_tools': '高级设置',
+      'more_tools': '更多工具',
+      'tap_to_record': '开始录音',
+      'import_audio_short': '导入音频',
+      'on_device_short': '端侧模型',
+      'cloud_short': '云端模型',
+      'model_setup_needed': '配置模型',
     },
     'zh-TW': {
       'app_title': 'VoxBar — 本地優先隨身對話智慧助手',

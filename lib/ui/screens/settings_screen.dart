@@ -7,6 +7,7 @@ import '../../models/domain_models.dart';
 import '../../services/mcp_server_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/model_setup_sheet.dart';
 import '../widgets/vox_design_kit.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -1289,29 +1290,254 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : state.localModels.where((m) => m.kind == _modelFilter).toList();
     final pocketChineseActive =
         settings.pocketMode && settings.uiLocale.startsWith('zh');
+    final readiness = state.modelReadiness;
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         isCompact ? 16 : 24,
-        isCompact ? 14 : 20,
+        isCompact ? 12 : 20,
         isCompact ? 16 : 24,
-        isCompact ? 88 : 36,
+        isCompact ? 40 : 36,
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 980),
+          constraints: const BoxConstraints(maxWidth: 680),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(strings.settingsTitle,
-                  style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 6),
               Text(
-                strings.settingsSubtitle,
-                style: Theme.of(context).textTheme.bodySmall,
+                strings.settingsTitle,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                    ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
 
+              // 1. Compact Models & AI Card (On-Device Default + Major Cloud)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 6),
+                child: Text(
+                  strings.isChinese ? '模型与语音引擎' : 'Models & Speech',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: c.textMuted,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+              Container(
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(
+                  children: [
+                    _ModelQuickRow(
+                      icon: Icons.mic_none_rounded,
+                      title: strings.speechModelLabel,
+                      subtitle: readiness.sttSourceLabel,
+                      ready: readiness.sttReady,
+                      strings: strings,
+                      onTap: () => ModelSetupSheet.show(
+                        context,
+                        state,
+                        focus: ModelSetupFocus.stt,
+                      ),
+                    ),
+                    Divider(height: 1, indent: 16, endIndent: 16, color: c.border),
+                    _ModelQuickRow(
+                      icon: Icons.auto_awesome_outlined,
+                      title: strings.aiModelLabel,
+                      subtitle: readiness.llmSourceLabel,
+                      ready: readiness.llmReady,
+                      strings: strings,
+                      onTap: () => ModelSetupSheet.show(
+                        context,
+                        state,
+                        focus: ModelSetupFocus.llm,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              // 2. Compact Privacy & Appearance Card
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 6),
+                child: Text(
+                  strings.isChinese ? '隐私与外观' : 'Privacy & Appearance',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: c.textMuted,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+              Material(
+                color: c.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: c.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      value: settings.privateAiMode,
+                      onChanged: state.togglePrivateAiMode,
+                      title: Text(
+                        strings.isChinese
+                            ? '隐私 AI 模式（100% 本地）'
+                            : 'Private AI Mode',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        strings.isChinese
+                            ? '仅使用设备本地模型，禁用云端请求'
+                            : 'Keep all speech and AI strictly on-device',
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
+                      ),
+                    ),
+                    Divider(height: 1, indent: 16, endIndent: 16, color: c.border),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.translate_rounded,
+                              size: 18, color: c.textSecondary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              strings.isChinese ? '界面语言' : 'Language',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                          SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            segments: const [
+                              ButtonSegment(value: 'en', label: Text('EN')),
+                              ButtonSegment(value: 'zh-CN', label: Text('中文')),
+                            ],
+                            selected: {
+                              settings.uiLocale.startsWith('zh')
+                                  ? 'zh-CN'
+                                  : 'en',
+                            },
+                            onSelectionChanged: (sel) =>
+                                state.setUiLocale(sel.first),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, indent: 16, endIndent: 16, color: c.border),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.contrast_rounded,
+                              size: 18, color: c.textSecondary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              strings.isChinese ? '外观主题' : 'Theme',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                          SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            segments: [
+                              ButtonSegment(
+                                value: 'system',
+                                label:
+                                    Text(strings.isChinese ? '自动' : 'Auto'),
+                              ),
+                              ButtonSegment(
+                                value: 'light',
+                                label:
+                                    Text(strings.isChinese ? '浅色' : 'Light'),
+                              ),
+                              ButtonSegment(
+                                value: 'dark',
+                                label:
+                                    Text(strings.isChinese ? '深色' : 'Dark'),
+                              ),
+                            ],
+                            selected: {
+                              const {'light', 'dark', 'system'}
+                                      .contains(settings.themeMode)
+                                  ? settings.themeMode
+                                  : 'system',
+                            },
+                            onSelectionChanged: (sel) => state.updateSettings(
+                              settings.copyWith(themeMode: sel.first),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // 3. Folded Accordion Groups (collapsed by default)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text(
+                  strings.isChinese
+                      ? '高级设置（点击展开）'
+                      : 'Advanced Settings (Collapsed)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: c.textMuted,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+
+              _SettingsAccordion(
+                icon: Icons.smartphone_rounded,
+                title: strings.isChinese
+                    ? '口袋模式、主题色与身份资料'
+                    : 'Pocket Mode, Accent & Profiles',
+                subtitle: strings.isChinese
+                    ? '单手录音优化、主题配色、多身份资料'
+                    : 'Mobile companion, accent colors & identity profiles',
+                children: [
               // Mobile Pocket Companion & Chinese Optimization Card
               Card(
                 child: Padding(
@@ -1758,8 +1984,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+                ],
+              ),
+              const SizedBox(height: 10),
 
+              _SettingsAccordion(
+                icon: Icons.graphic_eq_rounded,
+                title: strings.isChinese
+                    ? '音频采集、实时字幕与词表'
+                    : 'Audio, Live Captions & Glossary',
+                subtitle: strings.isChinese
+                    ? '麦克风输入、专有名词纠错、会议自动检测'
+                    : 'Audio source, smart glossary & meeting detector',
+                children: [
               // Live Transcription & Audio Settings
               Card(
                 child: Padding(
@@ -1969,8 +2206,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+                ],
+              ),
+              const SizedBox(height: 10),
 
+              _SettingsAccordion(
+                icon: Icons.memory_rounded,
+                title: strings.isChinese
+                    ? '设备端模型库与本地推理'
+                    : 'On-Device Models & Local Runtime',
+                subtitle: strings.isChinese
+                    ? '下载 Whisper / Moonshine / Cohere / Qwen 本地模型'
+                    : 'Download & manage local Whisper, Moonshine, Cohere & Qwen models',
+                children: [
               // Local Inference Runtime Control Panel
               Card(
                 child: Padding(
@@ -2507,8 +2755,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+                ],
+              ),
+              const SizedBox(height: 10),
 
+              _SettingsAccordion(
+                icon: Icons.cloud_outlined,
+                title: strings.isChinese
+                    ? '云端 AI 与语音服务商'
+                    : 'Cloud AI & Speech Providers',
+                subtitle: strings.isChinese
+                    ? 'OpenAI、Azure OpenAI、Azure STT、Claude、Gemini、Deepgram'
+                    : 'OpenAI, Azure OpenAI, Azure STT, Claude, Gemini & Deepgram',
+                children: [
               // AI Providers & Per-Operation Routing + Ollama /api/ps
               Card(
                 child: Padding(
@@ -2682,8 +2941,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+                ],
+              ),
+              const SizedBox(height: 10),
 
+              _SettingsAccordion(
+                icon: Icons.ios_share_rounded,
+                title: strings.isChinese
+                    ? '导出、分享与通知'
+                    : 'Export, Sharing & Notifications',
+                subtitle: strings.isChinese
+                    ? '自动导出规则、分享链接与消息通知通道'
+                    : 'Auto-export rules, share branding & notification channels',
+                children: [
               // Export Destinations, Auto-Export Rules & History
               Card(
                 child: Padding(
@@ -3094,8 +3364,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+                ],
+              ),
+              const SizedBox(height: 10),
 
+              _SettingsAccordion(
+                icon: Icons.shield_outlined,
+                title: strings.isChinese
+                    ? '加密保险库、备份同步与开发者 MCP'
+                    : 'Vault, Backup, Sync & Developer MCP',
+                subtitle: strings.isChinese
+                    ? 'PIN 加密、ZIP 备份、WebDAV/局域网同步与 MCP 集成'
+                    : 'Encrypted vault, ZIP backup, WebDAV/LAN sync & MCP',
+                children: [
               // Local MCP Server (Claude Desktop & Cursor Integration)
               Card(
                 child: Padding(
@@ -3415,6 +3696,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               // v6 Card: Installed AI Tools & One-Click MCP Config
               _buildInstalledAiToolsCard(context),
+                ],
+              ),
             ],
           ),
         ),
@@ -4922,5 +5205,133 @@ class _SettingsScreenState extends State<SettingsScreen> {
       parentCtrl.dispose();
       folderCtrl.dispose();
     }
+  }
+}
+
+class _ModelQuickRow extends StatelessWidget {
+  const _ModelQuickRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.ready,
+    required this.strings,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool ready;
+  final VoxStrings strings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final badgeColor = ready ? c.success : c.warning;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        child: Row(
+          children: [
+            Icon(icon, size: 19, color: c.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                ready ? strings.modelReady : strings.modelNeedsSetup,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: badgeColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsAccordion extends StatelessWidget {
+  const _SettingsAccordion({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.children,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: false,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          leading: Icon(icon, size: 19, color: c.textSecondary),
+          title: Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: c.textPrimary,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: c.textSecondary),
+          ),
+          children: children,
+        ),
+      ),
+    );
   }
 }

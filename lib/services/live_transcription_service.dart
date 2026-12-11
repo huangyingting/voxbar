@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 import 'audio_capture_service.dart';
+import 'background_compute.dart';
 import 'glossary_service.dart';
 import 'mobile_ffi_engine_service.dart';
 
@@ -953,6 +954,26 @@ class LiveTranscriptionService {
     );
     final language = languageOverride ?? settings.transcriptionLanguage;
 
+    // -2. Dedicated Cloud STT when user explicitly selected a cloud STT mode
+    // (OpenAI Speech, Azure AI Speech, Groq Whisper, Deepgram Nova-3, Custom).
+    // Strictly enforces Private AI Mode so audio never leaves trusted local
+    // hosts when Private AI Mode is enabled.
+    var cloudSttBlockedByPrivateAi = false;
+    final sttMode = settings.sttBackendMode.trim().toLowerCase();
+    if (sttMode.isNotEmpty && sttMode != 'local') {
+      final cloudAttempt = await _tryDedicatedCloudStt(
+        mode: sttMode,
+        wavBytes: wavBytes,
+        language: language,
+        settings: settings,
+      );
+      if (cloudAttempt.blockedByPrivateAi) {
+        cloudSttBlockedByPrivateAi = true;
+      } else if (cloudAttempt.result != null) {
+        return cloudAttempt.result!;
+      }
+    }
+
     // -1. In-process Mobile/Desktop FFI (sherpa-onnx, CrispASR, or whisper.cpp)
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     if (ffiEngine != null && segment.pcm16.length >= 2) {
@@ -1071,7 +1092,7 @@ class LiveTranscriptionService {
     final cloudAsrProvider = providers.where(
       (p) => p.enabled && p.type == AiProviderType.openAiCompatible && p.apiKey.trim().isNotEmpty,
     );
-    var blockedByPrivateAi = false;
+    var blockedByPrivateAi = cloudSttBlockedByPrivateAi;
     for (final provider in cloudAsrProvider) {
       if (settings.privateAiMode &&
           !provider.isTrustedWithHosts(settings.trustedLocalHosts)) {
@@ -1114,6 +1135,265 @@ class LiveTranscriptionService {
       backend: 'offline-vad-fallback',
       blockedByPrivateAi: blockedByPrivateAi,
     );
+  }
+
+  /// Maps short ASR language codes to BCP-47 locales for Azure AI Speech STT.
+  static String toAzureSpeechLocale(String language) {
+    final trimmed = language.trim();
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'auto') return 'en-US';
+    if (trimmed.contains('-')) return trimmed;
+    return switch (trimmed.toLowerCase()) {
+      'zh' || 'zh_cn' => 'zh-CN',
+      'zh_tw' || 'zh_hk' => 'zh-TW',
+      'en' => 'en-US',
+      'ja' => 'ja-JP',
+      'ko' => 'ko-KR',
+      'es' => 'es-ES',
+      'fr' => 'fr-FR',
+      'de' => 'de-DE',
+      'pt' => 'pt-BR',
+      'ru' => 'ru-RU',
+      'ar' => 'ar-SA',
+      'hi' => 'hi-IN',
+      'it' => 'it-IT',
+      _ => 'en-US',
+    };
+  }
+
+  /// Resolves the Azure AI Speech REST conversation transcription URI.
+  static Uri resolveAzureSpeechUri({
+    required String region,
+    String customEndpoint = '',
+    required String language,
+  }) {
+    final locale = toAzureSpeechLocale(language);
+    final custom = customEndpoint.trim();
+    if (custom.isNotEmpty) {
+      final cleaned = custom.replaceAll(RegExp(r'/+$'), '');
+      if (cleaned.contains('cognitiveservices/v1')) {
+        return Uri.parse(
+          cleaned.contains('language=') ? cleaned : '$cleaned?language=$locale',
+        );
+      }
+      return Uri.parse(
+        '$cleaned/speech/recognition/conversation/cognitiveservices/v1?language=$locale',
+      );
+    }
+    final safeRegion = region.trim().isEmpty ? 'eastus' : region.trim();
+    return Uri.parse(
+      'https://$safeRegion.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=$locale',
+    );
+  }
+
+  /// Resolves the Deepgram REST `/v1/listen` transcription URI.
+  static Uri resolveDeepgramUri({
+    required String model,
+    String customEndpoint = '',
+    required String language,
+  }) {
+    final base = customEndpoint.trim().isNotEmpty
+        ? customEndpoint.trim().replaceAll(RegExp(r'/+$'), '')
+        : 'https://api.deepgram.com/v1/listen';
+    final effectiveModel = model.trim().isEmpty ? 'nova-3' : model.trim();
+    final normLang = MobileFfiEngineService.normalizeAsrLanguageCode(language);
+    final params = <String, String>{
+      'model': effectiveModel,
+      'smart_format': 'true',
+      if (normLang.isEmpty || normLang == 'auto')
+        'detect_language': 'true'
+      else
+        'language': normLang,
+    };
+    final existing = Uri.parse(base);
+    return existing.replace(
+      queryParameters: {
+        ...existing.queryParameters,
+        ...params,
+      },
+    );
+  }
+
+  Future<({TranscriptionResult? result, bool blockedByPrivateAi})>
+      _tryDedicatedCloudStt({
+    required String mode,
+    required Uint8List wavBytes,
+    required String language,
+    required WorkspaceSettings settings,
+  }) async {
+    bool isTrustedEndpoint(Uri uri) {
+      final probe = AiProviderProfile(
+        id: 'cloud-stt-probe',
+        name: mode,
+        type: AiProviderType.openAiCompatible,
+        baseUrl: uri.toString(),
+        modelId: '',
+        isLocal: false,
+      );
+      return probe.isTrustedWithHosts(settings.trustedLocalHosts);
+    }
+
+    if (mode == 'azure') {
+      final key = settings.azureSpeechKey.trim();
+      if (key.isEmpty) return (result: null, blockedByPrivateAi: false);
+      final uri = resolveAzureSpeechUri(
+        region: settings.azureSpeechRegion,
+        customEndpoint: settings.azureSpeechEndpoint,
+        language: language,
+      );
+      if (settings.privateAiMode && !isTrustedEndpoint(uri)) {
+        return (result: null, blockedByPrivateAi: true);
+      }
+      final res = await _transcribeViaAzureSpeech(
+        uri: uri,
+        wavBytes: wavBytes,
+        subscriptionKey: key,
+        language: language,
+      );
+      return (result: res, blockedByPrivateAi: false);
+    }
+
+    if (mode == 'deepgram') {
+      final key = settings.cloudSttApiKey.trim();
+      if (key.isEmpty) return (result: null, blockedByPrivateAi: false);
+      final uri = resolveDeepgramUri(
+        model: settings.cloudSttModel,
+        customEndpoint: settings.cloudSttEndpoint,
+        language: language,
+      );
+      if (settings.privateAiMode && !isTrustedEndpoint(uri)) {
+        return (result: null, blockedByPrivateAi: true);
+      }
+      final res = await _transcribeViaDeepgram(
+        uri: uri,
+        wavBytes: wavBytes,
+        apiKey: key,
+        language: language,
+      );
+      return (result: res, blockedByPrivateAi: false);
+    }
+
+    // OpenAI Speech, Groq Whisper, or Custom OpenAI-compatible STT
+    final defaultEndpoint = switch (mode) {
+      'groq' => 'https://api.groq.com/openai/v1/audio/transcriptions',
+      _ => 'https://api.openai.com/v1/audio/transcriptions',
+    };
+    final defaultModel = switch (mode) {
+      'groq' => 'whisper-large-v3-turbo',
+      _ => 'gpt-4o-mini-transcribe',
+    };
+    final endpoint = settings.cloudSttEndpoint.trim().isNotEmpty
+        ? settings.cloudSttEndpoint.trim()
+        : defaultEndpoint;
+    final uri = Uri.tryParse(endpoint);
+    if (uri == null || !uri.hasScheme) {
+      return (result: null, blockedByPrivateAi: false);
+    }
+    if (settings.privateAiMode && !isTrustedEndpoint(uri)) {
+      return (result: null, blockedByPrivateAi: true);
+    }
+    final key = settings.cloudSttApiKey.trim();
+    if (key.isEmpty && !isTrustedEndpoint(uri)) {
+      return (result: null, blockedByPrivateAi: false);
+    }
+    final model = settings.cloudSttModel.trim().isNotEmpty
+        ? settings.cloudSttModel.trim()
+        : defaultModel;
+    final normLang = MobileFfiEngineService.normalizeAsrLanguageCode(language);
+    final res = await _transcribeViaHttp(
+      endpointUrl: endpoint,
+      wavBytes: wavBytes,
+      language: normLang.isEmpty ? 'auto' : normLang,
+      modelId: model,
+      apiKey: key.isEmpty ? null : key,
+      backendName: 'cloud-$mode-stt',
+    );
+    return (result: res, blockedByPrivateAi: false);
+  }
+
+  Future<TranscriptionResult?> _transcribeViaAzureSpeech({
+    required Uri uri,
+    required Uint8List wavBytes,
+    required String subscriptionKey,
+    required String language,
+  }) async {
+    try {
+      final resp = await _client
+          .post(
+            uri,
+            headers: {
+              'Ocp-Apim-Subscription-Key': subscriptionKey,
+              'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000',
+              'Accept': 'application/json',
+            },
+            body: wavBytes,
+          )
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      var text = (decoded['DisplayText'] as String?)?.trim() ?? '';
+      if (text.isEmpty && decoded['NBest'] is List) {
+        final nbest = decoded['NBest'] as List;
+        if (nbest.isNotEmpty && nbest.first is Map<String, dynamic>) {
+          final first = nbest.first as Map<String, dynamic>;
+          text = ((first['Display'] ?? first['Lexical']) as String?)?.trim() ??
+              '';
+        }
+      }
+      if (text.isEmpty) return null;
+      return TranscriptionResult(
+        text: text,
+        language: toAzureSpeechLocale(language),
+        confidence: 0.94,
+        backend: 'cloud-azure-stt',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<TranscriptionResult?> _transcribeViaDeepgram({
+    required Uri uri,
+    required Uint8List wavBytes,
+    required String apiKey,
+    required String language,
+  }) async {
+    try {
+      final resp = await _client
+          .post(
+            uri,
+            headers: {
+              'Authorization': 'Token $apiKey',
+              'Content-Type': 'audio/wav',
+              'Accept': 'application/json',
+            },
+            body: wavBytes,
+          )
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      final results = decoded['results'] as Map<String, dynamic>?;
+      final channels = (results?['channels'] as List?) ?? const [];
+      if (channels.isEmpty || channels.first is! Map<String, dynamic>) {
+        return null;
+      }
+      final ch = channels.first as Map<String, dynamic>;
+      final alts = (ch['alternatives'] as List?) ?? const [];
+      if (alts.isEmpty || alts.first is! Map<String, dynamic>) return null;
+      final alt = alts.first as Map<String, dynamic>;
+      final text = (alt['transcript'] as String?)?.trim() ?? '';
+      if (text.isEmpty) return null;
+      final detectedLang = (ch['detected_language'] as String?) ??
+          (language == 'auto' ? 'en' : language);
+      final conf = (alt['confidence'] as num?)?.toDouble() ?? 0.93;
+      return TranscriptionResult(
+        text: text,
+        language: detectedLang,
+        confidence: conf.clamp(0.0, 1.0),
+        backend: 'cloud-deepgram-stt',
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Calls the local Python ONNX speech worker (`/transcribe`) for non-Whisper
@@ -1393,7 +1673,10 @@ class LiveTranscriptionService {
         sessionPrivateOnly == true && !settings.privateAiMode
             ? settings.copyWith(privateAiMode: true)
             : settings;
-    final decoded = WavCodec.decodeWavTo16kMono(wavBytes);
+    final decoded = await BackgroundCompute.run(
+      () => WavCodec.decodeWavTo16kMono(wavBytes),
+      debugLabel: 'wav_decode_16k_mono',
+    );
     final vad = ChannelVadBuffer(
       channel: channel,
       speechThreshold: effectiveSettings.vadSpeechThreshold,

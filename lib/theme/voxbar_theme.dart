@@ -85,6 +85,18 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
 
   Color get pillSurface => isDark ? elevated : const Color(0xFFF5F3EC);
 
+  // Semantic aliases used across v8 minimalist screens
+  Color get textPrimary => ink;
+  Color get textSecondary => inkSecondary;
+  Color get textMuted => inkMuted;
+  Color get surfaceMuted => elevated;
+  Color get success => decisionGreen;
+  Color get privateGreen => decisionGreen;
+  Color get warning => followUpAmber;
+  Color get warningAmber => followUpAmber;
+  Color get danger => liveRed;
+  Color get accentHover => Color.alphaBlend(ink.withAlpha(18), accent);
+
   @override
   VoxbarColors copyWith({
     Color? canvas,

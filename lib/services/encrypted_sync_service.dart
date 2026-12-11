@@ -174,8 +174,8 @@ class EncryptedSyncService {
       );
     }
     final plainBytes = utf8.encode(jsonEncode(workspacePayload));
-    final encrypted = _vault.encryptBytes(
-      plaintext: plainBytes,
+    final encrypted = await _vault.encryptBytesAsync(
+      plaintext: Uint8List.fromList(plainBytes),
       passphrase: passphrase,
       iterations: kdfIterations,
     );
@@ -266,7 +266,7 @@ class EncryptedSyncService {
           null,
         );
       }
-      final plain = _vault.decryptBytes(
+      final plain = await _vault.decryptBytesAsync(
         encrypted: resp.bodyBytes,
         passphrase: passphrase,
       );
@@ -510,8 +510,8 @@ class EncryptedSyncService {
       );
     }
     final plainBytes = utf8.encode(jsonEncode(workspacePayload));
-    final encrypted = _vault.encryptBytes(
-      plaintext: plainBytes,
+    final encrypted = await _vault.encryptBytesAsync(
+      plaintext: Uint8List.fromList(plainBytes),
       passphrase: passphrase,
       iterations: kdfIterations,
     );
@@ -597,7 +597,7 @@ class EncryptedSyncService {
           null,
         );
       }
-      final plain = _vault.decryptBytes(
+      final plain = await _vault.decryptBytesAsync(
         encrypted: resp.bodyBytes,
         passphrase: passphrase,
       );

@@ -442,6 +442,153 @@ class SessionsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _showSessionsMoreSheet(
+    BuildContext context,
+    VoxStrings strings,
+  ) async {
+    final inTrash = state.showSessionTrash;
+    final isZh = strings.isChinese;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Text(
+                    isZh ? '会话工具与筛选' : 'Session Tools & Filters',
+                    style: Theme.of(ctx).textTheme.titleMedium,
+                  ),
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.folder_open_outlined, size: 20),
+                  title: Text(strings.pickAudioFile),
+                  onTap: state.isBusy
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop();
+                          state.pickAndImportAudioFile();
+                        },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.audio_file_outlined, size: 20),
+                  title: Text(strings.importAudio),
+                  onTap: state.isBusy
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop();
+                          _showImportWavDialog(context);
+                        },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.queue_music_rounded, size: 20),
+                  title: Text(strings.batchImportAudio),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _showBatchImportDialog(context);
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.folder_outlined, size: 20),
+                  title: Text(
+                      '${strings.projectsLabel} (${state.activeProjects.length})'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _showProjectsManagerDialog(context);
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.delete_outline, size: 20),
+                  title: Text(inTrash
+                      ? (isZh ? '返回会话列表' : 'Back to Active Sessions')
+                      : '${strings.trashLabel} (${state.trashedSessions.length})'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    state.toggleSessionTrashView(!inTrash);
+                  },
+                ),
+                if (inTrash && state.trashedSessions.isNotEmpty)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.delete_forever_outlined, size: 20),
+                    title: Text(strings.emptyTrash),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _confirmEmptySessionTrash(context, strings);
+                    },
+                  ),
+                if (!inTrash) ...[
+                  const Divider(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      isZh ? '按话题筛选' : 'Filter by Topic',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: Text(strings.allTopics),
+                          selected: state.selectedTopicFilter == null,
+                          onSelected: (_) {
+                            state.setTopicFilter(null);
+                            Navigator.of(ctx).pop();
+                          },
+                        ),
+                        ...state.topics.map((t) => InputChip(
+                              label: Text(t.name),
+                              selected: state.selectedTopicFilter == t.id,
+                              onSelected: (_) {
+                                state.setTopicFilter(
+                                  state.selectedTopicFilter == t.id
+                                      ? null
+                                      : t.id,
+                                );
+                                Navigator.of(ctx).pop();
+                              },
+                              onDeleted: () {
+                                state.deleteTopic(t.id);
+                                Navigator.of(ctx).pop();
+                              },
+                            )),
+                        ActionChip(
+                          avatar: const Icon(Icons.add, size: 15),
+                          label: Text(strings.newTopic),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            _showNewTopicDialog(context);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = state.getSessionById(state.selectedSessionId);
@@ -469,85 +616,75 @@ class SessionsScreen extends StatelessWidget {
     }
 
     final strings = VoxStrings.of(state.settings.uiLocale);
+    final activeTopic = state.selectedTopicFilter == null
+        ? null
+        : state.topics
+            .where((t) => t.id == state.selectedTopicFilter)
+            .firstOrNull;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080),
+          constraints: const BoxConstraints(maxWidth: 720),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
+              Row(
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(inTrash ? strings.sessionTrash : strings.navSessions,
-                          style: Theme.of(context).textTheme.headlineMedium),
-                      const SizedBox(width: 10),
-                      FilterChip(
-                        avatar: const Icon(Icons.delete_outline, size: 15),
-                        label: Text(
-                            '${strings.trashLabel} (${state.trashedSessions.length})'),
-                        selected: inTrash,
-                        onSelected: state.toggleSessionTrashView,
-                      ),
-                      if (inTrash && state.trashedSessions.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          onPressed: state.isBusy
-                              ? null
-                              : () =>
-                                  _confirmEmptySessionTrash(context, strings),
-                          icon: const Icon(Icons.delete_forever_outlined,
-                              size: 16),
-                          label: Text(strings.emptyTrash),
-                        ),
-                      ],
-                    ],
+                  Expanded(
+                    child: Text(
+                      inTrash ? strings.sessionTrash : strings.navSessions,
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
                   ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () => _showProjectsManagerDialog(context),
-                        icon: const Icon(Icons.folder_outlined, size: 17),
-                        label: Text(
-                            '${strings.projectsLabel} (${state.activeProjects.length})'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: state.isBusy
-                            ? null
-                            : () => state.pickAndImportAudioFile(),
-                        icon: const Icon(Icons.folder_open_outlined, size: 17),
-                        label: Text(strings.pickAudioFile),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: state.isBusy
-                            ? null
-                            : () => _showImportWavDialog(context),
-                        icon: const Icon(Icons.audio_file_outlined, size: 17),
-                        label: Text(strings.importAudio),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => _showBatchImportDialog(context),
-                        icon: const Icon(Icons.queue_music_rounded, size: 17),
-                        label: Text(strings.batchImportAudio),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () => NewSessionDialog.show(context, state),
-                        icon: const Icon(Icons.mic_rounded, size: 18),
-                        label: Text(strings.newSession),
-                      ),
-                    ],
+                  FilledButton.icon(
+                    onPressed: () => NewSessionDialog.show(context, state),
+                    icon: const Icon(Icons.mic_rounded, size: 17),
+                    label: Text(strings.newSession),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: strings.moreTools,
+                    onPressed: () => _showSessionsMoreSheet(context, strings),
+                    icon: const Icon(Icons.more_horiz_rounded),
                   ),
                 ],
               ),
+              if (inTrash || activeTopic != null) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (inTrash)
+                      InputChip(
+                        avatar: const Icon(Icons.delete_outline, size: 15),
+                        label: Text(
+                            '${strings.trashLabel} (${state.trashedSessions.length})'),
+                        selected: true,
+                        onDeleted: () => state.toggleSessionTrashView(false),
+                        onSelected: (_) => state.toggleSessionTrashView(false),
+                      ),
+                    if (inTrash && state.trashedSessions.isNotEmpty)
+                      ActionChip(
+                        avatar: const Icon(Icons.delete_forever_outlined,
+                            size: 15),
+                        label: Text(strings.emptyTrash),
+                        onPressed: state.isBusy
+                            ? null
+                            : () =>
+                                _confirmEmptySessionTrash(context, strings),
+                      ),
+                    if (activeTopic != null)
+                      InputChip(
+                        label: Text(activeTopic.name),
+                        selected: true,
+                        onDeleted: () => state.setTopicFilter(null),
+                        onSelected: (_) => state.setTopicFilter(null),
+                      ),
+                  ],
+                ),
+              ],
               if (state.batchImportQueue.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 VoxBatchImportQueueCard(
@@ -559,35 +696,7 @@ class SessionsScreen extends StatelessWidget {
                   onOpenSession: state.openSessionDetail,
                 ),
               ],
-              if (!inTrash) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ChoiceChip(
-                      label: Text(strings.allTopics),
-                      selected: state.selectedTopicFilter == null,
-                      onSelected: (_) => state.setTopicFilter(null),
-                    ),
-                    ...state.topics.map((t) => InputChip(
-                          label: Text(t.name),
-                          selected: state.selectedTopicFilter == t.id,
-                          onSelected: (_) => state.setTopicFilter(
-                            state.selectedTopicFilter == t.id ? null : t.id,
-                          ),
-                          onDeleted: () => state.deleteTopic(t.id),
-                        )),
-                    ActionChip(
-                      avatar: const Icon(Icons.add, size: 15),
-                      label: Text(strings.newTopic),
-                      onPressed: () => _showNewTopicDialog(context),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Expanded(
                 child: list.isEmpty
                     ? Center(

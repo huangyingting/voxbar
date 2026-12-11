@@ -33,6 +33,54 @@ class AccentPalette {
   final int softDarkHex;
 }
 
+/// Curated major Cloud LLM preset for 1-tap configuration.
+class CloudLlmPreset {
+  const CloudLlmPreset({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.providerType,
+    required this.defaultBaseUrl,
+    required this.defaultModelId,
+    required this.suggestedModels,
+    this.endpointHint,
+    this.modelLabel = 'Model ID',
+  });
+
+  final String id;
+  final String name;
+  final String subtitle;
+  final AiProviderType providerType;
+  final String defaultBaseUrl;
+  final String defaultModelId;
+  final List<String> suggestedModels;
+  final String? endpointHint;
+  final String modelLabel;
+}
+
+/// Curated major Cloud STT (Speech-to-Text) preset for 1-tap configuration.
+class CloudSttPreset {
+  const CloudSttPreset({
+    required this.mode,
+    required this.name,
+    required this.subtitle,
+    required this.defaultEndpoint,
+    required this.defaultModel,
+    required this.suggestedModels,
+    this.requiresRegion = false,
+    this.defaultRegion = 'eastus',
+  });
+
+  final String mode;
+  final String name;
+  final String subtitle;
+  final String defaultEndpoint;
+  final String defaultModel;
+  final List<String> suggestedModels;
+  final bool requiresRegion;
+  final String defaultRegion;
+}
+
 class AppCatalogs {
   static const List<AccentColorSpec> accentPresets = [
     AccentColorSpec(
@@ -384,9 +432,19 @@ class AppCatalogs {
     ),
     AiProviderProfile(
       id: 'openai-byok',
-      name: 'OpenAI / Compatible (BYOK)',
+      name: 'OpenAI (GPT-4o / 4.1)',
       type: AiProviderType.openAiCompatible,
       baseUrl: 'https://api.openai.com/v1',
+      modelId: 'gpt-4o-mini',
+      apiKey: '',
+      isLocal: false,
+      enabled: false,
+    ),
+    AiProviderProfile(
+      id: 'azure-openai-byok',
+      name: 'Azure OpenAI',
+      type: AiProviderType.azureOpenAi,
+      baseUrl: 'https://YOUR-RESOURCE.openai.azure.com',
       modelId: 'gpt-4o-mini',
       apiKey: '',
       isLocal: false,
@@ -404,13 +462,143 @@ class AppCatalogs {
     ),
     AiProviderProfile(
       id: 'anthropic-byok',
-      name: 'Anthropic Claude (BYOK)',
+      name: 'Anthropic Claude',
       type: AiProviderType.anthropic,
       baseUrl: 'https://api.anthropic.com',
-      modelId: 'claude-3-5-sonnet-latest',
+      modelId: 'claude-sonnet-4-20250514',
       apiKey: '',
       isLocal: false,
       enabled: false,
+    ),
+  ];
+
+  /// Curated major Cloud LLM presets for quick 1-tap configuration alongside
+  /// the default built-in on-device models.
+  static const List<CloudLlmPreset> cloudLlmPresets = [
+    CloudLlmPreset(
+      id: 'openai-byok',
+      name: 'OpenAI',
+      subtitle: 'GPT-4o mini / GPT-4o / GPT-4.1',
+      providerType: AiProviderType.openAiCompatible,
+      defaultBaseUrl: 'https://api.openai.com/v1',
+      defaultModelId: 'gpt-4o-mini',
+      suggestedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+    ),
+    CloudLlmPreset(
+      id: 'azure-openai-byok',
+      name: 'Azure OpenAI',
+      subtitle: 'Enterprise Azure OpenAI deployment',
+      providerType: AiProviderType.azureOpenAi,
+      defaultBaseUrl: 'https://YOUR-RESOURCE.openai.azure.com',
+      defaultModelId: 'gpt-4o-mini',
+      suggestedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
+      endpointHint: 'https://<resource>.openai.azure.com',
+      modelLabel: 'Deployment Name',
+    ),
+    CloudLlmPreset(
+      id: 'anthropic-byok',
+      name: 'Anthropic Claude',
+      subtitle: 'Claude Sonnet 4 / Haiku',
+      providerType: AiProviderType.anthropic,
+      defaultBaseUrl: 'https://api.anthropic.com',
+      defaultModelId: 'claude-sonnet-4-20250514',
+      suggestedModels: [
+        'claude-sonnet-4-20250514',
+        'claude-3-5-haiku-latest',
+        'claude-3-5-sonnet-latest',
+      ],
+    ),
+    CloudLlmPreset(
+      id: 'gemini-byok',
+      name: 'Google Gemini',
+      subtitle: 'Gemini 2.5 Flash / Pro (OpenAI-compatible)',
+      providerType: AiProviderType.openAiCompatible,
+      defaultBaseUrl:
+          'https://generativelanguage.googleapis.com/v1beta/openai',
+      defaultModelId: 'gemini-2.5-flash',
+      suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+    ),
+    CloudLlmPreset(
+      id: 'deepseek-byok',
+      name: 'DeepSeek',
+      subtitle: 'DeepSeek V3 / R1',
+      providerType: AiProviderType.openAiCompatible,
+      defaultBaseUrl: 'https://api.deepseek.com/v1',
+      defaultModelId: 'deepseek-chat',
+      suggestedModels: ['deepseek-chat', 'deepseek-reasoner'],
+    ),
+    CloudLlmPreset(
+      id: 'groq-llm-byok',
+      name: 'Groq',
+      subtitle: 'Ultra-fast Llama 3.3 70B',
+      providerType: AiProviderType.openAiCompatible,
+      defaultBaseUrl: 'https://api.groq.com/openai/v1',
+      defaultModelId: 'llama-3.3-70b-versatile',
+      suggestedModels: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    ),
+    CloudLlmPreset(
+      id: 'openrouter-byok',
+      name: 'OpenRouter',
+      subtitle: 'Multi-model gateway',
+      providerType: AiProviderType.openAiCompatible,
+      defaultBaseUrl: 'https://openrouter.ai/api/v1',
+      defaultModelId: 'openai/gpt-4o-mini',
+      suggestedModels: [
+        'openai/gpt-4o-mini',
+        'anthropic/claude-sonnet-4',
+        'google/gemini-2.5-flash',
+      ],
+    ),
+  ];
+
+  /// Curated major Cloud STT presets (Speech-to-Text) alongside default local
+  /// on-device ASR.
+  static const List<CloudSttPreset> cloudSttPresets = [
+    CloudSttPreset(
+      mode: 'openai',
+      name: 'OpenAI Speech',
+      subtitle: 'gpt-4o-mini-transcribe / Whisper',
+      defaultEndpoint: 'https://api.openai.com/v1/audio/transcriptions',
+      defaultModel: 'gpt-4o-mini-transcribe',
+      suggestedModels: [
+        'gpt-4o-mini-transcribe',
+        'gpt-4o-transcribe',
+        'whisper-1',
+      ],
+    ),
+    CloudSttPreset(
+      mode: 'azure',
+      name: 'Azure AI Speech STT',
+      subtitle: 'Microsoft Azure Speech-to-Text (Region + Key)',
+      defaultEndpoint: '',
+      defaultModel: 'conversation',
+      suggestedModels: ['conversation'],
+      requiresRegion: true,
+      defaultRegion: 'eastus',
+    ),
+    CloudSttPreset(
+      mode: 'groq',
+      name: 'Groq Whisper',
+      subtitle: 'Whisper Large v3 Turbo (ultra-low latency)',
+      defaultEndpoint: 'https://api.groq.com/openai/v1/audio/transcriptions',
+      defaultModel: 'whisper-large-v3-turbo',
+      suggestedModels: ['whisper-large-v3-turbo', 'whisper-large-v3'],
+    ),
+    CloudSttPreset(
+      mode: 'deepgram',
+      name: 'Deepgram Nova-3',
+      subtitle: 'High-accuracy multilingual streaming & batch STT',
+      defaultEndpoint: 'https://api.deepgram.com/v1/listen',
+      defaultModel: 'nova-3',
+      suggestedModels: ['nova-3', 'nova-2'],
+    ),
+    CloudSttPreset(
+      mode: 'custom',
+      name: 'Custom OpenAI-Compatible STT',
+      subtitle: 'Self-hosted Whisper, vLLM, or gateway',
+      defaultEndpoint: 'https://api.openai.com/v1/audio/transcriptions',
+      defaultModel: 'whisper-1',
+      suggestedModels: ['whisper-1'],
     ),
   ];
 

@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/vox_strings.dart';
-import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../screens/calendar_screen.dart';
@@ -19,6 +18,7 @@ import '../screens/workflows_screen.dart';
 import '../widgets/compact_session_bar.dart';
 import '../widgets/dictation_overlay_hud.dart';
 import '../widgets/global_chat_drawer.dart';
+import '../widgets/model_setup_sheet.dart';
 import '../widgets/onboarding_tour_dialog.dart';
 import '../widgets/vox_design_kit.dart';
 import '../widgets/workspace_switcher.dart';
@@ -35,6 +35,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   final _searchController = TextEditingController();
   bool _sidebarCollapsed = false;
+  bool _mobileSearchOpen = false;
   bool _onboardingDialogShowing = false;
   bool _commandPaletteShowing = false;
   bool _newSessionDialogShowing = false;
@@ -157,8 +158,18 @@ class _AppShellState extends State<AppShell> {
                         strings: strings,
                         searchController: _searchController,
                         isDesktop: isDesktop,
-                        onOpenCommandPalette: () =>
-                            _openCommandPalette(context, state),
+                        mobileSearchOpen: _mobileSearchOpen,
+                        onToggleMobileSearch: () {
+                          setState(() {
+                            _mobileSearchOpen = !_mobileSearchOpen;
+                            if (!_mobileSearchOpen) {
+                              _searchController.clear();
+                              state.updateSearch('');
+                            }
+                          });
+                        },
+                        onOpenMoreSheet: () =>
+                            _showMobileMoreSheet(context, state, strings),
                       ),
                       if (state.detectedMeetingApp != null && live == null)
                         VoxMeetingDetectorBanner(
@@ -327,87 +338,42 @@ class _AppShellState extends State<AppShell> {
               ],
             ),
           ),
-          floatingActionButton: (!isDesktop || state.settings.pocketMode) &&
-                  !state.globalChatDrawerOpen &&
-                  !(live != null &&
-                      state.compactBarVisible &&
-                      (state.currentSection != AppSection.sessions ||
-                          state.selectedSessionId != null))
-              ? FloatingActionButton.extended(
-                  heroTag: 'voxbar_pocket_quick_fab',
-                  backgroundColor:
-                      live != null ? c.liveRed : c.accent,
-                  foregroundColor: Colors.white,
-                  onPressed: () =>
-                      _showPocketQuickSheet(context, state, strings),
-                  icon: Icon(
-                    live != null
-                        ? Icons.graphic_eq_rounded
-                        : Icons.mic_rounded,
-                  ),
-                  label: Text(
-                    live != null
-                        ? (live.status == SessionStatus.recording
-                            ? '${strings.compactRecording} ${live.durationLabel}'
-                            : '${strings.compactPaused} ${live.durationLabel}')
-                        : strings.quickRecord,
-                  ),
-                )
-              : null,
           bottomNavigationBar: isDesktop
               ? null
               : NavigationBar(
+                  height: 64,
                   selectedIndex: _mobileNavIndex(state.currentSection),
                   onDestinationSelected: (idx) {
-                    const primarySections = [
+                    const coreSections = [
                       AppSection.home,
                       AppSection.sessions,
-                      AppSection.dictation,
-                      AppSection.tasks,
                       AppSection.chats,
+                      AppSection.settings,
                     ];
-                    if (idx < primarySections.length) {
-                      state.navigateTo(primarySections[idx]);
-                    } else {
-                      _showMobileMoreSheet(context, state, strings);
+                    if (idx < coreSections.length) {
+                      state.navigateTo(coreSections[idx]);
                     }
                   },
                   destinations: [
                     NavigationDestination(
-                      icon: const Icon(Icons.home_outlined),
-                      selectedIcon: const Icon(Icons.home_rounded),
+                      icon: const Icon(Icons.mic_none_rounded),
+                      selectedIcon: const Icon(Icons.mic_rounded),
                       label: strings.navHome,
                     ),
                     NavigationDestination(
                       icon: const Icon(Icons.graphic_eq_outlined),
                       selectedIcon: const Icon(Icons.graphic_eq_rounded),
-                      label: strings.navSessions,
+                      label: strings.isChinese ? '会议' : strings.navSessions,
                     ),
                     NavigationDestination(
-                      icon: const Icon(Icons.keyboard_voice_outlined),
-                      selectedIcon: const Icon(Icons.keyboard_voice_rounded),
-                      label: strings.navDictation,
-                    ),
-                    NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: state.openTasksCount > 0,
-                        label: Text('${state.openTasksCount}'),
-                        child: const Icon(Icons.view_kanban_outlined),
-                      ),
-                      label: strings.navTasks,
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.chat_bubble_outline),
+                      icon: const Icon(Icons.chat_bubble_outline_rounded),
                       selectedIcon: const Icon(Icons.chat_bubble_rounded),
                       label: strings.navChats,
                     ),
                     NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: state.pendingSuggestions.isNotEmpty,
-                        label: Text('${state.pendingSuggestions.length}'),
-                        child: const Icon(Icons.apps_rounded),
-                      ),
-                      label: strings.navMore,
+                      icon: const Icon(Icons.tune_outlined),
+                      selectedIcon: const Icon(Icons.tune_rounded),
+                      label: strings.navSettings,
                     ),
                   ],
                 ),
@@ -450,213 +416,64 @@ class _AppShellState extends State<AppShell> {
         return 0;
       case AppSection.sessions:
         return 1;
-      case AppSection.dictation:
-        return 2;
-      case AppSection.tasks:
-        return 3;
       case AppSection.chats:
-        return 4;
+        return 2;
+      case AppSection.settings:
+        return 3;
       default:
-        return 5;
+        return 0;
     }
-  }
-
-  void _showPocketQuickSheet(
-      BuildContext context, AppState state, VoxStrings strings) {
-    final c = context.vox;
-    final live = state.activeLiveSession;
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                strings.pocketQuickRecordTitle,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                strings.pocketQuickRecordSub,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 14),
-              if (live != null) ...[
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    state.openLiveSessionView();
-                  },
-                  icon: const Icon(Icons.graphic_eq_rounded),
-                  label: Text('${strings.pocketOpenLive} · ${live.title}'),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          state.pauseOrResumeLiveSession();
-                        },
-                        icon: Icon(live.status == SessionStatus.recording
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded),
-                        label: Text(live.status == SessionStatus.recording
-                            ? strings.pocketPause
-                            : strings.pocketResume),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          foregroundColor: c.liveRed,
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          state.stopLiveSession();
-                        },
-                        icon: const Icon(Icons.stop_circle_outlined),
-                        label: Text(strings.pocketStopSave),
-                      ),
-                    ),
-                  ],
-                ),
-              ] else ...[
-                FilledButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await state.quickStartPocketRecording();
-                  },
-                  icon: const Icon(Icons.mic_rounded),
-                  label: Text(strings.pocketStartMic),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    NewSessionDialog.show(context, state);
-                  },
-                  icon: const Icon(Icons.tune_rounded),
-                  label: Text(strings.newSession),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ActionChip(
-                    avatar: Icon(Icons.keyboard_voice_rounded,
-                        size: 16, color: c.accent),
-                    label: Text(strings.quickDictation),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      state.navigateTo(AppSection.dictation);
-                    },
-                  ),
-                  ActionChip(
-                    avatar: Icon(Icons.note_add_outlined,
-                        size: 16, color: c.accent),
-                    label: Text(strings.quickNote),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await state.createNote(
-                        title: strings.isChinese ? '随手笔记' : 'Quick Note',
-                      );
-                      state.navigateTo(AppSection.notes);
-                    },
-                  ),
-                  ActionChip(
-                    avatar: Icon(Icons.auto_awesome_rounded,
-                        size: 16, color: c.accent),
-                    label: Text(strings.assistantDrawer),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      state.toggleGlobalChatDrawer(true);
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   void _showMobileMoreSheet(
       BuildContext context, AppState state, VoxStrings strings) {
+    final c = context.vox;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: ListView(
           shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
-                strings.moreModulesTitle,
+                strings.moreTools,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.workspaces_outline),
-              title: Text(
-                  '${strings.workspaces}: ${state.activeWorkspace?.name ?? 'Default'}'),
+              leading: Icon(Icons.auto_awesome_rounded, color: c.accent),
+              title: Text(strings.modelSetupTitle),
+              subtitle: Text(
+                state.modelReadiness.summaryLabel(isChinese: strings.isChinese),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               onTap: () {
                 Navigator.pop(ctx);
-                WorkspaceManagerDialog.show(context, state);
+                ModelSetupSheet.show(context, state);
               },
             ),
             ListTile(
-              leading: const Icon(Icons.bolt_rounded),
-              title: Text(strings.commandPalette),
+              leading: const Icon(Icons.keyboard_voice_outlined),
+              title: Text(strings.navDictation),
               onTap: () {
                 Navigator.pop(ctx);
-                CommandPaletteDialog.show(context, state);
+                state.navigateTo(AppSection.dictation);
               },
             ),
             ListTile(
-              leading: const Icon(Icons.auto_awesome_rounded),
-              title: Text(strings.assistantDrawer),
-              onTap: () {
-                Navigator.pop(ctx);
-                state.toggleGlobalChatDrawer();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.keyboard_voice_rounded),
-              title: Text(strings.quickDictation),
-              onTap: () {
-                Navigator.pop(ctx);
-                state.toggleDictationOverlay();
-              },
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.calendar_month_outlined),
-              title: Text(strings.navCalendar),
-              onTap: () {
-                Navigator.pop(ctx);
-                state.navigateTo(AppSection.calendar);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: Text(strings.navKnowledge),
-              trailing: state.pendingSuggestions.isNotEmpty
-                  ? Chip(label: Text('${state.pendingSuggestions.length}'))
+              leading: const Icon(Icons.check_circle_outline_rounded),
+              title: Text(strings.navTasks),
+              trailing: state.openTasksCount > 0
+                  ? Text('${state.openTasksCount}',
+                      style: TextStyle(color: c.inkSecondary))
                   : null,
               onTap: () {
                 Navigator.pop(ctx);
-                state.navigateTo(AppSection.knowledge);
+                state.navigateTo(AppSection.tasks);
               },
             ),
             ListTile(
@@ -668,6 +485,26 @@ class _AppShellState extends State<AppShell> {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.lightbulb_outline_rounded),
+              title: Text(strings.navKnowledge),
+              trailing: state.pendingSuggestions.isNotEmpty
+                  ? Text('${state.pendingSuggestions.length}',
+                      style: TextStyle(color: c.accent))
+                  : null,
+              onTap: () {
+                Navigator.pop(ctx);
+                state.navigateTo(AppSection.knowledge);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.calendar_month_outlined),
+              title: Text(strings.navCalendar),
+              onTap: () {
+                Navigator.pop(ctx);
+                state.navigateTo(AppSection.calendar);
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.account_tree_outlined),
               title: Text(strings.navWorkflows),
               onTap: () {
@@ -675,20 +512,26 @@ class _AppShellState extends State<AppShell> {
                 state.navigateTo(AppSection.workflows);
               },
             ),
+            const Divider(height: 12),
             ListTile(
-              leading: const Icon(Icons.settings_outlined),
-              title: Text(strings.navSettings),
+              leading: const Icon(Icons.workspaces_outline),
+              title: Text(
+                  '${strings.workspaces}: ${state.activeWorkspace?.name ?? 'Default'}'),
               onTap: () {
                 Navigator.pop(ctx);
-                state.navigateTo(AppSection.settings);
+                WorkspaceManagerDialog.show(context, state);
               },
             ),
             ListTile(
-              leading: const Icon(Icons.help_outline_rounded),
-              title: Text(strings.setupTour),
+              leading: Icon(
+                Theme.of(context).brightness == Brightness.dark
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+              ),
+              title: Text(strings.toggleTheme),
               onTap: () {
                 Navigator.pop(ctx);
-                state.openOnboardingTour();
+                state.cycleThemeMode();
               },
             ),
           ],
@@ -731,22 +574,104 @@ class _DesktopSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
-    final items = [
-      (AppSection.home, Icons.home_outlined, strings.navHome),
+    final coreItems = [
+      (AppSection.home, Icons.mic_none_rounded, strings.navHome),
       (AppSection.sessions, Icons.graphic_eq_rounded, strings.navSessions),
-      (AppSection.dictation, Icons.keyboard_voice_outlined, strings.navDictation),
-      (AppSection.tasks, Icons.view_kanban_outlined, strings.navTasks),
-      (AppSection.calendar, Icons.calendar_month_outlined, strings.navCalendar),
-      (AppSection.knowledge, Icons.auto_awesome_outlined, strings.navKnowledge),
-      (AppSection.chats, Icons.chat_bubble_outline, strings.navChats),
-      (AppSection.notes, Icons.note_outlined, strings.navNotes),
-      (AppSection.workflows, Icons.account_tree_outlined, strings.navWorkflows),
-      (AppSection.settings, Icons.settings_outlined, strings.navSettings),
+      (AppSection.chats, Icons.chat_bubble_outline_rounded, strings.navChats),
+      (AppSection.settings, Icons.tune_outlined, strings.navSettings),
     ];
+    final extraItems = [
+      (AppSection.dictation, Icons.keyboard_voice_outlined, strings.navDictation),
+      (AppSection.tasks, Icons.check_circle_outline_rounded, strings.navTasks),
+      (AppSection.notes, Icons.note_outlined, strings.navNotes),
+      (AppSection.knowledge, Icons.lightbulb_outline_rounded, strings.navKnowledge),
+      (AppSection.calendar, Icons.calendar_month_outlined, strings.navCalendar),
+      (AppSection.workflows, Icons.account_tree_outlined, strings.navWorkflows),
+    ];
+
+    Widget buildNavItem(
+      (AppSection, IconData, String) item, {
+      bool secondary = false,
+    }) {
+      final active = state.currentSection == item.$1;
+      final badgeCount = item.$1 == AppSection.knowledge
+          ? state.pendingSuggestions.length
+          : item.$1 == AppSection.tasks
+              ? state.openTasksCount
+              : 0;
+      final navRow = InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => state.navigateTo(item.$1),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 0 : 12,
+            vertical: secondary ? 7 : 10,
+          ),
+          decoration: BoxDecoration(
+            color: active ? c.accentSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisAlignment:
+                collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              Icon(
+                item.$2,
+                size: secondary ? 17 : 19,
+                color: active
+                    ? c.accent
+                    : (secondary ? c.inkMuted : c.inkSecondary),
+              ),
+              if (!collapsed) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    item.$3,
+                    style: TextStyle(
+                      fontSize: secondary ? 12.5 : 14,
+                      fontWeight: active
+                          ? FontWeight.w700
+                          : (secondary ? FontWeight.w400 : FontWeight.w500),
+                      color: active
+                          ? c.accent
+                          : (secondary ? c.inkSecondary : c.ink),
+                    ),
+                  ),
+                ),
+                if (badgeCount > 0)
+                  Text(
+                    '$badgeCount',
+                    style: TextStyle(
+                      color: active ? c.accent : c.inkMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      );
+      return Padding(
+        padding: EdgeInsets.only(bottom: secondary ? 2 : 4),
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: badgeCount > 0 ? '${item.$3} ($badgeCount)' : item.$3,
+          child: collapsed
+              ? Tooltip(
+                  message:
+                      badgeCount > 0 ? '${item.$3} ($badgeCount)' : item.$3,
+                  child: navRow,
+                )
+              : navRow,
+        ),
+      );
+    }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
-      width: collapsed ? 72 : 228,
+      width: collapsed ? 68 : 216,
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(right: BorderSide(color: c.border)),
@@ -754,7 +679,7 @@ class _DesktopSidebar extends StatelessWidget {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
+            padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
             child: Row(
               children: [
                 Container(
@@ -762,10 +687,10 @@ class _DesktopSidebar extends StatelessWidget {
                   height: 30,
                   decoration: BoxDecoration(
                     color: c.accent,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(9),
                   ),
                   child: const Icon(Icons.graphic_eq_rounded,
-                      color: Colors.white, size: 18),
+                      color: Colors.white, size: 17),
                 ),
                 if (!collapsed) ...[
                   const SizedBox(width: 10),
@@ -791,147 +716,75 @@ class _DesktopSidebar extends StatelessWidget {
               ],
             ),
           ),
-          WorkspaceSwitcherTile(state: state, collapsed: collapsed),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: SizedBox(
-              width: double.infinity,
-              child: collapsed
-                  ? IconButton.filled(
-                      tooltip: strings.newSession,
-                      onPressed: () => NewSessionDialog.show(context, state),
-                      icon: const Icon(Icons.mic_rounded, size: 18),
-                    )
-                  : FilledButton.icon(
-                      onPressed: () => NewSessionDialog.show(context, state),
-                      icon: const Icon(Icons.mic_rounded, size: 17),
-                      label: Text(strings.newSession),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 8),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              children: items.map((item) {
-                final active = state.currentSection == item.$1;
-                final badgeCount = item.$1 == AppSection.knowledge
-                    ? state.pendingSuggestions.length
-                    : item.$1 == AppSection.tasks
-                        ? state.openTasksCount
-                        : 0;
-                final navRow = InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => state.navigateTo(item.$1),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: collapsed ? 0 : 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: active ? c.accentSoft : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: collapsed
-                          ? MainAxisAlignment.center
-                          : MainAxisAlignment.start,
-                      children: [
-                        Icon(
-                          item.$2,
-                          size: 19,
-                          color: active ? c.accent : c.inkSecondary,
-                        ),
-                        if (!collapsed) ...[
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              item.$3,
-                              style: TextStyle(
-                                fontWeight: active
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: active ? c.accent : c.ink,
-                              ),
-                            ),
-                          ),
-                          if (badgeCount > 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: c.accent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '$badgeCount',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: Semantics(
-                    button: true,
-                    selected: active,
-                    label: badgeCount > 0 ? '${item.$3} ($badgeCount)' : item.$3,
-                    child: collapsed
-                        ? Tooltip(
-                            message: badgeCount > 0
-                                ? '${item.$3} ($badgeCount)'
-                                : item.$3,
-                            child: navRow,
-                          )
-                        : navRow,
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          if (!collapsed)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: c.elevated,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: c.border),
+              children: [
+                ...coreItems.map((item) => buildNavItem(item)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(height: 1, color: c.border),
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      state.settings.privateAiMode
-                          ? Icons.lock_rounded
-                          : Icons.cloud_outlined,
-                      size: 15,
-                      color: state.settings.privateAiMode
-                          ? c.decisionGreen
-                          : c.accent,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        state.settings.privateAiMode
-                            ? strings.privateAiOn
-                            : strings.privateAiHybrid,
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600),
+                if (!collapsed)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                    child: Text(
+                      strings.moreTools.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: c.inkMuted,
                       ),
                     ),
-                  ],
+                  ),
+                ...extraItems
+                    .map((item) => buildNavItem(item, secondary: true)),
+              ],
+            ),
+          ),
+          if (!collapsed) ...[
+            WorkspaceSwitcherTile(state: state, collapsed: collapsed),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => ModelSetupSheet.show(context, state),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: c.elevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        state.settings.privateAiMode
+                            ? Icons.lock_rounded
+                            : Icons.cloud_outlined,
+                        size: 14,
+                        color: state.settings.privateAiMode
+                            ? c.decisionGreen
+                            : c.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          state.settings.privateAiMode
+                              ? strings.privateAiOn
+                              : strings.privateAiHybrid,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
+          ],
         ],
       ),
     );
@@ -944,185 +797,177 @@ class _TopBar extends StatelessWidget {
     required this.strings,
     required this.searchController,
     required this.isDesktop,
-    required this.onOpenCommandPalette,
+    required this.mobileSearchOpen,
+    required this.onToggleMobileSearch,
+    required this.onOpenMoreSheet,
   });
 
   final AppState state;
   final VoxStrings strings;
   final TextEditingController searchController;
   final bool isDesktop;
-  final VoidCallback onOpenCommandPalette;
+  final bool mobileSearchOpen;
+  final VoidCallback onToggleMobileSearch;
+  final VoidCallback onOpenMoreSheet;
 
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
+    final readiness = state.modelReadiness;
+    final modelReady = readiness.sttReady && readiness.llmReady;
+    final statusColor = modelReady ? c.decisionGreen : c.warningAmber;
+
     return Container(
-      height: 58,
-      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 16 : 10),
+      height: 52,
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 16 : 12),
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
         children: [
-          if (!isDesktop) ...[
+          if (!isDesktop && !mobileSearchOpen) ...[
             Container(
-              width: 28,
-              height: 28,
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
                 color: c.accent,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Icon(Icons.graphic_eq_rounded,
-                  color: Colors.white, size: 16),
+                  color: Colors.white, size: 15),
             ),
             const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: TextField(
-                controller: searchController,
-                onChanged: state.updateSearch,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: state.searchQuery.isNotEmpty
-                      ? IconButton(
-                          tooltip: strings.isChinese ? '清除搜索' : 'Clear search',
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () {
-                            searchController.clear();
-                            state.updateSearch('');
-                          },
-                        )
-                      : null,
-                  hintText:
-                      isDesktop ? strings.searchHint : strings.searchHintShort,
+            const Text(
+              'VoxBar',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+            const SizedBox(width: 8),
+          ] else ...[
+            Expanded(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: TextField(
+                  controller: searchController,
+                  autofocus: !isDesktop && mobileSearchOpen,
+                  onChanged: state.updateSearch,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                    suffixIcon: (state.searchQuery.isNotEmpty ||
+                            (!isDesktop && mobileSearchOpen))
+                        ? IconButton(
+                            tooltip:
+                                strings.isChinese ? '关闭搜索' : 'Close search',
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () {
+                              searchController.clear();
+                              state.updateSearch('');
+                              if (!isDesktop && mobileSearchOpen) {
+                                onToggleMobileSearch();
+                              }
+                            },
+                          )
+                        : null,
+                    hintText: strings.searchHintShort,
+                  ),
                 ),
               ),
             ),
-          ),
-          if (isDesktop) ...[
-            const SizedBox(width: 8),
-            Tooltip(
-              message: '${strings.commandPalette} (Ctrl/Cmd+K)',
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            if (isDesktop) const Spacer(),
+          ],
+          // Compact Model Readiness Pill (taps open ModelSetupSheet)
+          if (isDesktop || !mobileSearchOpen)
+            Flexible(
+              flex: isDesktop ? 0 : 1,
+              fit: isDesktop ? FlexFit.loose : FlexFit.tight,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Material(
+                  color: statusColor.withAlpha(22),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(color: statusColor.withAlpha(90)),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => ModelSetupSheet.show(context, state),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              modelReady
+                                  ? (state.settings.privateAiMode
+                                      ? strings.onDeviceShort
+                                      : strings.cloudShort)
+                                  : strings.modelSetupNeeded,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: statusColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                onPressed: onOpenCommandPalette,
-                icon: const Icon(Icons.bolt_rounded, size: 15),
-                label: const Text('⌘K', style: TextStyle(fontSize: 12)),
               ),
             ),
-          ],
-          const SizedBox(width: 4),
+          if (!isDesktop && !mobileSearchOpen)
+            IconButton(
+              tooltip: strings.searchHintShort,
+              visualDensity: VisualDensity.compact,
+              onPressed: onToggleMobileSearch,
+              icon: const Icon(Icons.search_rounded, size: 20),
+            ),
           if (state.vaultConfig.appLockEnabled)
             IconButton(
               tooltip: strings.lockVault,
-              visualDensity: isDesktop ? null : VisualDensity.compact,
+              visualDensity: VisualDensity.compact,
               onPressed: state.lockVaultNow,
               icon: Icon(Icons.lock_outline_rounded, size: 18, color: c.accent),
-            ),
-          if (isDesktop)
-            Tooltip(
-              message: state.settings.privateAiMode
-                  ? (strings.isChinese
-                      ? '隐私 AI 模式已开启：点击切换为混合 AI'
-                      : 'Private AI Mode active: click to switch to Hybrid AI')
-                  : (strings.isChinese
-                      ? '混合 AI 模式：点击开启 100% 本地隐私 AI 模式'
-                      : 'Hybrid AI Mode: click to enable 100% local Private AI Mode'),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () =>
-                    state.setPrivateAiMode(!state.settings.privateAiMode),
-                child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: state.settings.privateAiMode
-                      ? c.decisionGreen.withAlpha(25)
-                      : c.elevated,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: state.settings.privateAiMode
-                        ? c.decisionGreen.withAlpha(110)
-                        : c.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      state.settings.privateAiMode
-                          ? Icons.shield_outlined
-                          : Icons.hub_outlined,
-                      size: 14,
-                      color: state.settings.privateAiMode
-                          ? c.decisionGreen
-                          : c.inkSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      state.settings.privateAiMode
-                          ? strings.privateAiOn
-                          : strings.privateAiHybrid,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: state.settings.privateAiMode
-                            ? c.decisionGreen
-                            : c.inkSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             ),
           if (isDesktop) ...[
             const SizedBox(width: 6),
             IconButton(
-              tooltip: '${strings.quickDictation} (Ctrl/Cmd+Shift+D)',
-              onPressed: () => state.toggleDictationOverlay(),
+              tooltip: strings.toggleTheme,
+              visualDensity: VisualDensity.compact,
+              onPressed: state.cycleThemeMode,
               icon: Icon(
-                Icons.keyboard_voice_rounded,
+                Theme.of(context).brightness == Brightness.dark
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
                 size: 19,
-                color: state.dictationOverlayVisible ? c.accent : null,
               ),
             ),
-          ],
-          IconButton(
-            tooltip: '${strings.assistantDrawer} (Ctrl/Cmd+Shift+A)',
-            visualDensity: isDesktop ? null : VisualDensity.compact,
-            onPressed: () => state.toggleGlobalChatDrawer(),
-            icon: Icon(
-              Icons.auto_awesome_rounded,
-              size: 19,
-              color: state.globalChatDrawerOpen ? c.accent : null,
-            ),
-          ),
-          if (isDesktop)
+          ] else
             IconButton(
-              tooltip: strings.setupTour,
-              onPressed: state.openOnboardingTour,
-              icon: const Icon(Icons.help_outline_rounded, size: 19),
+              tooltip: strings.moreTools,
+              visualDensity: VisualDensity.compact,
+              onPressed: onOpenMoreSheet,
+              icon: const Icon(Icons.more_horiz_rounded, size: 21),
             ),
-          IconButton(
-            tooltip: strings.toggleTheme,
-            visualDensity: isDesktop ? null : VisualDensity.compact,
-            onPressed: state.cycleThemeMode,
-            icon: Icon(
-              Theme.of(context).brightness == Brightness.dark
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
-              size: 20,
-            ),
-          ),
         ],
       ),
     );

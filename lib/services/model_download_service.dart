@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/domain_models.dart';
+import 'background_compute.dart';
 
 class ModelDownloadProgress {
   const ModelDownloadProgress({
@@ -291,10 +292,17 @@ class ModelDownloadService {
     );
   }
 
-  /// Computes streaming SHA-256 of [file] without buffering the whole file in RAM.
-  static Future<String> computeFileSha256(File file) async {
-    final digest = await sha256.bind(file.openRead()).first;
-    return digest.toString();
+  /// Computes streaming SHA-256 of [file] on a background isolate without
+  /// buffering the whole file in RAM or blocking the UI isolate.
+  static Future<String> computeFileSha256(File file) {
+    final filePath = file.path;
+    return BackgroundCompute.run<String>(
+      () async {
+        final digest = await sha256.bind(File(filePath).openRead()).first;
+        return digest.toString();
+      },
+      debugLabel: 'model_sha256',
+    );
   }
 
   /// Explicitly re-verifies all artifacts of an installed model against pinned
@@ -694,95 +702,102 @@ class ModelDownloadService {
     }
   }
 
-  /// Extracts a `.tar.gz` archive into [destinationDir] via an atomic staging
-  /// directory while preventing path-traversal ("Zip-Slip"), symlink/hardlink
-  /// escapes, Windows drive-letter paths, and archive-bomb expansion.
+  /// Extracts a `.tar.gz` archive into [destinationDir] on a background isolate
+  /// via an atomic staging directory while preventing path-traversal
+  /// ("Zip-Slip"), symlink/hardlink escapes, Windows drive-letter paths, and
+  /// archive-bomb expansion.
   static Future<int> extractTarGzSafely({
     required File archiveFile,
     required Directory destinationDir,
     int maxEntries = _maxArchiveEntries,
     int maxTotalBytes = _maxArchiveExtractedBytes,
-  }) async {
-    await destinationDir.parent.create(recursive: true);
-    final stagingDir = Directory(
-      '${destinationDir.path}.staging_${DateTime.now().microsecondsSinceEpoch}',
-    );
-    await stagingDir.create(recursive: true);
-    final canonicalStaging = p.canonicalize(stagingDir.path);
-    final gzBytes = await archiveFile.readAsBytes();
-    final tarBytes = GZipDecoder().decodeBytes(gzBytes);
-    final archive = TarDecoder().decodeBytes(tarBytes);
-
-    var extractedFiles = 0;
-    var totalExtractedBytes = 0;
-    try {
-      if (archive.length > maxEntries) {
-        throw ModelIntegrityException(
-          'Archive exceeds maximum entry limit ($maxEntries entries)',
+  }) {
+    final archivePath = archiveFile.path;
+    final destPath = destinationDir.path;
+    return BackgroundCompute.run<int>(
+      () {
+        final destDir = Directory(destPath);
+        destDir.parent.createSync(recursive: true);
+        final stagingDir = Directory(
+          '$destPath.staging_${DateTime.now().microsecondsSinceEpoch}',
         );
-      }
-      for (final entry in archive) {
-        if (entry.isSymbolicLink) {
-          throw ModelIntegrityException(
-            'Archive symbolic link entry rejected: ${entry.name}',
-          );
-        }
-        final rawName = entry.name.replaceAll('\\', '/');
-        if (rawName.isEmpty ||
-            rawName.startsWith('/') ||
-            rawName.contains(':') ||
-            rawName.contains('\x00') ||
-            rawName.split('/').contains('..')) {
-          throw ModelIntegrityException(
-            'Archive entry rejected due to unsafe path: ${entry.name}',
-          );
-        }
-        final outPath = p.canonicalize(p.join(canonicalStaging, rawName));
-        if (!p.isWithin(canonicalStaging, outPath) &&
-            outPath != canonicalStaging) {
-          throw ModelIntegrityException(
-            'Archive entry escapes target directory: ${entry.name}',
-          );
-        }
-        if (entry.isFile) {
-          final bytes = entry.content as List<int>;
-          totalExtractedBytes += bytes.length;
-          if (totalExtractedBytes > maxTotalBytes) {
+        stagingDir.createSync(recursive: true);
+        final canonicalStaging = p.canonicalize(stagingDir.path);
+        final gzBytes = File(archivePath).readAsBytesSync();
+        final tarBytes = GZipDecoder().decodeBytes(gzBytes);
+        final archive = TarDecoder().decodeBytes(tarBytes);
+
+        var extractedFiles = 0;
+        var totalExtractedBytes = 0;
+        try {
+          if (archive.length > maxEntries) {
             throw ModelIntegrityException(
-              'Archive exceeds maximum extracted size ($maxTotalBytes bytes)',
+              'Archive exceeds maximum entry limit ($maxEntries entries)',
             );
           }
-          final outFile = File(outPath);
-          await outFile.parent.create(recursive: true);
-          await outFile.writeAsBytes(bytes, flush: true);
-          extractedFiles += 1;
-        } else {
-          await Directory(outPath).create(recursive: true);
-        }
-      }
-
-      // Move staged files into destinationDir (preserving existing sibling files
-      // such as verification markers or other artifacts in the same folder).
-      await destinationDir.create(recursive: true);
-      await for (final entity in stagingDir.list(recursive: true)) {
-        final rel = p.relative(entity.path, from: stagingDir.path);
-        final destPath = p.join(destinationDir.path, rel);
-        if (entity is Directory) {
-          await Directory(destPath).create(recursive: true);
-        } else if (entity is File) {
-          await File(destPath).parent.create(recursive: true);
-          if (await File(destPath).exists()) {
-            await File(destPath).delete();
+          for (final entry in archive) {
+            if (entry.isSymbolicLink) {
+              throw ModelIntegrityException(
+                'Archive symbolic link entry rejected: ${entry.name}',
+              );
+            }
+            final rawName = entry.name.replaceAll('\\', '/');
+            if (rawName.isEmpty ||
+                rawName.startsWith('/') ||
+                rawName.contains(':') ||
+                rawName.contains('\x00') ||
+                rawName.split('/').contains('..')) {
+              throw ModelIntegrityException(
+                'Archive entry rejected due to unsafe path: ${entry.name}',
+              );
+            }
+            final outPath = p.canonicalize(p.join(canonicalStaging, rawName));
+            if (!p.isWithin(canonicalStaging, outPath) &&
+                outPath != canonicalStaging) {
+              throw ModelIntegrityException(
+                'Archive entry escapes target directory: ${entry.name}',
+              );
+            }
+            if (entry.isFile) {
+              final bytes = entry.content as List<int>;
+              totalExtractedBytes += bytes.length;
+              if (totalExtractedBytes > maxTotalBytes) {
+                throw ModelIntegrityException(
+                  'Archive exceeds maximum extracted size ($maxTotalBytes bytes)',
+                );
+              }
+              final outFile = File(outPath);
+              outFile.parent.createSync(recursive: true);
+              outFile.writeAsBytesSync(bytes, flush: true);
+              extractedFiles += 1;
+            } else {
+              Directory(outPath).createSync(recursive: true);
+            }
           }
-          await entity.rename(destPath);
+
+          destDir.createSync(recursive: true);
+          for (final entity in stagingDir.listSync(recursive: true)) {
+            final rel = p.relative(entity.path, from: stagingDir.path);
+            final targetPath = p.join(destDir.path, rel);
+            if (entity is Directory) {
+              Directory(targetPath).createSync(recursive: true);
+            } else if (entity is File) {
+              File(targetPath).parent.createSync(recursive: true);
+              if (File(targetPath).existsSync()) {
+                File(targetPath).deleteSync();
+              }
+              entity.renameSync(targetPath);
+            }
+          }
+          return extractedFiles;
+        } finally {
+          if (stagingDir.existsSync()) {
+            stagingDir.deleteSync(recursive: true);
+          }
         }
-      }
-      return extractedFiles;
-    } finally {
-      if (await stagingDir.exists()) {
-        await stagingDir.delete(recursive: true);
-      }
-    }
+      },
+      debugLabel: 'model_extract_tar_gz',
+    );
   }
 
   void cancelDownload(String modelId) {

@@ -576,14 +576,14 @@ extension AppStateV6 on AppState {
       exportEncryptedVault: () async {
         final payload = await db.exportWorkspaceJson();
         final plainBytes = utf8.encode(jsonEncode(payload));
-        return vaultSecurity.encryptBytes(
-          plaintext: plainBytes,
+        return vaultSecurity.encryptBytesAsync(
+          plaintext: Uint8List.fromList(plainBytes),
           passphrase: passphrase,
           iterations: 60000,
         );
       },
       importEncryptedVault: (encryptedBytes) async {
-        final plain = vaultSecurity.decryptBytes(
+        final plain = await vaultSecurity.decryptBytesAsync(
           encrypted: encryptedBytes,
           passphrase: passphrase,
         );

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import '../models/domain_models.dart';
+import 'background_compute.dart';
 import 'native_platform_bridge.dart';
 
 class EncryptedBackupSummary {
@@ -330,7 +331,75 @@ class VaultSecurityService {
     }
   }
 
-  /// Encrypts an existing ZIP backup file to a `.voxvault` file.
+  /// Non-blocking Isolate-backed [configurePasscode] so 60k-iteration PBKDF2
+  /// never stalls the Flutter UI isolate.
+  Future<VaultSecurityConfig> configurePasscodeAsync({
+    required VaultSecurityConfig current,
+    required String pinOrPassphrase,
+    bool enableLock = true,
+    int iterations = defaultIterations,
+  }) {
+    final currentJson = current.toJson();
+    return BackgroundCompute.run<VaultSecurityConfig>(
+      () => const VaultSecurityService().configurePasscode(
+        current: VaultSecurityConfig.fromJson(currentJson),
+        pinOrPassphrase: pinOrPassphrase,
+        enableLock: enableLock,
+        iterations: iterations,
+      ),
+      debugLabel: 'vault_configure_passcode',
+    );
+  }
+
+  /// Non-blocking Isolate-backed [verifyPasscode].
+  Future<bool> verifyPasscodeAsync({
+    required VaultSecurityConfig config,
+    required String candidate,
+  }) {
+    final configJson = config.toJson();
+    return BackgroundCompute.run<bool>(
+      () => const VaultSecurityService().verifyPasscode(
+        config: VaultSecurityConfig.fromJson(configJson),
+        candidate: candidate,
+      ),
+      debugLabel: 'vault_verify_passcode',
+    );
+  }
+
+  /// Non-blocking Isolate-backed [encryptBytes].
+  Future<Uint8List> encryptBytesAsync({
+    required List<int> plaintext,
+    required String passphrase,
+    int iterations = defaultIterations,
+  }) {
+    final copy = Uint8List.fromList(plaintext);
+    return BackgroundCompute.run<Uint8List>(
+      () => const VaultSecurityService().encryptBytes(
+        plaintext: copy,
+        passphrase: passphrase,
+        iterations: iterations,
+      ),
+      debugLabel: 'vault_encrypt_bytes',
+    );
+  }
+
+  /// Non-blocking Isolate-backed [decryptBytes].
+  Future<Uint8List> decryptBytesAsync({
+    required List<int> encrypted,
+    required String passphrase,
+  }) {
+    final copy = Uint8List.fromList(encrypted);
+    return BackgroundCompute.run<Uint8List>(
+      () => const VaultSecurityService().decryptBytes(
+        encrypted: copy,
+        passphrase: passphrase,
+      ),
+      debugLabel: 'vault_decrypt_bytes',
+    );
+  }
+
+  /// Encrypts an existing ZIP backup file to a `.voxvault` file using a
+  /// background worker isolate for PBKDF2 + stream encryption.
   Future<EncryptedBackupSummary> encryptFileToVault({
     required String sourcePath,
     required String destinationVaultPath,
@@ -343,7 +412,7 @@ class VaultSecurityService {
       throw StateError('Source file not found: $sourcePath');
     }
     final plain = await sourceFile.readAsBytes();
-    final encrypted = encryptBytes(
+    final encrypted = await encryptBytesAsync(
       plaintext: plain,
       passphrase: passphrase,
       iterations: iterations,
@@ -368,7 +437,8 @@ class VaultSecurityService {
     );
   }
 
-  /// Decrypts a `.voxvault` file to [destinationPath].
+  /// Decrypts a `.voxvault` file to [destinationPath] using a background
+  /// worker isolate for PBKDF2 + HMAC verification + decryption.
   Future<File> decryptVaultToFile({
     required String vaultPath,
     required String destinationPath,
@@ -380,7 +450,10 @@ class VaultSecurityService {
       throw StateError('Encrypted vault not found: $vaultPath');
     }
     final encrypted = await vaultFile.readAsBytes();
-    final plain = decryptBytes(encrypted: encrypted, passphrase: passphrase);
+    final plain = await decryptBytesAsync(
+      encrypted: encrypted,
+      passphrase: passphrase,
+    );
     return _writeFileAtomically(
       destinationPath,
       plain,

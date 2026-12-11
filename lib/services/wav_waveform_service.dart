@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../models/domain_models.dart';
+import 'background_compute.dart';
 
 /// Parsed WAV peak amplitude envelope for waveform scrubber rendering.
 class WavWaveformData {
@@ -138,24 +139,30 @@ class WavWaveformService {
     );
   }
 
-  /// Extracts a normalized `[0.0, 1.0]` peak envelope from a WAV file on disk.
+  /// Extracts a normalized `[0.0, 1.0]` peak envelope from a WAV file on disk
+  /// using a background worker isolate so the UI isolate never stutters.
   static Future<WavWaveformData?> extractEnvelope(
     String filePath, {
     int bucketCount = 96,
   }) async {
     if (filePath.trim().isEmpty || bucketCount <= 0) return null;
-    final file = File(filePath);
-    if (!await file.exists()) return null;
-    try {
-      final bytes = await file.readAsBytes();
-      return extractEnvelopeFromBytes(
-        bytes,
-        bucketCount: bucketCount,
-        filePath: filePath,
-      );
-    } catch (_) {
-      return null;
-    }
+    return BackgroundCompute.run<WavWaveformData?>(
+      () {
+        final file = File(filePath);
+        if (!file.existsSync()) return null;
+        try {
+          final bytes = file.readAsBytesSync();
+          return extractEnvelopeFromBytes(
+            bytes,
+            bucketCount: bucketCount,
+            filePath: filePath,
+          );
+        } catch (_) {
+          return null;
+        }
+      },
+      debugLabel: 'wav_extract_envelope',
+    );
   }
 
   /// Extracts a normalized `[0.0, 1.0]` peak envelope from raw WAV bytes.
@@ -283,7 +290,8 @@ class WavWaveformService {
   }
 
   /// Extracts a standalone RIFF/WAVE highlight clip `[startSeconds, endSeconds]`
-  /// from [sourcePath] and writes it atomically to [outputPath].
+  /// from [sourcePath] and writes it atomically to [outputPath] on a background
+  /// isolate.
   ///
   /// Returns the written clip duration in seconds, or `null` if invalid/missing.
   static Future<double?> exportWavClip({
@@ -292,20 +300,25 @@ class WavWaveformService {
     required double startSeconds,
     required double endSeconds,
   }) async {
-    final srcFile = File(sourcePath);
-    if (!await srcFile.exists()) return null;
-    final bytes = await srcFile.readAsBytes();
-    final clipped = sliceWavBytes(
-      bytes,
-      startSeconds: startSeconds,
-      endSeconds: endSeconds,
-    );
-    if (clipped == null) return null;
+    return BackgroundCompute.run<double?>(
+      () {
+        final srcFile = File(sourcePath);
+        if (!srcFile.existsSync()) return null;
+        final bytes = srcFile.readAsBytesSync();
+        final clipped = sliceWavBytes(
+          bytes,
+          startSeconds: startSeconds,
+          endSeconds: endSeconds,
+        );
+        if (clipped == null) return null;
 
-    final outFile = File(outputPath);
-    await outFile.parent.create(recursive: true);
-    await outFile.writeAsBytes(clipped.$1, flush: true);
-    return clipped.$2;
+        final outFile = File(outputPath);
+        outFile.parent.createSync(recursive: true);
+        outFile.writeAsBytesSync(clipped.$1, flush: true);
+        return clipped.$2;
+      },
+      debugLabel: 'wav_export_clip',
+    );
   }
 
   /// Pure byte-level WAV time-range slicer returning `(wavBytes, clipDurationSec)`.

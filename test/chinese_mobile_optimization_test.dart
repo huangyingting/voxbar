@@ -347,14 +347,20 @@ void main() {
       await tester.pumpWidget(VoxBarApp(state: state));
       await tester.pumpAndSettle();
 
-      // Mobile NavigationBar & Chinese Home labels render cleanly
+      // Mobile NavigationBar & minimalist Chinese Home labels render cleanly
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.text('主页'), findsWidgets);
       expect(find.text('会议'), findsWidgets);
-      expect(find.text('随手录'), findsOneWidget);
+      expect(find.text('开始录音'), findsOneWidget);
 
-      // Navigate to Settings and verify Pocket Mode card
+      // Navigate to Settings: Pocket Mode starts folded under its accordion,
+      // and expanding the accordion reveals the Pocket Mode preset controls.
       state.navigateTo(AppSection.settings);
+      await tester.pumpAndSettle();
+      final pocketAccordion = find.text('口袋模式、主题色与身份资料');
+      expect(pocketAccordion, findsOneWidget);
+      await tester.ensureVisible(pocketAccordion);
+      await tester.tap(pocketAccordion);
       await tester.pumpAndSettle();
       expect(find.textContaining('手机随身模式'), findsWidgets);
       expect(find.textContaining('一键开启中文手机随身预设'), findsOneWidget);

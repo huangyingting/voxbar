@@ -43,6 +43,7 @@ part 'app_state_parity.dart';
 part 'app_state_v5.dart';
 part 'app_state_v6.dart';
 part 'app_state_v7.dart';
+part 'app_state_v8.dart';
 
 enum AppSection {
   home,
@@ -140,12 +141,15 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  WorkspaceAnalytics? _cachedWorkspaceAnalytics;
+
   void _notify() {
     notifyListeners();
   }
 
   @override
   void notifyListeners() {
+    _cachedWorkspaceAnalytics = null;
     if (_disposed) return;
     super.notifyListeners();
   }

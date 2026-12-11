@@ -6,6 +6,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/model_setup_sheet.dart';
 import '../widgets/vox_design_kit.dart';
 
 class LiveSessionScreen extends StatefulWidget {
@@ -259,12 +260,195 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     }
   }
 
+  Future<void> _showLiveToolsSheet(
+    BuildContext context,
+    SessionRecord session,
+  ) async {
+    final state = widget.state;
+    final strings = VoxStrings.of(state.settings.uiLocale);
+    final isZh = strings.isChinese;
+    final c = context.vox;
+    final layout = state.activeLiveLayout;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isZh ? '录制工具' : 'Recording Tools',
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 10),
+                // Audio levels & channel mute
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: c.elevated,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _DualChannelMeters(
+                          micLevel: state.liveMicLevel,
+                          systemLevel: state.liveSystemLevel,
+                          isMicMuted: state.isMicMuted,
+                          micEnabled: state.micStreamEnabled,
+                          systemEnabled: state.systemStreamEnabled,
+                          onToggleMic: () {
+                            state.toggleMicMute();
+                            Navigator.of(ctx).pop();
+                          },
+                          onToggleSystem: () {
+                            state.setCaptureStreamEnabled(
+                              system: !state.systemStreamEnabled,
+                            );
+                            Navigator.of(ctx).pop();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: c.accentSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          state.liveTranscriptionBackend,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: c.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.bolt_rounded, size: 20),
+                  title: Text(strings.liveCatchUp),
+                  subtitle: Text(strings.liveCatchUpHint,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: state.isGeneratingLiveCatchUp
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop();
+                          state.requestLiveCatchUp();
+                        },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.translate_rounded, size: 20),
+                  title: Text(isZh ? '实时双语字幕' : 'Live Bilingual Subtitles'),
+                  trailing: Switch(
+                    value: state.settings.liveTranslationEnabled,
+                    onChanged: (v) {
+                      state.setLiveTranslation(enabled: v);
+                      Navigator.of(ctx).pop();
+                    },
+                  ),
+                ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    state.compactBarVisible
+                        ? Icons.picture_in_picture_alt
+                        : Icons.picture_in_picture_alt_outlined,
+                    size: 20,
+                  ),
+                  title: Text(state.compactBarVisible
+                      ? (isZh ? '隐藏悬浮录制条' : 'Hide Floating HUD')
+                      : (isZh ? '显示悬浮录制条' : 'Show Floating HUD')),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    state.setCompactBarVisible(!state.compactBarVisible);
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.tune_rounded, size: 20),
+                  title: Text(strings.modelSetupTitle),
+                  subtitle: Text(state.modelReadiness.sttSourceLabel),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    ModelSetupSheet.show(context, state,
+                        focus: ModelSetupFocus.stt);
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading:
+                      const Icon(Icons.record_voice_over_outlined, size: 20),
+                  title: Text(isZh ? '模拟语音测试' : 'Simulate Speech Turn'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    state.simulateNextDemoTurn();
+                  },
+                ),
+                if (state.liveLayouts.isNotEmpty) ...[
+                  const Divider(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      isZh ? '布局预设' : 'Layout Preset',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ...state.liveLayouts.map((l) => ChoiceChip(
+                            label: Text(l.name,
+                                style: const TextStyle(fontSize: 12)),
+                            selected: l.id == layout?.id,
+                            onSelected: (_) {
+                              state.selectLiveLayout(l.id);
+                              Navigator.of(ctx).pop();
+                            },
+                          )),
+                      ActionChip(
+                        avatar: const Icon(Icons.add, size: 15),
+                        label: Text(isZh ? '新建布局' : 'Save Layout',
+                            style: const TextStyle(fontSize: 12)),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _showNewLayoutDialog(context);
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
     final state = widget.state;
     final session = widget.session;
     final strings = VoxStrings.of(state.settings.uiLocale);
+    final isZh = strings.isChinese;
     final turns = state.turnsForSession(session.id);
     final isRecording = session.status == SessionStatus.recording;
     final layout = state.activeLiveLayout;
@@ -272,28 +456,20 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
     final showTimeline = layout?.showTimeline ?? true;
     final showNotes = layout?.showNotes ?? true;
     final showKnowledge = layout?.showKnowledgeCues ?? true;
-    final compactHeader = layout?.compactHeader ?? false;
 
     return Column(
       children: [
-        // Live header bar
+        // Minimalist single-row live header
         Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: compactHeader ? 7 : 12,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
             color: c.surface,
             border: Border(bottom: BorderSide(color: c.border)),
           ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Row(
                 children: [
                   Container(
                     width: 10,
@@ -304,7 +480,7 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Flexible(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -314,279 +490,181 @@ class _LiveSessionScreenState extends State<LiveSessionScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (!compactHeader)
-                          Text(
-                            '${isRecording ? 'Recording' : 'Paused'} · ${session.durationLabel} · ${session.audioMode.label} · ${state.liveAudioEngine}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        Text(
+                          '${isRecording ? (isZh ? "录制中" : "Recording") : (isZh ? "已暂停" : "Paused")} · ${session.durationLabel} · ${state.liveTranscriptionBackend}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    tooltip: isZh ? '录制工具' : 'Recording Tools',
+                    onPressed: () => _showLiveToolsSheet(context, session),
+                    icon: const Icon(Icons.more_horiz_rounded),
                   ),
                 ],
               ),
-              // Dual-channel meters + live controls
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (state.liveLayouts.isNotEmpty)
-                    PopupMenuButton<String>(
-                      tooltip: 'Live Layout Preset',
-                      onSelected: (id) {
-                        if (id == '__new__') {
-                          _showNewLayoutDialog(context);
-                        } else {
-                          state.selectLiveLayout(id);
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        ...state.liveLayouts.map((l) => CheckedPopupMenuItem<String>(
-                              value: l.id,
-                              checked: l.id == layout?.id,
-                              child: Text(l.name),
-                            )),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem<String>(
-                          value: '__new__',
-                          child: Row(
-                            children: [
-                              Icon(Icons.add, size: 16),
-                              SizedBox(width: 6),
-                              Text('Save Custom Layout…'),
-                            ],
-                          ),
-                        ),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.dashboard_customize_outlined,
-                                size: 15),
-                            const SizedBox(width: 5),
-                            Text(
-                              layout?.name ?? 'Layout',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  _DualChannelMeters(
-                    micLevel: state.liveMicLevel,
-                    systemLevel: state.liveSystemLevel,
-                    isMicMuted: state.isMicMuted,
-                    micEnabled: state.micStreamEnabled,
-                    systemEnabled: state.systemStreamEnabled,
-                    onToggleMic: () => state.toggleMicMute(),
-                    onToggleSystem: () => state.setCaptureStreamEnabled(
-                      system: !state.systemStreamEnabled,
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: c.accentSoft,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      state.liveTranscriptionBackend,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: c.accent,
-                      ),
-                    ),
-                  ),
-                  Tooltip(
-                    message: strings.isChinese
-                        ? '在当前时间戳添加标记'
-                        : 'Drop marker at current timestamp',
-                    child: OutlinedButton.icon(
-                      onPressed: () => _promptDropMarker(context, session),
-                      icon: const Icon(Icons.flag_outlined, size: 16),
-                      label: Text(strings.isChinese
-                          ? '标记 (${session.markers.length})'
-                          : 'Marker (${session.markers.length})'),
-                    ),
-                  ),
-                  Tooltip(
-                    message: strings.liveCatchUpHint,
-                    child: OutlinedButton.icon(
-                      onPressed: state.isGeneratingLiveCatchUp
-                          ? null
-                          : () => state.requestLiveCatchUp(),
-                      icon: state.isGeneratingLiveCatchUp
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.bolt_rounded, size: 16),
-                      label: Text(strings.liveCatchUp),
-                    ),
-                  ),
-                  Tooltip(
-                    message: strings.isChinese ? '切换悬浮录制条' : 'Toggle floating compact HUD',
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          state.setCompactBarVisible(!state.compactBarVisible),
-                      icon: Icon(
-                        state.compactBarVisible
-                            ? Icons.picture_in_picture_alt
-                            : Icons.picture_in_picture_alt_outlined,
-                        size: 16,
-                      ),
-                      label: Text(state.compactBarVisible
-                          ? (strings.isChinese ? '隐藏浮条' : 'Hide HUD')
-                          : (strings.isChinese ? '悬浮条' : 'HUD')),
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: state.simulateNextDemoTurn,
-                    icon: const Icon(Icons.record_voice_over_outlined, size: 16),
-                    label: Text(strings.isChinese ? '模拟语音' : 'Simulate Speech'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: (_stopping || state.isBusy)
-                        ? null
-                        : state.pauseOrResumeLiveSession,
-                    icon: Icon(
-                      isRecording
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 18,
-                    ),
-                    label: Text(isRecording
-                        ? (strings.isChinese ? '暂停' : 'Pause')
-                        : (strings.isChinese ? '继续' : 'Resume')),
-                  ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.liveRed,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed:
-                        (_stopping || state.isBusy) ? null : _stopLiveSession,
-                    icon: const Icon(Icons.stop_rounded, size: 18),
-                    label: Text(
-                        strings.isChinese ? '结束并总结' : 'End & Summarize'),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
         if (state.lastInactivityAlert != null)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             color: c.followUpAmber.withAlpha(32),
-            child: Row(
-              children: [
-                Icon(Icons.timer_outlined, size: 16, color: c.followUpAmber),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    state.lastInactivityAlert!.message,
-                    style: const TextStyle(fontSize: 12.5),
-                  ),
-                ),
-                TextButton(
-                  onPressed: state.dismissInactivityAlert,
-                  child: const Text('Dismiss'),
-                ),
-              ],
-            ),
-          ),
-
-        // Responsive workspace driven by selected LiveLayoutPreset
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final transcriptPane = _buildTranscriptPane(context, session, turns);
-              final timelinePane = _buildTimelinePane(context, session);
-              final notesPane = _buildLiveNotesPane(context, session);
-              final knowledgePane = _buildKnowledgeCuesPane(context, state);
-
-              final topRow = <Widget>[
-                if (showTranscript) Expanded(flex: 3, child: transcriptPane),
-                if (showTranscript && showTimeline) const SizedBox(width: 14),
-                if (showTimeline) Expanded(flex: 2, child: timelinePane),
-              ];
-              final bottomRow = <Widget>[
-                if (showNotes) Expanded(child: notesPane),
-                if (showNotes && showKnowledge) const SizedBox(width: 14),
-                if (showKnowledge) Expanded(child: knowledgePane),
-              ];
-
-              if (constraints.maxWidth >= 860) {
-                return Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      if (topRow.isNotEmpty)
-                        Expanded(
-                          flex: 3,
-                          child: Row(children: topRow),
-                        ),
-                      if (topRow.isNotEmpty && bottomRow.isNotEmpty)
-                        const SizedBox(height: 14),
-                      if (bottomRow.isNotEmpty)
-                        Expanded(
-                          flex: 2,
-                          child: Row(children: bottomRow),
-                        ),
-                      if (topRow.isEmpty && bottomRow.isEmpty)
-                        Expanded(child: transcriptPane),
-                    ],
-                  ),
-                );
-              }
-
-              final tabs = <(String, Widget)>[
-                if (showTranscript)
-                  (strings.isChinese ? '转写' : 'Transcript', transcriptPane),
-                if (showTimeline)
-                  (strings.isChinese ? '时间线' : 'Timeline', timelinePane),
-                if (showNotes) (strings.isChinese ? '笔记' : 'Notes', notesPane),
-                if (showKnowledge)
-                  (strings.isChinese ? 'AI 教练' : 'AI Coach', knowledgePane),
-              ];
-              final effectiveTabs = tabs.isEmpty
-                  ? [(strings.isChinese ? '转写' : 'Transcript', transcriptPane)]
-                  : tabs;
-
-              return DefaultTabController(
-                key: ValueKey(effectiveTabs.map((e) => e.$1).join(',')),
-                length: effectiveTabs.length,
-                child: Column(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Row(
                   children: [
-                    TabBar(
-                      tabs: effectiveTabs.map((t) => Tab(text: t.$1)).toList(),
-                    ),
+                    Icon(Icons.timer_outlined, size: 16, color: c.followUpAmber),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: TabBarView(
-                          children: effectiveTabs.map((t) => t.$2).toList(),
-                        ),
+                      child: Text(
+                        state.lastInactivityAlert!.message,
+                        style: const TextStyle(fontSize: 12.5),
                       ),
+                    ),
+                    TextButton(
+                      onPressed: state.dismissInactivityAlert,
+                      child: Text(isZh ? '忽略' : 'Dismiss'),
                     ),
                   ],
                 ),
-              );
-            },
+              ),
+            ),
+          ),
+
+        // Focused minimalist mobile-first workspace (Transcript first; Notes/Coach/Timeline neatly tabbed)
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Builder(
+                builder: (context) {
+                  final transcriptPane =
+                      _buildTranscriptPane(context, session, turns);
+                  final timelinePane = _buildTimelinePane(context, session);
+                  final notesPane = _buildLiveNotesPane(context, session);
+                  final knowledgePane = _buildKnowledgeCuesPane(context, state);
+
+                  final tabs = <(String, Widget)>[
+                    if (showTranscript)
+                      (isZh ? '实时转写' : 'Transcript', transcriptPane),
+                    if (showNotes) (isZh ? '笔记' : 'Notes', notesPane),
+                    if (showKnowledge)
+                      (isZh ? 'AI 助手' : 'AI Coach', knowledgePane),
+                    if (showTimeline)
+                      (isZh ? '时间线' : 'Timeline', timelinePane),
+                  ];
+                  final effectiveTabs = tabs.isEmpty
+                      ? [(isZh ? '实时转写' : 'Transcript', transcriptPane)]
+                      : tabs;
+
+                  return DefaultTabController(
+                    key: ValueKey(effectiveTabs.map((e) => e.$1).join(',')),
+                    length: effectiveTabs.length,
+                    child: Column(
+                      children: [
+                        TabBar(
+                          isScrollable: effectiveTabs.length > 3,
+                          tabAlignment: effectiveTabs.length > 3
+                              ? TabAlignment.start
+                              : TabAlignment.fill,
+                          tabs: effectiveTabs
+                              .map((t) => Tab(text: t.$1))
+                              .toList(),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                            child: TabBarView(
+                              children:
+                                  effectiveTabs.map((t) => t.$2).toList(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+
+        // Floating minimalist bottom control bar
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Center(
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: c.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withAlpha(20),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: isZh
+                          ? '添加标记 (${session.markers.length})'
+                          : 'Drop Marker (${session.markers.length})',
+                      onPressed: () => _promptDropMarker(context, session),
+                      icon: Badge.count(
+                        count: session.markers.length,
+                        isLabelVisible: session.markers.isNotEmpty,
+                        child: const Icon(Icons.flag_outlined, size: 20),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      tooltip: isRecording
+                          ? (isZh ? '暂停' : 'Pause')
+                          : (isZh ? '继续' : 'Resume'),
+                      onPressed: (_stopping || state.isBusy)
+                          ? null
+                          : state.pauseOrResumeLiveSession,
+                      icon: Icon(
+                        isRecording
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: c.liveRed,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                      ),
+                      onPressed:
+                          (_stopping || state.isBusy) ? null : _stopLiveSession,
+                      icon: const Icon(Icons.stop_rounded, size: 18),
+                      label: Text(isZh ? '结束' : 'End'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ],

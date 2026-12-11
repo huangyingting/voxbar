@@ -843,315 +843,320 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     }).toList();
 
     final strings = VoxStrings.of(state.settings.uiLocale);
-    final isMobile = MediaQuery.sizeOf(context).width < 700;
-    final actionWidgets = <Widget>[
-      OutlinedButton.icon(
-        onPressed: () => state.createChatThread(
-          title: 'Ask: ${session.title}',
-          attachedSessionIds: [session.id],
-          includeAllKnowledge: true,
-        ),
-        icon: const Icon(Icons.chat_bubble_outline, size: 16),
-        label: Text(strings.askAi),
-      ),
-      OutlinedButton.icon(
-        onPressed: state.isBusy
-            ? null
-            : () => state.enhanceSessionTranscript(session.id),
-        icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-        label: Text(strings.enhanceTranscript),
-      ),
-      OutlinedButton.icon(
-        onPressed: state.settings.glossaryReplacements.isEmpty
-            ? null
-            : () => state.applyGlossaryToSession(session.id),
-        icon: const Icon(Icons.spellcheck_rounded, size: 16),
-        label: Text(strings.applyGlossary),
-      ),
-      PopupMenuButton<String>(
-        tooltip: strings.runSkill,
-        onSelected: (skillId) async {
-          final out = await state.runSkillOnSession(skillId, session.id);
-          if (context.mounted) {
-            final skillTitle = state.lastSkillName;
-            showDialog<void>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: Text(
-                    (skillTitle != null && skillTitle.isNotEmpty)
-                        ? skillTitle
-                        : 'Skill Output'),
-                content: SizedBox(
-                  width: 560,
-                  child: SingleChildScrollView(
-                    child: SelectableText(out),
+    final isZh = strings.isChinese;
+
+    Future<void> showDetailActionsSheet() async {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Text(
+                      isZh ? '会话操作' : 'Session Actions',
+                      style: Theme.of(ctx).textTheme.titleMedium,
+                    ),
                   ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: Text(strings.close),
+                  if (session.status == SessionStatus.completed)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.mic_rounded, size: 20),
+                      title: Text(strings.continueRecording),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        state.continueSessionRecording(session.id);
+                      },
+                    ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.auto_fix_high_outlined, size: 20),
+                    title: Text(strings.enhanceTranscript),
+                    onTap: state.isBusy
+                        ? null
+                        : () {
+                            Navigator.of(ctx).pop();
+                            state.enhanceSessionTranscript(session.id);
+                          },
+                  ),
+                  if (state.settings.glossaryReplacements.isNotEmpty)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.spellcheck_rounded, size: 20),
+                      title: Text(strings.applyGlossary),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        state.applyGlossaryToSession(session.id);
+                      },
+                    ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.auto_awesome, size: 20),
+                    title: Text(strings.knowledgeScan),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      state.runKnowledgeScan(session.id);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.forward_to_inbox_outlined, size: 20),
+                    title: Text(strings.carryOver),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _showCarryOverDialog(context, session);
+                    },
+                  ),
+                  const Divider(height: 16),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.ios_share_outlined, size: 20),
+                    title: Text(strings.exportLabel),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _showExportDialog(context);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.share_outlined, size: 20),
+                    title: Text(strings.osShare),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      state.shareSessionMarkdown(session.id);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.link_rounded, size: 20),
+                    title: Text(strings.brandedShare),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _showBrandedShareDialog(context, session);
+                    },
+                  ),
+                  if (hasAudioFile) ...[
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.audiotrack_outlined, size: 20),
+                      title: Text(strings.exportWav),
+                      onTap: () async {
+                        Navigator.of(ctx).pop();
+                        final exported =
+                            await state.exportSessionAudioWav(session.id);
+                        if (context.mounted && exported != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Exported WAV to $exported')),
+                          );
+                        }
+                      },
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.music_off_outlined, size: 20),
+                      title: Text(strings.deleteAudio),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _showDeleteAudioConfirmDialog(context, session);
+                      },
+                    ),
+                  ],
+                  if (state.skills.isNotEmpty) ...[
+                    const Divider(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(strings.runSkill,
+                          style: Theme.of(ctx).textTheme.bodySmall),
+                    ),
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: state.skills
+                            .map((sk) => ActionChip(
+                                  avatar: const Icon(Icons.bolt_outlined,
+                                      size: 14),
+                                  label: Text(sk.name,
+                                      style: const TextStyle(fontSize: 12)),
+                                  onPressed: () async {
+                                    Navigator.of(ctx).pop();
+                                    final out = await state.runSkillOnSession(
+                                        sk.id, session.id);
+                                    if (context.mounted) {
+                                      final skillTitle = state.lastSkillName;
+                                      showDialog<void>(
+                                        context: context,
+                                        builder: (dCtx) => AlertDialog(
+                                          title: Text((skillTitle != null &&
+                                                  skillTitle.isNotEmpty)
+                                              ? skillTitle
+                                              : 'Skill Output'),
+                                          content: SizedBox(
+                                            width: 560,
+                                            child: SingleChildScrollView(
+                                              child: SelectableText(out),
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.of(dCtx).pop(),
+                                              child: Text(strings.close),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ))
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                  if (state.exportRules.isNotEmpty) ...[
+                    const Divider(height: 16),
+                    ...state.exportRules.map((r) => ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.send_to_mobile_outlined,
+                              size: 20),
+                          title: Text('${r.name} (${r.format})'),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            state.runExportRuleForSession(
+                              rule: r,
+                              sessionId: session.id,
+                            );
+                          },
+                        )),
+                  ],
+                  if (state.externalConnectorsList.isNotEmpty) ...[
+                    const Divider(height: 16),
+                    ...state.externalConnectorsList.map((conn) => ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.publish_outlined, size: 20),
+                          title: Text(
+                              '${strings.publishLabel} → ${conn.name} (${conn.kind.label})'),
+                          onTap: () async {
+                            Navigator.of(ctx).pop();
+                            try {
+                              final res = await state.publishSessionToConnector(
+                                connector: conn,
+                                session: session,
+                              );
+                              if (mounted) {
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  SnackBar(content: Text(res.message)),
+                                );
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  SnackBar(content: Text('Export failed: $e')),
+                                );
+                              }
+                            }
+                          },
+                        )),
+                  ],
+                  const Divider(height: 16),
+                  ListTile(
+                    dense: true,
+                    leading: Icon(Icons.delete_outline,
+                        size: 20, color: c.liveRed),
+                    title: Text(
+                      isZh ? '移至回收站' : 'Move to Trash',
+                      style: TextStyle(color: c.liveRed),
+                    ),
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      _flushNotesSave();
+                      await state.trashSession(session.id);
+                      state.closeSessionSubView();
+                    },
                   ),
                 ],
               ),
-            );
-          }
-        },
-        itemBuilder: (_) => state.skills
-            .map((sk) => PopupMenuItem<String>(
-                  value: sk.id,
-                  child: Text(sk.name),
-                ))
-            .toList(),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: c.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.bolt_outlined, size: 16),
-              const SizedBox(width: 6),
-              Text(strings.runSkill, style: const TextStyle(fontSize: 13)),
-            ],
-          ),
-        ),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => state.runKnowledgeScan(session.id),
-        icon: const Icon(Icons.auto_awesome, size: 16),
-        label: Text(strings.knowledgeScan),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => _showExportDialog(context),
-        icon: const Icon(Icons.ios_share_outlined, size: 16),
-        label: Text(strings.exportLabel),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => state.shareSessionMarkdown(session.id),
-        icon: const Icon(Icons.share_outlined, size: 16),
-        label: Text(strings.osShare),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => _showBrandedShareDialog(context, session),
-        icon: const Icon(Icons.link_rounded, size: 16),
-        label: Text(strings.brandedShare),
-      ),
-      if (state.exportRules.isNotEmpty)
-        PopupMenuButton<String>(
-          tooltip: 'Run Export Rule',
-          onSelected: (ruleId) {
-            final rule =
-                state.exportRules.where((r) => r.id == ruleId).firstOrNull;
-            if (rule != null) {
-              state.runExportRuleForSession(
-                rule: rule,
-                sessionId: session.id,
-              );
-            }
-          },
-          itemBuilder: (_) => state.exportRules
-              .map((r) => PopupMenuItem<String>(
-                    value: r.id,
-                    child: Text('${r.name} (${r.format})'),
-                  ))
-              .toList(),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: c.border),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.send_to_mobile_outlined, size: 16),
-                SizedBox(width: 6),
-                Text('Export Rule', style: TextStyle(fontSize: 13)),
-              ],
             ),
           ),
         ),
-      OutlinedButton.icon(
-        onPressed: () => _showCarryOverDialog(context, session),
-        icon: const Icon(Icons.forward_to_inbox_outlined, size: 16),
-        label: Text(strings.carryOver),
-      ),
-      if (session.status == SessionStatus.completed)
-        FilledButton.tonalIcon(
-          onPressed: () => state.continueSessionRecording(session.id),
-          icon: const Icon(Icons.mic_rounded, size: 16),
-          label: Text(strings.continueRecording),
-        ),
-      if (hasAudioFile) ...[
-        OutlinedButton.icon(
-          onPressed: () async {
-            final exported = await state.exportSessionAudioWav(session.id);
-            if (context.mounted && exported != null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Exported WAV to $exported'),
-                ),
-              );
-            }
-          },
-          icon: const Icon(Icons.audiotrack_outlined, size: 16),
-          label: Text(strings.exportWav),
-        ),
-        OutlinedButton.icon(
-          onPressed: () => _showDeleteAudioConfirmDialog(context, session),
-          icon: const Icon(Icons.music_off_outlined, size: 16),
-          label: Text(strings.deleteAudio),
-        ),
-      ],
-      if (state.externalConnectorsList.isNotEmpty)
-        PopupMenuButton<String>(
-          tooltip: strings.publishLabel,
-          onSelected: (connectorId) async {
-            final matches = state.externalConnectorsList
-                .where((e) => e.id == connectorId);
-            if (matches.isEmpty) return;
-            final conn = matches.first;
-            try {
-              final res = await state.publishSessionToConnector(
-                connector: conn,
-                session: session,
-              );
-              if (mounted) {
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  SnackBar(content: Text(res.message)),
-                );
-              }
-            } catch (e) {
-              if (mounted) {
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  SnackBar(content: Text('Export failed: $e')),
-                );
-              }
-            }
-          },
-          itemBuilder: (_) => state.externalConnectorsList
-              .map((conn) => PopupMenuItem<String>(
-                    value: conn.id,
-                    child: Text(
-                      '${strings.publishLabel} → ${conn.name} (${conn.kind.label})',
-                    ),
-                  ))
-              .toList(),
-          child: IgnorePointer(
-            child: OutlinedButton.icon(
-              onPressed: () {},
-              icon: const Icon(Icons.publish_outlined, size: 16),
-              label: Text(strings.publishLabel),
-            ),
-          ),
-        ),
-      IconButton(
-        tooltip: strings.isChinese ? '移至回收站' : 'Move session to Trash',
-        onPressed: () async {
-          _flushNotesSave();
-          await state.trashSession(session.id);
-          state.closeSessionSubView();
-        },
-        icon: Icon(Icons.delete_outline, color: c.liveRed),
-      ),
-    ];
+      );
+    }
 
     return DefaultTabController(
       length: 6,
       child: Column(
         children: [
-          // Top session header
+          // Clean minimalist single-row session header
           Container(
-            padding: EdgeInsets.fromLTRB(isMobile ? 12 : 16, 10, isMobile ? 12 : 20, 0),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             decoration: BoxDecoration(
               color: c.surface,
               border: Border(bottom: BorderSide(color: c.border)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (isMobile) ...[
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: strings.isChinese ? '返回' : 'Back',
-                        onPressed: () {
-                          _flushNotesSave();
-                          state.closeSessionSubView();
-                        },
-                        icon: const Icon(Icons.arrow_back),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              session.title,
-                              style: Theme.of(context).textTheme.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              '${DateFormat('MM/dd HH:mm').format(session.createdAt)} · ${session.durationLabel} · ${session.audioMode.label}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        for (int i = 0; i < actionWidgets.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 6),
-                          actionWidgets[i],
-                        ],
+                        IconButton(
+                          tooltip: isZh ? '返回' : 'Back',
+                          onPressed: () {
+                            _flushNotesSave();
+                            state.closeSessionSubView();
+                          },
+                          icon: const Icon(Icons.arrow_back),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                session.title,
+                                style: Theme.of(context).textTheme.titleMedium,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${DateFormat('MM/dd HH:mm').format(session.createdAt)} · ${session.durationLabel} · ${session.audioMode.label}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: () => state.createChatThread(
+                            title: 'Ask: ${session.title}',
+                            attachedSessionIds: [session.id],
+                            includeAllKnowledge: true,
+                          ),
+                          icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                          label: Text(strings.askAi),
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          tooltip: strings.moreTools,
+                          onPressed: showDetailActionsSheet,
+                          icon: const Icon(Icons.more_horiz_rounded),
+                        ),
                       ],
                     ),
-                  ),
-                ] else
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: strings.isChinese ? '返回' : 'Back',
-                        onPressed: () {
-                          _flushNotesSave();
-                          state.closeSessionSubView();
-                        },
-                        icon: const Icon(Icons.arrow_back),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(session.title,
-                              style: Theme.of(context).textTheme.titleLarge),
-                          Text(
-                            '${DateFormat('EEE, MMM d · HH:mm').format(session.createdAt)} · ${session.durationLabel} · ${session.audioMode.label}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: actionWidgets,
-                      ),
-                    ],
-                  ),
                 if (seriesNav != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -1294,19 +1299,26 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     ),
                   ],
                 ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
           Expanded(
-            child: TabBarView(
-              children: [
-                _buildOverviewTab(context, session, turns),
-                _buildKanbanTab(context, session, items),
-                _buildTranscriptTab(context, session, turns),
-                _buildNotesTab(context, session),
-                _buildDocumentsTab(context, session, docs),
-                _buildKnowledgeTab(context, session, mentionedCards),
-              ],
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: TabBarView(
+                  children: [
+                    _buildOverviewTab(context, session, turns),
+                    _buildKanbanTab(context, session, items),
+                    _buildTranscriptTab(context, session, turns),
+                    _buildNotesTab(context, session),
+                    _buildDocumentsTab(context, session, docs),
+                    _buildKnowledgeTab(context, session, mentionedCards),
+                  ],
+                ),
+              ),
             ),
           ),
         ],

@@ -4,6 +4,7 @@ import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../widgets/model_setup_sheet.dart';
 import '../widgets/vox_design_kit.dart';
 
 class ChatsScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class ChatsScreen extends StatefulWidget {
 class _ChatsScreenState extends State<ChatsScreen> {
   final _inputController = TextEditingController();
   Citation? _previewCitation;
+  bool _showChatOptions = false;
 
   @override
   void dispose() {
@@ -29,6 +31,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (widget.state.isBusy) return;
     final text = _inputController.text.trim();
     if (text.isEmpty) return;
+
+    // Prompt user to download on-device default or configure a cloud model when LLM is missing.
+    if (!widget.state.modelReadiness.llmReady) {
+      final proceed = await ModelSetupSheet.show(
+        context,
+        widget.state,
+        focus: ModelSetupFocus.llm,
+        allowContinueAnyway: true,
+      );
+      if (!mounted || !proceed) return;
+    }
+
     _inputController.clear();
     await widget.state.sendChatMessage(thread.id, text);
   }
@@ -327,229 +341,340 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final c = context.vox;
     final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final isZh = strings.isChinese;
+    final readiness = widget.state.modelReadiness;
+    final attachedCount = thread.attachedSessionIds.length +
+        thread.attachedNoteIds.length +
+        thread.attachedDocumentIds.length +
+        (thread.includeAllKnowledge && thread.groundingMode != 'assistant'
+            ? 1
+            : 0);
+
     return Column(
       children: [
-        // Source attachment + per-chat model/skill overrides bar
+        // Minimalist single-row chat bar: Model Pill + Collapsible Context/Options drawer
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: c.surface,
             border: Border(bottom: BorderSide(color: c.border)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SegmentedButton<String>(
-                    segments: [
-                      ButtonSegment(
-                        value: 'workspace',
-                        label: Text(isZh ? '工作区' : 'Workspace',
-                            style: const TextStyle(fontSize: 11.5)),
+                  Row(
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => ModelSetupSheet.show(
+                          context,
+                          widget.state,
+                          focus: ModelSetupFocus.llm,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: readiness.llmReady
+                                ? c.elevated
+                                : c.followUpAmber.withAlpha(24),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: readiness.llmReady
+                                  ? c.border
+                                  : c.followUpAmber.withAlpha(120),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: readiness.llmReady
+                                      ? c.privateGreen
+                                      : c.followUpAmber,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 200),
+                                child: Text(
+                                  readiness.llmReady
+                                      ? readiness.llmSourceLabel
+                                      : strings.modelNeedsSetup,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(Icons.expand_more_rounded,
+                                  size: 16, color: c.textSecondary),
+                            ],
+                          ),
+                        ),
                       ),
-                      ButtonSegment(
-                        value: 'sources',
-                        label: Text(isZh ? '仅选定源' : 'Sources',
-                            style: const TextStyle(fontSize: 11.5)),
-                      ),
-                      ButtonSegment(
-                        value: 'assistant',
-                        label: Text(isZh ? '通用助手' : 'Assistant',
-                            style: const TextStyle(fontSize: 11.5)),
+                      const Spacer(),
+                      if (messages.isNotEmpty)
+                        IconButton(
+                          tooltip: strings.retryLast,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.state.isBusy
+                              ? null
+                              : () =>
+                                  widget.state.retryLastChatMessage(thread.id),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                        ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () => setState(
+                            () => _showChatOptions = !_showChatOptions),
+                        icon: Icon(
+                          _showChatOptions
+                              ? Icons.expand_less_rounded
+                              : Icons.tune_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          isZh
+                              ? '上下文 ($attachedCount)'
+                              : 'Context ($attachedCount)',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ),
                     ],
-                    selected: {thread.groundingMode},
-                    onSelectionChanged: (s) => widget.state
-                        .setChatGroundingMode(thread.id, s.first),
                   ),
-                  if (thread.groundingMode != 'assistant') ...[
-                    FilterChip(
-                      label: Text(isZh ? '全部本地知识' : 'All Local Knowledge'),
-                      selected: thread.includeAllKnowledge,
-                      onSelected: (v) => widget.state.updateChatAttachments(
-                        thread.copyWith(includeAllKnowledge: v),
-                      ),
+                  if (_showChatOptions) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SegmentedButton<String>(
+                          segments: [
+                            ButtonSegment(
+                              value: 'workspace',
+                              label: Text(isZh ? '工作区' : 'Workspace',
+                                  style: const TextStyle(fontSize: 11.5)),
+                            ),
+                            ButtonSegment(
+                              value: 'sources',
+                              label: Text(isZh ? '仅选定源' : 'Sources',
+                                  style: const TextStyle(fontSize: 11.5)),
+                            ),
+                            ButtonSegment(
+                              value: 'assistant',
+                              label: Text(isZh ? '通用助手' : 'Assistant',
+                                  style: const TextStyle(fontSize: 11.5)),
+                            ),
+                          ],
+                          selected: {thread.groundingMode},
+                          onSelectionChanged: (s) => widget.state
+                              .setChatGroundingMode(thread.id, s.first),
+                        ),
+                        if (thread.groundingMode != 'assistant') ...[
+                          FilterChip(
+                            label: Text(
+                                isZh ? '全部本地知识' : 'All Local Knowledge'),
+                            selected: thread.includeAllKnowledge,
+                            onSelected: (v) =>
+                                widget.state.updateChatAttachments(
+                              thread.copyWith(includeAllKnowledge: v),
+                            ),
+                          ),
+                          ...widget.state.completedSessions.take(4).map((s) {
+                            final attached =
+                                thread.attachedSessionIds.contains(s.id);
+                            return FilterChip(
+                              label: Text(s.title,
+                                  overflow: TextOverflow.ellipsis),
+                              selected: attached,
+                              onSelected: (v) {
+                                final next = List<String>.from(
+                                    thread.attachedSessionIds);
+                                if (v) {
+                                  next.add(s.id);
+                                } else {
+                                  next.remove(s.id);
+                                }
+                                widget.state.updateChatAttachments(
+                                  thread.copyWith(attachedSessionIds: next),
+                                );
+                              },
+                            );
+                          }),
+                          ...widget.state.notes.take(3).map((n) {
+                            final attached =
+                                thread.attachedNoteIds.contains(n.id);
+                            return FilterChip(
+                              avatar:
+                                  const Icon(Icons.note_outlined, size: 14),
+                              label: Text(n.title,
+                                  overflow: TextOverflow.ellipsis),
+                              selected: attached,
+                              onSelected: (v) {
+                                final next =
+                                    List<String>.from(thread.attachedNoteIds);
+                                if (v) {
+                                  next.add(n.id);
+                                } else {
+                                  next.remove(n.id);
+                                }
+                                widget.state.updateChatAttachments(
+                                  thread.copyWith(attachedNoteIds: next),
+                                );
+                              },
+                            );
+                          }),
+                          ...widget.state.documents.take(3).map((d) {
+                            final attached =
+                                thread.attachedDocumentIds.contains(d.id);
+                            return FilterChip(
+                              avatar: const Icon(Icons.description_outlined,
+                                  size: 14),
+                              label: Text(d.title,
+                                  overflow: TextOverflow.ellipsis),
+                              selected: attached,
+                              onSelected: (v) {
+                                final next = List<String>.from(
+                                    thread.attachedDocumentIds);
+                                if (v) {
+                                  next.add(d.id);
+                                } else {
+                                  next.remove(d.id);
+                                }
+                                widget.state.updateChatAttachments(
+                                  thread.copyWith(attachedDocumentIds: next),
+                                );
+                              },
+                            );
+                          }),
+                        ],
+                      ],
                     ),
-                    ...widget.state.completedSessions.take(4).map((s) {
-                      final attached = thread.attachedSessionIds.contains(s.id);
-                      return FilterChip(
-                        label: Text(s.title, overflow: TextOverflow.ellipsis),
-                        selected: attached,
-                        onSelected: (v) {
-                          final next =
-                              List<String>.from(thread.attachedSessionIds);
-                          if (v) {
-                            next.add(s.id);
-                          } else {
-                            next.remove(s.id);
-                          }
-                          widget.state.updateChatAttachments(
-                            thread.copyWith(attachedSessionIds: next),
-                          );
-                        },
-                      );
-                    }),
-                    ...widget.state.notes.take(3).map((n) {
-                      final attached = thread.attachedNoteIds.contains(n.id);
-                      return FilterChip(
-                        avatar: const Icon(Icons.note_outlined, size: 14),
-                        label: Text(n.title, overflow: TextOverflow.ellipsis),
-                        selected: attached,
-                        onSelected: (v) {
-                          final next =
-                              List<String>.from(thread.attachedNoteIds);
-                          if (v) {
-                            next.add(n.id);
-                          } else {
-                            next.remove(n.id);
-                          }
-                          widget.state.updateChatAttachments(
-                            thread.copyWith(attachedNoteIds: next),
-                          );
-                        },
-                      );
-                    }),
-                    ...widget.state.documents.take(3).map((d) {
-                      final attached = thread.attachedDocumentIds.contains(d.id);
-                      return FilterChip(
-                        avatar:
-                            const Icon(Icons.description_outlined, size: 14),
-                        label: Text(d.title, overflow: TextOverflow.ellipsis),
-                        selected: attached,
-                        onSelected: (v) {
-                          final next =
-                              List<String>.from(thread.attachedDocumentIds);
-                          if (v) {
-                            next.add(d.id);
-                          } else {
-                            next.remove(d.id);
-                          }
-                          widget.state.updateChatAttachments(
-                            thread.copyWith(attachedDocumentIds: next),
-                          );
-                        },
-                      );
-                    }),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(isZh ? '模型:' : 'Model:',
+                                style: Theme.of(context).textTheme.bodySmall),
+                            const SizedBox(width: 6),
+                            DropdownButton<String?>(
+                              isDense: true,
+                              underline: const SizedBox.shrink(),
+                              value: widget.state.providers
+                                      .any((p) => p.id == thread.modelOverrideId)
+                                  ? thread.modelOverrideId
+                                  : null,
+                              items: [
+                                DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text(
+                                      isZh ? '工作区默认' : 'Workspace Default',
+                                      style: const TextStyle(fontSize: 12.5)),
+                                ),
+                                ...widget.state.providers.map(
+                                  (p) => DropdownMenuItem<String?>(
+                                    value: p.id,
+                                    child: Text(p.name,
+                                        style: const TextStyle(fontSize: 12.5)),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  widget.state.setChatThreadOverrides(
+                                thread.id,
+                                modelOverrideId: v,
+                                clearModelOverride: v == null,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(isZh ? '技能:' : 'Skill:',
+                                style: Theme.of(context).textTheme.bodySmall),
+                            const SizedBox(width: 6),
+                            DropdownButton<String?>(
+                              isDense: true,
+                              underline: const SizedBox.shrink(),
+                              value: widget.state.skills
+                                      .any((sk) => sk.id == thread.activeSkillId)
+                                  ? thread.activeSkillId
+                                  : null,
+                              items: [
+                                DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text(isZh ? '无' : 'None',
+                                      style: const TextStyle(fontSize: 12.5)),
+                                ),
+                                ...widget.state.skills.map(
+                                  (sk) => DropdownMenuItem<String?>(
+                                    value: sk.id,
+                                    child: Text(sk.name,
+                                        style: const TextStyle(fontSize: 12.5)),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  widget.state.setChatThreadOverrides(
+                                thread.id,
+                                activeSkillId: v,
+                                clearActiveSkill: v == null,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Builder(
+                          builder: (_) {
+                            final budget = widget.state
+                                .estimateThreadTokenBudget(thread.id);
+                            return Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${isZh ? "上下文" : "Context"}: ${budget.usedTokens}/${budget.maxTokens} tok',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                const SizedBox(width: 6),
+                                SizedBox(
+                                  width: 72,
+                                  child: LinearProgressIndicator(
+                                    value: budget.ratio,
+                                    minHeight: 5,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ],
                 ],
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(isZh ? '模型:' : 'Model:',
-                          style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(width: 6),
-                      DropdownButton<String?>(
-                        isDense: true,
-                        underline: const SizedBox.shrink(),
-                        value: widget.state.providers
-                                .any((p) => p.id == thread.modelOverrideId)
-                            ? thread.modelOverrideId
-                            : null,
-                        items: [
-                          DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text(isZh ? '工作区默认' : 'Workspace Default',
-                                style: const TextStyle(fontSize: 12.5)),
-                          ),
-                          ...widget.state.providers.map(
-                            (p) => DropdownMenuItem<String?>(
-                              value: p.id,
-                              child: Text(p.name,
-                                  style: const TextStyle(fontSize: 12.5)),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => widget.state.setChatThreadOverrides(
-                          thread.id,
-                          modelOverrideId: v,
-                          clearModelOverride: v == null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(isZh ? '技能:' : 'Skill:',
-                          style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(width: 6),
-                      DropdownButton<String?>(
-                        isDense: true,
-                        underline: const SizedBox.shrink(),
-                        value: widget.state.skills
-                                .any((sk) => sk.id == thread.activeSkillId)
-                            ? thread.activeSkillId
-                            : null,
-                        items: [
-                          DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text(isZh ? '无' : 'None',
-                                style: const TextStyle(fontSize: 12.5)),
-                          ),
-                          ...widget.state.skills.map(
-                            (sk) => DropdownMenuItem<String?>(
-                              value: sk.id,
-                              child: Text(sk.name,
-                                  style: const TextStyle(fontSize: 12.5)),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => widget.state.setChatThreadOverrides(
-                          thread.id,
-                          activeSkillId: v,
-                          clearActiveSkill: v == null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Builder(
-                    builder: (_) {
-                      final budget =
-                          widget.state.estimateThreadTokenBudget(thread.id);
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${isZh ? "上下文" : "Context"}: ${budget.usedTokens}/${budget.maxTokens} tok',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(width: 6),
-                          SizedBox(
-                            width: 72,
-                            child: LinearProgressIndicator(
-                              value: budget.ratio,
-                              minHeight: 5,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          TextButton.icon(
-                            onPressed: widget.state.isBusy || messages.isEmpty
-                                ? null
-                                : () => widget.state
-                                    .retryLastChatMessage(thread.id),
-                            icon: const Icon(Icons.refresh_rounded, size: 15),
-                            label: Text(strings.retryLast),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
 

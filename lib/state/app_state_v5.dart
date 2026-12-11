@@ -383,7 +383,7 @@ extension AppStateV5 on AppState {
       return;
     }
     final safeMinutes = autoLockMinutes < 0 ? 0 : autoLockMinutes;
-    final config = vaultSecurity.configurePasscode(
+    final config = await vaultSecurity.configurePasscodeAsync(
       current: vaultConfig.copyWith(
         biometricEnabled: biometricEnabled,
         autoLockMinutes: safeMinutes,
@@ -417,6 +417,20 @@ extension AppStateV5 on AppState {
 
   bool unlockVaultWithPassphrase(String passphrase) {
     final ok = vaultSecurity.verifyPasscode(
+      config: vaultConfig,
+      candidate: passphrase,
+    );
+    if (ok) {
+      isVaultLocked = false;
+      _lastUserActivity = DateTime.now();
+      _notify();
+    }
+    return ok;
+  }
+
+  /// Non-blocking Isolate-backed unlock for UI lock screen.
+  Future<bool> unlockVaultWithPassphraseAsync(String passphrase) async {
+    final ok = await vaultSecurity.verifyPasscodeAsync(
       config: vaultConfig,
       candidate: passphrase,
     );

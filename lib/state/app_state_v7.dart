@@ -362,11 +362,18 @@ extension AppStateV7 on AppState {
   }
 
   WorkspaceAnalytics computeWorkspaceAnalytics({DateTime? now}) {
-    return MeetingAnalyticsService.analyzeWorkspace(
+    if (now == null && _cachedWorkspaceAnalytics != null) {
+      return _cachedWorkspaceAnalytics!;
+    }
+    final computed = MeetingAnalyticsService.analyzeWorkspace(
       sessions: activeSessions,
       actionItems: actionItems,
       now: now,
     );
+    if (now == null) {
+      _cachedWorkspaceAnalytics = computed;
+    }
+    return computed;
   }
 
   String exportSessionAsMermaid(String sessionId) {

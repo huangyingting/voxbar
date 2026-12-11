@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
@@ -7,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../models/domain_models.dart';
+import 'background_compute.dart';
 
 class DocumentIngestResult {
   const DocumentIngestResult({
@@ -101,39 +103,55 @@ class DocumentIngestService {
     int chunkSize = 1000,
     int chunkOverlap = 150,
   }) async {
-    final warnings = <String>[];
-    final normalizedExt = fileType.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
-    String extractedText;
-
-    switch (normalizedExt) {
-      case 'docx':
-        extractedText = extractDocxText(bytes, warnings: warnings);
-      case 'pdf':
-        extractedText = await extractPdfText(
-          bytes,
-          filePath: filePath,
-          warnings: warnings,
-        );
-      case 'html':
-      case 'htm':
-      case 'xml':
-        extractedText = _stripMarkup(utf8.decode(bytes, allowMalformed: true));
-      case 'rtf':
-        extractedText = _stripRtf(utf8.decode(bytes, allowMalformed: true));
-      case 'json':
-        extractedText = _prettyJsonOrRaw(utf8.decode(bytes, allowMalformed: true));
-      default:
-        extractedText = utf8.decode(bytes, allowMalformed: true);
-    }
-
-    extractedText = _normalizeWhitespace(extractedText);
-    if (extractedText.isEmpty) {
-      warnings.add('No readable text could be extracted from $fileName.');
-    }
-
-    final digest = sha256.convert(utf8.encode(extractedText)).toString();
+    final normalizedExt =
+        fileType.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
+    final byteCopy = Uint8List.fromList(bytes);
     final docId = _uuid.v4();
     final now = DateTime.now();
+
+    final parsed = await BackgroundCompute.run<({
+      String extractedText,
+      List<String> warnings,
+    })>(
+      () async {
+        final warnings = <String>[];
+        const service = DocumentIngestService();
+        String extractedText;
+        switch (normalizedExt) {
+          case 'docx':
+            extractedText = service.extractDocxText(byteCopy, warnings: warnings);
+          case 'pdf':
+            extractedText = await service.extractPdfText(
+              byteCopy,
+              filePath: filePath,
+              warnings: warnings,
+            );
+          case 'html':
+          case 'htm':
+          case 'xml':
+            extractedText =
+                _stripMarkup(utf8.decode(byteCopy, allowMalformed: true));
+          case 'rtf':
+            extractedText =
+                _stripRtf(utf8.decode(byteCopy, allowMalformed: true));
+          case 'json':
+            extractedText =
+                _prettyJsonOrRaw(utf8.decode(byteCopy, allowMalformed: true));
+          default:
+            extractedText = utf8.decode(byteCopy, allowMalformed: true);
+        }
+        extractedText = _normalizeWhitespace(extractedText);
+        if (extractedText.isEmpty) {
+          warnings.add('No readable text could be extracted from $fileName.');
+        }
+        return (extractedText: extractedText, warnings: warnings);
+      },
+      debugLabel: 'document_ingest_$normalizedExt',
+    );
+
+    final extractedText = parsed.extractedText;
+    final warnings = parsed.warnings;
+    final digest = sha256.convert(utf8.encode(extractedText)).toString();
 
     final doc = DocumentRecord(
       id: docId,

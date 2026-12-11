@@ -82,7 +82,13 @@ enum SuggestionStatus { pending, approved, dismissed, snoozed }
 
 enum SuggestionEntityType { memory, person, company }
 
-enum AiProviderType { builtInLocal, ollama, openAiCompatible, anthropic }
+enum AiProviderType {
+  builtInLocal,
+  ollama,
+  openAiCompatible,
+  anthropic,
+  azureOpenAi,
+}
 
 enum AiOperation {
   summary,
@@ -2433,6 +2439,13 @@ class WorkspaceSettings {
     this.huggingFaceMirror = 'official',
     this.glossaryReplacements = const {},
     this.meetingDetectorEnabled = true,
+    this.sttBackendMode = 'local', // local | openai | azure | groq | deepgram | custom
+    this.cloudSttApiKey = '',
+    this.cloudSttModel = 'gpt-4o-mini-transcribe',
+    this.cloudSttEndpoint = '',
+    this.azureSpeechKey = '',
+    this.azureSpeechRegion = 'eastus',
+    this.azureSpeechEndpoint = '',
   });
 
   final String workspaceName;
@@ -2498,6 +2511,16 @@ class WorkspaceSettings {
   final Map<String, String> glossaryReplacements;
   /// Auto-detect active desktop conferencing apps (Zoom, Teams, WeMeet, Feishu).
   final bool meetingDetectorEnabled;
+  /// Speech-to-text backend selection: `'local'` (default on-device),
+  /// `'openai'`, `'azure'` (Azure AI Speech), `'groq'`, `'deepgram'`, or
+  /// `'custom'` (OpenAI-compatible).
+  final String sttBackendMode;
+  final String cloudSttApiKey;
+  final String cloudSttModel;
+  final String cloudSttEndpoint;
+  final String azureSpeechKey;
+  final String azureSpeechRegion;
+  final String azureSpeechEndpoint;
 
   String get selectedMicDeviceId => preferredMicDeviceId;
   bool get compactBarAutoShow => compactBarEnabled;
@@ -2597,6 +2620,13 @@ class WorkspaceSettings {
     String? huggingFaceMirror,
     Map<String, String>? glossaryReplacements,
     bool? meetingDetectorEnabled,
+    String? sttBackendMode,
+    String? cloudSttApiKey,
+    String? cloudSttModel,
+    String? cloudSttEndpoint,
+    String? azureSpeechKey,
+    String? azureSpeechRegion,
+    String? azureSpeechEndpoint,
   }) =>
       WorkspaceSettings(
         workspaceName: workspaceName ?? this.workspaceName,
@@ -2680,6 +2710,13 @@ class WorkspaceSettings {
             glossaryReplacements ?? this.glossaryReplacements,
         meetingDetectorEnabled:
             meetingDetectorEnabled ?? this.meetingDetectorEnabled,
+        sttBackendMode: sttBackendMode ?? this.sttBackendMode,
+        cloudSttApiKey: cloudSttApiKey ?? this.cloudSttApiKey,
+        cloudSttModel: cloudSttModel ?? this.cloudSttModel,
+        cloudSttEndpoint: cloudSttEndpoint ?? this.cloudSttEndpoint,
+        azureSpeechKey: azureSpeechKey ?? this.azureSpeechKey,
+        azureSpeechRegion: azureSpeechRegion ?? this.azureSpeechRegion,
+        azureSpeechEndpoint: azureSpeechEndpoint ?? this.azureSpeechEndpoint,
       );
 
   Map<String, dynamic> toJson() => {
@@ -2742,6 +2779,13 @@ class WorkspaceSettings {
         'huggingFaceMirror': huggingFaceMirror,
         'glossaryReplacements': glossaryReplacements,
         'meetingDetectorEnabled': meetingDetectorEnabled,
+        'sttBackendMode': sttBackendMode,
+        'cloudSttApiKey': cloudSttApiKey,
+        'cloudSttModel': cloudSttModel,
+        'cloudSttEndpoint': cloudSttEndpoint,
+        'azureSpeechKey': azureSpeechKey,
+        'azureSpeechRegion': azureSpeechRegion,
+        'azureSpeechEndpoint': azureSpeechEndpoint,
       };
 
   static WorkspaceSettings fromJson(Map<String, dynamic> json) =>
@@ -2873,6 +2917,14 @@ class WorkspaceSettings {
             : const {},
         meetingDetectorEnabled:
             (json['meetingDetectorEnabled'] as bool?) ?? true,
+        sttBackendMode: (json['sttBackendMode'] as String?) ?? 'local',
+        cloudSttApiKey: (json['cloudSttApiKey'] as String?) ?? '',
+        cloudSttModel:
+            (json['cloudSttModel'] as String?) ?? 'gpt-4o-mini-transcribe',
+        cloudSttEndpoint: (json['cloudSttEndpoint'] as String?) ?? '',
+        azureSpeechKey: (json['azureSpeechKey'] as String?) ?? '',
+        azureSpeechRegion: (json['azureSpeechRegion'] as String?) ?? 'eastus',
+        azureSpeechEndpoint: (json['azureSpeechEndpoint'] as String?) ?? '',
       );
 }
 

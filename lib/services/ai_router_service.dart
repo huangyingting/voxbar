@@ -201,6 +201,25 @@ class AiRouterService {
     return selected;
   }
 
+  /// Resolves an Azure OpenAI chat completions URI from a resource base URL
+  /// (`https://<resource>.openai.azure.com`) and deployment name ([modelId]),
+  /// or returns the base URL unchanged if the caller already pasted a full
+  /// `/chat/completions` URL.
+  static Uri resolveAzureOpenAiChatUri(
+    String baseUrl,
+    String deploymentName, {
+    String apiVersion = '2024-10-21',
+  }) {
+    final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.contains('/chat/completions')) {
+      return Uri.parse(trimmed);
+    }
+    final deployment = Uri.encodeComponent(deploymentName.trim());
+    return Uri.parse(
+      '$trimmed/openai/deployments/$deployment/chat/completions?api-version=$apiVersion',
+    );
+  }
+
   /// Checks whether a local Ollama or llama.cpp OpenAI-compatible server is
   /// currently listening on the configured loopback endpoint.
   Future<bool> probeEndpoint(AiProviderProfile provider) async {
@@ -211,12 +230,16 @@ class AiRouterService {
         AiProviderType.builtInLocal => Uri.parse('$base/health'),
         AiProviderType.openAiCompatible => Uri.parse('$base/models'),
         AiProviderType.anthropic => Uri.parse('$base/v1/models'),
+        AiProviderType.azureOpenAi =>
+          Uri.parse('$base/openai/models?api-version=2024-10-21'),
       };
       final headers = <String, String>{};
       if (provider.apiKey.isNotEmpty) {
         if (provider.type == AiProviderType.anthropic) {
           headers['x-api-key'] = provider.apiKey;
           headers['anthropic-version'] = '2023-06-01';
+        } else if (provider.type == AiProviderType.azureOpenAi) {
+          headers['api-key'] = provider.apiKey;
         } else {
           headers['Authorization'] = 'Bearer ${provider.apiKey}';
         }
@@ -506,6 +529,38 @@ class AiRouterService {
               .join('\n')
               .trim();
           if (text.isNotEmpty) return text;
+        }
+        return null;
+      }
+
+      if (provider.type == AiProviderType.azureOpenAi) {
+        if (!isTrusted && provider.apiKey.isEmpty) return null;
+        final uri = resolveAzureOpenAiChatUri(base, provider.modelId);
+        final headers = <String, String>{'Content-Type': 'application/json'};
+        if (provider.apiKey.isNotEmpty) {
+          headers['api-key'] = provider.apiKey;
+        }
+        final resp = await _postWithRetry(
+          uri,
+          headers: headers,
+          body: jsonEncode({
+            'temperature': 0.2,
+            'messages': [
+              {'role': 'system', 'content': safeSystem},
+              {'role': 'user', 'content': safeUser},
+            ],
+          }),
+          timeout: const Duration(seconds: 25),
+        );
+        if (resp != null && resp.statusCode == 200) {
+          final data = jsonDecode(resp.body) as Map<String, dynamic>;
+          final choices = (data['choices'] as List?) ?? const [];
+          if (choices.isNotEmpty) {
+            final first = choices.first as Map<String, dynamic>;
+            final msg = first['message'] as Map<String, dynamic>?;
+            final text = msg?['content'] as String?;
+            if (text != null && text.trim().isNotEmpty) return text.trim();
+          }
         }
         return null;
       }
@@ -1785,23 +1840,28 @@ class AiRouterService {
 
     final base = provider.baseUrl.replaceAll(RegExp(r'/$'), '');
     final isOllama = provider.type == AiProviderType.ollama;
+    final isAzure = provider.type == AiProviderType.azureOpenAi;
     final uri = isOllama
         ? Uri.parse('$base/api/chat')
-        : Uri.parse(
-            base.endsWith('/v1')
-                ? '$base/chat/completions'
-                : '$base/v1/chat/completions',
-          );
+        : isAzure
+            ? resolveAzureOpenAiChatUri(base, provider.modelId)
+            : Uri.parse(
+                base.endsWith('/v1')
+                    ? '$base/chat/completions'
+                    : '$base/v1/chat/completions',
+              );
 
     final req = http.Request('POST', uri)
       ..headers['Content-Type'] = 'application/json'
       ..headers['Accept'] =
           isOllama ? 'application/x-ndjson' : 'text/event-stream';
-    if (!isOllama && provider.apiKey.trim().isNotEmpty) {
+    if (isAzure && provider.apiKey.trim().isNotEmpty) {
+      req.headers['api-key'] = provider.apiKey.trim();
+    } else if (!isOllama && provider.apiKey.trim().isNotEmpty) {
       req.headers['Authorization'] = 'Bearer ${provider.apiKey.trim()}';
     }
     req.body = jsonEncode({
-      'model': provider.modelId,
+      if (!isAzure) 'model': provider.modelId,
       'stream': true,
       if (!isOllama) 'temperature': 0.25,
       'messages': [
