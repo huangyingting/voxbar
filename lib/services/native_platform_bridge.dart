@@ -186,11 +186,34 @@ class NativePlatformBridge {
   }
 
   bool _disposed = false;
+  bool _attachingEventListeners = false;
 
   /// Starts listening for native global hotkey and tray events.
   void attachEventListeners() {
-    if (_disposed || _hotkeySub != null) return;
+    if (_disposed || _hotkeySub != null || _attachingEventListeners) return;
     if (!Platform.isWindows && !Platform.isMacOS) return;
+    _attachingEventListeners = true;
+    unawaited(_attachEventListenersAsync());
+  }
+
+  Future<void> _attachEventListenersAsync() async {
+    try {
+      // Probe the native desktop runner before subscribing to the EventChannel.
+      // Flutter's EventChannel reports MissingPluginException via
+      // FlutterError.reportError rather than onError, which fails headless
+      // Windows widget tests where no C++ runner is attached.
+      await _desktopChannel.invokeMethod<dynamic>('ping');
+    } on MissingPluginException {
+      _attachingEventListeners = false;
+      return;
+    } catch (_) {
+      // Non-MissingPluginException (e.g. PlatformException) still indicates
+      // a native channel handler is registered.
+    }
+    if (_disposed || _hotkeySub != null) {
+      _attachingEventListeners = false;
+      return;
+    }
     try {
       _hotkeySub = _hotkeyEventChannel.receiveBroadcastStream().listen(
         (dynamic event) {
@@ -216,7 +239,11 @@ class NativePlatformBridge {
         },
         onError: (_) {},
       );
-    } catch (_) {}
+    } catch (_) {
+      // Best effort.
+    } finally {
+      _attachingEventListeners = false;
+    }
   }
 
   /// Triggers an in-app or simulated hotkey action (also used by keyboard
@@ -615,23 +642,108 @@ class NativePlatformBridge {
     }
   }
 
-  File? _linuxKeystoreFile(String key, {String? baseDirOverride}) {
+  File? _localKeystoreFile(String key, {String? baseDirOverride}) {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return null;
     final safeKey = trimmed.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    if (safeKey.isEmpty || safeKey == '.' || safeKey == '..' || safeKey.startsWith('..')) {
+    if (safeKey.isEmpty ||
+        safeKey == '.' ||
+        safeKey == '..' ||
+        safeKey.startsWith('..')) {
       return null;
     }
-    final xdg = Platform.environment['XDG_CONFIG_HOME'];
-    final home = Platform.environment['HOME'];
-    final baseDir = baseDirOverride ??
-        ((xdg != null && xdg.isNotEmpty)
-            ? p.join(xdg, 'voxbar', '.keystore')
-            : (home != null && home.isNotEmpty)
-                ? p.join(home, '.config', 'voxbar', '.keystore')
-                : null);
+    String? baseDir = baseDirOverride;
+    if (baseDir == null || baseDir.isEmpty) {
+      if (Platform.isWindows) {
+        final localAppData = Platform.environment['LOCALAPPDATA'];
+        final appData = Platform.environment['APPDATA'];
+        final userProfile = Platform.environment['USERPROFILE'];
+        if (localAppData != null && localAppData.isNotEmpty) {
+          baseDir = p.join(localAppData, 'VoxBar', '.keystore');
+        } else if (appData != null && appData.isNotEmpty) {
+          baseDir = p.join(appData, 'VoxBar', '.keystore');
+        } else if (userProfile != null && userProfile.isNotEmpty) {
+          baseDir = p.join(userProfile, '.config', 'voxbar', '.keystore');
+        }
+      } else {
+        final xdg = Platform.environment['XDG_CONFIG_HOME'];
+        final home = Platform.environment['HOME'];
+        if (xdg != null && xdg.isNotEmpty) {
+          baseDir = p.join(xdg, 'voxbar', '.keystore');
+        } else if (home != null && home.isNotEmpty) {
+          baseDir = p.join(home, '.config', 'voxbar', '.keystore');
+        }
+      }
+    }
     if (baseDir == null || baseDir.isEmpty) return null;
     return File(p.join(baseDir, '$safeKey.key'));
+  }
+
+  Future<bool> _saveLocalKeystoreSecret(
+    String key,
+    String value, {
+    String? baseDirOverride,
+  }) async {
+    try {
+      final file = _localKeystoreFile(
+        key,
+        baseDirOverride: baseDirOverride,
+      );
+      if (file == null) return false;
+      await file.parent.create(recursive: true);
+      if (!Platform.isWindows) {
+        await Process.run('chmod', ['700', file.parent.path]);
+      }
+      final tmp = File(
+        '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      );
+      await tmp.writeAsString(value, flush: true);
+      if (!Platform.isWindows) {
+        await Process.run('chmod', ['600', tmp.path]);
+      }
+      if (Platform.isWindows && await file.exists()) {
+        await file.delete();
+      }
+      await tmp.rename(file.path);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> _readLocalKeystoreSecret(
+    String key, {
+    String? baseDirOverride,
+  }) async {
+    try {
+      final file = _localKeystoreFile(
+        key,
+        baseDirOverride: baseDirOverride,
+      );
+      if (file == null || !await file.exists()) return null;
+      return await file.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> _deleteLocalKeystoreSecret(
+    String key, {
+    String? baseDirOverride,
+  }) async {
+    try {
+      final file = _localKeystoreFile(
+        key,
+        baseDirOverride: baseDirOverride,
+      );
+      if (file == null) return false;
+      if (await file.exists()) {
+        await file.delete();
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Stores a secret string in the OS hardware-backed keystore
@@ -644,24 +756,11 @@ class NativePlatformBridge {
   }) async {
     if (key.trim().isEmpty) return false;
     if (Platform.isLinux) {
-      try {
-        final file = _linuxKeystoreFile(
-          key,
-          baseDirOverride: linuxKeystoreDirOverride,
-        );
-        if (file == null) return false;
-        await file.parent.create(recursive: true);
-        await Process.run('chmod', ['700', file.parent.path]);
-        final tmp = File(
-          '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
-        );
-        await tmp.writeAsString(value, flush: true);
-        await Process.run('chmod', ['600', tmp.path]);
-        await tmp.rename(file.path);
-        return true;
-      } catch (_) {
-        return false;
-      }
+      return _saveLocalKeystoreSecret(
+        key,
+        value,
+        baseDirOverride: linuxKeystoreDirOverride,
+      );
     }
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows) {
       return false;
@@ -672,6 +771,15 @@ class NativePlatformBridge {
         {'key': key, 'value': value},
       );
       return ok ?? false;
+    } on MissingPluginException {
+      if (Platform.isWindows) {
+        return _saveLocalKeystoreSecret(
+          key,
+          value,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
+      }
+      return false;
     } catch (_) {
       return false;
     }
@@ -684,16 +792,10 @@ class NativePlatformBridge {
   }) async {
     if (key.trim().isEmpty) return null;
     if (Platform.isLinux) {
-      try {
-        final file = _linuxKeystoreFile(
-          key,
-          baseDirOverride: linuxKeystoreDirOverride,
-        );
-        if (file == null || !await file.exists()) return null;
-        return await file.readAsString();
-      } catch (_) {
-        return null;
-      }
+      return _readLocalKeystoreSecret(
+        key,
+        baseDirOverride: linuxKeystoreDirOverride,
+      );
     }
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows) {
       return null;
@@ -704,6 +806,14 @@ class NativePlatformBridge {
         {'key': key},
       );
       return value;
+    } on MissingPluginException {
+      if (Platform.isWindows) {
+        return _readLocalKeystoreSecret(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
+      }
+      return null;
     } catch (_) {
       return null;
     }
@@ -716,19 +826,10 @@ class NativePlatformBridge {
   }) async {
     if (key.trim().isEmpty) return false;
     if (Platform.isLinux) {
-      try {
-        final file = _linuxKeystoreFile(
-          key,
-          baseDirOverride: linuxKeystoreDirOverride,
-        );
-        if (file == null) return false;
-        if (await file.exists()) {
-          await file.delete();
-        }
-        return true;
-      } catch (_) {
-        return false;
-      }
+      return _deleteLocalKeystoreSecret(
+        key,
+        baseDirOverride: linuxKeystoreDirOverride,
+      );
     }
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isWindows) {
       return false;
@@ -739,6 +840,14 @@ class NativePlatformBridge {
         {'key': key},
       );
       return ok ?? false;
+    } on MissingPluginException {
+      if (Platform.isWindows) {
+        return _deleteLocalKeystoreSecret(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
+      }
+      return false;
     } catch (_) {
       return false;
     }
@@ -795,7 +904,9 @@ class NativePlatformBridge {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    await _hotkeySub?.cancel();
+    try {
+      await _hotkeySub?.cancel();
+    } catch (_) {}
     _hotkeySub = null;
     if (!_hotkeyActionController.isClosed) {
       await _hotkeyActionController.close();

@@ -387,7 +387,10 @@ ignored line without separator
         expect(state.activeLiveSessionId, isNull);
       } finally {
         state.dispose();
-        await tmpDir.delete(recursive: true);
+        await state.db.close();
+        if (await tmpDir.exists()) {
+          await tmpDir.delete(recursive: true);
+        }
       }
     });
   });

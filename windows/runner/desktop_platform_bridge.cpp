@@ -91,6 +91,10 @@ void DesktopPlatformBridge::RegisterChannels(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+        if (call.method_name() == "ping") {
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (call.method_name() == "configureTray") {
           bool enabled = true;
           bool is_recording = false;

@@ -143,8 +143,19 @@ elseif(VOXBAR_TARGET STREQUAL "crispasr")
 
   if(VOXBAR_CRISPASR_INCLUDE_DIR AND VOXBAR_CRISPASR_LIBS)
     target_include_directories(voxbar_crispasr PRIVATE "${VOXBAR_CRISPASR_INCLUDE_DIR}")
-    target_link_libraries(voxbar_crispasr PRIVATE ${VOXBAR_CRISPASR_LIBS})
     target_compile_definitions(voxbar_crispasr PRIVATE VOXBAR_WITH_CRISPASR=1)
+    if(ANDROID)
+      target_link_libraries(voxbar_crispasr PRIVATE
+        "-Wl,--start-group"
+        ${VOXBAR_CRISPASR_LIBS}
+        "-Wl,--end-group"
+        log
+        m
+      )
+      set_target_properties(voxbar_crispasr PROPERTIES LINKER_LANGUAGE CXX)
+    else()
+      target_link_libraries(voxbar_crispasr PRIVATE ${VOXBAR_CRISPASR_LIBS})
+    endif()
     if(UNIX AND NOT APPLE AND NOT ANDROID)
       list(GET VOXBAR_CRISPASR_LIBS 0 _voxbar_crispasr_first_lib)
       get_filename_component(_voxbar_crispasr_lib_dir "${_voxbar_crispasr_first_lib}" DIRECTORY)
