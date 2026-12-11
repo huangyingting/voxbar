@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <initguid.h>
 #include <combaseapi.h>
+#include <mmreg.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <propsys.h>
@@ -22,6 +23,15 @@
 namespace {
 
 constexpr uint32_t kTargetSampleRate = 16000;
+
+// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT and KSDATAFORMAT_SUBTYPE_PCM defined inline
+// to avoid header-ordering conflicts across Windows SDK versions.
+constexpr GUID kSubtypeIeeeFloat = {
+    0x00000003, 0x0000, 0x0010,
+    {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+constexpr GUID kSubtypePcm = {
+    0x00000001, 0x0000, 0x0010,
+    {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 
 std::string WideToUtf8(const wchar_t* wide) {
   if (!wide || !*wide) return "";
@@ -91,21 +101,181 @@ std::vector<int16_t> ResampleToMono16k(const std::vector<float>& mono_src,
   return out;
 }
 
+bool DetectFormatIsFloat(const WAVEFORMATEX* fmt) {
+  if (!fmt) return false;
+  if (fmt->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) {
+    return true;
+  }
+  if (fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE && fmt->cbSize >= 22) {
+    const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(fmt);
+    if (IsEqualGUID(ext->SubFormat, kSubtypeIeeeFloat)) {
+      return true;
+    }
+    if (IsEqualGUID(ext->SubFormat, kSubtypePcm)) {
+      return false;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 WasapiAudioCapture::WasapiAudioCapture() = default;
 
 WasapiAudioCapture::~WasapiAudioCapture() {
-  Stop();
+  ShutdownSync();
 }
 
-void WasapiAudioCapture::RegisterChannel(flutter::BinaryMessenger* messenger) {
-  auto method_channel =
+void WasapiAudioCapture::EnsureControlThreadStarted() {
+  if (control_thread_.joinable()) return;
+  control_stop_ = false;
+  control_thread_ = std::thread([this]() {
+    while (true) {
+      std::function<void()> task;
+      {
+        std::unique_lock<std::mutex> lock(control_mutex_);
+        control_cv_.wait(lock, [this]() {
+          return control_stop_ || !control_tasks_.empty();
+        });
+        if (control_stop_ && control_tasks_.empty()) {
+          return;
+        }
+        task = std::move(control_tasks_.front());
+        control_tasks_.pop_front();
+      }
+      if (task) {
+        task();
+      }
+    }
+  });
+}
+
+void WasapiAudioCapture::EnqueueControlTask(std::function<void()> task) {
+  {
+    std::lock_guard<std::mutex> lock(control_mutex_);
+    if (control_stop_) return;
+    EnsureControlThreadStarted();
+    control_tasks_.push_back(std::move(task));
+  }
+  control_cv_.notify_one();
+}
+
+void WasapiAudioCapture::PostUiTask(std::function<void()> task) {
+  if (shutting_down_.load()) return;
+  HWND target_hwnd = hwnd_.load();
+  if (!target_hwnd) return;
+  {
+    std::lock_guard<std::mutex> lock(ui_tasks_mutex_);
+    ui_tasks_.push_back(std::move(task));
+  }
+  if (!ui_tasks_posted_.exchange(true)) {
+    PostMessageW(target_hwnd, kMsgRunUiTasks, 0, 0);
+  }
+}
+
+bool WasapiAudioCapture::HandleWindowMessage(HWND /*hwnd*/,
+                                             UINT message,
+                                             WPARAM /*wparam*/,
+                                             LPARAM /*lparam*/) {
+  if (message == kMsgDrainPcm) {
+    DrainPendingPcm();
+    return true;
+  }
+  if (message == kMsgRunUiTasks) {
+    DrainUiTasks();
+    return true;
+  }
+  return false;
+}
+
+void WasapiAudioCapture::DrainPendingPcm() {
+  drain_pcm_posted_.store(false);
+  if (shutting_down_.load()) return;
+
+  std::deque<PendingPcmFrame> batch;
+  {
+    std::lock_guard<std::mutex> lock(pcm_queue_mutex_);
+    batch.swap(pending_pcm_);
+  }
+  if (batch.empty()) return;
+
+  std::lock_guard<std::mutex> sink_lock(sink_mutex_);
+  if (!event_sink_) return;
+
+  for (auto& frame : batch) {
+    flutter::EncodableMap payload;
+    payload[flutter::EncodableValue("channel")] =
+        flutter::EncodableValue(std::move(frame.channel));
+    payload[flutter::EncodableValue("sampleRate")] =
+        flutter::EncodableValue(static_cast<int32_t>(kTargetSampleRate));
+    payload[flutter::EncodableValue("rms")] =
+        flutter::EncodableValue(frame.rms);
+    payload[flutter::EncodableValue("timestampMs")] =
+        flutter::EncodableValue(frame.timestamp_ms);
+    payload[flutter::EncodableValue("pcm16")] =
+        flutter::EncodableValue(std::move(frame.pcm16));
+    event_sink_->Success(flutter::EncodableValue(payload));
+  }
+}
+
+void WasapiAudioCapture::DrainUiTasks() {
+  ui_tasks_posted_.store(false);
+  if (shutting_down_.load()) return;
+
+  std::deque<std::function<void()>> tasks;
+  {
+    std::lock_guard<std::mutex> lock(ui_tasks_mutex_);
+    tasks.swap(ui_tasks_);
+  }
+  for (auto& task : tasks) {
+    if (shutting_down_.load()) break;
+    if (task) task();
+  }
+}
+
+void WasapiAudioCapture::ShutdownSync() {
+  shutting_down_.store(true);
+  running_.store(false);
+  hwnd_.store(nullptr);
+
+  {
+    std::lock_guard<std::mutex> lock(sink_mutex_);
+    event_sink_.reset();
+  }
+  {
+    std::lock_guard<std::mutex> lock(pcm_queue_mutex_);
+    pending_pcm_.clear();
+  }
+  {
+    std::lock_guard<std::mutex> lock(ui_tasks_mutex_);
+    ui_tasks_.clear();
+  }
+  {
+    std::lock_guard<std::mutex> lock(control_mutex_);
+    control_stop_ = true;
+    control_tasks_.clear();
+  }
+  control_cv_.notify_all();
+  if (control_thread_.joinable()) {
+    control_thread_.join();
+  }
+
+  Stop();
+  method_channel_.reset();
+  event_channel_.reset();
+}
+
+void WasapiAudioCapture::RegisterChannel(flutter::BinaryMessenger* messenger,
+                                         HWND hwnd) {
+  hwnd_.store(hwnd);
+  shutting_down_.store(false);
+
+  method_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           messenger, "com.voxbar.app/audio_capture",
           &flutter::StandardMethodCodec::GetInstance());
 
-  method_channel->SetMethodCallHandler(
+  method_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
@@ -137,15 +307,25 @@ void WasapiAudioCapture::RegisterChannel(flutter::BinaryMessenger* messenger) {
             get_str("micDeviceId", mic_dev);
             get_str("systemDeviceId", sys_dev);
           }
-          const bool started =
-              Start(mode, output_path, mic_en, sys_en, mic_dev, sys_dev);
-          flutter::EncodableMap reply;
-          reply[flutter::EncodableValue("ok")] = flutter::EncodableValue(started);
-          reply[flutter::EncodableValue("filePath")] =
-              flutter::EncodableValue(current_path_);
-          reply[flutter::EncodableValue("engine")] =
-              flutter::EncodableValue("Windows WASAPI Dual-Channel (16kHz PCM)");
-          result->Success(flutter::EncodableValue(reply));
+          auto shared_result = std::shared_ptr<
+              flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+          EnqueueControlTask([this, mode, output_path, mic_en, sys_en, mic_dev,
+                              sys_dev, shared_result]() {
+            const bool started =
+                Start(mode, output_path, mic_en, sys_en, mic_dev, sys_dev);
+            const std::string active_path = current_path_;
+            PostUiTask([shared_result, started, active_path]() {
+              flutter::EncodableMap reply;
+              reply[flutter::EncodableValue("ok")] =
+                  flutter::EncodableValue(started);
+              reply[flutter::EncodableValue("filePath")] =
+                  flutter::EncodableValue(active_path);
+              reply[flutter::EncodableValue("engine")] =
+                  flutter::EncodableValue(
+                      "Windows WASAPI Dual-Channel (16kHz PCM)");
+              shared_result->Success(flutter::EncodableValue(reply));
+            });
+          });
         } else if (call.method_name() == "pauseCapture") {
           Pause();
           result->Success();
@@ -153,11 +333,19 @@ void WasapiAudioCapture::RegisterChannel(flutter::BinaryMessenger* messenger) {
           Resume();
           result->Success();
         } else if (call.method_name() == "stopCapture") {
-          const std::string path = Stop();
-          flutter::EncodableMap reply;
-          reply[flutter::EncodableValue("filePath")] =
-              flutter::EncodableValue(path);
-          result->Success(flutter::EncodableValue(reply));
+          // Signal audio loops to stop immediately without blocking the UI thread.
+          running_.store(false);
+          auto shared_result = std::shared_ptr<
+              flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+          EnqueueControlTask([this, shared_result]() {
+            const std::string path = Stop();
+            PostUiTask([shared_result, path]() {
+              flutter::EncodableMap reply;
+              reply[flutter::EncodableValue("filePath")] =
+                  flutter::EncodableValue(path);
+              shared_result->Success(flutter::EncodableValue(reply));
+            });
+          });
         } else if (call.method_name() == "getAudioLevel") {
           result->Success(flutter::EncodableValue(CurrentLevel()));
         } else if (call.method_name() == "getAudioLevels") {
@@ -195,14 +383,23 @@ void WasapiAudioCapture::RegisterChannel(flutter::BinaryMessenger* messenger) {
           SetStreamEnabled(ch, enabled);
           result->Success(flutter::EncodableValue(enabled));
         } else if (call.method_name() == "listDevices") {
-          flutter::EncodableList list(ListDevices());
-          result->Success(flutter::EncodableValue(list));
+          // Run COM endpoint enumeration off the Win32 UI thread so it never
+          // mutates Flutter's STA apartment or stalls window painting.
+          auto shared_result = std::shared_ptr<
+              flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+          EnqueueControlTask([this, shared_result]() {
+            auto devices = ListDevices();
+            PostUiTask([shared_result, devices = std::move(devices)]() mutable {
+              flutter::EncodableList list(std::move(devices));
+              shared_result->Success(flutter::EncodableValue(list));
+            });
+          });
         } else {
           result->NotImplemented();
         }
       });
 
-  auto event_channel =
+  event_channel_ =
       std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
           messenger, "com.voxbar.app/audio_pcm",
           &flutter::StandardMethodCodec::GetInstance());
@@ -223,11 +420,7 @@ void WasapiAudioCapture::RegisterChannel(flutter::BinaryMessenger* messenger) {
         event_sink_.reset();
         return nullptr;
       });
-  event_channel->SetStreamHandler(std::move(handler));
-
-  // Intentionally leaked to match FlutterWindow lifetime.
-  method_channel.release();
-  event_channel.release();
+  event_channel_->SetStreamHandler(std::move(handler));
 }
 
 bool WasapiAudioCapture::Start(const std::string& mode,
@@ -237,6 +430,8 @@ bool WasapiAudioCapture::Start(const std::string& mode,
                                const std::string& mic_device_id,
                                const std::string& system_device_id) {
   Stop();
+  if (shutting_down_.load()) return false;
+
   current_path_ = output_path;
   running_.store(true);
   paused_.store(false);
@@ -247,10 +442,16 @@ bool WasapiAudioCapture::Start(const std::string& mode,
   system_level_.store(0.04);
 
   {
+    std::lock_guard<std::mutex> lock(pcm_queue_mutex_);
+    pending_pcm_.clear();
+  }
+
+  {
     std::lock_guard<std::mutex> lock(wav_mutex_);
     total_wav_bytes_ = 0;
     if (!output_path.empty()) {
-      wav_file_.open(output_path, std::ios::binary | std::ios::trunc);
+      const std::wstring wide_path = Utf8ToWide(output_path);
+      wav_file_.open(wide_path, std::ios::binary | std::ios::trunc);
       if (wav_file_.is_open()) {
         WriteWavHeader(wav_file_, kTargetSampleRate, 1, 16, 0);
       }
@@ -331,7 +532,8 @@ void WasapiAudioCapture::SetStreamEnabled(const std::string& channel,
 
 std::vector<flutter::EncodableValue> WasapiAudioCapture::ListDevices() {
   std::vector<flutter::EncodableValue> devices;
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  const bool com_initialized = SUCCEEDED(com_hr);
 
   IMMDeviceEnumerator* enumerator = nullptr;
   if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
@@ -396,39 +598,45 @@ std::vector<flutter::EncodableValue> WasapiAudioCapture::ListDevices() {
     enumerator->Release();
   }
 
-  CoUninitialize();
+  if (com_initialized) {
+    CoUninitialize();
+  }
   return devices;
 }
 
 void WasapiAudioCapture::EmitPcmFrame(const std::string& channel,
                                       const std::vector<int16_t>& mono16k,
                                       double rms) {
-  if (mono16k.empty()) return;
-  std::lock_guard<std::mutex> lock(sink_mutex_);
-  if (!event_sink_) return;
+  if (mono16k.empty() || shutting_down_.load()) return;
+  HWND target_hwnd = hwnd_.load();
+  if (!target_hwnd) return;
 
   const auto* raw_bytes = reinterpret_cast<const uint8_t*>(mono16k.data());
-  std::vector<uint8_t> byte_vec(raw_bytes,
-                                raw_bytes + mono16k.size() * sizeof(int16_t));
-  const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::system_clock::now().time_since_epoch())
-                          .count();
+  PendingPcmFrame frame;
+  frame.channel = channel;
+  frame.pcm16.assign(raw_bytes, raw_bytes + mono16k.size() * sizeof(int16_t));
+  frame.rms = rms;
+  frame.timestamp_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
 
-  flutter::EncodableMap payload;
-  payload[flutter::EncodableValue("channel")] = flutter::EncodableValue(channel);
-  payload[flutter::EncodableValue("sampleRate")] =
-      flutter::EncodableValue(static_cast<int32_t>(kTargetSampleRate));
-  payload[flutter::EncodableValue("rms")] = flutter::EncodableValue(rms);
-  payload[flutter::EncodableValue("timestampMs")] =
-      flutter::EncodableValue(static_cast<int64_t>(now_ms));
-  payload[flutter::EncodableValue("pcm16")] = flutter::EncodableValue(byte_vec);
-  event_sink_->Success(flutter::EncodableValue(payload));
+  {
+    std::lock_guard<std::mutex> lock(pcm_queue_mutex_);
+    while (pending_pcm_.size() >= kMaxPendingPcmFrames) {
+      pending_pcm_.pop_front();
+    }
+    pending_pcm_.push_back(std::move(frame));
+  }
+  if (!drain_pcm_posted_.exchange(true)) {
+    PostMessageW(target_hwnd, kMsgDrainPcm, 0, 0);
+  }
 }
 
 void WasapiAudioCapture::CaptureChannelLoop(bool is_loopback,
                                             std::string device_id,
                                             bool write_wav) {
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  const bool com_initialized = SUCCEEDED(com_hr);
 
   IMMDeviceEnumerator* enumerator = nullptr;
   IMMDevice* device = nullptr;
@@ -472,7 +680,10 @@ void WasapiAudioCapture::CaptureChannelLoop(bool is_loopback,
   }
 
   const uint32_t sample_rate = mix_format ? mix_format->nSamplesPerSec : 48000;
-  const uint16_t channels = mix_format ? mix_format->nChannels : 2;
+  const uint16_t channels =
+      (mix_format && mix_format->nChannels > 0) ? mix_format->nChannels : 2;
+  const bool is_float = DetectFormatIsFloat(mix_format);
+  const uint16_t bits_per_sample = mix_format ? mix_format->wBitsPerSample : 32;
   std::vector<int16_t> chunk_accum;
   chunk_accum.reserve(3200);  // ~200ms at 16kHz
 
@@ -500,28 +711,53 @@ void WasapiAudioCapture::CaptureChannelLoop(bool is_loopback,
 
         if (stream_active && data && frames > 0 && mix_format) {
           std::vector<float> mono(frames, 0.0f);
-          const bool is_float =
-              (mix_format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) ||
-              (mix_format->wBitsPerSample == 32);
 
           if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0) {
-            if (is_float) {
+            const float inv_ch = 1.0f / static_cast<float>(channels);
+            if (is_float && bits_per_sample == 32) {
               const auto* f = reinterpret_cast<const float*>(data);
               for (UINT32 i = 0; i < frames; ++i) {
                 float sum = 0.0f;
                 for (uint16_t c = 0; c < channels; ++c) {
-                  sum += f[static_cast<size_t>(i) * channels + c];
+                  const float v = f[static_cast<size_t>(i) * channels + c];
+                  sum += std::isfinite(v) ? v : 0.0f;
                 }
-                mono[i] = std::clamp(sum / std::max<uint16_t>(1, channels), -1.0f, 1.0f);
+                mono[i] = std::clamp(sum * inv_ch, -1.0f, 1.0f);
               }
-            } else if (mix_format->wBitsPerSample == 16) {
+            } else if (!is_float && bits_per_sample == 16) {
               const auto* s16 = reinterpret_cast<const int16_t*>(data);
               for (UINT32 i = 0; i < frames; ++i) {
                 float sum = 0.0f;
                 for (uint16_t c = 0; c < channels; ++c) {
                   sum += s16[static_cast<size_t>(i) * channels + c] / 32768.0f;
                 }
-                mono[i] = std::clamp(sum / std::max<uint16_t>(1, channels), -1.0f, 1.0f);
+                mono[i] = std::clamp(sum * inv_ch, -1.0f, 1.0f);
+              }
+            } else if (!is_float && bits_per_sample == 24) {
+              for (UINT32 i = 0; i < frames; ++i) {
+                float sum = 0.0f;
+                for (uint16_t c = 0; c < channels; ++c) {
+                  const size_t off = (static_cast<size_t>(i) * channels + c) * 3;
+                  int32_t sample = static_cast<int32_t>(data[off]) |
+                                   (static_cast<int32_t>(data[off + 1]) << 8) |
+                                   (static_cast<int32_t>(data[off + 2]) << 16);
+                  if (sample & 0x00800000) {
+                    sample |= ~0x00FFFFFF;
+                  }
+                  sum += static_cast<float>(sample) / 8388608.0f;
+                }
+                mono[i] = std::clamp(sum * inv_ch, -1.0f, 1.0f);
+              }
+            } else if (!is_float && bits_per_sample == 32) {
+              const auto* s32 = reinterpret_cast<const int32_t*>(data);
+              for (UINT32 i = 0; i < frames; ++i) {
+                float sum = 0.0f;
+                for (uint16_t c = 0; c < channels; ++c) {
+                  sum += static_cast<float>(
+                             s32[static_cast<size_t>(i) * channels + c]) /
+                         2147483648.0f;
+                }
+                mono[i] = std::clamp(sum * inv_ch, -1.0f, 1.0f);
               }
             }
           }
@@ -570,6 +806,16 @@ void WasapiAudioCapture::CaptureChannelLoop(bool is_loopback,
         }
       }
     }
+    if (!chunk_accum.empty() && !shutting_down_.load()) {
+      double c_sq = 0.0;
+      for (int16_t s : chunk_accum) {
+        const double n = s / 32768.0;
+        c_sq += n * n;
+      }
+      const double c_rms = std::sqrt(c_sq / chunk_accum.size());
+      EmitPcmFrame(channel_name, chunk_accum, c_rms);
+      chunk_accum.clear();
+    }
     audio_client->Stop();
   }
 
@@ -578,6 +824,8 @@ void WasapiAudioCapture::CaptureChannelLoop(bool is_loopback,
   if (audio_client) audio_client->Release();
   if (device) device->Release();
   if (enumerator) enumerator->Release();
-  CoUninitialize();
+  if (com_initialized) {
+    CoUninitialize();
+  }
 }
 

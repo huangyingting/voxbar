@@ -284,6 +284,55 @@ class VoxStrings {
   String get cloudShort => t('cloud_short');
   String get modelSetupNeeded => t('model_setup_needed');
 
+  // v9 Granola-inspired AI Notepad UI strings
+  String get gComingUp => t('g_coming_up');
+  String get gTakeNotes => t('g_take_notes');
+  String get gPrep => t('g_prep');
+  String get gAllNotes => t('g_all_notes');
+  String get gNewNote => t('g_new_note');
+  String get gNewFolder => t('g_new_folder');
+  String get gAskAnything => t('g_ask_anything');
+  String get gAskThisNote => t('g_ask_this_note');
+  String get gMyNotes => t('g_my_notes');
+  String get gEnhanced => t('g_enhanced');
+  String get gEnhanceNotes => t('g_enhance_notes');
+  String get gReEnhance => t('g_re_enhance');
+  String get gEnhancing => t('g_enhancing');
+  String get gTranscript => t('g_transcript');
+  String get gShare => t('g_share');
+  String get gCopyMarkdown => t('g_copy_markdown');
+  String get gCopied => t('g_copied');
+  String get gUntitledNote => t('g_untitled_note');
+  String get gMyNotesPlaceholder => t('g_my_notes_placeholder');
+  String get gEnhancedEmptyTitle => t('g_enhanced_empty_title');
+  String get gEnhancedEmptyBody => t('g_enhanced_empty_body');
+  String get gListening => t('g_listening');
+  String get gPaused => t('g_paused');
+  String get gStopAndEnhance => t('g_stop_and_enhance');
+  String get gResumeListening => t('g_resume_listening');
+  String get gToday => t('g_today');
+  String get gYesterday => t('g_yesterday');
+  String get gThisWeek => t('g_this_week');
+  String get gEarlier => t('g_earlier');
+  String get gSearchNotesHint => t('g_search_notes_hint');
+  String get gNoNotesYet => t('g_no_notes_yet');
+  String get gNoNotesHint => t('g_no_notes_hint');
+  String get gFolder => t('g_folder');
+  String get gTemplate => t('g_template');
+  String get gMeetingPrep => t('g_meeting_prep');
+  String get gImportAudioOrTranscript => t('g_import_audio_or_transcript');
+  String get gOpenTasks => t('g_open_tasks');
+  String get gActionItems => t('g_action_items');
+  String get gDecisions => t('g_decisions');
+  String get gKeyTakeaways => t('g_key_takeaways');
+  String get gScopeAllNotes => t('g_scope_all_notes');
+  String get gScopeThisNote => t('g_scope_this_note');
+  String get gScopeFolder => t('g_scope_folder');
+  String get gTapToReturnLive => t('g_tap_to_return_live');
+  String get gDeleteNote => t('g_delete_note');
+  String get gNoTranscriptYet => t('g_no_transcript_yet');
+  String get gPrivateNote => t('g_private_note');
+
   static const Map<String, String> _en = {
     'app_title': 'VoxBar — Local-First Conversation Intelligence',
     'nav_home': 'Home',
@@ -492,6 +541,56 @@ class VoxStrings {
     'on_device_short': 'On-Device',
     'cloud_short': 'Cloud',
     'model_setup_needed': 'Setup Model',
+    'g_coming_up': 'Coming up',
+    'g_take_notes': 'Take notes',
+    'g_prep': 'Prep',
+    'g_all_notes': 'All notes',
+    'g_new_note': 'New note',
+    'g_new_folder': 'New folder',
+    'g_ask_anything': 'Ask anything…',
+    'g_ask_this_note': 'Ask this note…',
+    'g_my_notes': 'My Notes',
+    'g_enhanced': 'Enhanced',
+    'g_enhance_notes': 'Enhance notes',
+    'g_re_enhance': 'Re-enhance',
+    'g_enhancing': 'Enhancing…',
+    'g_transcript': 'Transcript',
+    'g_share': 'Share',
+    'g_copy_markdown': 'Copy Markdown',
+    'g_copied': 'Copied to clipboard',
+    'g_untitled_note': 'Untitled meeting',
+    'g_my_notes_placeholder':
+        'Jot rough bullets during the meeting…\nVoxBar weaves your notes and the live transcript into clean enhanced notes.',
+    'g_enhanced_empty_title': 'Ready to enhance',
+    'g_enhanced_empty_body':
+        'Write a few rough notes or record audio, then tap Enhance notes to synthesize takeaways, decisions, and action items.',
+    'g_listening': 'Listening',
+    'g_paused': 'Paused',
+    'g_stop_and_enhance': 'Stop & enhance',
+    'g_resume_listening': 'Record',
+    'g_today': 'TODAY',
+    'g_yesterday': 'YESTERDAY',
+    'g_this_week': 'THIS WEEK',
+    'g_earlier': 'EARLIER',
+    'g_search_notes_hint': 'Search notes & transcripts…',
+    'g_no_notes_yet': 'No meeting notes yet',
+    'g_no_notes_hint': 'Tap New note to start taking notes with live audio.',
+    'g_folder': 'Folder',
+    'g_template': 'Template',
+    'g_meeting_prep': 'Meeting Prep',
+    'g_import_audio_or_transcript': 'Import audio',
+    'g_open_tasks': 'Action items',
+    'g_action_items': 'Action items',
+    'g_decisions': 'Decisions',
+    'g_key_takeaways': 'Key takeaways',
+    'g_scope_all_notes': 'All notes',
+    'g_scope_this_note': 'This note',
+    'g_scope_folder': 'Folder',
+    'g_tap_to_return_live': 'Return to live note',
+    'g_delete_note': 'Move to trash',
+    'g_no_transcript_yet':
+        'No transcript turns yet. Start recording to capture live speech in the background.',
+    'g_private_note': 'On-device only',
   };
 
   static const Map<String, Map<String, String>> _tables = {
@@ -796,6 +895,55 @@ class VoxStrings {
       'on_device_short': '端侧模型',
       'cloud_short': '云端模型',
       'model_setup_needed': '配置模型',
+      'g_coming_up': '即将开始',
+      'g_take_notes': '开始记笔记',
+      'g_prep': '会前简报',
+      'g_all_notes': '全部笔记',
+      'g_new_note': '新建笔记',
+      'g_new_folder': '新建文件夹',
+      'g_ask_anything': '问任何会议记录…',
+      'g_ask_this_note': '向本场会议提问…',
+      'g_my_notes': '我的笔记',
+      'g_enhanced': 'AI 增强',
+      'g_enhance_notes': 'AI 增强笔记',
+      'g_re_enhance': '重新增强',
+      'g_enhancing': '正在整理…',
+      'g_transcript': '逐字稿',
+      'g_share': '分享',
+      'g_copy_markdown': '复制 Markdown',
+      'g_copied': '已复制到剪贴板',
+      'g_untitled_note': '未命名会议',
+      'g_my_notes_placeholder':
+          '随手记下关键要点…\n结束后点击「AI 增强笔记」，VoxBar 会将你的要点与实时转写自动融合成结构化纪要。',
+      'g_enhanced_empty_title': '随时可生成增强笔记',
+      'g_enhanced_empty_body':
+          '记下几条要点或录制音频，点击「AI 增强笔记」即可自动提炼要点、结论与待办行动项。',
+      'g_listening': '正在聆听',
+      'g_paused': '已暂停',
+      'g_stop_and_enhance': '结束并增强',
+      'g_resume_listening': '录音',
+      'g_today': '今天',
+      'g_yesterday': '昨天',
+      'g_this_week': '本周',
+      'g_earlier': '更早',
+      'g_search_notes_hint': '搜索会议笔记与逐字稿…',
+      'g_no_notes_yet': '还没有会议笔记',
+      'g_no_notes_hint': '点击「新建笔记」，边录边记，AI 自动为你整理。',
+      'g_folder': '文件夹',
+      'g_template': '模板',
+      'g_meeting_prep': '会前准备',
+      'g_import_audio_or_transcript': '导入音频',
+      'g_open_tasks': '待办事项',
+      'g_action_items': '待办行动项',
+      'g_decisions': '核心决议',
+      'g_key_takeaways': '核心要点',
+      'g_scope_all_notes': '全部笔记',
+      'g_scope_this_note': '当前笔记',
+      'g_scope_folder': '当前文件夹',
+      'g_tap_to_return_live': '返回实时笔记',
+      'g_delete_note': '移入回收站',
+      'g_no_transcript_yet': '暂无逐字稿。点击下方「录音」即可在后台静默转写。',
+      'g_private_note': '仅限本地',
     },
     'zh-TW': {
       'app_title': 'VoxBar — 本地優先隨身對話智慧助手',
@@ -984,6 +1132,55 @@ class VoxStrings {
       'new_label': '新增標籤',
       'new_item': '新增事項',
       'export_md': '匯出 MD',
+      'g_coming_up': '即將開始',
+      'g_take_notes': '開始記筆記',
+      'g_prep': '會前簡報',
+      'g_all_notes': '全部筆記',
+      'g_new_note': '新增筆記',
+      'g_new_folder': '新增資料夾',
+      'g_ask_anything': '詢問任何會議記錄…',
+      'g_ask_this_note': '針對這場會議提問…',
+      'g_my_notes': '我的筆記',
+      'g_enhanced': 'AI 增強',
+      'g_enhance_notes': 'AI 增強筆記',
+      'g_re_enhance': '重新增強',
+      'g_enhancing': '正在整理…',
+      'g_transcript': '逐字稿',
+      'g_share': '分享',
+      'g_copy_markdown': '複製 Markdown',
+      'g_copied': '已複製到剪貼簿',
+      'g_untitled_note': '未命名會議',
+      'g_my_notes_placeholder':
+          '隨手記下關鍵要點…\n結束後點擊「AI 增強筆記」，VoxBar 會將你的要點與即時轉寫自動融合成結構化紀要。',
+      'g_enhanced_empty_title': '隨時可產生增強筆記',
+      'g_enhanced_empty_body':
+          '記下幾條要點或錄製音訊，點擊「AI 增強筆記」即可自動提煉要點、結論與待辦事項。',
+      'g_listening': '正在聆聽',
+      'g_paused': '已暫停',
+      'g_stop_and_enhance': '結束並增強',
+      'g_resume_listening': '錄音',
+      'g_today': '今天',
+      'g_yesterday': '昨天',
+      'g_this_week': '本週',
+      'g_earlier': '更早',
+      'g_search_notes_hint': '搜尋會議筆記與逐字稿…',
+      'g_no_notes_yet': '還沒有會議筆記',
+      'g_no_notes_hint': '點擊「新增筆記」，邊錄邊記，AI 自動為你整理。',
+      'g_folder': '資料夾',
+      'g_template': '範本',
+      'g_meeting_prep': '會前準備',
+      'g_import_audio_or_transcript': '匯入音訊',
+      'g_open_tasks': '待辦事項',
+      'g_action_items': '待辦行動項',
+      'g_decisions': '核心決議',
+      'g_key_takeaways': '核心要點',
+      'g_scope_all_notes': '全部筆記',
+      'g_scope_this_note': '目前筆記',
+      'g_scope_folder': '目前資料夾',
+      'g_tap_to_return_live': '返回即時筆記',
+      'g_delete_note': '移至垃圾桶',
+      'g_no_transcript_yet': '尚無逐字稿。點擊下方「錄音」即可在背景靜默轉寫。',
+      'g_private_note': '僅限本機',
     },
     'pt-BR': {
       'nav_home': 'Início',

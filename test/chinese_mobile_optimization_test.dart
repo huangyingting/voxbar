@@ -13,7 +13,6 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/hardware_advisor_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
-import 'package:voxbar/ui/widgets/compact_session_bar.dart';
 
 void main() {
   group('Chinese & Mobile Pocket Optimizations', () {
@@ -337,7 +336,7 @@ void main() {
       }
     });
 
-    testWidgets('renders Chinese mobile Home, Settings pocket card, and compact HUD on 390x844 phone without overflow',
+    testWidgets('renders Chinese mobile Home, Settings pocket card, and live strip on 390x844 phone without overflow',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -347,31 +346,25 @@ void main() {
       await tester.pumpWidget(VoxBarApp(state: state));
       await tester.pumpAndSettle();
 
-      // Mobile NavigationBar & minimalist Chinese Home labels render cleanly
-      expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.text('主页'), findsWidgets);
-      expect(find.text('会议'), findsWidgets);
-      expect(find.text('开始录音'), findsOneWidget);
+      // Minimalist Chinese Granola feed renders cleanly without bottom tab clutter.
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('VoxBar'), findsOneWidget);
+      expect(find.text('新建笔记'), findsOneWidget);
 
-      // Navigate to Settings: Pocket Mode starts folded under its accordion,
-      // and expanding the accordion reveals the Pocket Mode preset controls.
-      state.navigateTo(AppSection.settings);
+      // Open folded Settings sheet and verify Pocket Mode control is accessible.
+      await tester.tap(find.byIcon(Icons.tune_rounded).first);
       await tester.pumpAndSettle();
-      final pocketAccordion = find.text('口袋模式、主题色与身份资料');
-      expect(pocketAccordion, findsOneWidget);
-      await tester.ensureVisible(pocketAccordion);
-      await tester.tap(pocketAccordion);
+      expect(find.text('口袋模式（现场会议）'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded).first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('手机随身模式'), findsWidgets);
-      expect(find.textContaining('一键开启中文手机随身预设'), findsOneWidget);
 
-      // Start one-tap pocket recording and verify CompactSessionBar on Home at 390px width
+      // Start one-tap pocket recording and verify live banner + notepad live strip at 390px width.
       await tester.runAsync(() => state.quickStartPocketRecording(title: '随身测试录音'));
       await tester.pumpAndSettle();
-      state.navigateTo(AppSection.home);
+      expect(find.text('返回实时笔记'), findsOneWidget);
+      await tester.tap(find.text('返回实时笔记'));
       await tester.pumpAndSettle();
-      expect(find.byType(CompactSessionBar), findsOneWidget);
-      expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
+      expect(find.textContaining('正在聆听'), findsWidgets);
 
       await tester.runAsync(() => state.stopLiveSession());
       await tester.pumpAndSettle();

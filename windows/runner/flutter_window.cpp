@@ -26,7 +26,8 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   audio_capture_ = std::make_unique<WasapiAudioCapture>();
-  audio_capture_->RegisterChannel(flutter_controller_->engine()->messenger());
+  audio_capture_->RegisterChannel(
+      flutter_controller_->engine()->messenger(), GetHandle());
   desktop_bridge_ = std::make_unique<DesktopPlatformBridge>();
   desktop_bridge_->RegisterChannels(
       flutter_controller_->engine()->messenger(), GetHandle());
@@ -50,7 +51,7 @@ void FlutterWindow::OnDestroy() {
     desktop_bridge_ = nullptr;
   }
   if (audio_capture_) {
-    audio_capture_->Stop();
+    audio_capture_->ShutdownSync();
     audio_capture_ = nullptr;
   }
   if (flutter_controller_) {
@@ -64,6 +65,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (audio_capture_ &&
+      audio_capture_->HandleWindowMessage(hwnd, message, wparam, lparam)) {
+    return 0;
+  }
   if (desktop_bridge_ &&
       desktop_bridge_->HandleWindowMessage(hwnd, message, wparam, lparam)) {
     return 0;

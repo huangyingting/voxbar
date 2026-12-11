@@ -557,7 +557,7 @@ extension AppStateV7 on AppState {
     if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) return;
     _runStartupTask(pollMeetingDetectorNow);
     _meetingDetectorTimer = Timer.periodic(
-      const Duration(seconds: 25),
+      const Duration(seconds: 45),
       (_) {
         if (!_disposed && settings.meetingDetectorEnabled) {
           unawaited(pollMeetingDetectorNow());
@@ -578,6 +578,7 @@ extension AppStateV7 on AppState {
   }
 
   Future<DetectedMeetingApp?> pollMeetingDetectorNow() async {
+    if (_meetingPollInFlight) return detectedMeetingApp;
     if (!settings.meetingDetectorEnabled || activeLiveSessionId != null) {
       if (detectedMeetingApp != null) {
         detectedMeetingApp = null;
@@ -585,27 +586,32 @@ extension AppStateV7 on AppState {
       }
       return null;
     }
-    final detectedList = await meetingDetector.detectActiveMeetings();
-    if (_disposed) return null;
-    DetectedMeetingApp? found;
-    for (final candidate in detectedList) {
-      if (!_dismissedMeetingAppIds.contains(candidate.appId)) {
-        found = candidate;
-        break;
+    _meetingPollInFlight = true;
+    try {
+      final detectedList = await meetingDetector.detectActiveMeetings();
+      if (_disposed) return null;
+      DetectedMeetingApp? found;
+      for (final candidate in detectedList) {
+        if (!_dismissedMeetingAppIds.contains(candidate.appId)) {
+          found = candidate;
+          break;
+        }
       }
-    }
-    if (found == null) {
-      if (detectedMeetingApp != null) {
-        detectedMeetingApp = null;
+      if (found == null) {
+        if (detectedMeetingApp != null) {
+          detectedMeetingApp = null;
+          _notify();
+        }
+        return null;
+      }
+      if (detectedMeetingApp?.appId != found.appId) {
+        detectedMeetingApp = found;
         _notify();
       }
-      return null;
+      return found;
+    } finally {
+      _meetingPollInFlight = false;
     }
-    if (detectedMeetingApp?.appId != found.appId) {
-      detectedMeetingApp = found;
-      _notify();
-    }
-    return found;
   }
 
   void dismissDetectedMeeting() {

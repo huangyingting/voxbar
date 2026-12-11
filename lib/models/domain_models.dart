@@ -2446,6 +2446,8 @@ class WorkspaceSettings {
     this.azureSpeechKey = '',
     this.azureSpeechRegion = 'eastus',
     this.azureSpeechEndpoint = '',
+    this.defaultAudioMode = AudioSourceMode.micAndSystem,
+    this.defaultTemplateId = 'tpl-general',
   });
 
   final String workspaceName;
@@ -2521,6 +2523,8 @@ class WorkspaceSettings {
   final String azureSpeechKey;
   final String azureSpeechRegion;
   final String azureSpeechEndpoint;
+  final AudioSourceMode defaultAudioMode;
+  final String defaultTemplateId;
 
   String get selectedMicDeviceId => preferredMicDeviceId;
   bool get compactBarAutoShow => compactBarEnabled;
@@ -2627,6 +2631,8 @@ class WorkspaceSettings {
     String? azureSpeechKey,
     String? azureSpeechRegion,
     String? azureSpeechEndpoint,
+    AudioSourceMode? defaultAudioMode,
+    String? defaultTemplateId,
   }) =>
       WorkspaceSettings(
         workspaceName: workspaceName ?? this.workspaceName,
@@ -2717,6 +2723,8 @@ class WorkspaceSettings {
         azureSpeechKey: azureSpeechKey ?? this.azureSpeechKey,
         azureSpeechRegion: azureSpeechRegion ?? this.azureSpeechRegion,
         azureSpeechEndpoint: azureSpeechEndpoint ?? this.azureSpeechEndpoint,
+        defaultAudioMode: defaultAudioMode ?? this.defaultAudioMode,
+        defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -2786,6 +2794,8 @@ class WorkspaceSettings {
         'azureSpeechKey': azureSpeechKey,
         'azureSpeechRegion': azureSpeechRegion,
         'azureSpeechEndpoint': azureSpeechEndpoint,
+        'defaultAudioMode': defaultAudioMode.name,
+        'defaultTemplateId': defaultTemplateId,
       };
 
   static WorkspaceSettings fromJson(Map<String, dynamic> json) =>
@@ -2925,6 +2935,12 @@ class WorkspaceSettings {
         azureSpeechKey: (json['azureSpeechKey'] as String?) ?? '',
         azureSpeechRegion: (json['azureSpeechRegion'] as String?) ?? 'eastus',
         azureSpeechEndpoint: (json['azureSpeechEndpoint'] as String?) ?? '',
+        defaultAudioMode: AudioSourceMode.values.firstWhere(
+          (e) => e.name == json['defaultAudioMode'],
+          orElse: () => AudioSourceMode.micAndSystem,
+        ),
+        defaultTemplateId:
+            (json['defaultTemplateId'] as String?) ?? 'tpl-general',
       );
 }
 

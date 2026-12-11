@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 
-/// Warm editorial palette inspired by TalkBar's light and dark workspaces.
+/// Warm parchment & oat-olive editorial palette inspired by Granola's AI notepad.
 class VoxbarColors extends ThemeExtension<VoxbarColors> {
   const VoxbarColors({
     required this.canvas,
@@ -38,54 +38,66 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
   final Color liveRed;
 
   static const light = VoxbarColors(
-    canvas: Color(0xFFF6F5F1),
+    canvas: Color(0xFFF7F7F2),
     surface: Color(0xFFFFFFFF),
-    elevated: Color(0xFFF1EFE9),
-    border: Color(0xFFE5E2D9),
-    accent: Color(0xFFD98218),
-    accentSoft: Color(0xFFFDF2E3),
-    ink: Color(0xFF171614),
-    inkSecondary: Color(0xFF646057),
-    inkMuted: Color(0xFF918C80),
-    taskRose: Color(0xFFE11D48),
-    followUpAmber: Color(0xFFD97706),
+    elevated: Color(0xFFEFEFE8),
+    border: Color(0xFFE6E4DC),
+    accent: Color(0xFF5B6F00),
+    accentSoft: Color(0xFFEEF2DF),
+    ink: Color(0xFF1A1A17),
+    inkSecondary: Color(0xFF5F5E57),
+    inkMuted: Color(0xFF94928A),
+    taskRose: Color(0xFFD63B56),
+    followUpAmber: Color(0xFFD98218),
     questionBlue: Color(0xFF2563EB),
-    decisionGreen: Color(0xFF15803D),
-    liveRed: Color(0xFFDC2626),
+    decisionGreen: Color(0xFF3E6B1E),
+    liveRed: Color(0xFFD93838),
   );
 
   static const dark = VoxbarColors(
-    canvas: Color(0xFF101114),
-    surface: Color(0xFF181A1F),
-    elevated: Color(0xFF21242B),
-    border: Color(0xFF2B2F38),
-    accent: Color(0xFFF0A832),
-    accentSoft: Color(0xFF2B2316),
-    ink: Color(0xFFF4F3EE),
-    inkSecondary: Color(0xFFA6A39B),
-    inkMuted: Color(0xFF79766F),
+    canvas: Color(0xFF141412),
+    surface: Color(0xFF1C1C19),
+    elevated: Color(0xFF252521),
+    border: Color(0xFF2F2F2A),
+    accent: Color(0xFFA7BE3B),
+    accentSoft: Color(0xFF242914),
+    ink: Color(0xFFF3F2EC),
+    inkSecondary: Color(0xFFA8A69E),
+    inkMuted: Color(0xFF76746D),
     taskRose: Color(0xFFFB7185),
-    followUpAmber: Color(0xFFFBBF24),
+    followUpAmber: Color(0xFFF5B742),
     questionBlue: Color(0xFF60A5FA),
-    decisionGreen: Color(0xFF4ADE80),
-    liveRed: Color(0xFFEF4444),
+    decisionGreen: Color(0xFF84CC5C),
+    liveRed: Color(0xFFEF5350),
   );
 
   bool get isDark => canvas.computeLuminance() < 0.2;
 
   Color get cardShadow =>
-      isDark ? Colors.black.withAlpha(72) : const Color(0xFF171614).withAlpha(11);
+      isDark ? Colors.black.withAlpha(80) : const Color(0xFF1A1A17).withAlpha(10);
 
   Color get heroStart =>
-      isDark ? Color.alphaBlend(accent.withAlpha(24), surface) : surface;
+      isDark ? Color.alphaBlend(accent.withAlpha(20), surface) : surface;
 
   Color get heroEnd => isDark
       ? Color.alphaBlend(accent.withAlpha(10), elevated)
-      : Color.alphaBlend(accent.withAlpha(14), elevated);
+      : Color.alphaBlend(accent.withAlpha(12), elevated);
 
-  Color get pillSurface => isDark ? elevated : const Color(0xFFF5F3EC);
+  Color get pillSurface => isDark ? elevated : const Color(0xFFF1F1EA);
 
-  // Semantic aliases used across v8 minimalist screens
+  // Granola paper-surface tokens
+  Color get paper => surface;
+  Color get rail => isDark ? const Color(0xFF161613) : const Color(0xFFF2F2EC);
+  Color get olive => isDark ? const Color(0xFFA7BE3B) : const Color(0xFF5B6F00);
+  Color get oliveSoft =>
+      isDark ? const Color(0xFF242914) : const Color(0xFFEEF2DF);
+  Color get oliveBorder =>
+      isDark ? const Color(0xFF47531E) : const Color(0xFFC5D383);
+  Color get oatHighlight =>
+      isDark ? const Color(0xFF5C4710) : const Color(0xFFFEBE29);
+  Color get hairline => border;
+
+  // Semantic aliases
   Color get textPrimary => ink;
   Color get textSecondary => inkSecondary;
   Color get textMuted => inkMuted;
@@ -161,6 +173,8 @@ extension VoxbarThemeContext on BuildContext {
             ? VoxbarColors.dark
             : VoxbarColors.light);
   }
+
+  VoxbarColors get voxColors => vox;
 }
 
 class VoxbarTheme {
@@ -168,21 +182,29 @@ class VoxbarTheme {
     Brightness brightness, {
     AccentPreset accent = AccentPreset.amber,
   }) {
-    final palette = AppCatalogs.accentPaletteFor(accent);
     final base = brightness == Brightness.dark
         ? VoxbarColors.dark
         : VoxbarColors.light;
-    final accentColor = Color(
-      brightness == Brightness.dark ? palette.darkHex : palette.lightHex,
-    );
-    final accentSoft = Color(
-      brightness == Brightness.dark
-          ? palette.softDarkHex
-          : palette.softLightHex,
-    );
+    final Color accentColor;
+    final Color accentSoft;
+    if (accent == AccentPreset.amber) {
+      // Granola signature oat-olive accent for the default palette.
+      accentColor = base.accent;
+      accentSoft = base.accentSoft;
+    } else {
+      final palette = AppCatalogs.accentPaletteFor(accent);
+      accentColor = Color(
+        brightness == Brightness.dark ? palette.darkHex : palette.lightHex,
+      );
+      accentSoft = Color(
+        brightness == Brightness.dark
+            ? palette.softDarkHex
+            : palette.softLightHex,
+      );
+    }
     final c = base.copyWith(accent: accentColor, accentSoft: accentSoft);
     final onPrimary = accentColor.computeLuminance() > 0.42
-        ? const Color(0xFF1A140B)
+        ? const Color(0xFF161907)
         : Colors.white;
 
     final colorScheme = ColorScheme(
@@ -409,3 +431,4 @@ Color parseHexColor(String hex, {Color fallback = const Color(0xFFD98A1C)}) {
   }
   return fallback;
 }
+

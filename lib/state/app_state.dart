@@ -44,6 +44,7 @@ part 'app_state_v5.dart';
 part 'app_state_v6.dart';
 part 'app_state_v7.dart';
 part 'app_state_v8.dart';
+part 'app_state_granola.dart';
 
 enum AppSection {
   home,
@@ -339,6 +340,17 @@ class AppState extends ChangeNotifier {
   String liveAudioEngine = 'idle';
   String livePartialText = '';
   String livePartialSpeaker = '';
+  bool livePartialIsInterim = false;
+  /// Scoped [ValueNotifier] for high-frequency (5 Hz) audio meters so
+  /// waveforms animate smoothly without rebuilding the root app or text inputs.
+  final ValueNotifier<AudioLevelsSnapshot> liveAudioLevelsNotifier =
+      ValueNotifier<AudioLevelsSnapshot>(
+    const AudioLevelsSnapshot(mic: 0.04, system: 0.04),
+  );
+  /// Scoped [ValueNotifier] for rolling live captions while the user speaks.
+  final ValueNotifier<LivePartialTranscript?> livePartialNotifier =
+      ValueNotifier<LivePartialTranscript?>(null);
+  bool _meetingPollInFlight = false;
   bool isMicMuted = false;
   bool micStreamEnabled = true;
   bool systemStreamEnabled = true;
@@ -417,7 +429,22 @@ class AppState extends ChangeNotifier {
     localModels = await modelDownloader.refreshCatalog(AppCatalogs.localModels);
     totalInstalledModelBytes =
         await modelDownloader.totalInstalledBytes(localModels);
-    audioDevices = await audioCapture.listDevices();
+    if (audioDevices.isEmpty) {
+      audioDevices = const [
+        AudioDeviceInfo(
+          id: 'default_mic',
+          name: 'Default Microphone',
+          kind: 'mic',
+          isDefault: true,
+        ),
+        AudioDeviceInfo(
+          id: 'default_system',
+          name: 'System Audio Loopback',
+          kind: 'system',
+          isDefault: true,
+        ),
+      ];
+    }
 
     _bindLiveTranscriptionStreams();
     _initV5Services();
@@ -426,6 +453,7 @@ class AppState extends ChangeNotifier {
 
     if (!_startupTasksLaunched) {
       _startupTasksLaunched = true;
+      _runStartupTask(refreshAudioDevices);
       _runStartupTask(refreshRuntimeStatuses);
       if (settings.autoStartLocalRuntime) {
         _runStartupTask(autoStartInstalledRuntimes);
@@ -549,13 +577,18 @@ class AppState extends ChangeNotifier {
       liveMicLevel = lvl.micRms;
       liveSystemLevel = lvl.systemRms;
       liveAudioLevel = max(lvl.micRms, lvl.systemRms);
-      notifyListeners();
+      if (!_disposed) {
+        liveAudioLevelsNotifier.value = lvl;
+      }
     });
 
     _partialSub = liveTranscription.partialTranscripts.listen((partial) {
       livePartialText = partial.isActive ? partial.text : '';
       livePartialSpeaker = partial.isActive ? partial.speakerLabel : '';
-      notifyListeners();
+      livePartialIsInterim = partial.isActive && partial.isInterimResult;
+      if (!_disposed) {
+        livePartialNotifier.value = partial.isActive ? partial : null;
+      }
     });
 
     _turnSub = liveTranscription.finalTurns.listen((turn) async {
@@ -644,6 +677,8 @@ class AppState extends ChangeNotifier {
     _partialSub?.cancel();
     _inactivitySub?.cancel();
     _levelSub?.cancel();
+    liveAudioLevelsNotifier.dispose();
+    livePartialNotifier.dispose();
     audioPlayback.dispose();
     calendarSync.dispose();
     externalConnectors.dispose();
@@ -1388,6 +1423,10 @@ class AppState extends ChangeNotifier {
     lastInactivityAlert = null;
     livePartialText = '';
     livePartialSpeaker = '';
+    livePartialIsInterim = false;
+    livePartialNotifier.value = null;
+    liveAudioLevelsNotifier.value =
+        const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
 
     final handle = await audioCapture.startCapture(
       sessionId: session.id,
@@ -1504,6 +1543,12 @@ class AppState extends ChangeNotifier {
       liveAudioLevel = 0.0;
       liveMicLevel = 0.0;
       liveSystemLevel = 0.0;
+      livePartialText = '';
+      livePartialSpeaker = '';
+      livePartialIsInterim = false;
+      livePartialNotifier.value = null;
+      liveAudioLevelsNotifier.value =
+          const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
       await _replaceSession(live.copyWith(status: SessionStatus.paused));
     } else if (live.status == SessionStatus.paused) {
       await audioCapture.resumeCapture();
@@ -1756,6 +1801,10 @@ class AppState extends ChangeNotifier {
       liveSystemLevel = 0.0;
       livePartialText = '';
       livePartialSpeaker = '';
+      livePartialIsInterim = false;
+      livePartialNotifier.value = null;
+      liveAudioLevelsNotifier.value =
+          const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
       compactBarVisible = false;
 
       try {

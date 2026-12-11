@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:voxbar/data/local_database.dart';
+import 'package:voxbar/main.dart';
+import 'package:voxbar/models/domain_models.dart';
+import 'package:voxbar/services/ai_router_service.dart';
+import 'package:voxbar/services/audio_capture_service.dart';
+import 'package:voxbar/services/hardware_advisor_service.dart';
+import 'package:voxbar/services/live_transcription_service.dart';
+import 'package:voxbar/services/model_download_service.dart';
+import 'package:voxbar/state/app_state.dart';
+import 'package:voxbar/ui/granola/granola_home_view.dart';
+import 'package:voxbar/ui/granola/granola_notepad_view.dart';
+
+class _FakeAudioCaptureService extends AudioCaptureService {
+  final StreamController<AudioPcmFrame> _pcm =
+      StreamController<AudioPcmFrame>.broadcast();
+
+  @override
+  Stream<AudioPcmFrame> get pcmFrames => _pcm.stream;
+
+  void emitFrame(AudioPcmFrame frame) => _pcm.add(frame);
+
+  @override
+  void dispose() {
+    unawaited(_pcm.close());
+    super.dispose();
+  }
+}
+
+/// Generates synthetic 16 kHz mono 16-bit PCM sine wave speech energy.
+Uint8List _generateSpeechPcm({required int durationMs, double freqHz = 440}) {
+  const sampleRate = 16000;
+  final sampleCount = (sampleRate * durationMs) ~/ 1000;
+  final data = ByteData(sampleCount * 2);
+  for (var i = 0; i < sampleCount; i++) {
+    final t = i / sampleRate;
+    final sample = (math.sin(2 * math.pi * freqHz * t) * 14000).round();
+    data.setInt16(i * 2, sample.clamp(-32768, 32767), Endian.little);
+  }
+  return data.buffer.asUint8List();
+}
+
+void main() {
+  group('Real-time rolling interim transcription', () {
+    test('emits live interim text while user is still speaking (before pause)', () async {
+      final capture = _FakeAudioCaptureService();
+      var transcribeCalls = 0;
+      final mockHttp = MockClient((request) async {
+        transcribeCalls += 1;
+        return http.Response(
+          jsonEncode({'text': 'Live words call $transcribeCalls'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final service = LiveTranscriptionService(
+        audioCapture: capture,
+        httpClient: mockHttp,
+        partialUpdateIntervalMs: 120,
+        minPartialSpeechMs: 250,
+      );
+
+      final partials = <LivePartialTranscript>[];
+      final finals = <TranscriptTurn>[];
+      final subPartial = service.partialTranscripts.listen(partials.add);
+      final subTurns = service.finalTurns.listen(finals.add);
+
+      service.start(
+        sessionId: 'sess_realtime_test',
+        settings: const WorkspaceSettings(
+          whisperServerUrl: 'http://127.0.0.1:8082',
+        ),
+        providers: const [],
+      );
+
+      // Feed continuous speech frames (no silence pause).
+      for (var i = 0; i < 4; i++) {
+        capture.emitFrame(
+          AudioPcmFrame(
+            channel: AudioChannel.mic,
+            sampleRate: 16000,
+            pcm16: _generateSpeechPcm(durationMs: 220),
+            rms: 0.42,
+            timestampMs: i * 220,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 140));
+      }
+
+      // Rolling interim ASR must have emitted real text BEFORE user stops speaking.
+      final interimResults = partials.where((e) => e.isInterimResult).toList();
+      expect(interimResults, isNotEmpty);
+      expect(interimResults.last.text, contains('Live words call'));
+      expect(finals, isEmpty);
+
+      // Stopping flushes the active speech into a finalized transcript turn.
+      await service.stop(flush: true);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(finals, hasLength(1));
+      expect(finals.single.text, contains('Live words call'));
+
+      await subPartial.cancel();
+      await subTurns.cancel();
+      await service.dispose();
+      capture.dispose();
+    });
+
+    test('runs HardwareAdvisorService CPU benchmark in worker isolate', () async {
+      final advisor = HardwareAdvisorService();
+      final result = await advisor.runBenchmark(benchmarkIterations: 40000);
+      expect(result.cpuCores, greaterThanOrEqualTo(1));
+      expect(result.cpuScoreOpsPerSec, greaterThan(0));
+      expect(result.recommendedAsrId, isNotEmpty);
+      expect(result.recommendedLlmId, isNotEmpty);
+    });
+  });
+
+  group('Granola minimalist UI & live caption reactivity', () {
+    late Directory tempDir;
+    late LocalDatabase db;
+    late AppState state;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('voxbar_granola_ui_');
+      db = await LocalDatabase.open(
+        customPath: p.join(tempDir.path, 'granola.db'),
+        seedIfEmpty: true,
+      );
+      state = AppState(
+        db: db,
+        aiRouter: AiRouterService(),
+        audioCapture: AudioCaptureService(),
+        modelDownloader: ModelDownloadService(
+          customModelsDir: p.join(tempDir.path, 'models'),
+        ),
+      );
+      await state.initialize();
+    });
+
+    tearDown(() async {
+      state.dispose();
+      await db.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    testWidgets(
+      'livePartialNotifier renders spoken interim captions immediately in notepad',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(VoxBarApp(state: state));
+        await tester.pumpAndSettle();
+
+        // Start a fresh note and recording.
+        late SessionRecord note;
+        await tester.runAsync(() async {
+          note = await state.startNewGranolaNote(
+            title: 'Product Sync',
+            startRecording: true,
+          );
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GranolaNotepadView), findsOneWidget);
+        expect(find.text('Live transcript'), findsOneWidget);
+
+        // Simulate a real-time rolling interim transcript update from ASR.
+        state.livePartialNotifier.value = const LivePartialTranscript(
+          channel: AudioChannel.mic,
+          speakerLabel: 'You',
+          text: 'We should ship the Windows fix today',
+          rms: 0.42,
+          durationMs: 1400,
+          isActive: true,
+          isInterimResult: true,
+        );
+        await tester.pump();
+
+        expect(
+          find.text('We should ship the Windows fix today'),
+          findsOneWidget,
+        );
+
+        // Edit raw notes and enhance into Granola structured summary.
+        await tester.runAsync(() async {
+          await state.updateSessionLiveNotes(
+            note.id,
+            '- Ship Windows WASAPI fix\n- Verify real-time captions',
+          );
+          await state.stopLiveSession();
+          await state.regenerateSessionSummary(note.id);
+        });
+        await tester.pumpAndSettle();
+
+        // Switch to Enhanced tab and verify structured summary exists cleanly.
+        await tester.tap(find.text('Enhanced'));
+        await tester.pumpAndSettle();
+        expect(state.getSessionById(note.id)?.summary, isNotNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('mobile 390x844 navigates between feed and notepad without overflow',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(VoxBarApp(state: state));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GranolaHomeView), findsOneWidget);
+      expect(find.byType(GranolaNotepadView), findsNothing);
+
+      // Tap "New note" without a configured STT model -> opens ModelSetupSheet prompt.
+      await tester.tap(find.text('New note'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start note anyway'), findsOneWidget);
+
+      // Continue anyway -> creates the note and navigates to the mobile notepad.
+      await tester.ensureVisible(find.text('Start note anyway'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start note anyway'));
+      // Allow real SQLite + filesystem + MethodChannel hops to complete.
+      for (
+        var i = 0;
+        i < 8 && find.byType(GranolaNotepadView).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+      // Recording pulse animation repeats continuously, so pump instead of pumpAndSettle.
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(GranolaNotepadView), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
+
+      // Stop live recording if started, then navigate back to feed.
+      if (state.activeLiveSessionId != null) {
+        await tester.runAsync(() => state.stopLiveSession());
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(GranolaHomeView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

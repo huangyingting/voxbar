@@ -2,6 +2,20 @@ import 'dart:io';
 import 'dart:math';
 
 import '../models/domain_models.dart';
+import 'background_compute.dart';
+
+int _computeCpuBenchmarkSync(int iterations) {
+  final sw = Stopwatch()..start();
+  var acc = 1.0001;
+  for (var i = 1; i <= iterations; i++) {
+    acc += sin(i * 0.001) * cos(i * 0.0007);
+  }
+  sw.stop();
+  // Prevent dead-code elimination.
+  if (acc.isNaN) return 1;
+  final micros = max(1, sw.elapsedMicroseconds);
+  return (iterations * 1000000 ~/ micros);
+}
 
 /// Probes local CPU, RAM, GPU accelerator, and executes a short deterministic
 /// arithmetic benchmark to recommend optimal TalkBar 0.3.7 local models and
@@ -9,7 +23,7 @@ import '../models/domain_models.dart';
 class HardwareAdvisorService {
   HardwareAdvisorService();
 
-  static const Duration _probeTimeout = Duration(seconds: 3);
+  static const Duration _probeTimeout = Duration(milliseconds: 2500);
 
   int? _cachedRamGb;
   String? _cachedGpu;
@@ -25,7 +39,10 @@ class HardwareAdvisorService {
     final totalRamGb =
         ramGbOverride ?? await _detectRamGb(forceRefresh: forceRefresh);
     final gpu = await _detectGpuAccelerator(forceRefresh: forceRefresh);
-    final opsPerSec = _runCpuBenchmark(benchmarkIterations);
+    final opsPerSec = await BackgroundCompute.run<int>(
+      () => _computeCpuBenchmarkSync(benchmarkIterations),
+      debugLabel: 'voxbar-hardware-cpu-bench',
+    );
     final isMobile = isMobileOverride ?? (Platform.isAndroid || Platform.isIOS);
     final preferChinese = preferredLanguage.toLowerCase().startsWith('zh');
 
@@ -114,19 +131,6 @@ class HardwareAdvisorService {
       summary: summary,
       measuredAt: DateTime.now(),
     );
-  }
-
-  int _runCpuBenchmark(int iterations) {
-    final sw = Stopwatch()..start();
-    var acc = 1.0001;
-    for (var i = 1; i <= iterations; i++) {
-      acc += sin(i * 0.001) * cos(i * 0.0007);
-    }
-    sw.stop();
-    // Prevent dead-code elimination.
-    if (acc.isNaN) return 1;
-    final micros = max(1, sw.elapsedMicroseconds);
-    return (iterations * 1000000 ~/ micros);
   }
 
   Future<ProcessResult?> _runWithTimeout(

@@ -121,6 +121,8 @@ class AudioCaptureService {
   bool _systemStreamEnabled = true;
   bool _usingNative = false;
   bool _disposed = false;
+  bool _meterInFlight = false;
+  DateTime? _lastNativePcmAt;
   String? _currentOutputPath;
   double _lastMicLevel = 0.0;
   double _lastSystemLevel = 0.0;
@@ -396,6 +398,7 @@ class AudioCaptureService {
           } else {
             _lastMicLevel = (rms * 3.2).clamp(0.02, 1.0);
           }
+          _lastNativePcmAt = DateTime.now();
           _safeEmitPcm(AudioPcmFrame(
             channel: ch,
             sampleRate: sr,
@@ -439,6 +442,8 @@ class AudioCaptureService {
     _nativePcmSub = null;
     _isCapturing = false;
     _isPaused = false;
+    _meterInFlight = false;
+    _lastNativePcmAt = null;
     _lastMicLevel = 0.0;
     _lastSystemLevel = 0.0;
 
@@ -462,6 +467,24 @@ class AudioCaptureService {
         return;
       }
       if (_usingNative) {
+        // Fast path: when native PCM EventChannel frames are arriving (WASAPI,
+        // Android AudioRecord, iOS AVAudioEngine), reuse the RMS already
+        // computed per frame without issuing redundant MethodChannel IPC.
+        final lastPcm = _lastNativePcmAt;
+        if (lastPcm != null &&
+            DateTime.now().difference(lastPcm).inMilliseconds < 600) {
+          _safeEmitLevels(AudioLevelsSnapshot(
+            mic: (_micStreamEnabled && !_isMicMuted)
+                ? _lastMicLevel.clamp(0.02, 1.0)
+                : 0.02,
+            system: _systemStreamEnabled
+                ? _lastSystemLevel.clamp(0.02, 1.0)
+                : 0.02,
+          ));
+          return;
+        }
+        if (_meterInFlight) return;
+        _meterInFlight = true;
         try {
           final levels = await _channel.invokeMapMethod<String, dynamic>(
             'getAudioLevels',
@@ -477,7 +500,10 @@ class AudioCaptureService {
             ));
             return;
           }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          _meterInFlight = false;
+        }
       }
       final mic = (_micStreamEnabled && !_isMicMuted)
           ? 0.14 + _rng.nextDouble() * 0.65

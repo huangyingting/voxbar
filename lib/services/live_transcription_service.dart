@@ -51,6 +51,7 @@ class LivePartialTranscript {
     required this.rms,
     required this.durationMs,
     required this.isActive,
+    this.isInterimResult = false,
   });
 
   final AudioChannel channel;
@@ -59,6 +60,10 @@ class LivePartialTranscript {
   final double rms;
   final int durationMs;
   final bool isActive;
+  /// `true` when [text] contains real interim ASR speech words decoded while
+  /// the user is still speaking; `false` when it is only an acoustic/status
+  /// placeholder (e.g., "Listening...").
+  final bool isInterimResult;
 }
 
 class TranscriptionResult {
@@ -394,6 +399,28 @@ class ChannelVadBuffer {
     return null;
   }
 
+  /// Non-destructively snapshots the currently buffered speech bytes so
+  /// rolling real-time partial transcription can decode words while the user
+  /// is still speaking without resetting VAD state.
+  VadSegment? snapshotActiveSegment() {
+    if (!_inSpeech || _activeBytes.isEmpty) return null;
+    final duration = _currentEndMs - _segmentStartMs;
+    if (duration < minSegmentMs) return null;
+    final bytes = _activeBytes.toBytes();
+    if (bytes.isEmpty) return null;
+    return VadSegment(
+      channel: channel,
+      sampleRate: sampleRate,
+      pcm16: bytes,
+      startMs: _segmentStartMs,
+      endMs: _currentEndMs,
+      peakRms: _peakRms,
+      zeroCrossingRate: _zcrCount > 0 ? _zcrSum / _zcrCount : 0.0,
+      reason: VadTriggerReason.settled,
+      diarizedSpeakerHint: channel == AudioChannel.mic ? 'You' : 'Others',
+    );
+  }
+
   /// Flushes any active speech segment on pause/stop.
   VadSegment? flush() {
     if (!_inSpeech || _activeBytes.isEmpty) {
@@ -598,6 +625,8 @@ class LiveTranscriptionService {
     this.ffiEngine,
     this.activeAsrModelPathResolver,
     int maxPendingSegments = 8,
+    this.partialUpdateIntervalMs = 1400,
+    this.minPartialSpeechMs = 900,
   })  : _client = httpClient ?? http.Client(),
         maxPendingSegments = maxPendingSegments < 1 ? 1 : maxPendingSegments;
 
@@ -606,6 +635,10 @@ class LiveTranscriptionService {
   final MobileFfiEngineService? ffiEngine;
   final String? Function(String modelId)? activeAsrModelPathResolver;
   final int maxPendingSegments;
+  /// Minimum interval between rolling interim ASR passes per audio channel.
+  final int partialUpdateIntervalMs;
+  /// Minimum active speech duration before dispatching the first interim pass.
+  final int minPartialSpeechMs;
   final _uuid = const Uuid();
 
   StreamSubscription<AudioPcmFrame>? _pcmSub;
@@ -618,6 +651,18 @@ class LiveTranscriptionService {
   Future<void>? _drainTask;
   int _droppedSegments = 0;
 
+  final Map<AudioChannel, int> _channelEpoch = {
+    AudioChannel.mic: 0,
+    AudioChannel.system: 0,
+  };
+  final Map<AudioChannel, bool> _partialInFlight = {
+    AudioChannel.mic: false,
+    AudioChannel.system: false,
+  };
+  final Map<AudioChannel, DateTime> _lastPartialDispatchedAt = {};
+  final Map<AudioChannel, String> _latestInterimText = {};
+  final Map<AudioChannel, DateTime> _fallbackBackoffUntil = {};
+
   String? _activeSessionId;
   WorkspaceSettings _settings = const WorkspaceSettings();
   List<AiProviderProfile> _providers = const [];
@@ -627,6 +672,8 @@ class LiveTranscriptionService {
   bool _paused = false;
   int _inFlightTranscriptions = 0;
   String _activeBackendLabel = 'Idle';
+  bool _usedFallbackInSession = false;
+  String? _lastFallbackReason;
 
   final StreamController<TranscriptTurn> _finalTurnsController =
       StreamController<TranscriptTurn>.broadcast();
@@ -645,6 +692,25 @@ class LiveTranscriptionService {
   int get queuedSegments => _pendingSegments.length;
   int get droppedSegments => _droppedSegments;
   String get activeBackendLabel => _activeBackendLabel;
+  bool get usedFallbackInSession => _usedFallbackInSession;
+  String? get lastFallbackReason => _lastFallbackReason;
+
+  void _resetInterimState({AudioChannel? channel}) {
+    if (channel != null) {
+      _channelEpoch[channel] = (_channelEpoch[channel] ?? 0) + 1;
+      _latestInterimText.remove(channel);
+      _lastPartialDispatchedAt.remove(channel);
+      _partialInFlight[channel] = false;
+      return;
+    }
+    for (final ch in AudioChannel.values) {
+      _channelEpoch[ch] = (_channelEpoch[ch] ?? 0) + 1;
+      _partialInFlight[ch] = false;
+    }
+    _latestInterimText.clear();
+    _lastPartialDispatchedAt.clear();
+    _fallbackBackoffUntil.clear();
+  }
 
   void start({
     required String sessionId,
@@ -664,6 +730,9 @@ class LiveTranscriptionService {
     _inactivityTimer = null;
     _pendingSegments.clear();
     _droppedSegments = 0;
+    _usedFallbackInSession = false;
+    _lastFallbackReason = null;
+    _resetInterimState();
 
     _activeSessionId = sessionId;
     var effectiveSettings = settings;
@@ -723,6 +792,7 @@ class LiveTranscriptionService {
   Future<void> pause() async {
     if (!_running || _paused) return;
     _paused = true;
+    _resetInterimState();
     await _flushBothChannels();
   }
 
@@ -737,6 +807,7 @@ class LiveTranscriptionService {
     _pcmSub = null;
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
+    _resetInterimState();
     if (flush && _running) {
       await _flushBothChannels();
     } else {
@@ -822,19 +893,50 @@ class LiveTranscriptionService {
     final completed = vad.ingestFrame(frame);
 
     if (vad.isSpeaking) {
-      _lastSpeechAt = DateTime.now();
+      final now = DateTime.now();
+      _lastSpeechAt = now;
+      final interim = _latestInterimText[frame.channel];
+      final hasInterim = interim != null && interim.isNotEmpty;
       _safeEmitPartial(LivePartialTranscript(
         channel: frame.channel,
         speakerLabel: frame.channel == AudioChannel.mic ? 'You' : 'Others',
-        text:
-            'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'} (${(vad.activeDurationMs / 1000).toStringAsFixed(1)}s)...',
+        text: hasInterim
+            ? interim
+            : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'} (${(vad.activeDurationMs / 1000).toStringAsFixed(1)}s)...',
         rms: frame.rms,
         durationMs: vad.activeDurationMs,
         isActive: true,
+        isInterimResult: hasInterim,
       ));
+
+      final backoffUntil = _fallbackBackoffUntil[frame.channel];
+      final inBackoff = backoffUntil != null && now.isBefore(backoffUntil);
+      final lastDispatched = _lastPartialDispatchedAt[frame.channel];
+      final intervalReady = lastDispatched == null ||
+          now.difference(lastDispatched).inMilliseconds >=
+              partialUpdateIntervalMs;
+      if (!inBackoff &&
+          intervalReady &&
+          vad.activeDurationMs >= minPartialSpeechMs &&
+          !(_partialInFlight[frame.channel] ?? false)) {
+        final snap = vad.snapshotActiveSegment();
+        final sessionId = _activeSessionId;
+        if (snap != null && sessionId != null) {
+          final epoch = _channelEpoch[frame.channel] ?? 0;
+          _lastPartialDispatchedAt[frame.channel] = now;
+          _partialInFlight[frame.channel] = true;
+          unawaited(_runPartialTranscription(
+            channel: frame.channel,
+            segment: snap,
+            epoch: epoch,
+            sessionId: sessionId,
+          ));
+        }
+      }
     }
 
     if (completed != null) {
+      _resetInterimState(channel: frame.channel);
       _safeEmitPartial(LivePartialTranscript(
         channel: frame.channel,
         speakerLabel: completed.diarizedSpeakerHint ??
@@ -843,8 +945,63 @@ class LiveTranscriptionService {
         rms: 0,
         durationMs: 0,
         isActive: false,
+        isInterimResult: false,
       ));
       _enqueueSegment(completed);
+    }
+  }
+
+  Future<void> _runPartialTranscription({
+    required AudioChannel channel,
+    required VadSegment segment,
+    required int epoch,
+    required String sessionId,
+  }) async {
+    try {
+      final result = await transcribeSegment(
+        segment: segment,
+        settings: _settings,
+        providers: _providers,
+      );
+      if (!_running ||
+          _paused ||
+          _activeSessionId != sessionId ||
+          (_channelEpoch[channel] ?? -1) != epoch) {
+        return;
+      }
+      if (result.backend == 'offline-vad-fallback') {
+        _usedFallbackInSession = true;
+        _lastFallbackReason = result.blockedByPrivateAi
+            ? 'private-ai-blocked'
+            : 'no-asr-engine';
+        _fallbackBackoffUntil[channel] =
+            DateTime.now().add(const Duration(seconds: 6));
+        return;
+      }
+      _activeBackendLabel = result.backend;
+      final normalized = GlossaryService.applyReplacements(
+        applyCustomVocabulary(
+          result.text.trim(),
+          _settings.customVocabulary,
+        ),
+        _settings.glossaryReplacements,
+      );
+      if (normalized.isEmpty) return;
+      _latestInterimText[channel] = normalized;
+      final vad = channel == AudioChannel.mic ? _micVad : _systemVad;
+      _safeEmitPartial(LivePartialTranscript(
+        channel: channel,
+        speakerLabel: channel == AudioChannel.mic ? 'You' : 'Others',
+        text: normalized,
+        rms: segment.peakRms,
+        durationMs: vad.isSpeaking ? vad.activeDurationMs : segment.durationMs,
+        isActive: true,
+        isInterimResult: true,
+      ));
+    } catch (_) {
+      // Interim ASR failures are non-fatal; final turn will still be decoded.
+    } finally {
+      _partialInFlight[channel] = false;
     }
   }
 
@@ -862,6 +1019,15 @@ class LiveTranscriptionService {
       );
       if (_activeSessionId != sessionId) return;
       _activeBackendLabel = result.backend;
+      if (result.backend == 'offline-vad-fallback') {
+        _usedFallbackInSession = true;
+        _lastFallbackReason = result.blockedByPrivateAi
+            ? 'private-ai-blocked'
+            : 'no-asr-engine';
+      } else {
+        _usedFallbackInSession = false;
+        _lastFallbackReason = null;
+      }
       final normalizedText = GlossaryService.applyReplacements(
         applyCustomVocabulary(
           result.text.trim(),
