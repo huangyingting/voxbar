@@ -130,7 +130,7 @@ jobs:
 
             # 4) CrispASR v0.8.59 (standalone static build so CMAKE_SOURCE_DIR resolves inside CrispASR and Android APK has zero .so.1 symlinks) -> libvoxbar_crispasr.so
             git clone --depth 1 --branch v0.8.59 https://github.com/CrispStrobe/CrispASR.git /tmp/CrispASR
-            git -C /tmp/CrispASR submodule update --init --depth 1 ggml
+            git -C /tmp/CrispASR submodule update --init --depth 1 ggml third_party/c2pa-audio
             cmake -S /tmp/CrispASR -B /tmp/build-android-crispasr-core \
               -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
@@ -303,6 +303,10 @@ jobs:
 
           $crispDllDir = (Get-ChildItem -Path "$env:TEMP\crispasr-win" -Recurse -Filter "crispasr.dll" | Select-Object -First 1).DirectoryName
           foreach ($dll in Get-ChildItem -Path $crispDllDir -Filter "*.dll") {
+            if ($dll.Name -ieq "whisper.dll") {
+              Write-Host "Skipping CrispASR compatibility duplicate whisper.dll (voxbar_ai.dll statically links whisper.cpp)."
+              continue
+            }
             $dest = Join-Path $releaseDir $dll.Name
             if ($dll.Name -like "onnxruntime*.dll" -and (Test-Path $dest)) {
               Write-Host "Keeping sherpa-onnx $($dll.Name); skipping CrispASR copy."
@@ -311,8 +315,8 @@ jobs:
             Copy-Item -Force $dll.FullName $dest
           }
 
-          # Bundle MSVC x64 CRT redistributables so clean Windows PCs without
-          # VC++ Redistributable installed can launch voxbar.exe and all 4 shims.
+          # Bundle MSVC x64 CRT and OpenMP redistributables so clean Windows PCs without
+          # VC++ Redistributable installed can launch voxbar.exe and all 4 shims (crispasr/ggml import vcomp140.dll).
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsRoot = & $vswhere -latest -products * -property installationPath
           if (-not $vsRoot) { throw "Visual Studio installation not found via vswhere" }
@@ -328,9 +332,18 @@ jobs:
               Copy-Item -Force $src "$releaseDir\$f"
             }
           }
-          foreach ($req in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+          $openMpDir = Get-ChildItem -Path "$vsRoot\VC\Redist\MSVC" -Directory -Recurse -Filter "Microsoft.VC*.OpenMP" |
+            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $openMpDir) { throw "MSVC x64 OpenMP redistributable directory not found under $vsRoot" }
+          $vcompSrc = Join-Path $openMpDir.FullName "vcomp140.dll"
+          if (-not (Test-Path $vcompSrc)) { throw "vcomp140.dll not found in $($openMpDir.FullName)" }
+          Copy-Item -Force $vcompSrc "$releaseDir\vcomp140.dll"
+
+          foreach ($req in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll")) {
             if (-not (Test-Path "$releaseDir\$req")) {
-              throw "Required MSVC CRT DLL missing from Release bundle: $req"
+              throw "Required MSVC redistributable DLL missing from Release bundle: $req"
             }
           }
 
@@ -354,7 +367,7 @@ jobs:
             $bundled[$f.Name.ToLowerInvariant()] = $true
           }
 
-          $forbidden = @("vcomp140.dll", "vcomp140d.dll", "vcruntime140d.dll", "msvcp140d.dll", "ucrtbased.dll")
+          $forbidden = @("vcomp140d.dll", "vcruntime140d.dll", "msvcp140d.dll", "ucrtbased.dll")
           $systemAllowed = @(
             "kernel32.dll","kernelbase.dll","user32.dll","gdi32.dll","advapi32.dll",
             "shell32.dll","ole32.dll","oleaut32.dll","comdlg32.dll","comctl32.dll",
