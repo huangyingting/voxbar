@@ -138,6 +138,11 @@ jobs:
               -DANDROID_PLATFORM=android-24 \
               -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+              -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DCMAKE_CXX_MODULE_STD=OFF \
+              -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON \
+              -DCMAKE_DISABLE_FIND_PACKAGE_BLAS=ON \
+              -DCMAKE_DISABLE_FIND_PACKAGE_CBLAS=ON \
               -DBUILD_SHARED_LIBS=OFF \
               -DCRISPASR_BUILD_TESTS=OFF \
               -DCRISPASR_BUILD_EXAMPLES=OFF \

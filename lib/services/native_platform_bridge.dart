@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -780,6 +781,16 @@ class NativePlatformBridge {
         );
       }
       return false;
+    } on FlutterError {
+      // Pure Dart `flutter test` runs without WidgetsFlutterBinding initialized.
+      if (Platform.isWindows) {
+        return _saveLocalKeystoreSecret(
+          key,
+          value,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
+      }
+      return false;
     } catch (_) {
       return false;
     }
@@ -814,6 +825,14 @@ class NativePlatformBridge {
         );
       }
       return null;
+    } on FlutterError {
+      if (Platform.isWindows) {
+        return _readLocalKeystoreSecret(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
+      }
+      return null;
     } catch (_) {
       return null;
     }
@@ -841,6 +860,14 @@ class NativePlatformBridge {
       );
       return ok ?? false;
     } on MissingPluginException {
+      if (Platform.isWindows) {
+        return _deleteLocalKeystoreSecret(
+          key,
+          baseDirOverride: linuxKeystoreDirOverride,
+        );
+      }
+      return false;
+    } on FlutterError {
       if (Platform.isWindows) {
         return _deleteLocalKeystoreSecret(
           key,
