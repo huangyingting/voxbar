@@ -12,7 +12,7 @@ import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/components/vb_components.dart';
 import 'package:voxbar/ui/workspace/workspace_ask_sheet.dart';
-import 'package:voxbar/ui/workspace/workspace_settings_sheet.dart';
+import 'package:voxbar/ui/onboarding/setup_wizard.dart';
 import 'package:voxbar/ui/workspace/workspace_transcript_sheet.dart';
 import 'package:voxbar/ui/screens/calendar_screen.dart';
 import 'package:voxbar/ui/screens/dictation_screen.dart';
@@ -33,7 +33,9 @@ Widget _wrapTheme(Widget child, {ThemeMode mode = ThemeMode.light}) {
 
 void main() {
   group('Custom React/shadcn Vb* controls', () {
-    testWidgets('VbSwitch and VbSwitchTile toggle cleanly on tap', (tester) async {
+    testWidgets('VbSwitch and VbSwitchTile toggle cleanly on tap', (
+      tester,
+    ) async {
       bool toggled = false;
       await tester.pumpWidget(
         _wrapTheme(
@@ -60,7 +62,9 @@ void main() {
       expect(toggled, isFalse);
     });
 
-    testWidgets('VbSegmentedControl switches selected option cleanly', (tester) async {
+    testWidgets('VbSegmentedControl switches selected option cleanly', (
+      tester,
+    ) async {
       String selected = 'notes';
       await tester.pumpWidget(
         _wrapTheme(
@@ -70,7 +74,11 @@ void main() {
                 value: selected,
                 options: const [
                   VbSegmentOption(value: 'notes', label: 'Notes'),
-                  VbSegmentOption(value: 'transcript', label: 'Transcript', badge: '4'),
+                  VbSegmentOption(
+                    value: 'transcript',
+                    label: 'Transcript',
+                    badge: '4',
+                  ),
                   VbSegmentOption(value: 'ai', label: 'AI'),
                 ],
                 onChanged: (v) => setState(() => selected = v),
@@ -90,59 +98,68 @@ void main() {
       expect(selected, 'ai');
     });
 
-    testWidgets('VbSelect opens centered searchable VbPickerModal and updates value', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(1024, 720);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'VbSelect opens centered searchable VbPickerModal and updates value',
+      (tester) async {
+        tester.view.physicalSize = const Size(1024, 720);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      String current = 'whisper';
-      await tester.pumpWidget(
-        _wrapTheme(
-          Center(
-            child: SizedBox(
-              width: 320,
-              child: StatefulBuilder(
-                builder: (context, setState) => VbSelect<String>(
-                  label: 'STT Engine',
-                  value: current,
-                  searchable: true,
-                  options: const [
-                    VbSelectOption(value: 'whisper', label: 'Whisper Base'),
-                    VbSelectOption(value: 'sensevoice', label: 'SenseVoice Small'),
-                    VbSelectOption(value: 'moonshine', label: 'Moonshine Tiny'),
-                  ],
-                  onChanged: (v) => setState(() => current = v),
+        String current = 'whisper';
+        await tester.pumpWidget(
+          _wrapTheme(
+            Center(
+              child: SizedBox(
+                width: 320,
+                child: StatefulBuilder(
+                  builder: (context, setState) => VbSelect<String>(
+                    label: 'STT Engine',
+                    value: current,
+                    searchable: true,
+                    options: const [
+                      VbSelectOption(value: 'whisper', label: 'Whisper Base'),
+                      VbSelectOption(
+                        value: 'sensevoice',
+                        label: 'SenseVoice Small',
+                      ),
+                      VbSelectOption(
+                        value: 'moonshine',
+                        label: 'Moonshine Tiny',
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => current = v),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Whisper Base'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Whisper Base'));
+        await tester.pumpAndSettle();
 
-      expect(find.byType(VbModalFrame), findsOneWidget);
-      final frameRect = tester.getRect(find.byType(VbModalFrame));
-      expect((frameRect.center.dx - 512).abs(), lessThan(40));
-      expect((frameRect.center.dy - 360).abs(), lessThan(60));
+        expect(find.byType(VbModalFrame), findsOneWidget);
+        final frameRect = tester.getRect(find.byType(VbModalFrame));
+        expect((frameRect.center.dx - 512).abs(), lessThan(40));
+        expect((frameRect.center.dy - 360).abs(), lessThan(60));
 
-      await tester.enterText(find.byType(TextField), 'Sense');
-      await tester.pumpAndSettle();
-      expect(find.text('SenseVoice Small'), findsOneWidget);
-      expect(find.text('Moonshine Tiny'), findsNothing);
+        await tester.enterText(find.byType(TextField), 'Sense');
+        await tester.pumpAndSettle();
+        expect(find.text('SenseVoice Small'), findsOneWidget);
+        expect(find.text('Moonshine Tiny'), findsNothing);
 
-      await tester.tap(find.text('SenseVoice Small'));
-      await tester.pumpAndSettle();
-      expect(current, 'sensevoice');
-      expect(find.byType(VbModalFrame), findsNothing);
-    });
+        await tester.tap(find.text('SenseVoice Small'));
+        await tester.pumpAndSettle();
+        expect(current, 'sensevoice');
+        expect(find.byType(VbModalFrame), findsNothing);
+      },
+    );
 
-    testWidgets('VbInput supports label, errorText, and clear action', (tester) async {
+    testWidgets('VbInput supports label, errorText, and clear action', (
+      tester,
+    ) async {
       final ctrl = TextEditingController(text: 'initial');
       addTearDown(ctrl.dispose);
 
@@ -284,16 +301,12 @@ void main() {
           Size(860, 640),
           Size(1280, 800),
         ]) {
-          await pumpAndVerifyZeroErrors(
-            tester,
-            VoxBarApp(state: state),
-            size,
-          );
+          await pumpAndVerifyZeroErrors(tester, VoxBarApp(state: state), size);
         }
 
         // Enter notepad view and verify all 3 viewports as well.
         await tester.runAsync(() async {
-          await state.startNewMeetingNote(
+          await state.recording.startNewMeetingNote(
             title: 'Multi-viewport Architecture Review',
             startRecording: false,
           );
@@ -303,24 +316,20 @@ void main() {
           Size(860, 640),
           Size(1280, 800),
         ]) {
-          await pumpAndVerifyZeroErrors(
-            tester,
-            VoxBarApp(state: state),
-            size,
-          );
+          await pumpAndVerifyZeroErrors(tester, VoxBarApp(state: state), size);
         }
       },
     );
 
     testWidgets(
-      'WorkspaceAskSheet, WorkspaceSettingsSheet, WorkspaceTranscriptSheet, and ModelSetupSheet open centered with zero overflow',
+      'WorkspaceAskSheet, SetupWizard, WorkspaceTranscriptSheet, and ModelSetupSheet open centered with zero overflow',
       (tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
         late final String sessionId;
         await tester.runAsync(() async {
-          final created = await state.startNewMeetingNote(
+          final created = await state.recording.startNewMeetingNote(
             title: 'Modal Centering Check',
             startRecording: false,
           );
@@ -350,24 +359,27 @@ void main() {
 
             final modalLaunchers =
                 <String, ({Future<void> Function() open, Finder finder})>{
-              'WorkspaceAskSheet': (
-                open: () => WorkspaceAskSheet.show(hostCtx, state),
-                finder: find.byType(WorkspaceAskSheet),
-              ),
-              'WorkspaceSettingsSheet': (
-                open: () => WorkspaceSettingsSheet.show(hostCtx, state),
-                finder: find.byType(WorkspaceSettingsSheet),
-              ),
-              'WorkspaceTranscriptSheet': (
-                open: () =>
-                    WorkspaceTranscriptSheet.show(hostCtx, state, sessionId),
-                finder: find.byType(WorkspaceTranscriptSheet),
-              ),
-              'ModelSetupSheet': (
-                open: () => ModelSetupSheet.show(hostCtx, state),
-                finder: find.byType(ModelSetupSheet),
-              ),
-            };
+                  'WorkspaceAskSheet': (
+                    open: () => WorkspaceAskSheet.show(hostCtx, state),
+                    finder: find.byType(WorkspaceAskSheet),
+                  ),
+                  'SetupWizard': (
+                    open: () => SetupWizard.show(hostCtx, state),
+                    finder: find.byType(SetupWizard),
+                  ),
+                  'WorkspaceTranscriptSheet': (
+                    open: () => WorkspaceTranscriptSheet.show(
+                      hostCtx,
+                      state,
+                      sessionId,
+                    ),
+                    finder: find.byType(WorkspaceTranscriptSheet),
+                  ),
+                  'ModelSetupSheet': (
+                    open: () => ModelSetupSheet.show(hostCtx, state),
+                    finder: find.byType(ModelSetupSheet),
+                  ),
+                };
 
             for (final entry in modalLaunchers.entries) {
               final future = entry.value.open();

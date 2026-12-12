@@ -7,6 +7,7 @@ import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../../l10n/ui_text.dart';
 
 class GlobalChatDrawerOverlay extends StatefulWidget {
   const GlobalChatDrawerOverlay({
@@ -53,9 +54,11 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
     final c = context.vox;
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
-    final drawerWidth =
-        math.min(400.0, math.max(240.0, MediaQuery.sizeOf(context).width - 24));
-    final threads = state.activeChatThreads;
+    final drawerWidth = math.min(
+      400.0,
+      math.max(240.0, MediaQuery.sizeOf(context).width - 24),
+    );
+    final threads = state.chat.activeChatThreads;
     final currentThread = threads.isEmpty
         ? null
         : threads.firstWhere(
@@ -64,14 +67,15 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
           );
     final messages = currentThread == null
         ? const <ChatMessage>[]
-        : (state.messagesByThread[currentThread.id] ?? const <ChatMessage>[]);
+        : (state.chat.messagesByThread[currentThread.id] ??
+              const <ChatMessage>[]);
     if (messages.length != _lastMessageCount) {
       _lastMessageCount = messages.length;
       if (messages.isNotEmpty) _scrollToBottom();
     }
     final budget = currentThread == null
         ? null
-        : state.estimateThreadTokenBudget(currentThread.id);
+        : state.chat.estimateThreadTokenBudget(currentThread.id);
 
     return Material(
       elevation: 12,
@@ -111,7 +115,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                     size: 30,
                     iconSize: 16,
                     onPressed: () async {
-                      final thread = await state.createChatThread(
+                      final thread = await state.chat.createChatThread(
                         title: strings.isChinese
                             ? '快速提问 ${threads.length + 1}'
                             : 'Quick Chat ${threads.length + 1}',
@@ -129,7 +133,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                     size: 30,
                     iconSize: 16,
                     onPressed: () {
-                      state.toggleGlobalChatDrawer(false);
+                      state.shell.toggleGlobalChatDrawer(false);
                       if (widget.onOpenFullChats != null) {
                         widget.onOpenFullChats!();
                       } else {
@@ -143,15 +147,17 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                     tooltip: strings.close,
                     size: 30,
                     iconSize: 16,
-                    onPressed: () => state.toggleGlobalChatDrawer(false),
+                    onPressed: () => state.shell.toggleGlobalChatDrawer(false),
                   ),
                 ],
               ),
             ),
             if (threads.isNotEmpty && currentThread != null)
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -162,10 +168,8 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                         title: strings.isChinese ? '切换对话' : 'Switch thread',
                         options: threads
                             .map(
-                              (t) => VbSelectOption(
-                                value: t.id,
-                                label: t.title,
-                              ),
+                              (t) =>
+                                  VbSelectOption(value: t.id, label: t.title),
                             )
                             .toList(),
                         onChanged: (id) =>
@@ -176,17 +180,19 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       const SizedBox(width: 8),
                       Tooltip(
                         message:
-                            'Estimated context: ${budget.usedTokens} / ${budget.maxTokens} tokens',
+                            '${tx('Estimated context:')} ${txf('{0} / {1} tokens', [budget.usedTokens, budget.maxTokens])}',
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 5),
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
                           decoration: BoxDecoration(
                             color: c.elevated,
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(color: c.border),
                           ),
                           child: Text(
-                            '${(budget.ratio * 100).round()}% ctx',
+                            txf('{0}% context', [(budget.ratio * 100).round()]),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -216,7 +222,9 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                   : ListView.builder(
                       controller: _scrollCtrl,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       itemCount: messages.length,
                       itemBuilder: (_, idx) {
                         final m = messages[idx];
@@ -239,10 +247,15 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                SelectableText(
-                                  m.content,
-                                  style: TextStyle(fontSize: 12.5, color: c.ink),
-                                ),
+                                isUser
+                                    ? SelectableText(
+                                        m.content,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: c.ink,
+                                        ),
+                                      )
+                                    : VbMarkdownText(m.content, fontSize: 12.5),
                                 if (!isUser) ...[
                                   const SizedBox(height: 6),
                                   Row(
@@ -263,11 +276,11 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                                         const SizedBox.shrink(),
                                       InkWell(
                                         onTap: () =>
-                                            state.saveChatMessageAsNote(
-                                          content: m.content,
-                                          title:
-                                              'Chat · ${currentThread.title}',
-                                        ),
+                                            state.chat.saveChatMessageAsNote(
+                                              content: m.content,
+                                              title:
+                                                  '${tx('Chat')} · ${currentThread.title}',
+                                            ),
                                         child: Text(
                                           strings.isChinese
                                               ? '存为笔记'
@@ -305,7 +318,9 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       visualDensity: VisualDensity.compact,
                       onPressed: _sending
                           ? null
-                          : () => state.retryLastChatMessage(currentThread.id),
+                          : () => state.chat.retryLastChatMessage(
+                              currentThread.id,
+                            ),
                       icon: const Icon(Icons.refresh_rounded),
                     ),
                   Expanded(
@@ -352,11 +367,11 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
     _promptCtrl.clear();
     setState(() => _sending = true);
     try {
-      final threads = widget.state.activeChatThreads;
+      final threads = widget.state.chat.activeChatThreads;
       var threadId = _selectedThreadId;
       if (threadId == null || !threads.any((t) => t.id == threadId)) {
         if (threads.isEmpty) {
-          final created = await widget.state.createChatThread(
+          final created = await widget.state.chat.createChatThread(
             title: text.length > 28 ? '${text.substring(0, 28)}…' : text,
           );
           threadId = created.id;
@@ -367,7 +382,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
           setState(() => _selectedThreadId = threadId);
         }
       }
-      await widget.state.sendChatMessage(threadId, text);
+      await widget.state.chat.sendChatMessage(threadId, text);
     } finally {
       if (mounted) {
         setState(() => _sending = false);

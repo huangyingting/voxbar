@@ -17,8 +17,12 @@ import 'workspace_ask_sheet.dart';
 import 'workspace_diagnostics_sheet.dart';
 import 'workspace_session_modals.dart';
 import 'workspace_transcript_sheet.dart';
+import '../../l10n/ui_text.dart';
 
 enum _NoteSurfaceTab { myNotes, enhanced }
+
+/// The four views of a note, shown as one tab bar.
+enum _NoteView { myNotes, enhanced, transcript, tasks }
 
 /// Calm, centered paper notepad for live meeting notes and AI enhancement.
 ///
@@ -97,23 +101,30 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
   void _flushPendingEdits(String sessionId) {
     if (_titleDebounce?.isActive ?? false) {
       _titleDebounce?.cancel();
-      widget.state.updateSessionTitle(sessionId, _titleController.text);
+      widget.state.meetings.updateSessionTitle(
+        sessionId,
+        _titleController.text,
+      );
     }
     if (_notesDebounce?.isActive ?? false) {
       _notesDebounce?.cancel();
-      widget.state.updateSessionLiveNotes(sessionId, _notesController.text);
+      widget.state.meetings.updateSessionLiveNotes(
+        sessionId,
+        _notesController.text,
+      );
     }
   }
 
   void _syncControllersFromSession({bool forceTabReset = false}) {
-    final session = widget.state.getSessionById(widget.sessionId);
+    final session = widget.state.meetings.getSessionById(widget.sessionId);
     if (session == null) return;
     if (_boundSessionId != session.id) {
       _boundSessionId = session.id;
       _titleController.text = session.title;
       _notesController.text = session.liveNotes;
       if (forceTabReset) {
-        final isLiveHere = widget.state.activeLiveSessionId == session.id;
+        final isLiveHere =
+            widget.state.recording.activeLiveSessionId == session.id;
         _tab = (!isLiveHere && session.summary != null)
             ? _NoteSurfaceTab.enhanced
             : _NoteSurfaceTab.myNotes;
@@ -125,7 +136,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
     _titleDebounce?.cancel();
     final id = widget.sessionId;
     _titleDebounce = Timer(const Duration(milliseconds: 350), () {
-      widget.state.updateSessionTitle(id, value);
+      widget.state.meetings.updateSessionTitle(id, value);
     });
   }
 
@@ -133,7 +144,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
     _notesDebounce?.cancel();
     final id = widget.sessionId;
     _notesDebounce = Timer(const Duration(milliseconds: 450), () {
-      widget.state.updateSessionLiveNotes(id, value);
+      widget.state.meetings.updateSessionLiveNotes(id, value);
     });
   }
 
@@ -141,7 +152,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
     if (_enhancing) return;
     _flushPendingEdits(session.id);
 
-    if (!widget.state.modelReadiness.llmReady &&
+    if (!widget.state.models.modelReadiness.llmReady &&
         !widget.state.settings.privateAiMode) {
       final proceed = await ModelSetupSheet.show(
         context,
@@ -158,7 +169,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
     if (!mounted) return;
     setState(() => _enhancing = true);
     try {
-      await widget.state.enhanceMeetingNotes(session.id);
+      await widget.state.meetings.enhanceMeetingNotes(session.id);
       if (mounted) {
         setState(() => _tab = _NoteSurfaceTab.enhanced);
       }
@@ -168,7 +179,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
   }
 
   Future<void> _handleStartRecording(SessionRecord session) async {
-    final readiness = widget.state.modelReadiness;
+    final readiness = widget.state.models.modelReadiness;
     if (!readiness.sttReady) {
       final proceed = await ModelSetupSheet.show(
         context,
@@ -182,16 +193,62 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       if (proceed != true) return;
     }
     if (!mounted) return;
-    await widget.state.startRecordingOnNote(session.id);
+    await widget.state.recording.startRecordingOnNote(session.id);
   }
 
   Future<void> _handleStopAndEnhance(SessionRecord session) async {
     _flushPendingEdits(session.id);
-    await widget.state.stopLiveSession();
+    await widget.state.recording.stopLiveSession();
     if (!mounted) return;
-    final refreshed = widget.state.getSessionById(session.id);
+    final refreshed = widget.state.meetings.getSessionById(session.id);
     if (refreshed != null && refreshed.summary != null) {
       setState(() => _tab = _NoteSurfaceTab.enhanced);
+    }
+  }
+
+  _NoteView get _currentView => switch (_layoutMode) {
+    VbLiveLayoutMode.transcript => _NoteView.transcript,
+    VbLiveLayoutMode.tasks => _NoteView.tasks,
+    _ =>
+      _tab == _NoteSurfaceTab.enhanced ? _NoteView.enhanced : _NoteView.myNotes,
+  };
+
+  void _selectView(_NoteView view) {
+    setState(() {
+      switch (view) {
+        case _NoteView.myNotes || _NoteView.enhanced:
+          _tab = view == _NoteView.enhanced
+              ? _NoteSurfaceTab.enhanced
+              : _NoteSurfaceTab.myNotes;
+          if (_layoutMode != VbLiveLayoutMode.split) {
+            _layoutMode = VbLiveLayoutMode.notes;
+          }
+        case _NoteView.transcript:
+          _layoutMode = VbLiveLayoutMode.transcript;
+        case _NoteView.tasks:
+          _layoutMode = VbLiveLayoutMode.tasks;
+      }
+    });
+  }
+
+  Future<void> _showMemoryModePicker(SessionRecord session) async {
+    final zh = widget.state.settings.uiLocale.startsWith('zh');
+    final selected = await VbPickerModal.show<SessionMemoryMode>(
+      context,
+      title: zh ? '这场会议的记忆方式' : 'How this meeting is remembered',
+      selectedValue: session.memoryMode,
+      options: [
+        for (final mode in SessionMemoryMode.values)
+          VbSelectOption<SessionMemoryMode>(
+            value: mode,
+            label: mode.label(isChinese: zh),
+            subtitle: mode.description(isChinese: zh),
+            icon: VbMemoryModeSelector.iconFor(mode),
+          ),
+      ],
+    );
+    if (selected != null && selected != session.memoryMode) {
+      await widget.state.meetings.updateSessionMemoryMode(session.id, selected);
     }
   }
 
@@ -205,14 +262,14 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
         for (final tpl in AppCatalogs.sessionTemplates)
           VbSelectOption<String>(
             value: tpl.id,
-            label: tpl.name,
-            subtitle: tpl.description,
+            label: tx(tpl.name),
+            subtitle: tx(tpl.description),
             icon: Icons.auto_awesome_mosaic_outlined,
           ),
       ],
     );
     if (selected != null && selected != session.templateId) {
-      await widget.state.updateSessionTemplate(
+      await widget.state.meetings.updateSessionTemplate(
         session.id,
         selected,
         reEnhance: session.summary != null,
@@ -222,8 +279,9 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
 
   Future<void> _showFolderPicker(SessionRecord session) async {
     final strings = VoxStrings.of(widget.state.settings.uiLocale);
-    final folders =
-        widget.state.projects.where((p) => !p.isTrashed).toList();
+    final folders = widget.state.meetings.projects
+        .where((p) => !p.isTrashed)
+        .toList();
     final selected = await VbPickerModal.show<String>(
       context,
       title: strings.gFolder,
@@ -243,7 +301,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       ],
     );
     if (selected != null) {
-      await widget.state.updateSessionFolder(
+      await widget.state.meetings.updateSessionFolder(
         session.id,
         selected.isEmpty ? null : selected,
       );
@@ -257,7 +315,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       listenable: widget.state,
       builder: (context, _) {
         final state = widget.state;
-        final session = state.getSessionById(widget.sessionId);
+        final session = state.meetings.getSessionById(widget.sessionId);
         if (session == null) {
           return const SizedBox.shrink();
         }
@@ -265,16 +323,15 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
 
         final strings = VoxStrings.of(state.settings.uiLocale);
         final isZh = state.settings.uiLocale.startsWith('zh');
-        final isLiveHere = state.activeLiveSessionId == session.id;
+        final isLiveHere = state.recording.activeLiveSessionId == session.id;
         final isRecording =
             isLiveHere && session.status == SessionStatus.recording;
         final isPaused = isLiveHere && session.status == SessionStatus.paused;
-        final turns = state.turnsForSession(session.id);
-        final folder = state.projectById(session.projectId);
-        final template = state.templateById(session.templateId);
-        final dateLabel = DateFormat(
-          isZh ? 'M月d日 · HH:mm' : 'MMM d · h:mm a',
-        ).format(session.createdAt);
+        final turns = state.meetings.turnsForSession(session.id);
+        final folder = state.meetings.projectById(session.projectId);
+        final template = state.meetings.templateById(session.templateId);
+        final dateLabel = DateFormat(isZh ? 'M月d日 · HH:mm' : 'MMM d · h:mm a')
+            .format(session.createdAt);
 
         return Container(
           color: colors.paper,
@@ -288,51 +345,63 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                       _flushPendingEdits(session.id);
                       widget.onBack?.call();
                     },
-                    tab: _tab,
-                    onTabChanged: (t) => setState(() {
-                      _tab = t;
-                      if (_layoutMode == VbLiveLayoutMode.transcript ||
-                          _layoutMode == VbLiveLayoutMode.tasks) {
-                        _layoutMode = VbLiveLayoutMode.notes;
-                      }
-                    }),
-                    layoutMode: _layoutMode,
-                    onLayoutChanged: (m) => setState(() => _layoutMode = m),
+                    view: _currentView,
+                    onViewChanged: _selectView,
                     hasEnhanced: session.summary != null,
+                    transcriptCount: turns.length,
+                    taskCount: state.tasks
+                        .actionItemsForSession(session.id)
+                        .length,
+                    isSplit: _layoutMode == VbLiveLayoutMode.split,
+                    onToggleSplit: () => setState(() {
+                      _layoutMode = _layoutMode == VbLiveLayoutMode.split
+                          ? VbLiveLayoutMode.notes
+                          : VbLiveLayoutMode.split;
+                    }),
                     strings: strings,
                     isZh: isZh,
+                    extractingKeywords: _extractingKeywords,
                     onCopyMarkdown: () {
                       _flushPendingEdits(session.id);
-                      final md = state.buildShareMarkdown(session.id);
+                      final md = state.meetings.buildShareMarkdown(session.id);
                       Clipboard.setData(ClipboardData(text: md));
-                      VbToast.show(context, strings.gCopied, tone: VbTone.success);
+                      VbToast.show(
+                        context,
+                        strings.gCopied,
+                        tone: VbTone.success,
+                      );
                     },
                     onPickTemplate: () => _showTemplatePicker(session),
                     onPickFolder: () => _showFolderPicker(session),
+                    onPickMemoryMode: () => _showMemoryModePicker(session),
                     onManageTopics: () => WorkspaceTopicModal.show(
                       context,
                       state,
                       sessionId: session.id,
                     ),
-                    onManageSpeakers: () => WorkspaceSpeakersModal.show(
-                      context,
-                      state,
-                      session,
-                    ),
-                    onOpenExportShare: () => WorkspaceExportShareModal.show(
-                      context,
-                      state,
-                      session,
-                    ),
+                    onManageSpeakers: () =>
+                        WorkspaceSpeakersModal.show(context, state, session),
+                    onOpenExportShare: () =>
+                        WorkspaceExportShareModal.show(context, state, session),
                     onEditSummarySections: session.summary != null
                         ? () => WorkspaceSummarySectionModal.show(
-                              context,
-                              state,
-                              session,
-                            )
+                            context,
+                            state,
+                            session,
+                          )
                         : null,
+                    onExtractKeywords: () async {
+                      setState(() => _extractingKeywords = true);
+                      try {
+                        await state.meetings.extractSessionKeywords(session.id);
+                      } finally {
+                        if (mounted) {
+                          setState(() => _extractingKeywords = false);
+                        }
+                      }
+                    },
                     onTogglePrivate: () =>
-                        state.toggleSessionPrivateOnly(session.id),
+                        state.meetings.toggleSessionPrivateOnly(session.id),
                     onOpenDiagnostics: () => WorkspaceDiagnosticsSheet.show(
                       context,
                       state,
@@ -345,7 +414,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                           ? strings.gUntitledNote
                           : session.title.trim();
                       final onRestored = widget.onRestored;
-                      await state.deleteSessionToTrash(deletedId);
+                      await state.meetings.deleteSessionToTrash(deletedId);
                       widget.onDeleted?.call();
                       if (!context.mounted) return;
                       VbToast.show(
@@ -356,7 +425,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                         tone: VbTone.neutral,
                         actionLabel: isZh ? '撤销' : 'Undo',
                         onAction: () {
-                          state.restoreSession(deletedId);
+                          state.meetings.restoreSession(deletedId);
                           onRestored?.call(deletedId);
                         },
                       );
@@ -417,7 +486,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                   ),
                                 _MetaPill(
                                   icon: Icons.auto_awesome_mosaic_outlined,
-                                  label: template.name,
+                                  label: tx(template.name),
                                   onTap: () => _showTemplatePicker(session),
                                 ),
                                 _MetaPill(
@@ -432,13 +501,16 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                   ),
                                 ),
                                 _MetaPill(
-                                  icon: Icons.ios_share_rounded,
-                                  label: isZh ? '导出/分享' : 'Export',
-                                  onTap: () => WorkspaceExportShareModal.show(
-                                    context,
-                                    state,
-                                    session,
+                                  icon: VbMemoryModeSelector.iconFor(
+                                    session.memoryMode,
                                   ),
+                                  label: session.memoryMode.label(
+                                    isChinese: isZh,
+                                  ),
+                                  tooltip: session.memoryMode.description(
+                                    isChinese: isZh,
+                                  ),
+                                  onTap: () => _showMemoryModePicker(session),
                                 ),
                                 if (session.privateAiOnly)
                                   _MetaPill(
@@ -449,56 +521,17 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                VbMemoryModeSelector(
-                                  value: session.memoryMode,
-                                  compact: true,
-                                  isChinese: isZh,
-                                  onChanged: (mode) =>
-                                      state.updateSessionMemoryMode(
-                                    session.id,
-                                    mode,
-                                  ),
-                                ),
-                                VbLiveLayoutTabs(
-                                  active: _layoutMode,
-                                  isChinese: isZh,
-                                  transcriptCount: turns.length,
-                                  taskCount: state
-                                      .actionItemsForSession(session.id)
-                                      .length,
-                                  onChanged: (m) =>
-                                      setState(() => _layoutMode = m),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
                             _SessionTopicsAndMarkersStrip(
                               state: state,
                               session: session,
                               isZh: isZh,
-                              extractingKeywords: _extractingKeywords,
+                              isLive: isLiveHere,
                               markerController: _quickMarkerController,
                               onManageTopics: () => WorkspaceTopicModal.show(
                                 context,
                                 state,
                                 sessionId: session.id,
                               ),
-                              onExtractKeywords: () async {
-                                setState(() => _extractingKeywords = true);
-                                try {
-                                  await state
-                                      .extractSessionKeywords(session.id);
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _extractingKeywords = false);
-                                  }
-                                }
-                              },
                             ),
                             if (isLiveHere) ...[
                               const SizedBox(height: 16),
@@ -506,22 +539,23 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                 state: state,
                                 isRecording: isRecording,
                                 isPaused: isPaused,
-                                latestTurn:
-                                    turns.isNotEmpty ? turns.last : null,
+                                latestTurn: turns.isNotEmpty
+                                    ? turns.last
+                                    : null,
                                 turnCount: turns.length,
                                 isZh: isZh,
                                 onOpenTranscript: () =>
                                     WorkspaceTranscriptSheet.show(
-                                  context,
-                                  state,
-                                  session.id,
-                                ),
+                                      context,
+                                      state,
+                                      session.id,
+                                    ),
                                 onOpenDiagnostics: () =>
                                     WorkspaceDiagnosticsSheet.show(
-                                  context,
-                                  state,
-                                  sessionId: session.id,
-                                ),
+                                      context,
+                                      state,
+                                      sessionId: session.id,
+                                    ),
                               ),
                             ] else if (session.audioFilePath != null &&
                                 session.audioFilePath!.isNotEmpty) ...[
@@ -532,11 +566,11 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                 isZh: isZh,
                                 onOpenDiagnostics: () =>
                                     WorkspaceDiagnosticsSheet.show(
-                                  context,
-                                  state,
-                                  sessionId: session.id,
-                                  initialTab: DiagnosticsTab.audio,
-                                ),
+                                      context,
+                                      state,
+                                      sessionId: session.id,
+                                      initialTab: DiagnosticsTab.audio,
+                                    ),
                               ),
                             ],
                             const SizedBox(height: 20),
@@ -548,10 +582,10 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                 isZh: isZh,
                                 onOpenSpeakers: () =>
                                     WorkspaceSpeakersModal.show(
-                                  context,
-                                  state,
-                                  session,
-                                ),
+                                      context,
+                                      state,
+                                      session,
+                                    ),
                               )
                             else if (_layoutMode == VbLiveLayoutMode.tasks)
                               _InlineTasksPane(
@@ -565,60 +599,56 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                 builder: (context, constraints) {
                                   final notesWidget =
                                       _tab == _NoteSurfaceTab.myNotes
-                                          ? _buildNotesEditor(colors, strings)
-                                          : _EnhancedNotesBody(
-                                              state: state,
-                                              session: session,
-                                              strings: strings,
-                                              isZh: isZh,
-                                              enhancing: _enhancing,
-                                              onEnhance: () =>
-                                                  _handleEnhance(session),
-                                              onPickTemplate: () =>
-                                                  _showTemplatePicker(session),
-                                              onEditSections: () =>
-                                                  WorkspaceSummarySectionModal
-                                                      .show(
+                                      ? _buildNotesEditor(colors, strings)
+                                      : _EnhancedNotesBody(
+                                          state: state,
+                                          session: session,
+                                          strings: strings,
+                                          isZh: isZh,
+                                          enhancing: _enhancing,
+                                          onEnhance: () =>
+                                              _handleEnhance(session),
+                                          onPickTemplate: () =>
+                                              _showTemplatePicker(session),
+                                          onEditSections: () =>
+                                              WorkspaceSummarySectionModal.show(
                                                 context,
                                                 state,
                                                 session,
                                               ),
-                                              onOpenExport: () =>
-                                                  WorkspaceExportShareModal
-                                                      .show(
+                                          onOpenExport: () =>
+                                              WorkspaceExportShareModal.show(
                                                 context,
                                                 state,
                                                 session,
                                               ),
-                                              onCopyMarkdown: () {
-                                                _flushPendingEdits(session.id);
-                                                final md =
-                                                    state.buildShareMarkdown(
-                                                  session.id,
-                                                );
-                                                Clipboard.setData(
-                                                  ClipboardData(text: md),
-                                                );
-                                                VbToast.show(
-                                                  context,
-                                                  strings.gCopied,
-                                                  tone: VbTone.success,
-                                                );
-                                              },
+                                          onCopyMarkdown: () {
+                                            _flushPendingEdits(session.id);
+                                            final md = state.meetings
+                                                .buildShareMarkdown(session.id);
+                                            Clipboard.setData(
+                                              ClipboardData(text: md),
                                             );
+                                            VbToast.show(
+                                              context,
+                                              strings.gCopied,
+                                              tone: VbTone.success,
+                                            );
+                                          },
+                                        );
                                   final transcriptWidget =
                                       _InlineTranscriptPane(
-                                    state: state,
-                                    session: session,
-                                    turns: turns,
-                                    isZh: isZh,
-                                    onOpenSpeakers: () =>
-                                        WorkspaceSpeakersModal.show(
-                                      context,
-                                      state,
-                                      session,
-                                    ),
-                                  );
+                                        state: state,
+                                        session: session,
+                                        turns: turns,
+                                        isZh: isZh,
+                                        onOpenSpeakers: () =>
+                                            WorkspaceSpeakersModal.show(
+                                              context,
+                                              state,
+                                              session,
+                                            ),
+                                      );
                                   if (constraints.maxWidth < 680) {
                                     return Column(
                                       crossAxisAlignment:
@@ -672,20 +702,21 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                     _showTemplatePicker(session),
                                 onEditSections: () =>
                                     WorkspaceSummarySectionModal.show(
-                                  context,
-                                  state,
-                                  session,
-                                ),
+                                      context,
+                                      state,
+                                      session,
+                                    ),
                                 onOpenExport: () =>
                                     WorkspaceExportShareModal.show(
-                                  context,
-                                  state,
-                                  session,
-                                ),
+                                      context,
+                                      state,
+                                      session,
+                                    ),
                                 onCopyMarkdown: () {
                                   _flushPendingEdits(session.id);
-                                  final md =
-                                      state.buildShareMarkdown(session.id);
+                                  final md = state.meetings.buildShareMarkdown(
+                                    session.id,
+                                  );
                                   Clipboard.setData(ClipboardData(text: md));
                                   VbToast.show(
                                     context,
@@ -718,7 +749,8 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                       strings: strings,
                       isZh: isZh,
                       onRecord: () => _handleStartRecording(session),
-                      onPauseResume: () => state.pauseOrResumeLiveSession(),
+                      onPauseResume: () =>
+                          state.recording.pauseOrResumeLiveSession(),
                       onStop: () => _handleStopAndEnhance(session),
                       onTranscript: () => WorkspaceTranscriptSheet.show(
                         context,
@@ -742,6 +774,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       },
     );
   }
+
   Widget _buildNotesEditor(VoxbarColors colors, VoxStrings strings) {
     return TextField(
       controller: _notesController,
@@ -749,11 +782,7 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       minLines: 14,
       maxLines: null,
       keyboardType: TextInputType.multiline,
-      style: TextStyle(
-        fontSize: 15.5,
-        height: 1.7,
-        color: colors.ink,
-      ),
+      style: TextStyle(fontSize: 15.5, height: 1.7, color: colors.ink),
       decoration: InputDecoration(
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
@@ -775,20 +804,25 @@ class _NotepadTopBar extends StatelessWidget {
   const _NotepadTopBar({
     required this.showBackButton,
     required this.onBack,
-    required this.tab,
-    required this.onTabChanged,
-    required this.layoutMode,
-    required this.onLayoutChanged,
+    required this.view,
+    required this.onViewChanged,
     required this.hasEnhanced,
+    required this.transcriptCount,
+    required this.taskCount,
+    required this.isSplit,
+    required this.onToggleSplit,
     required this.strings,
     required this.isZh,
+    required this.extractingKeywords,
     required this.onCopyMarkdown,
     required this.onPickTemplate,
     required this.onPickFolder,
+    required this.onPickMemoryMode,
     required this.onManageTopics,
     required this.onManageSpeakers,
     required this.onOpenExportShare,
     required this.onEditSummarySections,
+    required this.onExtractKeywords,
     required this.onTogglePrivate,
     required this.onOpenDiagnostics,
     required this.isPrivateOnly,
@@ -797,20 +831,25 @@ class _NotepadTopBar extends StatelessWidget {
 
   final bool showBackButton;
   final VoidCallback onBack;
-  final _NoteSurfaceTab tab;
-  final ValueChanged<_NoteSurfaceTab> onTabChanged;
-  final VbLiveLayoutMode layoutMode;
-  final ValueChanged<VbLiveLayoutMode> onLayoutChanged;
+  final _NoteView view;
+  final ValueChanged<_NoteView> onViewChanged;
   final bool hasEnhanced;
+  final int transcriptCount;
+  final int taskCount;
+  final bool isSplit;
+  final VoidCallback onToggleSplit;
   final VoxStrings strings;
   final bool isZh;
+  final bool extractingKeywords;
   final VoidCallback onCopyMarkdown;
   final VoidCallback onPickTemplate;
   final VoidCallback onPickFolder;
+  final VoidCallback onPickMemoryMode;
   final VoidCallback onManageTopics;
   final VoidCallback onManageSpeakers;
   final VoidCallback onOpenExportShare;
   final VoidCallback? onEditSummarySections;
+  final VoidCallback onExtractKeywords;
   final VoidCallback onTogglePrivate;
   final VoidCallback onOpenDiagnostics;
   final bool isPrivateOnly;
@@ -819,9 +858,41 @@ class _NotepadTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+    final compact = MediaQuery.sizeOf(context).width < 520;
+    final tabs = [
+      (
+        _NoteView.myNotes,
+        Icons.edit_note_rounded,
+        strings.gMyNotes,
+        null,
+        isZh ? '会议中你自己记下的要点' : 'Your own notes from the meeting',
+      ),
+      (
+        _NoteView.enhanced,
+        Icons.auto_awesome_rounded,
+        isZh ? 'AI 纪要' : 'AI notes',
+        null,
+        isZh ? 'AI 整理的要点、决策和行动项' : 'Key points, decisions and actions by AI',
+      ),
+      (
+        _NoteView.transcript,
+        Icons.subject_rounded,
+        isZh ? '转写' : 'Transcript',
+        transcriptCount,
+        isZh ? '逐句的语音转写文字' : 'Line-by-line speech transcript',
+      ),
+      (
+        _NoteView.tasks,
+        Icons.task_alt_rounded,
+        isZh ? '待办' : 'Tasks',
+        taskCount,
+        isZh ? '这场会议的行动项' : 'Action items from this meeting',
+      ),
+    ];
     return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: colors.paper,
         border: Border(bottom: BorderSide(color: colors.border)),
@@ -834,39 +905,42 @@ class _NotepadTopBar extends StatelessWidget {
               iconSize: 16,
               tooltip: strings.isChinese ? '返回' : 'Back',
               onPressed: onBack,
-            )
-          else
-            const SizedBox(width: 8),
+            ),
           Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: colors.elevated,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _SurfaceSegment(
-                        label: strings.gMyNotes,
-                        selected: tab == _NoteSurfaceTab.myNotes,
-                        onTap: () => onTabChanged(_NoteSurfaceTab.myNotes),
-                      ),
-                      _SurfaceSegment(
-                        label: strings.gEnhanced,
-                        selected: tab == _NoteSurfaceTab.enhanced,
-                        showDot: hasEnhanced,
-                        onTap: () => onTabChanged(_NoteSurfaceTab.enhanced),
-                      ),
-                    ],
-                  ),
-                ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final (value, icon, label, count, tip) in tabs)
+                    _ViewTab(
+                      icon: icon,
+                      label: compact ? null : label,
+                      tooltip: compact ? '$label · $tip' : tip,
+                      count: count,
+                      selected: view == value,
+                      showDot:
+                          value == _NoteView.enhanced &&
+                          hasEnhanced &&
+                          view != value,
+                      onTap: () => onViewChanged(value),
+                    ),
+                ],
               ),
             ),
+          ),
+          if (wide && (view == _NoteView.myNotes || view == _NoteView.enhanced))
+            VbIconButton(
+              icon: Icons.vertical_split_outlined,
+              active: isSplit,
+              tooltip: isSplit
+                  ? (isZh ? '关闭分屏' : 'Close split view')
+                  : (isZh ? '分屏：笔记和转写并排显示' : 'Split: notes beside transcript'),
+              onPressed: onToggleSplit,
+            ),
+          VbIconButton(
+            icon: Icons.ios_share_rounded,
+            tooltip: isZh ? '导出与分享' : 'Export & share',
+            onPressed: onOpenExportShare,
           ),
           VbMenuButton<String>(
             tooltip: strings.isChinese ? '更多操作' : 'More actions',
@@ -875,10 +949,10 @@ class _NotepadTopBar extends StatelessWidget {
               switch (value) {
                 case 'copy':
                   onCopyMarkdown();
-                case 'export':
-                  onOpenExportShare();
                 case 'topics':
                   onManageTopics();
+                case 'keywords':
+                  onExtractKeywords();
                 case 'speakers':
                   onManageSpeakers();
                 case 'edit_sections':
@@ -887,6 +961,8 @@ class _NotepadTopBar extends StatelessWidget {
                   onPickTemplate();
                 case 'folder':
                   onPickFolder();
+                case 'memory':
+                  onPickMemoryMode();
                 case 'private':
                   onTogglePrivate();
                 case 'diagnostics':
@@ -901,49 +977,56 @@ class _NotepadTopBar extends StatelessWidget {
                 label: strings.gCopyMarkdown,
                 icon: Icons.content_copy_rounded,
               ),
-              VbMenuItem(
-                value: 'export',
-                label: isZh ? '导出与分享…' : 'Export & Share…',
-                icon: Icons.ios_share_rounded,
-              ),
-              VbMenuItem(
-                value: 'topics',
-                label: isZh ? '管理主题标签' : 'Manage Topics',
-                icon: Icons.tag_rounded,
-              ),
-              VbMenuItem(
-                value: 'speakers',
-                label: isZh ? '发言人与声道' : 'Speakers & Exclusion',
-                icon: Icons.record_voice_over_outlined,
-              ),
               if (onEditSummarySections != null)
                 VbMenuItem(
                   value: 'edit_sections',
-                  label: isZh ? '编辑 / 重生成纪要分段' : 'Edit / Regenerate Sections',
+                  label: isZh ? '编辑 / 重新生成纪要段落' : 'Edit / regenerate sections',
                   icon: Icons.tune_rounded,
                 ),
               VbMenuItem(
                 value: 'template',
-                label: strings.gTemplate,
-                icon: Icons.auto_fix_high_outlined,
+                label: isZh ? '纪要模板…' : 'Notes template…',
+                icon: Icons.auto_awesome_mosaic_outlined,
               ),
               VbMenuItem(
                 value: 'folder',
-                label: strings.gFolder,
-                icon: Icons.folder_outlined,
+                label: isZh ? '移到文件夹…' : 'Move to folder…',
+                icon: Icons.drive_file_move_outline,
+                dividerBefore: true,
+              ),
+              VbMenuItem(
+                value: 'topics',
+                label: isZh ? '主题标签…' : 'Topics…',
+                icon: Icons.tag_rounded,
+              ),
+              VbMenuItem(
+                value: 'keywords',
+                label: extractingKeywords
+                    ? (isZh ? '正在提取关键词…' : 'Extracting keywords…')
+                    : (isZh ? '提取关键词' : 'Extract keywords'),
+                icon: Icons.key_rounded,
+              ),
+              VbMenuItem(
+                value: 'speakers',
+                label: isZh ? '发言人…' : 'Speakers…',
+                icon: Icons.record_voice_over_outlined,
+              ),
+              VbMenuItem(
+                value: 'memory',
+                label: isZh ? '记忆方式…' : 'Memory mode…',
+                icon: Icons.psychology_outlined,
+                dividerBefore: true,
               ),
               VbMenuItem(
                 value: 'private',
                 label: isPrivateOnly
-                    ? '✓ ${strings.gPrivateNote}'
-                    : strings.gPrivateNote,
+                    ? (isZh ? '✓ 仅本地 AI 处理' : '✓ On-device AI only')
+                    : (isZh ? '仅本地 AI 处理' : 'On-device AI only'),
                 icon: Icons.lock_outline_rounded,
               ),
               VbMenuItem(
                 value: 'diagnostics',
-                label: strings.isChinese
-                    ? '调试与录音检查'
-                    : 'Debug & Audio Inspector',
+                label: isZh ? '录音与转写诊断' : 'Recording diagnostics',
                 icon: Icons.bug_report_outlined,
                 dividerBefore: true,
               ),
@@ -962,64 +1045,95 @@ class _NotepadTopBar extends StatelessWidget {
   }
 }
 
-class _SurfaceSegment extends StatelessWidget {
-  const _SurfaceSegment({
+class _ViewTab extends StatelessWidget {
+  const _ViewTab({
+    required this.icon,
     required this.label,
+    required this.tooltip,
     required this.selected,
     required this.onTap,
+    this.count,
     this.showDot = false,
   });
 
-  final String label;
+  final IconData icon;
+  final String? label;
+  final String tooltip;
   final bool selected;
   final VoidCallback onTap;
+  final int? count;
   final bool showDot;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? colors.paper : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: colors.cardShadow,
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected ? colors.ink : colors.inkSecondary,
+    final fg = selected ? colors.ink : colors.inkSecondary;
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 500),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? colors.olive : Colors.transparent,
+                width: 2,
               ),
             ),
-            if (showDot && !selected) ...[
-              const SizedBox(width: 5),
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: colors.olive,
-                  shape: BoxShape.circle,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: selected ? colors.olive : fg),
+              if (label != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label!,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: fg,
+                  ),
                 ),
-              ),
+              ],
+              if (count != null && count! > 0) ...[
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected ? colors.oliveSoft : colors.elevated,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                    ),
+                  ),
+                ),
+              ],
+              if (showDot) ...[
+                const SizedBox(width: 5),
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: colors.olive,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1032,12 +1146,14 @@ class _MetaPill extends StatelessWidget {
     required this.label,
     this.onTap,
     this.highlight = false,
+    this.tooltip,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
   final bool highlight;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -1061,20 +1177,22 @@ class _MetaPill extends StatelessWidget {
         ),
       ],
     );
-    if (onTap == null) return content;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: content,
-      ),
-    );
+    final Widget pill = onTap == null
+        ? content
+        : InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: content,
+            ),
+          );
+    return tooltip == null ? pill : Tooltip(message: tooltip!, child: pill);
   }
 }
 
-/// Real-time live captions strip scoped solely to [AppState.livePartialNotifier]
-/// and [AppState.liveAudioLevelsNotifier].
+/// Real-time live captions strip scoped solely to [AppState.live.partial]
+/// and [AppState.live.levels].
 class _LiveCaptionStrip extends StatelessWidget {
   const _LiveCaptionStrip({
     required this.state,
@@ -1112,17 +1230,17 @@ class _LiveCaptionStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
-    final needsSetup = state.liveAsrNeedsSetup;
+    final needsSetup = state.recording.liveAsrNeedsSetup;
 
     return ValueListenableBuilder<LivePartialTranscript?>(
-      valueListenable: state.livePartialNotifier,
+      valueListenable: state.live.partial,
       builder: (context, partial, _) {
         final interimText = partial?.text.trim() ?? '';
         final displayText = interimText.isNotEmpty
             ? interimText
             : (latestTurn?.text.trim() ?? '');
-        final isInterim = interimText.isNotEmpty &&
-            (partial?.isInterimResult ?? false);
+        final isInterim =
+            interimText.isNotEmpty && (partial?.isInterimResult ?? false);
 
         return InkWell(
           onTap: onOpenTranscript,
@@ -1145,7 +1263,7 @@ class _LiveCaptionStrip extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     ValueListenableBuilder<AudioLevelsSnapshot>(
-                      valueListenable: state.liveAudioLevelsNotifier,
+                      valueListenable: state.live.levels,
                       builder: (context, levels, _) {
                         return _AcousticBars(
                           level: isRecording ? levels.combined : 0.0,
@@ -1173,14 +1291,15 @@ class _LiveCaptionStrip extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: colors.border),
                       ),
-                      child: Text(
-                        _formatElapsed(
-                          state.activeLiveSession?.durationSeconds ?? 0,
-                        ),
-                        style: VoxbarTypography.mono(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: colors.inkSecondary,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: state.live.elapsedSeconds,
+                        builder: (context, seconds, _) => Text(
+                          _formatElapsed(seconds),
+                          style: VoxbarTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: colors.inkSecondary,
+                          ),
                         ),
                       ),
                     ),
@@ -1217,12 +1336,12 @@ class _LiveCaptionStrip extends StatelessWidget {
                   displayText.isNotEmpty
                       ? displayText
                       : (needsSetup
-                          ? (isZh
-                              ? '未配置本地 Whisper 或云端 STT：音频正常采集，配置后立即显示实时文字。'
-                              : 'Audio is capturing. Configure on-device Whisper or Cloud STT to see live text as you speak.')
-                          : (isZh
-                              ? '正在聆听，说话时文字将实时出现在这里…'
-                              : 'Listening… words appear here live as you speak.')),
+                            ? (isZh
+                                  ? '未配置本地 Whisper 或云端 STT：音频正常采集，配置后立即显示实时文字。'
+                                  : 'Audio is capturing. Configure on-device Whisper or Cloud STT to see live text as you speak.')
+                            : (isZh
+                                  ? '正在聆听，说话时文字将实时出现在这里…'
+                                  : 'Listening… words appear here live as you speak.')),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1306,7 +1425,7 @@ class _EnhancedNotesBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.voxColors;
     final summary = session.summary;
-    final tasks = state.actionItemsForSession(session.id);
+    final tasks = state.tasks.actionItemsForSession(session.id);
 
     if (summary == null) {
       return Padding(
@@ -1318,7 +1437,7 @@ class _EnhancedNotesBody extends StatelessWidget {
               value: session.summaryLength,
               isChinese: isZh,
               busy: enhancing,
-              onChanged: (v) => state.selectOrGenerateSummaryVariant(
+              onChanged: (v) => state.meetings.selectOrGenerateSummaryVariant(
                 session.id,
                 summaryLength: v,
               ),
@@ -1355,8 +1474,9 @@ class _EnhancedNotesBody extends StatelessWidget {
       );
     }
 
-    final completedTasks =
-        tasks.where((t) => t.status == ActionItemStatus.done).length;
+    final completedTasks = tasks
+        .where((t) => t.status == ActionItemStatus.done)
+        .length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1370,37 +1490,24 @@ class _EnhancedNotesBody extends StatelessWidget {
               value: session.summaryLength,
               isChinese: isZh,
               busy: enhancing,
-              onChanged: (v) => state.selectOrGenerateSummaryVariant(
+              onChanged: (v) => state.meetings.selectOrGenerateSummaryVariant(
                 session.id,
                 summaryLength: v,
               ),
             ),
-            VbButton(
-              label: isZh ? '编辑/重生成分段' : 'Edit Sections',
-              icon: Icons.tune_rounded,
-              variant: VbButtonVariant.outline,
-              size: VbButtonSize.sm,
-              onPressed: onEditSections,
-            ),
-            VbButton(
-              label: isZh ? '导出/分享' : 'Export',
-              icon: Icons.ios_share_rounded,
-              variant: VbButtonVariant.outline,
-              size: VbButtonSize.sm,
-              onPressed: onOpenExport,
-            ),
-            VbButton(
-              label: isZh ? '复制纪要' : 'Copy summary',
+            VbIconButton(
               icon: Icons.content_copy_rounded,
-              variant: VbButtonVariant.outline,
-              size: VbButtonSize.sm,
+              tooltip: isZh ? '复制纪要 (Markdown)' : 'Copy notes (Markdown)',
               onPressed: onCopyMarkdown,
             ),
-            VbButton(
-              label: isZh ? '更换模板' : 'Template',
-              icon: Icons.auto_fix_high_outlined,
-              variant: VbButtonVariant.outline,
-              size: VbButtonSize.sm,
+            VbIconButton(
+              icon: Icons.tune_rounded,
+              tooltip: isZh ? '编辑或重新生成纪要段落' : 'Edit or regenerate sections',
+              onPressed: onEditSections,
+            ),
+            VbIconButton(
+              icon: Icons.auto_awesome_mosaic_outlined,
+              tooltip: isZh ? '更换纪要模板' : 'Change notes template',
               onPressed: onPickTemplate,
             ),
             if (tasks.isNotEmpty)
@@ -1417,11 +1524,7 @@ class _EnhancedNotesBody extends StatelessWidget {
         if (summary.overview.trim().isNotEmpty) ...[
           SelectableText(
             summary.overview,
-            style: TextStyle(
-              fontSize: 15.5,
-              height: 1.7,
-              color: colors.ink,
-            ),
+            style: TextStyle(fontSize: 15.5, height: 1.7, color: colors.ink),
           ),
           const SizedBox(height: 22),
         ],
@@ -1497,7 +1600,7 @@ class _EnhancedNotesBody extends StatelessWidget {
           const SizedBox(height: 8),
           for (final task in tasks)
             InkWell(
-              onTap: () => state.toggleActionItemDone(task),
+              onTap: () => state.tasks.toggleActionItemDone(task),
               borderRadius: BorderRadius.circular(8),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1653,14 +1756,6 @@ class _FloatingActionPill extends StatelessWidget {
               ),
             const SizedBox(width: 4),
             _PillButton(
-              icon: Icons.subject_rounded,
-              label: turnCount > 0
-                  ? '${strings.gTranscript} ($turnCount)'
-                  : strings.gTranscript,
-              onTap: onTranscript,
-            ),
-            const SizedBox(width: 4),
-            _PillButton(
               icon: Icons.auto_awesome_rounded,
               label: enhancing
                   ? strings.gEnhancing
@@ -1671,7 +1766,7 @@ class _FloatingActionPill extends StatelessWidget {
             const SizedBox(width: 4),
             _PillButton(
               icon: Icons.chat_bubble_outline_rounded,
-              label: isZh ? '提问' : 'Ask',
+              label: isZh ? '问 AI' : 'Ask AI',
               onTap: onAsk,
             ),
           ],
@@ -1736,27 +1831,25 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
     required this.state,
     required this.session,
     required this.isZh,
-    required this.extractingKeywords,
+    required this.isLive,
     required this.markerController,
     required this.onManageTopics,
-    required this.onExtractKeywords,
   });
 
   final AppState state;
   final SessionRecord session;
   final bool isZh;
-  final bool extractingKeywords;
+  final bool isLive;
   final TextEditingController markerController;
   final VoidCallback onManageTopics;
-  final VoidCallback onExtractKeywords;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
-    final assignedTopics = state.topics
+    final assignedTopics = state.meetings.topics
         .where((t) => session.topics.contains(t.id))
         .toList();
-    final keywords = (state.keywordsBySession[session.id] ?? const [])
+    final keywords = (state.meetings.keywordsBySession[session.id] ?? const [])
         .where((k) => !k.dismissed && k.topicId == null)
         .take(6)
         .toList();
@@ -1771,63 +1864,68 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
           children: [
             for (final topic in assignedTopics)
               VbTopicChip(
-                label: topic.name,
+                label: tx(topic.name),
                 colorHex: topic.colorHex,
                 selected: true,
-                onTap: () => state.toggleSessionTopic(session.id, topic.id),
+                onTap: () =>
+                    state.meetings.toggleSessionTopic(session.id, topic.id),
               ),
             _MetaPill(
               icon: Icons.tag_rounded,
-              label: isZh ? '+ 主题' : '+ Topic',
+              label: assignedTopics.isEmpty
+                  ? (isZh ? '添加主题' : 'Add topic')
+                  : (isZh ? '编辑主题' : 'Edit topics'),
+              tooltip: isZh
+                  ? '用主题给笔记分类，便于在笔记列表中筛选'
+                  : 'Tag notes with topics to filter the note list',
               onTap: onManageTopics,
             ),
-            _MetaPill(
-              icon: Icons.auto_awesome_outlined,
-              label: extractingKeywords
-                  ? (isZh ? '提取中…' : 'Extracting…')
-                  : (isZh ? '提取关键词' : 'Extract keywords'),
-              onTap: extractingKeywords ? null : onExtractKeywords,
-            ),
-            _MetaPill(
-              icon: Icons.bookmark_add_outlined,
-              label: isZh ? '+ 标记时刻' : '+ Marker',
-              onTap: () async {
-                markerController.clear();
-                final label = await VbModal.show<String>(
-                  context,
-                  maxWidth: 420,
-                  builder: (ctx) => VbModalFrame(
-                    title: isZh ? '添加时间标记' : 'Add Timeline Marker',
-                    icon: Icons.bookmark_add_outlined,
-                    body: VbInput(
-                      controller: markerController,
-                      hint: isZh
-                          ? '例如：确认上线时间 / 关键风险'
-                          : 'e.g. Launch date agreed / Key risk',
-                      autofocus: true,
-                      onSubmitted: (_) => Navigator.of(ctx)
-                          .pop(markerController.text.trim()),
+            if (isLive)
+              _MetaPill(
+                icon: Icons.bookmark_add_outlined,
+                label: isZh ? '标记此刻' : 'Mark moment',
+                tooltip: isZh ? '为录音当前时间点添加书签，例如「确认上线时间」' : 'Bookmark this point of the recording, e.g. “launch date agreed”',
+                onTap: () async {
+                  markerController.clear();
+                  final label = await VbModal.show<String>(
+                    context,
+                    maxWidth: 420,
+                    builder: (ctx) => VbModalFrame(
+                      title: isZh ? '添加时间标记' : 'Add Timeline Marker',
+                      icon: Icons.bookmark_add_outlined,
+                      body: VbInput(
+                        controller: markerController,
+                        hint: isZh
+                            ? '例如：确认上线时间 / 关键风险'
+                            : 'e.g. Launch date agreed / Key risk',
+                        autofocus: true,
+                        onSubmitted: (_) =>
+                            Navigator.of(ctx).pop(markerController.text.trim()),
+                      ),
+                      actions: [
+                        VbButton(
+                          label: isZh ? '取消' : 'Cancel',
+                          variant: VbButtonVariant.ghost,
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                        VbButton(
+                          label: isZh ? '添加' : 'Add Marker',
+                          variant: VbButtonVariant.primary,
+                          onPressed: () =>
+                              Navigator.of(ctx)
+                                  .pop(markerController.text.trim()),
+                        ),
+                      ],
                     ),
-                    actions: [
-                      VbButton(
-                        label: isZh ? '取消' : 'Cancel',
-                        variant: VbButtonVariant.ghost,
-                        onPressed: () => Navigator.of(ctx).pop(),
-                      ),
-                      VbButton(
-                        label: isZh ? '添加' : 'Add Marker',
-                        variant: VbButtonVariant.primary,
-                        onPressed: () => Navigator.of(ctx)
-                            .pop(markerController.text.trim()),
-                      ),
-                    ],
-                  ),
-                );
-                if (label != null && label.isNotEmpty) {
-                  await state.addSessionMarker(session.id, label: label);
-                }
-              },
-            ),
+                  );
+                  if (label != null && label.isNotEmpty) {
+                    await state.recording.addSessionMarker(
+                      session.id,
+                      label: label,
+                    );
+                  }
+                },
+              ),
           ],
         ),
         if (keywords.isNotEmpty) ...[
@@ -1844,7 +1942,7 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
               for (final kw in keywords)
                 InkWell(
                   borderRadius: BorderRadius.circular(999),
-                  onTap: () => state.convertSessionKeywordToTopic(
+                  onTap: () => state.meetings.convertSessionKeywordToTopic(
                     session.id,
                     kw.id,
                   ),
@@ -1861,11 +1959,7 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.add_rounded,
-                          size: 12,
-                          color: colors.olive,
-                        ),
+                        Icon(Icons.add_rounded, size: 12, color: colors.olive),
                         const SizedBox(width: 3),
                         Text(
                           kw.keyword,
@@ -1889,8 +1983,7 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
             children: [
               for (final mk in session.markers)
                 VbStatusBadge(
-                  label:
-                      '${_formatSeconds(mk.offsetSeconds)} · ${mk.label}',
+                  label: '${_formatSeconds(mk.offsetSeconds)} · ${mk.label}',
                   icon: Icons.bookmark_rounded,
                   tone: VbTone.info,
                   compact: true,
@@ -1933,9 +2026,7 @@ class _InlineTranscriptPane extends StatelessWidget {
         Row(
           children: [
             Text(
-              isZh
-                  ? '实时转写 (${turns.length})'
-                  : 'Transcript (${turns.length})',
+              isZh ? '实时转写 (${turns.length})' : 'Transcript (${turns.length})',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -2015,9 +2106,7 @@ class _InlineTranscriptPane extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         height: 1.5,
-                        color: turn.isExcluded
-                            ? colors.inkMuted
-                            : colors.ink,
+                        color: turn.isExcluded ? colors.inkMuted : colors.ink,
                       ),
                     ),
                   ],
@@ -2045,13 +2134,13 @@ class _InlineTasksPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.voxColors;
-    final tasks = state.actionItemsForSession(session.id);
+    final tasks = state.tasks.actionItemsForSession(session.id);
 
     Future<void> submit() async {
       final text = controller.text.trim();
       if (text.isEmpty) return;
       controller.clear();
-      await state.addActionItem(
+      await state.tasks.addActionItem(
         sessionId: session.id,
         projectId: session.projectId,
         kind: ActionItemKind.task,
@@ -2086,9 +2175,7 @@ class _InlineTasksPane extends StatelessWidget {
           VbEmptyState(
             icon: Icons.check_circle_outline_rounded,
             title: isZh ? '暂无关联待办' : 'No action items yet',
-            subtitle: isZh
-                ? '可以在上方手动添加，或运行 AI 增强自动提取待办。'
-                : 'Add tasks above or enhance the session to extract follow-ups.',
+            subtitle: isZh ? '可以在上方手动添加，或运行 AI 增强自动提取待办。' : 'Add tasks above or enhance the session to extract follow-ups.',
           )
         else
           for (final task in tasks)
@@ -2096,7 +2183,7 @@ class _InlineTasksPane extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => state.toggleActionItemDone(task),
+                onTap: () => state.tasks.toggleActionItemDone(task),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,

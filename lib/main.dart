@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'data/local_database.dart';
+import 'l10n/ui_text.dart';
 import 'l10n/vox_strings.dart';
+import 'models/domain_models.dart';
 import 'services/ai_router_service.dart';
 import 'services/audio_capture_service.dart';
 import 'services/model_download_service.dart';
@@ -39,7 +41,10 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
       setState(() => _error = null);
     }
     try {
-      final db = await LocalDatabase.open();
+      final db = await LocalDatabase.open(
+        systemLocale: WidgetsBinding.instance.platformDispatcher.locale
+            .toLanguageTag(),
+      );
       final state = AppState(
         db: db,
         aiRouter: AiRouterService(),
@@ -47,6 +52,11 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
         modelDownloader: ModelDownloadService(),
       );
       await state.initialize();
+      // First launch: walk the user through language, speech model, and
+      // audio setup before they meet an empty (or sample) workspace.
+      if (!state.settings.onboardingCompleted) {
+        state.shell.setSetupWizardVisible(true);
+      }
       if (!mounted) {
         state.dispose();
         await db.close();
@@ -112,48 +122,77 @@ class VoxBarApp extends StatefulWidget {
   State<VoxBarApp> createState() => _VoxBarAppState();
 }
 
+typedef _AppChrome = (String title, AccentPreset accent, ThemeMode mode);
+
 class _VoxBarAppState extends State<VoxBarApp> with WidgetsBindingObserver {
+  late _AppChrome _chrome;
+  late ThemeData _lightTheme;
+  late ThemeData _darkTheme;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _applyChrome(_chromeOf(widget.state));
+    widget.state.addListener(_handleStateChanged);
+  }
+
+  static _AppChrome _chromeOf(AppState state) => (
+    VoxStrings.of(state.settings.uiLocale).appTitle,
+    state.settings.accentPreset,
+    state.settingsController.themeMode,
+  );
+
+  void _applyChrome(_AppChrome chrome) {
+    _chrome = chrome;
+    UiText.setLocale(widget.state.settings.uiLocale);
+    _lightTheme = VoxbarTheme.build(Brightness.light, accent: chrome.$2);
+    _darkTheme = VoxbarTheme.build(Brightness.dark, accent: chrome.$2);
+  }
+
+  /// The root [MaterialApp] (themes, navigator) only rebuilds when the title,
+  /// accent, or theme mode actually change — not on every AppState update.
+  /// Building ThemeData and diffing the whole app on each notification was a
+  /// major source of jank while downloads/recording were active.
+  void _handleStateChanged() {
+    final next = _chromeOf(widget.state);
+    if (next == _chrome) return;
+    setState(() => _applyChrome(next));
+  }
+
+  @override
+  void didUpdateWidget(covariant VoxBarApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.state, widget.state)) {
+      oldWidget.state.removeListener(_handleStateChanged);
+      widget.state.addListener(_handleStateChanged);
+      _applyChrome(_chromeOf(widget.state));
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
     if (lifecycleState == AppLifecycleState.resumed) {
-      widget.state.recordUserActivity();
+      widget.state.security.recordUserActivity();
     }
   }
 
   @override
   void dispose() {
+    widget.state.removeListener(_handleStateChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.state;
-    return ListenableBuilder(
-      listenable: state,
-      builder: (context, _) {
-        final strings = VoxStrings.of(state.settings.uiLocale);
-        return MaterialApp(
-          title: strings.appTitle,
-          debugShowCheckedModeBanner: false,
-          theme: VoxbarTheme.build(
-            Brightness.light,
-            accent: state.settings.accentPreset,
-          ),
-          darkTheme: VoxbarTheme.build(
-            Brightness.dark,
-            accent: state.settings.accentPreset,
-          ),
-          themeMode: state.themeMode,
-          home: WorkspaceShell(state: state),
-        );
-      },
+    return MaterialApp(
+      title: _chrome.$1,
+      debugShowCheckedModeBanner: false,
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
+      themeMode: _chrome.$3,
+      home: WorkspaceShell(state: widget.state),
     );
   }
 }
@@ -184,8 +223,10 @@ class _StartupErrorApp extends StatelessWidget {
                     const SizedBox(height: 12),
                     const Text(
                       'VoxBar failed to initialize local storage',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 8),

@@ -11,14 +11,14 @@ enum ExportFormat { markdown, plainText, html, json, srt, vtt, mermaidMindmap }
 
 class ExportService {
   static String extensionFor(ExportFormat format) => switch (format) {
-        ExportFormat.markdown => 'md',
-        ExportFormat.plainText => 'txt',
-        ExportFormat.html => 'html',
-        ExportFormat.json => 'json',
-        ExportFormat.srt => 'srt',
-        ExportFormat.vtt => 'vtt',
-        ExportFormat.mermaidMindmap => 'mmd',
-      };
+    ExportFormat.markdown => 'md',
+    ExportFormat.plainText => 'txt',
+    ExportFormat.html => 'html',
+    ExportFormat.json => 'json',
+    ExportFormat.srt => 'srt',
+    ExportFormat.vtt => 'vtt',
+    ExportFormat.mermaidMindmap => 'mmd',
+  };
 
   static String exportSession({
     required SessionRecord session,
@@ -85,7 +85,10 @@ class ExportService {
 
     final seenNames = <String>{};
     List<String> sortLongest(List<String> list) {
-      final copy = list.map((e) => e.trim()).where((e) => e.length >= 2).toList();
+      final copy = list
+          .map((e) => e.trim())
+          .where((e) => e.length >= 2)
+          .toList();
       copy.sort((a, b) => b.length.compareTo(a.length));
       return copy;
     }
@@ -157,8 +160,13 @@ class ExportService {
       if (e.meetingUrl.isNotEmpty) line('URL:${e.meetingUrl}');
       if (e.notes.isNotEmpty) line('DESCRIPTION:${esc(e.notes)}');
       for (final a in e.attendees) {
-        final localPart = a.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '.').replaceAll(RegExp(r'^\.+|\.+$'), '');
-        line('ATTENDEE;CN=${esc(a)}:mailto:${localPart.isEmpty ? "attendee" : localPart}@example.local');
+        final localPart = a
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '.')
+            .replaceAll(RegExp(r'^\.+|\.+$'), '');
+        line(
+          'ATTENDEE;CN=${esc(a)}:mailto:${localPart.isEmpty ? "attendee" : localPart}@example.local',
+        );
       }
       line('END:VEVENT');
     }
@@ -213,22 +221,29 @@ class ExportService {
         idx++;
         final start = parseIcsDate(current['DTSTART']) ?? DateTime.now();
         final end =
-            parseIcsDate(current['DTEND']) ?? start.add(const Duration(minutes: 45));
+            parseIcsDate(current['DTEND']) ??
+            start.add(const Duration(minutes: 45));
         final title = unesc(current['SUMMARY'] ?? 'Imported Meeting');
-        final uid = (current['UID'] ?? 'ics_$idx')
-            .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
-        results.add(CalendarEventRecord(
-          id: 'cal_ics_$uid',
-          title: title,
-          startsAt: start,
-          endsAt: end.isAfter(start) ? end : start.add(const Duration(minutes: 30)),
-          location: unesc(current['LOCATION'] ?? ''),
-          meetingUrl: current['URL'] ?? '',
-          notes: unesc(current['DESCRIPTION'] ?? ''),
-          attendees: List<String>.from(attendees),
-          source: 'ics',
-          createdAt: DateTime.now(),
-        ));
+        final uid = (current['UID'] ?? 'ics_$idx').replaceAll(
+          RegExp(r'[^a-zA-Z0-9_-]+'),
+          '_',
+        );
+        results.add(
+          CalendarEventRecord(
+            id: 'cal_ics_$uid',
+            title: title,
+            startsAt: start,
+            endsAt: end.isAfter(start)
+                ? end
+                : start.add(const Duration(minutes: 30)),
+            location: unesc(current['LOCATION'] ?? ''),
+            meetingUrl: current['URL'] ?? '',
+            notes: unesc(current['DESCRIPTION'] ?? ''),
+            attendees: List<String>.from(attendees),
+            source: 'ics',
+            createdAt: DateTime.now(),
+          ),
+        );
         current = null;
       } else if (current != null && line.contains(':')) {
         final colon = line.indexOf(':');
@@ -236,11 +251,15 @@ class ExportService {
         final value = line.substring(colon + 1);
         final baseKey = keyPart.split(';').first.toUpperCase();
         if (baseKey == 'ATTENDEE') {
-          final cnMatch = RegExp(r'CN=(?:"([^"]*)"|([^;:]+))').firstMatch(keyPart);
+          final cnMatch = RegExp(r'CN=(?:"([^"]*)"|([^;:]+))')
+              .firstMatch(keyPart);
           final rawCn = cnMatch?.group(1) ?? cnMatch?.group(2);
           final name = rawCn != null
               ? unesc(rawCn)
-              : value.replaceFirst(RegExp(r'^mailto:', caseSensitive: false), '');
+              : value.replaceFirst(
+                  RegExp(r'^mailto:', caseSensitive: false),
+                  '',
+                );
           if (name.trim().isNotEmpty) attendees.add(name.trim());
         } else {
           current[baseKey] = value;
@@ -254,7 +273,9 @@ class ExportService {
     final fmt = DateFormat('yyyy-MM-dd HH:mm');
     final buf = StringBuffer('# VoxBar Dictation History\n\n');
     for (final d in entries) {
-      buf.writeln('## ${fmt.format(d.createdAt)} · ${d.style.label}${d.isStarred ? " ★" : ""}');
+      buf.writeln(
+        '## ${fmt.format(d.createdAt)} · ${d.style.label}${d.isStarred ? " ★" : ""}',
+      );
       buf.writeln();
       buf.writeln(d.displayText);
       buf.writeln();
@@ -543,7 +564,9 @@ class ExportService {
     if (session.summary == null && items.isEmpty && turns.isNotEmpty) {
       buf.writeln('    Highlights');
       for (final t in turns.take(6)) {
-        buf.writeln('      ${cleanNode('${t.speakerName}: ${t.text}', maxLen: 52)}');
+        buf.writeln(
+          '      ${cleanNode('${t.speakerName}: ${t.text}', maxLen: 52)}',
+        );
       }
     }
 
@@ -560,7 +583,10 @@ class ExportService {
     final labelMap = {for (final l in labels) l.id: l.name};
     String escCsv(String v) {
       final needsQuote =
-          v.contains(',') || v.contains('"') || v.contains('\n') || v.contains('\r');
+          v.contains(',') ||
+          v.contains('"') ||
+          v.contains('\n') ||
+          v.contains('\r');
       final escaped = v.replaceAll('"', '""');
       return needsQuote ? '"$escaped"' : escaped;
     }
@@ -608,9 +634,13 @@ class ExportService {
     final stem = safeBase.isEmpty ? 'voxbar_export' : safeBase;
     final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
     final ext = extension.replaceFirst(RegExp(r'^\.+'), '');
-    final targetDir = directory ??
+    final targetDir =
+        directory ??
         Directory(
-          p.join((await getApplicationDocumentsDirectory()).path, 'voxbar_exports'),
+          p.join(
+            (await getApplicationDocumentsDirectory()).path,
+            'voxbar_exports',
+          ),
         );
     await targetDir.create(recursive: true);
     final filePath = p.join(targetDir.path, '${stem}_$stamp.$ext');

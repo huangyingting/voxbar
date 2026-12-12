@@ -68,10 +68,7 @@ class AudioPcmFrame {
 typedef AudioChannelLevels = AudioLevelsSnapshot;
 
 class AudioLevelsSnapshot {
-  const AudioLevelsSnapshot({
-    required this.mic,
-    required this.system,
-  });
+  const AudioLevelsSnapshot({required this.mic, required this.system});
 
   final double mic;
   final double system;
@@ -103,10 +100,12 @@ class AudioCaptureService {
 
   final DiagnosticsService? diagnostics;
 
-  static const MethodChannel _channel =
-      MethodChannel('com.voxbar.app/audio_capture');
-  static const EventChannel _pcmChannel =
-      EventChannel('com.voxbar.app/audio_pcm');
+  static const MethodChannel _channel = MethodChannel(
+    'com.voxbar.app/audio_capture',
+  );
+  static const EventChannel _pcmChannel = EventChannel(
+    'com.voxbar.app/audio_pcm',
+  );
 
   final StreamController<double> _levelController =
       StreamController<double>.broadcast();
@@ -200,12 +199,15 @@ class AudioCaptureService {
               ? cur.systemFrameCount + 1
               : cur.systemFrameCount,
           lastPcmReceivedAt: DateTime.now(),
-          micRawRms: frame.channel == AudioChannel.mic ? frame.rms : cur.micRawRms,
+          micRawRms: frame.channel == AudioChannel.mic
+              ? frame.rms
+              : cur.micRawRms,
           micPeakRms: frame.channel == AudioChannel.mic
               ? max(cur.micPeakRms, frame.rms)
               : cur.micPeakRms,
-          systemRawRms:
-              frame.channel == AudioChannel.system ? frame.rms : cur.systemRawRms,
+          systemRawRms: frame.channel == AudioChannel.system
+              ? frame.rms
+              : cur.systemRawRms,
           systemPeakRms: frame.channel == AudioChannel.system
               ? max(cur.systemPeakRms, frame.rms)
               : cur.systemPeakRms,
@@ -219,7 +221,9 @@ class AudioCaptureService {
     final cleaned = rawSessionId
         .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
         .replaceAll(RegExp(r'\.{2,}'), '_');
-    return cleaned.isEmpty ? 'session_${DateTime.now().millisecondsSinceEpoch}' : cleaned;
+    return cleaned.isEmpty
+        ? 'session_${DateTime.now().millisecondsSinceEpoch}'
+        : cleaned;
   }
 
   static double _computePcm16Rms(Uint8List pcm16) {
@@ -244,7 +248,9 @@ class AudioCaptureService {
       _lastMicLevel = rms.clamp(0.0, 1.0);
     }
     _safeEmitPcm(frame);
-    _safeEmitLevels(AudioLevelsSnapshot(mic: _lastMicLevel, system: _lastSystemLevel));
+    _safeEmitLevels(
+      AudioLevelsSnapshot(mic: _lastMicLevel, system: _lastSystemLevel),
+    );
   }
 
   Future<List<AudioDeviceInfo>> listDevices() async {
@@ -324,9 +330,9 @@ class AudioCaptureService {
         supportsMicrophone: true,
         supportsSystemAudio: true,
         supportsDualChannel: true,
-        captureEngineLabel: 'Native WASAPI (Dual Mic + System Loopback, 16kHz PCM)',
-        disclosure:
-            'Captures microphone and desktop playback simultaneously in 16 kHz mono PCM16 with zero meeting bots.',
+        captureEngineLabel:
+            'Native WASAPI (Dual Mic + System Loopback, 16kHz PCM)',
+        disclosure: 'Captures microphone and desktop playback simultaneously in 16 kHz mono PCM16 with zero meeting bots.',
       );
     }
     if (Platform.isAndroid) {
@@ -336,8 +342,7 @@ class AudioCaptureService {
         supportsSystemAudio: true,
         supportsDualChannel: true,
         captureEngineLabel: 'AudioRecord + Android 10+ AudioPlaybackCapture',
-        disclosure:
-            'Streams 16 kHz PCM16 locally. System playback capture requires MediaProjection consent where apps allow it.',
+        disclosure: 'Streams 16 kHz PCM16 locally. System playback capture requires MediaProjection consent where apps allow it.',
       );
     }
     if (Platform.isIOS) {
@@ -347,8 +352,7 @@ class AudioCaptureService {
         supportsSystemAudio: false,
         supportsDualChannel: false,
         captureEngineLabel: 'AVAudioEngine / AVAudioSession (16kHz PCM)',
-        disclosure:
-            'iOS restricts third-party VoIP/system audio capture; VoxBar captures microphone PCM16 locally and supports WAV import.',
+        disclosure: 'iOS restricts third-party VoIP/system audio capture; VoxBar captures microphone PCM16 locally and supports WAV import.',
       );
     }
     return const PlatformAudioCapabilities(
@@ -357,8 +361,7 @@ class AudioCaptureService {
       supportsSystemAudio: true,
       supportsDualChannel: true,
       captureEngineLabel: 'Local Capture Pipeline',
-      disclosure:
-          'Local session recorder active with simulated waveform levels when native hardware capture is unavailable.',
+      disclosure: 'Local session recorder active with simulated waveform levels when native hardware capture is unavailable.',
     );
   }
 
@@ -585,7 +588,8 @@ class AudioCaptureService {
           final sr = (event['sampleRate'] as num?)?.toInt() ?? 16000;
           final rawRms = (event['rms'] as num?)?.toDouble() ?? 0.0;
           final rms = rawRms > 0 ? rawRms : _computePcm16Rms(pcm);
-          final ts = (event['timestampMs'] as num?)?.toInt() ??
+          final ts =
+              (event['timestampMs'] as num?)?.toInt() ??
               DateTime.now().millisecondsSinceEpoch;
           if (ch == AudioChannel.system) {
             _lastSystemLevel = (rms * 3.2).clamp(0.02, 1.0);
@@ -593,19 +597,18 @@ class AudioCaptureService {
             _lastMicLevel = (rms * 3.2).clamp(0.02, 1.0);
           }
           _lastNativePcmAt = DateTime.now();
-          _safeEmitPcm(AudioPcmFrame(
-            channel: ch,
-            sampleRate: sr,
-            pcm16: pcm,
-            rms: rms,
-            timestampMs: ts,
-          ));
+          _safeEmitPcm(
+            AudioPcmFrame(
+              channel: ch,
+              sampleRate: sr,
+              pcm16: pcm,
+              rms: rms,
+              timestampMs: ts,
+            ),
+          );
         },
         onError: (Object error) {
-          diagnostics?.error(
-            'audio',
-            'Native PCM EventChannel error: $error',
-          );
+          diagnostics?.error('audio', 'Native PCM EventChannel error: $error');
           diagnostics?.updateTelemetry(
             (cur) => cur.copyWith(
               eventChannelAttached: false,
@@ -735,14 +738,16 @@ class AudioCaptureService {
         final lastPcm = _lastNativePcmAt;
         if (lastPcm != null &&
             DateTime.now().difference(lastPcm).inMilliseconds < 600) {
-          _safeEmitLevels(AudioLevelsSnapshot(
-            mic: (_micStreamEnabled && !_isMicMuted)
-                ? _lastMicLevel.clamp(0.02, 1.0)
-                : 0.02,
-            system: _systemStreamEnabled
-                ? _lastSystemLevel.clamp(0.02, 1.0)
-                : 0.02,
-          ));
+          _safeEmitLevels(
+            AudioLevelsSnapshot(
+              mic: (_micStreamEnabled && !_isMicMuted)
+                  ? _lastMicLevel.clamp(0.02, 1.0)
+                  : 0.02,
+              system: _systemStreamEnabled
+                  ? _lastSystemLevel.clamp(0.02, 1.0)
+                  : 0.02,
+            ),
+          );
           return;
         }
         if (_meterInFlight) return;
@@ -752,14 +757,20 @@ class AudioCaptureService {
             'getAudioLevels',
           );
           if (levels != null) {
-            final mic =
-                ((levels['mic'] as num?)?.toDouble() ?? 0.0).clamp(0.02, 1.0);
-            final sys =
-                ((levels['system'] as num?)?.toDouble() ?? 0.0).clamp(0.02, 1.0);
-            _safeEmitLevels(AudioLevelsSnapshot(
-              mic: (_micStreamEnabled && !_isMicMuted) ? mic : 0.02,
-              system: _systemStreamEnabled ? sys : 0.02,
-            ));
+            final mic = ((levels['mic'] as num?)?.toDouble() ?? 0.0).clamp(
+              0.02,
+              1.0,
+            );
+            final sys = ((levels['system'] as num?)?.toDouble() ?? 0.0).clamp(
+              0.02,
+              1.0,
+            );
+            _safeEmitLevels(
+              AudioLevelsSnapshot(
+                mic: (_micStreamEnabled && !_isMicMuted) ? mic : 0.02,
+                system: _systemStreamEnabled ? sys : 0.02,
+              ),
+            );
             return;
           }
         } catch (_) {
@@ -789,4 +800,3 @@ class AudioCaptureService {
     if (!_pcmController.isClosed) _pcmController.close();
   }
 }
-

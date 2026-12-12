@@ -144,7 +144,10 @@ class AiRouterService {
 
   void clearEmbeddingCache() => _embeddingCache.clear();
 
-  static String _truncatePromptContext(String text, {int maxChars = _maxPromptChars}) {
+  static String _truncatePromptContext(
+    String text, {
+    int maxChars = _maxPromptChars,
+  }) {
     if (text.length <= maxChars) return text;
     final headLen = (maxChars * 0.7).floor();
     final tailLen = maxChars - headLen - 48;
@@ -164,7 +167,8 @@ class AiRouterService {
       return ProviderProbeResult(
         reachable: true,
         latencyMs: sw.elapsedMilliseconds,
-        message: 'Reachable (${sw.elapsedMilliseconds} ms) at ${provider.baseUrl}',
+        message:
+            'Reachable (${sw.elapsedMilliseconds} ms) at ${provider.baseUrl}',
       );
     }
     return ProviderProbeResult(
@@ -186,7 +190,8 @@ class AiRouterService {
     String? overrideProviderId,
     bool sessionPrivateOnly = false,
   }) {
-    final targetId = overrideProviderId ??
+    final targetId =
+        overrideProviderId ??
         settings.operationProviderMap[operation.name] ??
         'builtin-local';
     final selected = providers.firstWhere(
@@ -230,8 +235,9 @@ class AiRouterService {
         AiProviderType.builtInLocal => Uri.parse('$base/health'),
         AiProviderType.openAiCompatible => Uri.parse('$base/models'),
         AiProviderType.anthropic => Uri.parse('$base/v1/models'),
-        AiProviderType.azureOpenAi =>
-          Uri.parse('$base/openai/models?api-version=2024-10-21'),
+        AiProviderType.azureOpenAi => Uri.parse(
+          '$base/openai/models?api-version=2024-10-21',
+        ),
       };
       final headers = <String, String>{};
       if (provider.apiKey.isNotEmpty) {
@@ -288,10 +294,7 @@ class AiRouterService {
           .post(
             Uri.parse('$base/api/generate'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'model': modelName.trim(),
-              'keep_alive': 0,
-            }),
+            body: jsonEncode({'model': modelName.trim(), 'keep_alive': 0}),
           )
           .timeout(const Duration(seconds: 5));
       return resp.statusCode >= 200 && resp.statusCode < 300;
@@ -339,17 +342,14 @@ class AiRouterService {
     final endpoint = base.endsWith('/embeddings')
         ? base
         : base.endsWith('/v1')
-            ? '$base/embeddings'
-            : '$base/v1/embeddings';
+        ? '$base/embeddings'
+        : '$base/v1/embeddings';
     try {
       final resp = await _http
           .post(
             Uri.parse(endpoint),
             headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'model': modelKey,
-              'input': missingInputs,
-            }),
+            body: jsonEncode({'model': modelKey, 'input': missingInputs}),
           )
           .timeout(const Duration(seconds: 6));
       if (resp.statusCode != 200) return null;
@@ -358,7 +358,9 @@ class AiRouterService {
       if (decoded is Map<String, dynamic>) {
         rawData = decoded['data'] as List?;
       }
-      if (rawData == null || rawData.length != missingInputs.length) return null;
+      if (rawData == null || rawData.length != missingInputs.length) {
+        return null;
+      }
 
       final indexed = <int, List<double>>{};
       for (var i = 0; i < rawData.length; i++) {
@@ -388,9 +390,7 @@ class AiRouterService {
           _embeddingCache.remove(_embeddingCache.keys.first);
         }
       }
-      return [
-        for (var i = 0; i < inputs.length; i++) resolved[i]!,
-      ];
+      return [for (var i = 0; i < inputs.length; i++) resolved[i]!];
     } catch (_) {
       return null;
     }
@@ -594,8 +594,9 @@ class AiRouterService {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         final choices = (data['choices'] as List?) ?? const [];
         if (choices.isNotEmpty) {
-          final msg = (choices.first as Map<String, dynamic>)['message']
-              as Map<String, dynamic>?;
+          final msg =
+              (choices.first as Map<String, dynamic>)['message']
+                  as Map<String, dynamic>?;
           final text = msg?['content'] as String?;
           if (text != null && text.trim().isNotEmpty) return text.trim();
         }
@@ -630,7 +631,9 @@ class AiRouterService {
         .map((s) => s.id)
         .toSet();
     final includedTurns = turns
-        .where((t) => !t.isExcluded && !excludedSpeakerIds.contains(t.speakerId))
+        .where(
+          (t) => !t.isExcluded && !excludedSpeakerIds.contains(t.speakerId),
+        )
         .toList();
 
     final transcriptText = includedTurns
@@ -639,31 +642,31 @@ class AiRouterService {
 
     final hasCjkTranscript =
         RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(transcriptText) ||
-            RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(session.title);
+        RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(session.title);
     final effectiveLang =
         session.summaryLanguage.isNotEmpty && session.summaryLanguage != 'auto'
-            ? session.summaryLanguage
-            : (settings.uiLocale.toLowerCase().startsWith('zh') ||
-                    hasCjkTranscript
-                ? (settings.uiLocale == 'zh-TW' ? 'zh-TW' : 'zh-CN')
-                : 'auto');
-    final useChinese = effectiveLang.toLowerCase().startsWith('zh') ||
+        ? session.summaryLanguage
+        : (settings.uiLocale.toLowerCase().startsWith('zh') || hasCjkTranscript
+              ? (settings.uiLocale == 'zh-TW' ? 'zh-TW' : 'zh-CN')
+              : 'auto');
+    final useChinese =
+        effectiveLang.toLowerCase().startsWith('zh') ||
         effectiveLang.contains('中文');
-    final isTraditionalZh = effectiveLang == 'zh-TW' || effectiveLang.contains('繁體');
+    final isTraditionalZh =
+        effectiveLang == 'zh-TW' || effectiveLang.contains('繁體');
 
     final lengthDirective = switch (session.summaryLength) {
       'concise' =>
         'Keep the overview to 1 crisp sentence and at most 3 bullet takeaways.',
-      'detailed' =>
-        'Write a thorough 4-5 sentence overview and 6-8 detailed bullet takeaways.',
+      'detailed' => 'Write a thorough 4-5 sentence overview and 6-8 detailed bullet takeaways.',
       _ => 'Write a 2-3 sentence executive overview followed by 4-5 bullet takeaways.',
     };
     final languageDirective = effectiveLang != 'auto'
         ? (isTraditionalZh
-            ? ' Write the entire summary in Traditional Chinese (繁體中文).'
-            : useChinese
-                ? ' Write the entire summary in Simplified Chinese (简体中文).'
-                : ' Write the entire summary in $effectiveLang.')
+              ? ' Write the entire summary in Traditional Chinese (繁體中文).'
+              : useChinese
+              ? ' Write the entire summary in Simplified Chinese (简体中文).'
+              : ' Write the entire summary in $effectiveLang.')
         : '';
     final customDirective = customPromptGuidance.trim().isNotEmpty
         ? '\nCustom Template Guidance: ${customPromptGuidance.trim()}'
@@ -683,7 +686,11 @@ class AiRouterService {
     }
 
     final now = DateTime.now();
-    final extractedItems = _extractActionItemsLocally(session, includedTurns, now);
+    final extractedItems = _extractActionItemsLocally(
+      session,
+      includedTurns,
+      now,
+    );
     final topics = _extractTopicsLocally(session, includedTurns);
     final decisions = extractedItems
         .where((e) => e.kind == ActionItemKind.decision)
@@ -703,16 +710,20 @@ class AiRouterService {
           .where((l) => l.isNotEmpty)
           .toList();
       final bullets = lines
-          .where((l) => l.startsWith('-') || l.startsWith('•') || l.startsWith('*'))
+          .where(
+            (l) => l.startsWith('-') || l.startsWith('•') || l.startsWith('*'),
+          )
           .map((l) => l.replaceFirst(RegExp(r'^[\-•*]\s*'), ''))
           .take(maxBullets)
           .toList();
       final overviewLines = lines
-          .where((l) =>
-              !l.startsWith('-') &&
-              !l.startsWith('•') &&
-              !l.startsWith('*') &&
-              !l.startsWith('#'))
+          .where(
+            (l) =>
+                !l.startsWith('-') &&
+                !l.startsWith('•') &&
+                !l.startsWith('*') &&
+                !l.startsWith('#'),
+          )
           .toList();
 
       return AiSummaryResult(
@@ -722,9 +733,10 @@ class AiRouterService {
               : llmText,
           takeaways: bullets.isNotEmpty
               ? bullets
-              : _extractTakeawaysLocally(session, includedTurns)
-                  .take(maxBullets)
-                  .toList(),
+              : _extractTakeawaysLocally(
+                  session,
+                  includedTurns,
+                ).take(maxBullets).toList(),
           decisions: decisions,
           topics: topics,
           templateName: template.name,
@@ -741,12 +753,14 @@ class AiRouterService {
     // Built-in offline extractive fallback (runs 100% locally with zero network).
     final allTakeaways = _extractTakeawaysLocally(session, includedTurns);
     final takeaways = allTakeaways.take(maxBullets).toList();
-    final activeSpeakers =
-        session.speakers.where((s) => !s.isExcluded).map((s) => s.name).join(useChinese ? '、' : ', ');
+    final activeSpeakers = session.speakers
+        .where((s) => !s.isExcluded)
+        .map((s) => s.name)
+        .join(useChinese ? '、' : ', ');
     final langPrefix =
         session.summaryLanguage.isNotEmpty && session.summaryLanguage != 'auto'
-            ? '[${session.summaryLanguage}] '
-            : '';
+        ? '[${session.summaryLanguage}] '
+        : '';
     String overview;
     if (useChinese) {
       final speakerLabel = activeSpeakers.isEmpty
@@ -782,7 +796,9 @@ class AiRouterService {
         overview =
             '$langPrefix${session.title}: ${takeaways.isNotEmpty ? takeaways.first : "Captured ${includedTurns.length} turns covering ${topics.take(3).join(", ")}."}';
       } else if (session.summaryLength == 'detailed') {
-        final extra = takeaways.length > 1 ? ' Additionally: ${takeaways[1]}' : '';
+        final extra = takeaways.length > 1
+            ? ' Additionally: ${takeaways[1]}'
+            : '';
         overview =
             '${langPrefix}Detailed synthesis (${template.name}) across ${includedTurns.length} included transcript turns from ${activeSpeakers.isEmpty ? "participants" : activeSpeakers} covering ${topics.take(6).join(", ")}. ${takeaways.isNotEmpty ? takeaways.first : ""}$extra';
       } else {
@@ -823,7 +839,8 @@ class AiRouterService {
       providers: providers,
       sessionPrivateOnly: session.privateAiOnly,
     );
-    final existing = session.summary ??
+    final existing =
+        session.summary ??
         SessionSummary(
           overview: '',
           takeaways: const [],
@@ -840,19 +857,19 @@ class AiRouterService {
         .join('\n');
     final hasCjk =
         RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(transcriptText) ||
-            RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(session.title);
+        RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(session.title);
     final effectiveLang =
         session.summaryLanguage.isNotEmpty && session.summaryLanguage != 'auto'
-            ? session.summaryLanguage
-            : (settings.uiLocale.toLowerCase().startsWith('zh') || hasCjk
-                ? (settings.uiLocale == 'zh-TW' ? 'zh-TW' : 'zh-CN')
-                : 'auto');
+        ? session.summaryLanguage
+        : (settings.uiLocale.toLowerCase().startsWith('zh') || hasCjk
+              ? (settings.uiLocale == 'zh-TW' ? 'zh-TW' : 'zh-CN')
+              : 'auto');
     final langHint = effectiveLang != 'auto'
         ? (effectiveLang == 'zh-TW'
-            ? ' Respond in Traditional Chinese (繁體中文).'
-            : effectiveLang.toLowerCase().startsWith('zh')
-                ? ' Respond in Simplified Chinese (简体中文).'
-                : ' Respond in $effectiveLang.')
+              ? ' Respond in Traditional Chinese (繁體中文).'
+              : effectiveLang.toLowerCase().startsWith('zh')
+              ? ' Respond in Simplified Chinese (简体中文).'
+              : ' Respond in $effectiveLang.')
         : '';
 
     String? llmText;
@@ -918,15 +935,83 @@ class AiRouterService {
     int maxKeywords = 8,
   }) {
     const stopwords = <String>{
-      'about', 'after', 'again', 'agreed', 'also', 'always', 'because', 'before',
-      'being', 'between', 'could', 'decided', 'doing', 'during', 'every', 'first',
-      'from', 'going', 'great', 'have', 'here', 'into', 'just', 'like', 'make',
-      'maybe', 'more', 'most', 'need', 'next', 'only', 'other', 'over', 'really',
-      'right', 'said', 'same', 'should', 'some', 'still', 'such', 'sure', 'take',
-      'than', 'that', 'their', 'them', 'then', 'there', 'these', 'they', 'thing',
-      'think', 'this', 'those', 'through', 'today', 'very', 'want', 'well', 'were',
-      'what', 'when', 'where', 'which', 'while', 'will', 'with', 'would', 'your',
-      'action', 'item', 'question', 'session', 'meeting', 'notes', 'speaker',
+      'about',
+      'after',
+      'again',
+      'agreed',
+      'also',
+      'always',
+      'because',
+      'before',
+      'being',
+      'between',
+      'could',
+      'decided',
+      'doing',
+      'during',
+      'every',
+      'first',
+      'from',
+      'going',
+      'great',
+      'have',
+      'here',
+      'into',
+      'just',
+      'like',
+      'make',
+      'maybe',
+      'more',
+      'most',
+      'need',
+      'next',
+      'only',
+      'other',
+      'over',
+      'really',
+      'right',
+      'said',
+      'same',
+      'should',
+      'some',
+      'still',
+      'such',
+      'sure',
+      'take',
+      'than',
+      'that',
+      'their',
+      'them',
+      'then',
+      'there',
+      'these',
+      'they',
+      'thing',
+      'think',
+      'this',
+      'those',
+      'through',
+      'today',
+      'very',
+      'want',
+      'well',
+      'were',
+      'what',
+      'when',
+      'where',
+      'which',
+      'while',
+      'will',
+      'with',
+      'would',
+      'your',
+      'action',
+      'item',
+      'question',
+      'session',
+      'meeting',
+      'notes',
+      'speaker',
     };
 
     final counts = <String, double>{};
@@ -967,7 +1052,9 @@ class AiRouterService {
     final maxScore = ranked.first.value;
     return ranked
         .take(maxKeywords)
-        .map((e) => (e.key, double.parse((e.value / maxScore).toStringAsFixed(2))))
+        .map(
+          (e) => (e.key, double.parse((e.value / maxScore).toStringAsFixed(2))),
+        )
         .toList();
   }
 
@@ -985,8 +1072,9 @@ class AiRouterService {
     }
     final latest = recentTurns.last;
     final clean = latest.text.trim();
-    final clipped =
-        clean.length > 120 ? '${clean.substring(0, 117).trim()}...' : clean;
+    final clipped = clean.length > 120
+        ? '${clean.substring(0, 117).trim()}...'
+        : clean;
     return TimelineBeat(
       id: 'tb_${offsetSeconds}_${Random().nextInt(9999)}',
       offsetSeconds: offsetSeconds,
@@ -1023,17 +1111,19 @@ class AiRouterService {
       final key = '${entityType.name}:$norm';
       if (norm.length < minLen || seen.contains(key)) return;
       seen.add(key);
-      candidates.add(KnowledgeScanCandidate(
-        entityType: entityType,
-        category: category,
-        title: title,
-        detail: detail,
-        rationale: rationale,
-        sourceTitle: session.title,
-        sourceSessionId: session.id,
-        sourceQuote: quote,
-        dedupeKey: key,
-      ));
+      candidates.add(
+        KnowledgeScanCandidate(
+          entityType: entityType,
+          category: category,
+          title: title,
+          detail: detail,
+          rationale: rationale,
+          sourceTitle: session.title,
+          sourceSessionId: session.id,
+          sourceQuote: quote,
+          dedupeKey: key,
+        ),
+      );
     }
 
     for (final turn in turns) {
@@ -1068,7 +1158,8 @@ class AiRouterService {
           category: KnowledgeCategory.preference,
           title: _shortenSentence(turn.text, 74),
           detail: turn.text,
-          rationale: 'Captured recurring preference or policy stated in session.',
+          rationale:
+              'Captured recurring preference or policy stated in session.',
           quote: turn.text,
         );
       } else if (lower.contains('risk') ||
@@ -1084,7 +1175,8 @@ class AiRouterService {
           category: KnowledgeCategory.risk,
           title: _shortenSentence(turn.text, 74),
           detail: turn.text,
-          rationale: 'Identified constraint or operational risk for future prep.',
+          rationale:
+              'Identified constraint or operational risk for future prep.',
           quote: turn.text,
         );
       }
@@ -1149,30 +1241,34 @@ class AiRouterService {
         );
         for (final turn in turns) {
           final searchable = '${session.title} ${turn.text}';
-          candidates.add(_RagCandidate(
-            searchableText: searchable,
-            lexicalScore: _overlapScore(queryTokens, searchable),
-            sourceBonus: 0.15,
-            sourceType: 'session',
-            sourceId: session.id,
-            sourceTitle: session.title,
-            speaker: turn.speakerName,
-            excerpt: turn.text,
-          ));
+          candidates.add(
+            _RagCandidate(
+              searchableText: searchable,
+              lexicalScore: _overlapScore(queryTokens, searchable),
+              sourceBonus: 0.15,
+              sourceType: 'session',
+              sourceId: session.id,
+              sourceTitle: session.title,
+              speaker: turn.speakerName,
+              excerpt: turn.text,
+            ),
+          );
         }
         if (session.summary != null) {
           final text =
               '${session.summary!.overview} ${session.summary!.takeaways.join(" ")}';
           final searchable = '${session.title} $text';
-          candidates.add(_RagCandidate(
-            searchableText: searchable,
-            lexicalScore: _overlapScore(queryTokens, searchable),
-            sourceBonus: 0.0,
-            sourceType: 'session',
-            sourceId: session.id,
-            sourceTitle: session.title,
-            excerpt: session.summary!.overview,
-          ));
+          candidates.add(
+            _RagCandidate(
+              searchableText: searchable,
+              lexicalScore: _overlapScore(queryTokens, searchable),
+              sourceBonus: 0.0,
+              sourceType: 'session',
+              sourceId: session.id,
+              sourceTitle: session.title,
+              excerpt: session.summary!.overview,
+            ),
+          );
         }
       }
     }
@@ -1180,41 +1276,47 @@ class AiRouterService {
     for (final card in cards) {
       final searchable =
           '${card.title} ${card.body} ${card.keywords.join(" ")}';
-      candidates.add(_RagCandidate(
-        searchableText: searchable,
-        lexicalScore: _overlapScore(queryTokens, searchable),
-        sourceBonus: 0.2,
-        sourceType: 'knowledge_card',
-        sourceId: card.id,
-        sourceTitle: card.title,
-        excerpt: card.body,
-      ));
+      candidates.add(
+        _RagCandidate(
+          searchableText: searchable,
+          lexicalScore: _overlapScore(queryTokens, searchable),
+          sourceBonus: 0.2,
+          sourceType: 'knowledge_card',
+          sourceId: card.id,
+          sourceTitle: card.title,
+          excerpt: card.body,
+        ),
+      );
     }
 
     for (final doc in documents) {
       final searchable = '${doc.title} ${doc.content}';
-      candidates.add(_RagCandidate(
-        searchableText: searchable,
-        lexicalScore: _overlapScore(queryTokens, searchable),
-        sourceBonus: 0.1,
-        sourceType: 'document',
-        sourceId: doc.id,
-        sourceTitle: doc.title,
-        excerpt: _shortenSentence(doc.content, 200),
-      ));
+      candidates.add(
+        _RagCandidate(
+          searchableText: searchable,
+          lexicalScore: _overlapScore(queryTokens, searchable),
+          sourceBonus: 0.1,
+          sourceType: 'document',
+          sourceId: doc.id,
+          sourceTitle: doc.title,
+          excerpt: _shortenSentence(doc.content, 200),
+        ),
+      );
     }
 
     for (final note in notes) {
       final searchable = '${note.title} ${note.content}';
-      candidates.add(_RagCandidate(
-        searchableText: searchable,
-        lexicalScore: _overlapScore(queryTokens, searchable),
-        sourceBonus: 0.0,
-        sourceType: 'note',
-        sourceId: note.id,
-        sourceTitle: note.title,
-        excerpt: _shortenSentence(note.content, 200),
-      ));
+      candidates.add(
+        _RagCandidate(
+          searchableText: searchable,
+          lexicalScore: _overlapScore(queryTokens, searchable),
+          sourceBonus: 0.0,
+          sourceType: 'note',
+          sourceId: note.id,
+          sourceTitle: note.title,
+          excerpt: _shortenSentence(note.content, 200),
+        ),
+      );
     }
 
     // Attempt BGE-M3 dense vector embeddings for hybrid semantic + lexical RAG
@@ -1226,13 +1328,10 @@ class AiRouterService {
       final sortedForEmbed = List<_RagCandidate>.from(candidates)
         ..sort((a, b) => b.lexicalScore.compareTo(a.lexicalScore));
       final embedPool = sortedForEmbed.take(48).toList();
-      final vectors = await embedTexts(
-        [
-          question,
-          ...embedPool.map((c) => _shortenSentence(c.searchableText, 512)),
-        ],
-        settings,
-      );
+      final vectors = await embedTexts([
+        question,
+        ...embedPool.map((c) => _shortenSentence(c.searchableText, 512)),
+      ], settings);
 
       if (vectors != null && vectors.length == embedPool.length + 1) {
         usedVectorHybrid = true;
@@ -1243,27 +1342,31 @@ class AiRouterService {
           if (cos >= 0.25 || cand.lexicalScore > 0) {
             final hybridScore =
                 (0.65 * cos) + (0.35 * cand.lexicalScore) + cand.sourceBonus;
-            scoredChunks.add(_ScoredSource(
-              score: hybridScore,
-              sourceType: cand.sourceType,
-              sourceId: cand.sourceId,
-              sourceTitle: cand.sourceTitle,
-              speaker: cand.speaker,
-              excerpt: cand.excerpt,
-            ));
+            scoredChunks.add(
+              _ScoredSource(
+                score: hybridScore,
+                sourceType: cand.sourceType,
+                sourceId: cand.sourceId,
+                sourceTitle: cand.sourceTitle,
+                speaker: cand.speaker,
+                excerpt: cand.excerpt,
+              ),
+            );
           }
         }
       } else {
         for (final cand in candidates) {
           if (cand.lexicalScore > 0) {
-            scoredChunks.add(_ScoredSource(
-              score: cand.lexicalScore + cand.sourceBonus,
-              sourceType: cand.sourceType,
-              sourceId: cand.sourceId,
-              sourceTitle: cand.sourceTitle,
-              speaker: cand.speaker,
-              excerpt: cand.excerpt,
-            ));
+            scoredChunks.add(
+              _ScoredSource(
+                score: cand.lexicalScore + cand.sourceBonus,
+                sourceType: cand.sourceType,
+                sourceId: cand.sourceId,
+                sourceTitle: cand.sourceTitle,
+                speaker: cand.speaker,
+                excerpt: cand.excerpt,
+              ),
+            );
           }
         }
       }
@@ -1274,14 +1377,16 @@ class AiRouterService {
     final citations = <Citation>[];
     for (var i = 0; i < top.length; i++) {
       final s = top[i];
-      citations.add(Citation(
-        index: i + 1,
-        sourceType: s.sourceType,
-        sourceId: s.sourceId,
-        sourceTitle: s.sourceTitle,
-        speaker: s.speaker ?? '',
-        excerpt: s.excerpt,
-      ));
+      citations.add(
+        Citation(
+          index: i + 1,
+          sourceType: s.sourceType,
+          sourceId: s.sourceId,
+          sourceTitle: s.sourceTitle,
+          speaker: s.speaker ?? '',
+          excerpt: s.excerpt,
+        ),
+      );
     }
 
     if (citations.isEmpty) {
@@ -1302,8 +1407,9 @@ class AiRouterService {
             content: llmReply,
             citations: const [],
             modelLabel: '${provider.name} · ${provider.modelId} (Assistant)',
-            usedRemoteEndpoint:
-                !provider.isTrustedWithHosts(settings.trustedLocalHosts),
+            usedRemoteEndpoint: !provider.isTrustedWithHosts(
+              settings.trustedLocalHosts,
+            ),
             actionProposals: proposeChatActions(
               question: question,
               answerText: llmReply,
@@ -1332,8 +1438,10 @@ class AiRouterService {
     }
 
     final contextBlock = citations
-        .map((c) =>
-            '[#${c.index}] (${c.sourceType}) ${c.sourceTitle}${c.speaker.isNotEmpty ? " — ${c.speaker}" : ""}: ${c.excerpt}')
+        .map(
+          (c) =>
+              '[#${c.index}] (${c.sourceType}) ${c.sourceTitle}${c.speaker.isNotEmpty ? " — ${c.speaker}" : ""}: ${c.excerpt}',
+        )
         .join('\n\n');
 
     final skillPrefix = activeSkill != null
@@ -1360,8 +1468,9 @@ class AiRouterService {
         modelLabel: usedVectorHybrid
             ? '${provider.name} · ${provider.modelId} (BGE-M3 Hybrid)'
             : '${provider.name} · ${provider.modelId}',
-        usedRemoteEndpoint:
-            !provider.isTrustedWithHosts(settings.trustedLocalHosts),
+        usedRemoteEndpoint: !provider.isTrustedWithHosts(
+          settings.trustedLocalHosts,
+        ),
         actionProposals: proposals,
       );
     }
@@ -1414,15 +1523,18 @@ class AiRouterService {
         question.contains('任务') ||
         question.contains('跟进') ||
         answerText.contains('负责')) {
-      final excerpt =
-          citations.isNotEmpty ? citations.first.excerpt : answerText;
-      proposals.add(ChatActionProposal(
-        id: 'prop_task_$baseId',
-        kind: 'create_task',
-        title: _shortenSentence(excerpt, 72),
-        detail: excerpt,
-        owner: citations.isNotEmpty ? citations.first.speaker : '',
-      ));
+      final excerpt = citations.isNotEmpty
+          ? citations.first.excerpt
+          : answerText;
+      proposals.add(
+        ChatActionProposal(
+          id: 'prop_task_$baseId',
+          kind: 'create_task',
+          title: _shortenSentence(excerpt, 72),
+          detail: excerpt,
+          owner: citations.isNotEmpty ? citations.first.speaker : '',
+        ),
+      );
     }
 
     if (lowerQ.contains('decision') ||
@@ -1435,14 +1547,17 @@ class AiRouterService {
         question.contains('记住') ||
         question.contains('规范') ||
         answerText.contains('确定')) {
-      final excerpt =
-          citations.isNotEmpty ? citations.first.excerpt : answerText;
-      proposals.add(ChatActionProposal(
-        id: 'prop_mem_$baseId',
-        kind: 'create_memory',
-        title: _shortenSentence(excerpt, 68),
-        detail: excerpt,
-      ));
+      final excerpt = citations.isNotEmpty
+          ? citations.first.excerpt
+          : answerText;
+      proposals.add(
+        ChatActionProposal(
+          id: 'prop_mem_$baseId',
+          kind: 'create_memory',
+          title: _shortenSentence(excerpt, 68),
+          detail: excerpt,
+        ),
+      );
     }
 
     if (lowerQ.contains('draft') ||
@@ -1454,12 +1569,14 @@ class AiRouterService {
         question.contains('邮件') ||
         question.contains('总结') ||
         question.contains('笔记')) {
-      proposals.add(ChatActionProposal(
-        id: 'prop_note_$baseId',
-        kind: 'create_note',
-        title: 'Chat Synthesis: ${_shortenSentence(question, 48)}',
-        detail: answerText,
-      ));
+      proposals.add(
+        ChatActionProposal(
+          id: 'prop_note_$baseId',
+          kind: 'create_note',
+          title: 'Chat Synthesis: ${_shortenSentence(question, 48)}',
+          detail: answerText,
+        ),
+      );
     }
 
     return proposals.take(3).toList();
@@ -1483,16 +1600,13 @@ class AiRouterService {
     );
 
     final styleInstruction = switch (style) {
-      DictationStyle.clean =>
-        'Remove filler words (um, uh, like, you know), fix grammar and punctuation, preserve original meaning.',
+      DictationStyle.clean => 'Remove filler words (um, uh, like, you know), fix grammar and punctuation, preserve original meaning.',
       DictationStyle.concise =>
         'Tighten into a crisp, short version removing repetition and fillers.',
-      DictationStyle.formal =>
-        'Rewrite in clear, polished professional prose suitable for executive communication.',
+      DictationStyle.formal => 'Rewrite in clear, polished professional prose suitable for executive communication.',
       DictationStyle.bulletPoints =>
         'Convert into clean Markdown bullet points capturing every key point.',
-      DictationStyle.email =>
-        'Format as a concise, ready-to-send email with Subject, greeting, body, and sign-off.',
+      DictationStyle.email => 'Format as a concise, ready-to-send email with Subject, greeting, body, and sign-off.',
       DictationStyle.raw => 'Return unchanged.',
     };
 
@@ -1500,7 +1614,8 @@ class AiRouterService {
       provider: provider,
       privateMode: settings.privateAiMode,
       trustedLocalHosts: settings.trustedLocalHosts,
-      systemPrompt: 'You are VoxBar Voice Dictation Polisher. $styleInstruction',
+      systemPrompt:
+          'You are VoxBar Voice Dictation Polisher. $styleInstruction',
       userPrompt: trimmed,
     );
     if (llm != null && llm.trim().isNotEmpty) return llm.trim();
@@ -1533,7 +1648,10 @@ class AiRouterService {
             .toList();
         return parts.map((p) => '- $p').join('\n');
       case DictationStyle.email:
-        final subject = _shortenSentence(cleaned, 52).replaceAll(RegExp(r'[.!?]$'), '');
+        final subject = _shortenSentence(
+          cleaned,
+          52,
+        ).replaceAll(RegExp(r'[.!?]$'), '');
         return 'Subject: $subject\n\nHi team,\n\n$cleaned\n\nBest regards,\n${settings.userName}';
     }
   }
@@ -1557,16 +1675,11 @@ class AiRouterService {
     );
 
     final instruction = switch (action) {
-      NotesAiAction.improve =>
-        'Improve clarity, structure, and grammar while keeping all factual details.',
-      NotesAiAction.concise =>
-        'Make the note significantly more concise without losing decisions or tasks.',
-      NotesAiAction.expand =>
-        'Expand into a well-structured document with clear Markdown headings and next steps.',
-      NotesAiAction.actionItems =>
-        'Extract all concrete tasks and follow-ups as a Markdown checklist (- [ ] ...).',
-      NotesAiAction.summarize =>
-        'Write a crisp 2-3 sentence executive summary followed by key bullet points.',
+      NotesAiAction.improve => 'Improve clarity, structure, and grammar while keeping all factual details.',
+      NotesAiAction.concise => 'Make the note significantly more concise without losing decisions or tasks.',
+      NotesAiAction.expand => 'Expand into a well-structured document with clear Markdown headings and next steps.',
+      NotesAiAction.actionItems => 'Extract all concrete tasks and follow-ups as a Markdown checklist (- [ ] ...).',
+      NotesAiAction.summarize => 'Write a crisp 2-3 sentence executive summary followed by key bullet points.',
       NotesAiAction.toneProfessional =>
         'Rewrite in a polished, formal business tone.',
       NotesAiAction.toneCasual =>
@@ -1594,7 +1707,10 @@ class AiRouterService {
       case NotesAiAction.improve:
         return lines.map(_cleanSpokenText).join('\n\n');
       case NotesAiAction.concise:
-        final top = lines.take(4).map((l) => _shortenSentence(l, 110)).join('\n');
+        final top = lines
+            .take(4)
+            .map((l) => _shortenSentence(l, 110))
+            .join('\n');
         return '## Key Points\n$top';
       case NotesAiAction.expand:
         return '# $noteTitle\n\n## Overview\n$trimmed\n\n## Next Steps\n- [ ] Review and confirm open items with stakeholders\n- [ ] Share updated summary with the team';
@@ -1602,13 +1718,21 @@ class AiRouterService {
         final items = lines
             .where((l) => !l.startsWith('#'))
             .take(6)
-            .map((l) =>
-                '- [ ] ${l.replaceFirst(RegExp(r'^[-*•]\s*(\[[ xX]\]\s*)?'), '')}')
+            .map(
+              (l) =>
+                  '- [ ] ${l.replaceFirst(RegExp(r'^[-*•]\s*(\[[ xX]\]\s*)?'), '')}',
+            )
             .join('\n');
         return '## Extracted Action Items\n${items.isEmpty ? "- [ ] Follow up on $noteTitle" : items}';
       case NotesAiAction.summarize:
-        final first = lines.isNotEmpty ? _shortenSentence(lines.first, 140) : noteTitle;
-        final bullets = lines.skip(1).take(3).map((l) => '- ${_shortenSentence(l, 100)}').join('\n');
+        final first = lines.isNotEmpty
+            ? _shortenSentence(lines.first, 140)
+            : noteTitle;
+        final bullets = lines
+            .skip(1)
+            .take(3)
+            .map((l) => '- ${_shortenSentence(l, 100)}')
+            .join('\n');
         return '## Summary\n$first${bullets.isNotEmpty ? "\n\n$bullets" : ""}';
       case NotesAiAction.toneProfessional:
         return _cleanSpokenText(trimmed)
@@ -1652,7 +1776,9 @@ class AiRouterService {
         .where((l) => l.isNotEmpty)
         .take(6)
         .toList();
-    final bullets = lines.map((l) => '- ${_shortenSentence(l, 120)}').join('\n');
+    final bullets = lines
+        .map((l) => '- ${_shortenSentence(l, 120)}')
+        .join('\n');
     return '## ${skill.name}\n\n*Generated locally (${provider.name})*\n\n${bullets.isEmpty ? "No matching context lines supplied." : bullets}';
   }
 
@@ -1684,13 +1810,30 @@ class AiRouterService {
 
     final rawContext = StringBuffer()
       ..writeln('Sessions (${sessions.length}):')
-      ..writeln(sessions.take(5).map((s) => '- ${s.title}: ${s.summary?.overview ?? s.liveNotes}').join('\n'))
+      ..writeln(
+        sessions
+            .take(5)
+            .map((s) => '- ${s.title}: ${s.summary?.overview ?? s.liveNotes}')
+            .join('\n'),
+      )
       ..writeln('\nCalendar events (${calendarEvents.length}):')
-      ..writeln(calendarEvents.take(5).map((e) => '- ${e.title} (${e.startsAt.toIso8601String()})').join('\n'))
+      ..writeln(
+        calendarEvents
+            .take(5)
+            .map((e) => '- ${e.title} (${e.startsAt.toIso8601String()})')
+            .join('\n'),
+      )
       ..writeln('\nOpen tasks (${openTasks.length}):')
-      ..writeln(openTasks.take(8).map((t) => '- [${t.priority.label}] ${t.title} (${t.owner})').join('\n'))
+      ..writeln(
+        openTasks
+            .take(8)
+            .map((t) => '- [${t.priority.label}] ${t.title} (${t.owner})')
+            .join('\n'),
+      )
       ..writeln('\nKnowledge cards (${knowledgeCards.length}):')
-      ..writeln(knowledgeCards.take(5).map((k) => '- ${k.title}: ${k.body}').join('\n'));
+      ..writeln(
+        knowledgeCards.take(5).map((k) => '- ${k.title}: ${k.body}').join('\n'),
+      );
 
     final llm = await _tryChatCompletion(
       provider: provider,
@@ -1711,23 +1854,34 @@ class AiRouterService {
     for (final section in preset.sections) {
       out.writeln('## $section');
       final low = section.toLowerCase();
-      if (low.contains('schedule') || low.contains('meeting') || low.contains('context')) {
+      if (low.contains('schedule') ||
+          low.contains('meeting') ||
+          low.contains('context')) {
         if (calendarEvents.isEmpty) {
           out.writeln('- No upcoming calendar events scheduled.');
         } else {
           for (final e in calendarEvents.take(4)) {
-            out.writeln('- **${e.title}** (${e.attendees.isEmpty ? "Solo" : e.attendees.join(", ")})');
+            out.writeln(
+              '- **${e.title}** (${e.attendees.isEmpty ? "Solo" : e.attendees.join(", ")})',
+            );
           }
         }
-      } else if (low.contains('priority') || low.contains('task') || low.contains('follow') || low.contains('commitment')) {
+      } else if (low.contains('priority') ||
+          low.contains('task') ||
+          low.contains('follow') ||
+          low.contains('commitment')) {
         if (openTasks.isEmpty) {
           out.writeln('- All tracked tasks are currently completed.');
         } else {
           for (final t in openTasks.take(5)) {
-            out.writeln('- [ ] **[${t.priority.label}]** ${t.title}${t.owner.isNotEmpty ? " (@${t.owner})" : ""}');
+            out.writeln(
+              '- [ ] **[${t.priority.label}]** ${t.title}${t.owner.isNotEmpty ? " (@${t.owner})" : ""}',
+            );
           }
         }
-      } else if (low.contains('decision') || low.contains('win') || low.contains('summary')) {
+      } else if (low.contains('decision') ||
+          low.contains('win') ||
+          low.contains('summary')) {
         if (decisions.isEmpty && sessions.isEmpty) {
           out.writeln('- No recent decisions recorded yet.');
         } else {
@@ -1736,11 +1890,15 @@ class AiRouterService {
           }
           for (final s in sessions.take(2)) {
             if (s.summary != null) {
-              out.writeln('- **${s.title}:** ${_shortenSentence(s.summary!.overview, 110)}');
+              out.writeln(
+                '- **${s.title}:** ${_shortenSentence(s.summary!.overview, 110)}',
+              );
             }
           }
         }
-      } else if (low.contains('question') || low.contains('risk') || low.contains('blocker')) {
+      } else if (low.contains('question') ||
+          low.contains('risk') ||
+          low.contains('blocker')) {
         if (questions.isEmpty) {
           out.writeln('- No unresolved questions or blockers flagged.');
         } else {
@@ -1850,17 +2008,18 @@ class AiRouterService {
     final uri = isOllama
         ? Uri.parse('$base/api/chat')
         : isAzure
-            ? resolveAzureOpenAiChatUri(base, provider.modelId)
-            : Uri.parse(
-                base.endsWith('/v1')
-                    ? '$base/chat/completions'
-                    : '$base/v1/chat/completions',
-              );
+        ? resolveAzureOpenAiChatUri(base, provider.modelId)
+        : Uri.parse(
+            base.endsWith('/v1')
+                ? '$base/chat/completions'
+                : '$base/v1/chat/completions',
+          );
 
     final req = http.Request('POST', uri)
       ..headers['Content-Type'] = 'application/json'
-      ..headers['Accept'] =
-          isOllama ? 'application/x-ndjson' : 'text/event-stream';
+      ..headers['Accept'] = isOllama
+          ? 'application/x-ndjson'
+          : 'text/event-stream';
     if (isAzure && provider.apiKey.trim().isNotEmpty) {
       req.headers['api-key'] = provider.apiKey.trim();
     } else if (!isOllama && provider.apiKey.trim().isNotEmpty) {
@@ -1877,15 +2036,16 @@ class AiRouterService {
     });
 
     try {
-      final streamed = await _http.send(req).timeout(
-            const Duration(seconds: 12),
-          );
+      final streamed = await _http
+          .send(req)
+          .timeout(const Duration(seconds: 12));
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         return;
       }
 
-      final lineStream =
-          streamed.stream.transform(utf8.decoder).transform(const LineSplitter());
+      final lineStream = streamed.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
       await for (final rawLine in lineStream) {
         if (cancelToken?.isCancelled ?? false) break;
         final line = rawLine.trim();
@@ -1913,7 +2073,8 @@ class AiRouterService {
             if (choices != null && choices.isNotEmpty) {
               final first = choices.first as Map<String, dynamic>;
               final delta = first['delta'] as Map<String, dynamic>?;
-              final piece = delta?['content'] as String? ??
+              final piece =
+                  delta?['content'] as String? ??
                   (first['message'] as Map<String, dynamic>?)?['content']
                       as String?;
               if (piece != null && piece.isNotEmpty) {
@@ -1987,30 +2148,34 @@ class AiRouterService {
         );
         for (final turn in turns) {
           final searchable = '${session.title} ${turn.text}';
-          candidates.add(_RagCandidate(
-            searchableText: searchable,
-            lexicalScore: _overlapScore(queryTokens, searchable),
-            sourceBonus: 0.15,
-            sourceType: 'session',
-            sourceId: session.id,
-            sourceTitle: session.title,
-            speaker: turn.speakerName,
-            excerpt: turn.text,
-          ));
+          candidates.add(
+            _RagCandidate(
+              searchableText: searchable,
+              lexicalScore: _overlapScore(queryTokens, searchable),
+              sourceBonus: 0.15,
+              sourceType: 'session',
+              sourceId: session.id,
+              sourceTitle: session.title,
+              speaker: turn.speakerName,
+              excerpt: turn.text,
+            ),
+          );
         }
         if (session.summary != null) {
           final text =
               '${session.summary!.overview} ${session.summary!.takeaways.join(" ")}';
           final searchable = '${session.title} $text';
-          candidates.add(_RagCandidate(
-            searchableText: searchable,
-            lexicalScore: _overlapScore(queryTokens, searchable),
-            sourceBonus: 0.0,
-            sourceType: 'session',
-            sourceId: session.id,
-            sourceTitle: session.title,
-            excerpt: session.summary!.overview,
-          ));
+          candidates.add(
+            _RagCandidate(
+              searchableText: searchable,
+              lexicalScore: _overlapScore(queryTokens, searchable),
+              sourceBonus: 0.0,
+              sourceType: 'session',
+              sourceId: session.id,
+              sourceTitle: session.title,
+              excerpt: session.summary!.overview,
+            ),
+          );
         }
       }
     }
@@ -2018,41 +2183,47 @@ class AiRouterService {
     for (final card in cards) {
       final searchable =
           '${card.title} ${card.body} ${card.keywords.join(" ")}';
-      candidates.add(_RagCandidate(
-        searchableText: searchable,
-        lexicalScore: _overlapScore(queryTokens, searchable),
-        sourceBonus: 0.2,
-        sourceType: 'knowledge_card',
-        sourceId: card.id,
-        sourceTitle: card.title,
-        excerpt: card.body,
-      ));
+      candidates.add(
+        _RagCandidate(
+          searchableText: searchable,
+          lexicalScore: _overlapScore(queryTokens, searchable),
+          sourceBonus: 0.2,
+          sourceType: 'knowledge_card',
+          sourceId: card.id,
+          sourceTitle: card.title,
+          excerpt: card.body,
+        ),
+      );
     }
 
     for (final doc in documents) {
       final searchable = '${doc.title} ${doc.content}';
-      candidates.add(_RagCandidate(
-        searchableText: searchable,
-        lexicalScore: _overlapScore(queryTokens, searchable),
-        sourceBonus: 0.1,
-        sourceType: 'document',
-        sourceId: doc.id,
-        sourceTitle: doc.title,
-        excerpt: _shortenSentence(doc.content, 200),
-      ));
+      candidates.add(
+        _RagCandidate(
+          searchableText: searchable,
+          lexicalScore: _overlapScore(queryTokens, searchable),
+          sourceBonus: 0.1,
+          sourceType: 'document',
+          sourceId: doc.id,
+          sourceTitle: doc.title,
+          excerpt: _shortenSentence(doc.content, 200),
+        ),
+      );
     }
 
     for (final note in notes) {
       final searchable = '${note.title} ${note.content}';
-      candidates.add(_RagCandidate(
-        searchableText: searchable,
-        lexicalScore: _overlapScore(queryTokens, searchable),
-        sourceBonus: 0.0,
-        sourceType: 'note',
-        sourceId: note.id,
-        sourceTitle: note.title,
-        excerpt: _shortenSentence(note.content, 200),
-      ));
+      candidates.add(
+        _RagCandidate(
+          searchableText: searchable,
+          lexicalScore: _overlapScore(queryTokens, searchable),
+          sourceBonus: 0.0,
+          sourceType: 'note',
+          sourceId: note.id,
+          sourceTitle: note.title,
+          excerpt: _shortenSentence(note.content, 200),
+        ),
+      );
     }
 
     var usedVectorHybrid = false;
@@ -2061,13 +2232,10 @@ class AiRouterService {
       final sortedForEmbed = List<_RagCandidate>.from(candidates)
         ..sort((a, b) => b.lexicalScore.compareTo(a.lexicalScore));
       final embedPool = sortedForEmbed.take(48).toList();
-      final vectors = await embedTexts(
-        [
-          question,
-          ...embedPool.map((c) => _shortenSentence(c.searchableText, 512)),
-        ],
-        settings,
-      );
+      final vectors = await embedTexts([
+        question,
+        ...embedPool.map((c) => _shortenSentence(c.searchableText, 512)),
+      ], settings);
       if (vectors != null && vectors.length == embedPool.length + 1) {
         usedVectorHybrid = true;
         final queryVec = vectors.first;
@@ -2075,27 +2243,34 @@ class AiRouterService {
           final cand = embedPool[i];
           final cos = max(0.0, cosineSimilarity(queryVec, vectors[i + 1]));
           if (cos >= 0.25 || cand.lexicalScore > 0) {
-            scoredChunks.add(_ScoredSource(
-              score: (0.65 * cos) + (0.35 * cand.lexicalScore) + cand.sourceBonus,
-              sourceType: cand.sourceType,
-              sourceId: cand.sourceId,
-              sourceTitle: cand.sourceTitle,
-              speaker: cand.speaker,
-              excerpt: cand.excerpt,
-            ));
+            scoredChunks.add(
+              _ScoredSource(
+                score:
+                    (0.65 * cos) +
+                    (0.35 * cand.lexicalScore) +
+                    cand.sourceBonus,
+                sourceType: cand.sourceType,
+                sourceId: cand.sourceId,
+                sourceTitle: cand.sourceTitle,
+                speaker: cand.speaker,
+                excerpt: cand.excerpt,
+              ),
+            );
           }
         }
       } else {
         for (final cand in candidates) {
           if (cand.lexicalScore > 0) {
-            scoredChunks.add(_ScoredSource(
-              score: cand.lexicalScore + cand.sourceBonus,
-              sourceType: cand.sourceType,
-              sourceId: cand.sourceId,
-              sourceTitle: cand.sourceTitle,
-              speaker: cand.speaker,
-              excerpt: cand.excerpt,
-            ));
+            scoredChunks.add(
+              _ScoredSource(
+                score: cand.lexicalScore + cand.sourceBonus,
+                sourceType: cand.sourceType,
+                sourceId: cand.sourceId,
+                sourceTitle: cand.sourceTitle,
+                speaker: cand.speaker,
+                excerpt: cand.excerpt,
+              ),
+            );
           }
         }
       }
@@ -2126,8 +2301,10 @@ class AiRouterService {
 
     if (citations.isNotEmpty || groundingMode == 'assistant') {
       final contextBlock = citations
-          .map((c) =>
-              '[#${c.index}] (${c.sourceType}) ${c.sourceTitle}${c.speaker.isNotEmpty ? " — ${c.speaker}" : ""}: ${c.excerpt}')
+          .map(
+            (c) =>
+                '[#${c.index}] (${c.sourceType}) ${c.sourceTitle}${c.speaker.isNotEmpty ? " — ${c.speaker}" : ""}: ${c.excerpt}',
+          )
           .join('\n\n');
       final userPrompt = citations.isEmpty
           ? question
@@ -2154,8 +2331,9 @@ class AiRouterService {
           modelLabel: usedVectorHybrid
               ? '${provider.name} · ${provider.modelId} (BGE-M3 Hybrid · Stream)'
               : '${provider.name} · ${provider.modelId} (Stream)',
-          usedRemoteEndpoint:
-              !provider.isTrustedWithHosts(settings.trustedLocalHosts),
+          usedRemoteEndpoint: !provider.isTrustedWithHosts(
+            settings.trustedLocalHosts,
+          ),
           actionProposals: proposeChatActions(
             question: question,
             answerText: content,
@@ -2168,8 +2346,8 @@ class AiRouterService {
     // Deterministic offline fallback streamed in short chunks so UI stays fluid.
     final fallback = citations.isEmpty
         ? (groundingMode == 'assistant'
-            ? 'Assistant Mode (offline fallback): Start the local Qwen3.5 runtime or Ollama in Settings → Models Hub for open-ended reasoning on "$question", or switch to Workspace/Sources mode for cited answers.'
-            : 'I could not find matching evidence in the scoped workspace sources for "$question".')
+              ? 'Assistant Mode (offline fallback): Start the local Qwen3.5 runtime or Ollama in Settings → Models Hub for open-ended reasoning on "$question", or switch to Workspace/Sources mode for cited answers.'
+              : 'I could not find matching evidence in the scoped workspace sources for "$question".')
         : (() {
             final b = StringBuffer(
               activeSkill != null
@@ -2177,8 +2355,9 @@ class AiRouterService {
                   : 'Based on your local workspace sources, here is what was recorded:\n\n',
             );
             for (final c in citations) {
-              final prefix =
-                  c.speaker.isNotEmpty ? '**${c.speaker}** noted: ' : '';
+              final prefix = c.speaker.isNotEmpty
+                  ? '**${c.speaker}** noted: '
+                  : '';
               b.writeln('• $prefix${c.excerpt} [#${c.index}]');
             }
             return b.toString().trim();
@@ -2193,8 +2372,9 @@ class AiRouterService {
       streamedBuf.write(piece);
       onToken?.call(piece);
     }
-    final finalContent =
-        streamedBuf.isEmpty ? fallback : streamedBuf.toString().trim();
+    final finalContent = streamedBuf.isEmpty
+        ? fallback
+        : streamedBuf.toString().trim();
     return GroundedAnswer(
       content: finalContent,
       citations: citations,
@@ -2223,14 +2403,13 @@ class AiRouterService {
     final slice = recentTurns.length > maxTurns
         ? recentTurns.sublist(recentTurns.length - maxTurns)
         : recentTurns;
-    final isZh = settings.uiLocale.toLowerCase().startsWith('zh') ||
+    final isZh =
+        settings.uiLocale.toLowerCase().startsWith('zh') ||
         slice.any((t) => RegExp(r'[\u4E00-\u9FFF]').hasMatch(t.text));
 
     if (slice.isEmpty) {
       return LiveCatchUpResult(
-        summary: isZh
-            ? '当前还没有实时发言记录，开始说话后可随时点击“刚才说了啥”获取速览。'
-            : 'No live transcript turns yet. Once speakers start talking, tap Catch Up for an instant recap.',
+        summary: isZh ? '当前还没有实时发言记录，开始说话后可随时点击“刚才说了啥”获取速览。' : 'No live transcript turns yet. Once speakers start talking, tap Catch Up for an instant recap.',
         bullets: const [],
         turnCount: 0,
         usedLlm: false,
@@ -2282,11 +2461,16 @@ class AiRouterService {
     }
 
     // Deterministic offline instant recap.
-    final speakers = slice.map((t) => t.speakerName).toSet().join(isZh ? '、' : ', ');
+    final speakers = slice
+        .map((t) => t.speakerName)
+        .toSet()
+        .join(isZh ? '、' : ', ');
     final bullets = <String>[];
     for (final t in slice.reversed) {
       if (t.text.trim().length < 6) continue;
-      bullets.add('[${t.timestampLabel}] ${t.speakerName}: ${_shortenSentence(t.text, 88)}');
+      bullets.add(
+        '[${t.timestampLabel}] ${t.speakerName}: ${_shortenSentence(t.text, 88)}',
+      );
       if (bullets.length >= 4) break;
     }
     final summary = isZh
@@ -2317,7 +2501,8 @@ class AiRouterService {
 
     final combined = slice.map((t) => t.text).join(' ');
     final queryTokens = _tokenize(combined);
-    final isZh = settings.uiLocale.toLowerCase().startsWith('zh') ||
+    final isZh =
+        settings.uiLocale.toLowerCase().startsWith('zh') ||
         RegExp(r'[\u4E00-\u9FFF]').hasMatch(combined);
     final cues = <LiveCoachCue>[];
 
@@ -2325,7 +2510,8 @@ class AiRouterService {
     for (final turn in slice.reversed.take(3)) {
       final text = turn.text.trim();
       final lower = text.toLowerCase();
-      final isQuestion = text.contains('?') ||
+      final isQuestion =
+          text.contains('?') ||
           text.contains('？') ||
           lower.startsWith('how ') ||
           lower.startsWith('why ') ||
@@ -2333,7 +2519,8 @@ class AiRouterService {
           text.contains('怎么') ||
           text.contains('为什么') ||
           text.contains('是否');
-      final isObjection = lower.contains('concern') ||
+      final isObjection =
+          lower.contains('concern') ||
           lower.contains('too expensive') ||
           lower.contains('risk') ||
           lower.contains('blocker') ||
@@ -2343,15 +2530,17 @@ class AiRouterService {
           text.contains('阻塞');
 
       if (isQuestion || isObjection) {
-        cues.add(LiveCoachCue(
-          kind: isObjection ? 'objection' : 'question',
-          headline: isObjection
-              ? (isZh ? '检测到疑虑/风险点' : 'Potential objection detected')
-              : (isZh ? '实时待回应问题' : 'Open question raised'),
-          suggestion:
-              '${turn.speakerName}: "${_shortenSentence(text, 96)}" — ${isZh ? '建议先复述确认边界，再给出明确时间点或数据依据。' : 'Clarify constraints first, then anchor with concrete metrics or a target owner/date.'}',
-          sourceTitle: '${turn.speakerName} · ${turn.timestampLabel}',
-        ));
+        cues.add(
+          LiveCoachCue(
+            kind: isObjection ? 'objection' : 'question',
+            headline: isObjection
+                ? (isZh ? '检测到疑虑/风险点' : 'Potential objection detected')
+                : (isZh ? '实时待回应问题' : 'Open question raised'),
+            suggestion:
+                '${turn.speakerName}: "${_shortenSentence(text, 96)}" — ${isZh ? '建议先复述确认边界，再给出明确时间点或数据依据。' : 'Clarify constraints first, then anchor with concrete metrics or a target owner/date.'}',
+            sourceTitle: '${turn.speakerName} · ${turn.timestampLabel}',
+          ),
+        );
         break;
       }
     }
@@ -2373,12 +2562,14 @@ class AiRouterService {
     }
     rankedCards.sort((a, b) => b.$2.compareTo(a.$2));
     for (final entry in rankedCards.take(2)) {
-      cues.add(LiveCoachCue(
-        kind: 'reference',
-        headline: entry.$1.title,
-        suggestion: _shortenSentence(entry.$1.body, 150),
-        sourceTitle: isZh ? '知识卡' : 'Knowledge Card',
-      ));
+      cues.add(
+        LiveCoachCue(
+          kind: 'reference',
+          headline: entry.$1.title,
+          suggestion: _shortenSentence(entry.$1.body, 150),
+          sourceTitle: isZh ? '知识卡' : 'Knowledge Card',
+        ),
+      );
     }
 
     // 3. Match Documents if we still have room.
@@ -2390,12 +2581,14 @@ class AiRouterService {
       }
       rankedDocs.sort((a, b) => b.$2.compareTo(a.$2));
       for (final entry in rankedDocs.take(3 - cues.length)) {
-        cues.add(LiveCoachCue(
-          kind: 'reference',
-          headline: entry.$1.title,
-          suggestion: _shortenSentence(entry.$1.content, 150),
-          sourceTitle: isZh ? '本地文档' : 'Workspace Doc',
-        ));
+        cues.add(
+          LiveCoachCue(
+            kind: 'reference',
+            headline: entry.$1.title,
+            suggestion: _shortenSentence(entry.$1.content, 150),
+            sourceTitle: isZh ? '本地文档' : 'Workspace Doc',
+          ),
+        );
       }
     }
 
@@ -2464,14 +2657,14 @@ class AiRouterService {
       estimatedRamGb = cores >= 16
           ? 32
           : cores >= 8
-              ? 16
-              : 8;
+          ? 16
+          : 8;
     }
     final tier = estimatedRamGb >= 24
         ? 'High-RAM Desktop ($cores cores · ~${estimatedRamGb}GB)'
         : estimatedRamGb >= 12
-            ? 'Standard Laptop/Desktop ($cores cores · ~${estimatedRamGb}GB)'
-            : 'Compact / Mobile ($cores cores · ~${estimatedRamGb}GB)';
+        ? 'Standard Laptop/Desktop ($cores cores · ~${estimatedRamGb}GB)'
+        : 'Compact / Mobile ($cores cores · ~${estimatedRamGb}GB)';
     return HardwareProfile(
       platform: os,
       cpuCores: cores,
@@ -2503,8 +2696,7 @@ class AiRouterService {
         asrModelId: 'whisperTurbo',
         vadModelId: 'silero-vad',
         diarizerModelId: 'sortformer-4spk',
-        rationale:
-            '24+ GB RAM supports Qwen3.5 9B alongside Whisper Large v3 Turbo, BGE-M3 embeddings, Silero VAD, and Sortformer 4-speaker diarization.',
+        rationale: '24+ GB RAM supports Qwen3.5 9B alongside Whisper Large v3 Turbo, BGE-M3 embeddings, Silero VAD, and Sortformer 4-speaker diarization.',
       );
     }
     if (hw.estimatedRamGb >= 12) {
@@ -2513,8 +2705,7 @@ class AiRouterService {
         asrModelId: 'whisperTurbo',
         vadModelId: 'silero-vad',
         diarizerModelId: 'sortformer-4spk',
-        rationale:
-            '16 GB tier matches TalkBar 0.3.7 default: Qwen3.5 4B Q4_K_M + Whisper Large v3 Turbo + BGE-M3 + Silero VAD + Sortformer.',
+        rationale: '16 GB tier matches TalkBar 0.3.7 default: Qwen3.5 4B Q4_K_M + Whisper Large v3 Turbo + BGE-M3 + Silero VAD + Sortformer.',
       );
     }
     return ModelRecommendation(
@@ -2623,23 +2814,25 @@ class AiRouterService {
 
       if (kind != null) {
         idx++;
-        items.add(ActionItem(
-          id: 'ai_${session.id}_$idx',
-          sessionId: session.id,
-          projectId: session.projectId,
-          kind: kind,
-          title: _shortenSentence(t.text, 92),
-          owner: t.speakerName,
-          dueDate: kind == ActionItemKind.decision
-              ? null
-              : now.add(const Duration(days: 3)),
-          sourceQuote: t.text,
-          status: kind == ActionItemKind.decision
-              ? ActionItemStatus.done
-              : ActionItemStatus.open,
-          fromSummary: true,
-          createdAt: now,
-        ));
+        items.add(
+          ActionItem(
+            id: 'ai_${session.id}_$idx',
+            sessionId: session.id,
+            projectId: session.projectId,
+            kind: kind,
+            title: _shortenSentence(t.text, 92),
+            owner: t.speakerName,
+            dueDate: kind == ActionItemKind.decision
+                ? null
+                : now.add(const Duration(days: 3)),
+            sourceQuote: t.text,
+            status: kind == ActionItemKind.decision
+                ? ActionItemStatus.done
+                : ActionItemStatus.open,
+            fromSummary: true,
+            createdAt: now,
+          ),
+        );
       }
       if (items.length >= 6) break;
     }
@@ -2652,9 +2845,31 @@ class AiRouterService {
   ) {
     if (session.topics.isNotEmpty) return session.topics;
     const stop = {
-      'the', 'and', 'for', 'that', 'this', 'with', 'from', 'have', 'will',
-      'your', 'about', 'into', 'they', 'them', 'what', 'when', 'where',
-      'should', 'would', 'could', 'there', 'their', 'been', 'also', 'more',
+      'the',
+      'and',
+      'for',
+      'that',
+      'this',
+      'with',
+      'from',
+      'have',
+      'will',
+      'your',
+      'about',
+      'into',
+      'they',
+      'them',
+      'what',
+      'when',
+      'where',
+      'should',
+      'would',
+      'could',
+      'there',
+      'their',
+      'been',
+      'also',
+      'more',
     };
     final freq = <String, int>{};
     for (final t in turns) {
@@ -2670,18 +2885,21 @@ class AiRouterService {
       ..sort((a, b) => b.value.compareTo(a.value));
     return ranked
         .take(4)
-        .map((e) => RegExp(r'[a-z]').hasMatch(e.key[0])
-            ? '${e.key[0].toUpperCase()}${e.key.substring(1)}'
-            : e.key)
+        .map(
+          (e) => RegExp(r'[a-z]').hasMatch(e.key[0])
+              ? '${e.key[0].toUpperCase()}${e.key.substring(1)}'
+              : e.key,
+        )
         .toList();
   }
 
   Set<String> _tokenize(String text) {
     final tokens = <String>{};
-    for (final w in text
-        .toLowerCase()
-        .split(RegExp(r'[^a-z0-9]+'))
-        .where((w) => w.length >= 2)) {
+    for (final w
+        in text
+            .toLowerCase()
+            .split(RegExp(r'[^a-z0-9]+'))
+            .where((w) => w.length >= 2)) {
       tokens.add(w);
     }
     // Extract CJK runs and 2-character bigrams so Chinese RAG/search matching

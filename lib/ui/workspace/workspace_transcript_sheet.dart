@@ -13,8 +13,8 @@ import 'workspace_diagnostics_sheet.dart';
 
 /// Centered live & historical transcript modal for a single meeting note.
 ///
-/// Uses [ValueListenableBuilder] on [AppState.livePartialNotifier] and
-/// [AppState.liveAudioLevelsNotifier] so interim captions and audio bars update
+/// Uses [ValueListenableBuilder] on [AppState.live.partial] and
+/// [AppState.live.levels] so interim captions and audio bars update
 /// smoothly while speaking without triggering root-tree rebuilds.
 class WorkspaceTranscriptSheet extends StatefulWidget {
   const WorkspaceTranscriptSheet({
@@ -70,21 +70,24 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
         final state = widget.state;
         final strings = VoxStrings.of(state.settings.uiLocale);
         final isZh = state.settings.uiLocale.startsWith('zh');
-        final allTurns = state.turnsForSession(widget.sessionId);
+        final allTurns = state.meetings.turnsForSession(widget.sessionId);
         final q = _filter.trim().toLowerCase();
         final turns = q.isEmpty
             ? allTurns
             : allTurns
-                .where(
-                  (t) =>
-                      t.text.toLowerCase().contains(q) ||
-                      t.speakerName.toLowerCase().contains(q),
-                )
-                .toList();
-        final isLiveHere = state.activeLiveSessionId == widget.sessionId;
-        final isRecording = isLiveHere &&
-            state.activeLiveSession?.status == SessionStatus.recording;
-        final session = state.getSessionById(widget.sessionId);
+                  .where(
+                    (t) =>
+                        t.text.toLowerCase().contains(q) ||
+                        t.speakerName.toLowerCase().contains(q),
+                  )
+                  .toList();
+        final isLiveHere =
+            state.recording.activeLiveSessionId == widget.sessionId;
+        final isRecording =
+            isLiveHere &&
+            state.recording.activeLiveSession?.status ==
+                SessionStatus.recording;
+        final session = state.meetings.getSessionById(widget.sessionId);
 
         return Column(
           children: [
@@ -134,8 +137,10 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                       tooltip: strings.gCopyMarkdown,
                       onPressed: () {
                         final text = allTurns
-                            .map((t) =>
-                                '[${_formatOffset(t.startSeconds)}] ${t.speakerName}: ${t.text}')
+                            .map(
+                              (t) =>
+                                  '[${_formatOffset(t.startSeconds)}] ${t.speakerName}: ${t.text}',
+                            )
                             .join('\n');
                         Clipboard.setData(ClipboardData(text: text));
                         VbToast.show(context, strings.gCopied);
@@ -168,7 +173,7 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                   ),
                 ),
               ),
-            if (isLiveHere && state.liveAsrNeedsSetup)
+            if (isLiveHere && state.recording.liveAsrNeedsSetup)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: Container(
@@ -252,8 +257,8 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                           : Icons.subtitles_outlined,
                       title: q.isNotEmpty
                           ? (isZh
-                              ? '未找到匹配的逐字稿'
-                              : 'No matching transcript lines')
+                                ? '未找到匹配的逐字稿'
+                                : 'No matching transcript lines')
                           : strings.gNoTranscriptYet,
                       actionLabel: q.isNotEmpty
                           ? (isZh ? '清除筛选' : 'Clear filter')
@@ -300,10 +305,10 @@ class _LiveInterimCaptionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.voxColors;
     return ValueListenableBuilder<LivePartialTranscript?>(
-      valueListenable: state.livePartialNotifier,
+      valueListenable: state.live.partial,
       builder: (context, partial, _) {
         return ValueListenableBuilder<AudioLevelsSnapshot>(
-          valueListenable: state.liveAudioLevelsNotifier,
+          valueListenable: state.live.levels,
           builder: (context, levels, _) {
             final text = partial?.text.trim() ?? '';
             final speaker = (partial?.speakerLabel ?? '').trim();
@@ -334,8 +339,8 @@ class _LiveInterimCaptionRow extends StatelessWidget {
                           speaker.isNotEmpty
                               ? speaker
                               : (isRecording
-                                  ? (isZh ? '实时聆听中…' : 'Listening live…')
-                                  : (isZh ? '已暂停' : 'Paused')),
+                                    ? (isZh ? '实时聆听中…' : 'Listening live…')
+                                    : (isZh ? '已暂停' : 'Paused')),
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -370,10 +375,7 @@ class _LiveInterimCaptionRow extends StatelessWidget {
 }
 
 class _TranscriptTurnRow extends StatelessWidget {
-  const _TranscriptTurnRow({
-    required this.turn,
-    required this.timestamp,
-  });
+  const _TranscriptTurnRow({required this.turn, required this.timestamp});
 
   final TranscriptTurn turn;
   final String timestamp;
@@ -418,11 +420,7 @@ class _TranscriptTurnRow extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             turn.translatedText,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.45,
-              color: colors.olive,
-            ),
+            style: TextStyle(fontSize: 13, height: 1.45, color: colors.olive),
           ),
         ],
       ],

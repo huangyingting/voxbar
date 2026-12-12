@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
@@ -30,7 +31,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
   Widget build(BuildContext context) {
     final c = context.vox;
     final strings = VoxStrings.of(state.settings.uiLocale);
-    final pending = state.pendingSuggestions;
+    final pending = state.knowledge.pendingSuggestions;
 
     return Align(
       alignment: Alignment.topCenter,
@@ -50,19 +51,20 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                 children: [
                   VbPageHeader(
                     title: strings.knowledgeTitle,
-                    subtitle:
-                        'Review extracted facts, curate memory cards, connect entities, search ingested documents, and track people and follow-ups.',
+                    subtitle: tx(
+                      'Review extracted facts, curate memory cards, connect entities, search ingested documents, and track people and follow-ups.',
+                    ),
                     icon: Icons.hub_outlined,
                     actions: [
                       VbButton(
-                        label: 'New Category',
+                        label: tx('New Category'),
                         icon: Icons.category_outlined,
                         variant: VbButtonVariant.outline,
                         size: VbButtonSize.sm,
                         onPressed: () => _showAddCategoryDialog(context),
                       ),
                       VbButton(
-                        label: 'New Memory Card',
+                        label: tx('New Memory Card'),
                         icon: Icons.add_rounded,
                         variant: VbButtonVariant.primary,
                         size: VbButtonSize.sm,
@@ -80,43 +82,43 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                       options: [
                         VbSegmentOption(
                           value: 0,
-                          label: 'Review Inbox',
+                          label: tx('Review Inbox'),
                           badge: '${pending.length}',
                         ),
                         VbSegmentOption(
                           value: 1,
-                          label: 'Memory Cards',
-                          badge: '${state.knowledgeCards.length}',
+                          label: tx('Memory Cards'),
+                          badge: '${state.knowledge.knowledgeCards.length}',
                         ),
                         VbSegmentOption(
                           value: 2,
-                          label: 'Relations',
-                          badge: '${state.knowledgeRelations.length}',
+                          label: tx('Relations'),
+                          badge: '${state.knowledge.knowledgeRelations.length}',
                         ),
                         VbSegmentOption(
                           value: 3,
-                          label: 'Briefs',
-                          badge: '${state.savedBriefs.length}',
+                          label: tx('Briefs'),
+                          badge: '${state.automation.savedBriefs.length}',
                         ),
                         VbSegmentOption(
                           value: 4,
-                          label: 'Documents',
-                          badge: '${state.documents.length}',
+                          label: tx('Documents'),
+                          badge: '${state.knowledge.documents.length}',
                         ),
                         VbSegmentOption(
                           value: 5,
-                          label: 'People',
-                          badge: '${state.contacts.length}',
+                          label: tx('People'),
+                          badge: '${state.knowledge.contacts.length}',
                         ),
                         VbSegmentOption(
                           value: 6,
-                          label: 'Companies',
-                          badge: '${state.organizations.length}',
+                          label: tx('Companies'),
+                          badge: '${state.knowledge.organizations.length}',
                         ),
                         VbSegmentOption(
                           value: 7,
-                          label: 'Action Items',
-                          badge: '${state.actionItems.length}',
+                          label: tx('Action Items'),
+                          badge: '${state.tasks.actionItems.length}',
                         ),
                       ],
                     ),
@@ -153,9 +155,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           padding: const EdgeInsets.all(24),
           child: VbEmptyState(
             icon: Icons.inbox_outlined,
-            title: 'Review Inbox is clear',
-            subtitle:
-                'Run Knowledge Scan on any session to stage new memories, people, or companies.',
+            title: tx('Review Inbox is clear'),
+            subtitle: tx(
+              'Run Knowledge Scan on any session to stage new memories, people, or companies.',
+            ),
           ),
         ),
       );
@@ -181,12 +184,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                   children: [
                     VbStatusBadge(
                       label:
-                          '${s.entityType.name.toUpperCase()} · ${s.category.label.toUpperCase()}',
+                          '${tx(_titleCase(s.entityType.name))} · ${tx(s.category.label)}',
                       tone: VbTone.accent,
                       compact: true,
                     ),
                     Text(
-                      'From: ${s.sourceTitle}',
+                      '${tx('From:')} ${s.sourceTitle}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -221,16 +224,16 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                   runSpacing: 8,
                   children: [
                     VbButton(
-                      label: 'Approve',
+                      label: tx('Approve'),
                       icon: Icons.check_rounded,
                       variant: VbButtonVariant.primary,
                       size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
-                          : () => state.approveSuggestion(s),
+                          : () => state.knowledge.approveSuggestion(s),
                     ),
                     VbButton(
-                      label: 'Edit & Approve',
+                      label: tx('Edit & Approve'),
                       icon: Icons.edit_outlined,
                       variant: VbButtonVariant.outline,
                       size: VbButtonSize.sm,
@@ -239,21 +242,21 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                           : () => _showEditApproveDialog(context, s),
                     ),
                     VbButton(
-                      label: 'Snooze 24h',
+                      label: tx('Snooze 24h'),
                       icon: Icons.snooze_outlined,
                       variant: VbButtonVariant.outline,
                       size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
-                          : () => state.snoozeSuggestion(s),
+                          : () => state.knowledge.snoozeSuggestion(s),
                     ),
                     VbButton(
-                      label: 'Dismiss',
+                      label: tx('Dismiss'),
                       variant: VbButtonVariant.ghost,
                       size: VbButtonSize.sm,
                       onPressed: state.isBusy
                           ? null
-                          : () => state.dismissSuggestion(s),
+                          : () => state.knowledge.dismissSuggestion(s),
                     ),
                   ],
                 ),
@@ -276,7 +279,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         context,
         maxWidth: 480,
         builder: (ctx) => VbModalFrame(
-          title: 'Edit & Approve Suggestion',
+          title: tx('Edit & Approve Suggestion'),
           icon: Icons.edit_outlined,
           body: Column(
             mainAxisSize: MainAxisSize.min,
@@ -284,13 +287,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             children: [
               VbInput(
                 controller: titleCtrl,
-                label: 'Title',
+                label: tx('Title'),
                 autofocus: true,
               ),
               const SizedBox(height: 12),
               VbInput(
                 controller: detailCtrl,
-                label: 'Detail',
+                label: tx('Detail'),
                 minLines: 3,
                 maxLines: 5,
               ),
@@ -302,19 +305,19 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             alignment: WrapAlignment.end,
             children: [
               VbButton(
-                label: 'Cancel',
+                label: tx('Cancel'),
                 variant: VbButtonVariant.ghost,
                 size: VbButtonSize.sm,
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
               VbButton(
-                label: 'Approve',
+                label: tx('Approve'),
                 variant: VbButtonVariant.primary,
                 size: VbButtonSize.sm,
                 onPressed: () {
                   final title = titleCtrl.text.trim();
                   if (title.isEmpty) return;
-                  state.approveSuggestion(
+                  state.knowledge.approveSuggestion(
                     s,
                     editedTitle: title,
                     editedDetail: detailCtrl.text.trim(),
@@ -334,8 +337,8 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
 
   Widget _buildMemoryCards(BuildContext context) {
     final c = context.vox;
-    final catMap = {for (final m in state.memoryCategories) m.id: m};
-    final allCards = state.knowledgeCards;
+    final catMap = {for (final m in state.knowledge.memoryCategories) m.id: m};
+    final allCards = state.knowledge.knowledgeCards;
     final countsByCategory = <KnowledgeCategory, int>{};
     for (final card in allCards) {
       countsByCategory[card.category] =
@@ -353,7 +356,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             VbChip(
-              label: 'All (${allCards.length})',
+              label: '${tx('All')} (${allCards.length})',
               selected: _categoryFilter == null,
               compact: true,
               onTap: () => setState(() => _categoryFilter = null),
@@ -362,35 +365,36 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               if ((countsByCategory[category] ?? 0) > 0 ||
                   _categoryFilter == category)
                 VbTopicChip(
-                  label: category.label,
+                  label: tx(category.label),
                   colorHex: VbColorToken
                       .palette[category.index % VbColorToken.palette.length]
                       .hex,
                   count: countsByCategory[category] ?? 0,
                   selected: _categoryFilter == category,
                   onTap: () => setState(() {
-                    _categoryFilter =
-                        _categoryFilter == category ? null : category;
+                    _categoryFilter = _categoryFilter == category
+                        ? null
+                        : category;
                   }),
                 ),
           ],
         ),
         const SizedBox(height: 12),
-        if (state.memoryCategories.isNotEmpty) ...[
+        if (state.knowledge.memoryCategories.isNotEmpty) ...[
           Wrap(
             spacing: 8,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                'Custom Categories:',
+                tx('Custom Categories:'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              ...state.memoryCategories.map(
+              ...state.knowledge.memoryCategories.map(
                 (cat) => VbChip(
-                  label: cat.name,
+                  label: tx(cat.name),
                   compact: true,
-                  onDelete: () => state.deleteMemoryCategory(cat.id),
+                  onDelete: () => state.knowledge.deleteMemoryCategory(cat.id),
                 ),
               ),
             ],
@@ -401,12 +405,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           VbEmptyState(
             icon: Icons.auto_stories_outlined,
             title: _categoryFilter == null
-                ? 'No memory cards yet'
-                : 'No ${_categoryFilter!.label} memories yet',
-            subtitle:
-                'Approve items in the Review Inbox or create a New Memory Card.',
+                ? tx('No memory cards yet')
+                : txf('No {0} memories yet', [tx(_categoryFilter!.label)]),
+            subtitle: tx(
+              'Approve items in the Review Inbox or create a New Memory Card.',
+            ),
             action: VbButton(
-              label: 'New Memory Card',
+              label: tx('New Memory Card'),
               icon: Icons.add_rounded,
               variant: VbButtonVariant.primary,
               size: VbButtonSize.sm,
@@ -441,13 +446,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                             ),
                             VbStatusBadge(
                               label:
-                                  '${card.category.label.toUpperCase()} · ${card.lifecycleStatus.name.toUpperCase()} · ${card.scope.name}',
+                                  '${tx(card.category.label)} · ${tx(_titleCase(card.lifecycleStatus.name))} · ${tx(_titleCase(card.scope.name))}',
                               tone: isOutdated ? VbTone.danger : VbTone.accent,
                               compact: true,
                             ),
                             if (customCat != null)
                               VbStatusBadge(
-                                label: customCat.name,
+                                label: tx(customCat.name),
                                 tone: VbTone.neutral,
                                 compact: true,
                               ),
@@ -456,21 +461,22 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                       ),
                       const SizedBox(width: 8),
                       VbIconButton(
-                        tooltip: card.isPinned ? 'Unpin' : 'Pin memory',
+                        tooltip: card.isPinned ? tx('Unpin') : tx('Pin memory'),
                         icon: card.isPinned
                             ? Icons.push_pin_rounded
                             : Icons.push_pin_outlined,
                         size: 30,
                         iconSize: 16,
                         color: card.isPinned ? c.accent : c.inkMuted,
-                        onPressed: () => state.updateKnowledgeCardLifecycle(
-                          cardId: card.id,
-                          isPinned: !card.isPinned,
-                        ),
+                        onPressed: () =>
+                            state.knowledge.updateKnowledgeCardLifecycle(
+                              cardId: card.id,
+                              isPinned: !card.isPinned,
+                            ),
                       ),
                       const SizedBox(width: 4),
                       VbMenuButton<String>(
-                        tooltip: 'Lifecycle & scope',
+                        tooltip: tx('Lifecycle & scope'),
                         size: 30,
                         iconSize: 17,
                         onSelected: (val) {
@@ -479,7 +485,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                               (e) => e.name == val.substring(5),
                               orElse: () => card.lifecycleStatus,
                             );
-                            state.updateKnowledgeCardLifecycle(
+                            state.knowledge.updateKnowledgeCardLifecycle(
                               cardId: card.id,
                               lifecycleStatus: st,
                             );
@@ -488,12 +494,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                               (e) => e.name == val.substring(6),
                               orElse: () => card.scope,
                             );
-                            state.updateKnowledgeCardLifecycle(
+                            state.knowledge.updateKnowledgeCardLifecycle(
                               cardId: card.id,
                               scope: sc,
                             );
                           } else if (val.startsWith('cat:')) {
-                            state.updateKnowledgeCardLifecycle(
+                            state.knowledge.updateKnowledgeCardLifecycle(
                               cardId: card.id,
                               customCategoryId: val.substring(4),
                             );
@@ -503,20 +509,20 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                           ...MemoryLifecycleStatus.values.map(
                             (st) => VbMenuItem(
                               value: 'life:${st.name}',
-                              label: 'Status: ${st.name}',
+                              label: '${tx('Status:')} ${st.name}',
                             ),
                           ),
                           ...MemoryScope.values.indexed.map(
                             (entry) => VbMenuItem(
                               value: 'scope:${entry.$2.name}',
-                              label: 'Scope: ${entry.$2.name}',
+                              label: '${tx('Scope:')} ${entry.$2.name}',
                               dividerBefore: entry.$1 == 0,
                             ),
                           ),
-                          ...state.memoryCategories.indexed.map(
+                          ...state.knowledge.memoryCategories.indexed.map(
                             (entry) => VbMenuItem(
                               value: 'cat:${entry.$2.id}',
-                              label: 'Category: ${entry.$2.name}',
+                              label: '${tx('Category:')} ${entry.$2.name}',
                               dividerBefore: entry.$1 == 0,
                             ),
                           ),
@@ -563,11 +569,11 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Knowledge Graph Relations',
+              tx('Knowledge Graph Relations'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             VbButton(
-              label: 'New Relation',
+              label: tx('New Relation'),
               icon: Icons.account_tree_outlined,
               variant: VbButtonVariant.primary,
               size: VbButtonSize.sm,
@@ -576,14 +582,15 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           ],
         ),
         const SizedBox(height: 14),
-        if (state.knowledgeRelations.isEmpty)
+        if (state.knowledge.knowledgeRelations.isEmpty)
           VbEmptyState(
             icon: Icons.hub_outlined,
-            title: 'No relations yet',
-            subtitle:
-                'Connect memories, people, companies, and sessions into an explicit knowledge graph.',
+            title: tx('No relations yet'),
+            subtitle: tx(
+              'Connect memories, people, companies, and sessions into an explicit knowledge graph.',
+            ),
             action: VbButton(
-              label: 'New Relation',
+              label: tx('New Relation'),
               icon: Icons.add_rounded,
               variant: VbButtonVariant.primary,
               size: VbButtonSize.sm,
@@ -591,7 +598,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             ),
           )
         else
-          ...state.knowledgeRelations.map(
+          ...state.knowledge.knowledgeRelations.map(
             (rel) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: VbCard(
@@ -606,7 +613,11 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                         color: c.accentSoft,
                         borderRadius: BorderRadius.circular(9),
                       ),
-                      child: Icon(Icons.hub_outlined, color: c.accent, size: 17),
+                      child: Icon(
+                        Icons.hub_outlined,
+                        color: c.accent,
+                        size: 17,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -619,18 +630,19 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '${rel.sourceType} → ${rel.targetType}${rel.note.isNotEmpty ? ' · ${rel.note}' : ''}',
+                            '${tx(_titleCase(rel.sourceType))} → ${tx(_titleCase(rel.targetType))}${rel.note.isNotEmpty ? ' · ${rel.note}' : ''}',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
                     VbIconButton(
-                      tooltip: 'Remove relation',
+                      tooltip: tx('Remove relation'),
                       icon: Icons.delete_outline,
                       size: 32,
                       iconSize: 17,
-                      onPressed: () => state.deleteKnowledgeRelation(rel.id),
+                      onPressed: () =>
+                          state.knowledge.deleteKnowledgeRelation(rel.id),
                     ),
                   ],
                 ),
@@ -652,7 +664,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Saved Briefs & Custom Presets',
+              tx('Saved Briefs & Custom Presets'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             Wrap(
@@ -660,63 +672,70 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               runSpacing: 8,
               children: [
                 VbButton(
-                  label: 'New Preset',
+                  label: tx('New Preset'),
                   icon: Icons.tune_rounded,
                   variant: VbButtonVariant.outline,
                   size: VbButtonSize.sm,
                   onPressed: () => _showAddBriefPresetDialog(context),
                 ),
                 VbButton(
-                  label: 'Generate Brief',
+                  label: tx('Generate Brief'),
                   icon: Icons.auto_awesome,
                   variant: VbButtonVariant.primary,
                   size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
-                      : () => state.generateAndSaveBrief(
-                            presetId: state.customBriefPresets.firstOrNull?.id ??
-                                'daily-brief',
-                            title:
-                                'Workspace Brief (${DateTime.now().toIso8601String().substring(0, 10)})',
-                          ),
+                      : () => state.automation.generateAndSaveBrief(
+                          presetId:
+                              state
+                                  .automation
+                                  .customBriefPresets
+                                  .firstOrNull
+                                  ?.id ??
+                              'daily-brief',
+                          title:
+                              '${tx('Workspace Brief')} (${DateTime.now().toIso8601String().substring(0, 10)})',
+                        ),
                 ),
               ],
             ),
           ],
         ),
-        if (state.customBriefPresets.isNotEmpty) ...[
+        if (state.automation.customBriefPresets.isNotEmpty) ...[
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: state.customBriefPresets
+            children: state.automation.customBriefPresets
                 .map(
                   (preset) => VbChip(
                     icon: Icons.summarize_outlined,
-                    label: preset.name,
+                    label: tx(preset.name),
                     onTap: state.isBusy
                         ? null
-                        : () => state.generateAndSaveBrief(
-                              presetId: preset.id,
-                              title: preset.name,
-                              scope: preset.scope,
-                            ),
-                    onDelete: () => state.deleteCustomBriefPreset(preset.id),
+                        : () => state.automation.generateAndSaveBrief(
+                            presetId: preset.id,
+                            title: tx(preset.name),
+                            scope: preset.scope,
+                          ),
+                    onDelete: () =>
+                        state.automation.deleteCustomBriefPreset(preset.id),
                   ),
                 )
                 .toList(),
           ),
         ],
         const SizedBox(height: 14),
-        if (state.savedBriefs.isEmpty)
+        if (state.automation.savedBriefs.isEmpty)
           VbEmptyState(
             icon: Icons.summarize_outlined,
-            title: 'No saved briefs yet',
-            subtitle:
-                'Click Generate Brief or run a custom brief preset to archive summaries here.',
+            title: tx('No saved briefs yet'),
+            subtitle: tx(
+              'Click Generate Brief or run a custom brief preset to archive summaries here.',
+            ),
           )
         else
-          ...state.savedBriefs.map(
+          ...state.automation.savedBriefs.map(
             (b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: VbCard(
@@ -740,11 +759,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                         ),
                         const SizedBox(width: 6),
                         VbIconButton(
-                          tooltip: 'Delete brief',
+                          tooltip: tx('Delete brief'),
                           icon: Icons.delete_outline,
                           size: 30,
                           iconSize: 17,
-                          onPressed: () => state.deleteSavedBrief(b.id),
+                          onPressed: () =>
+                              state.automation.deleteSavedBrief(b.id),
                         ),
                       ],
                     ),
@@ -767,7 +787,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         context,
         maxWidth: 440,
         builder: (ctx) => VbModalFrame(
-          title: 'New Custom Memory Category',
+          title: tx('New Custom Memory Category'),
           icon: Icons.category_outlined,
           body: Column(
             mainAxisSize: MainAxisSize.min,
@@ -775,15 +795,15 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             children: [
               VbInput(
                 controller: nameCtrl,
-                label: 'Category name',
-                hint: 'e.g. Architecture Decisions',
+                label: tx('Category name'),
+                hint: tx('e.g. Architecture Decisions'),
                 autofocus: true,
               ),
               const SizedBox(height: 12),
               VbInput(
                 controller: descCtrl,
-                label: 'Description',
-                hint: 'What belongs in this category',
+                label: tx('Description'),
+                hint: tx('What belongs in this category'),
               ),
             ],
           ),
@@ -793,18 +813,18 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             alignment: WrapAlignment.end,
             children: [
               VbButton(
-                label: 'Cancel',
+                label: tx('Cancel'),
                 variant: VbButtonVariant.ghost,
                 size: VbButtonSize.sm,
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
               VbButton(
-                label: 'Create',
+                label: tx('Create'),
                 variant: VbButtonVariant.primary,
                 size: VbButtonSize.sm,
                 onPressed: () {
                   if (nameCtrl.text.trim().isNotEmpty) {
-                    state.createMemoryCategory(
+                    state.knowledge.createMemoryCategory(
                       name: nameCtrl.text.trim(),
                       description: descCtrl.text.trim(),
                     );
@@ -824,11 +844,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
 
   Future<void> _showAddRelationDialog(BuildContext context) async {
     final srcCtrl = TextEditingController(
-      text: state.knowledgeCards.firstOrNull?.title ?? '',
+      text: state.knowledge.knowledgeCards.firstOrNull?.title ?? '',
     );
     final tgtCtrl = TextEditingController(
-      text: state.contacts.firstOrNull?.name ??
-          state.organizations.firstOrNull?.name ??
+      text:
+          state.knowledge.contacts.firstOrNull?.name ??
+          state.knowledge.organizations.firstOrNull?.name ??
           '',
     );
     final noteCtrl = TextEditingController();
@@ -860,47 +881,53 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setModal) => VbModalFrame(
-            title: 'Create Knowledge Relation',
+            title: tx('Create Knowledge Relation'),
             icon: Icons.account_tree_outlined,
             body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Source type', style: Theme.of(ctx).textTheme.labelMedium),
+                Text(
+                  tx('Source type'),
+                  style: Theme.of(ctx).textTheme.labelMedium,
+                ),
                 const SizedBox(height: 6),
                 VbSelect<String>(
                   value: srcType,
                   fullWidth: true,
-                  title: 'Source Type',
+                  title: tx('Source Type'),
                   options: entityTypes
                       .map((e) => VbSelectOption(value: e, label: e))
                       .toList(),
                   onChanged: (v) => setModal(() => srcType = v),
                 ),
                 const SizedBox(height: 10),
-                VbInput(
-                  controller: srcCtrl,
-                  label: 'Source entity',
-                ),
+                VbInput(controller: srcCtrl, label: tx('Source entity')),
                 const SizedBox(height: 10),
-                Text('Relation', style: Theme.of(ctx).textTheme.labelMedium),
+                Text(
+                  tx('Relation'),
+                  style: Theme.of(ctx).textTheme.labelMedium,
+                ),
                 const SizedBox(height: 6),
                 VbSelect<String>(
                   value: relType,
                   fullWidth: true,
-                  title: 'Relation Type',
+                  title: tx('Relation Type'),
                   options: relTypes
                       .map((e) => VbSelectOption(value: e, label: e))
                       .toList(),
                   onChanged: (v) => setModal(() => relType = v),
                 ),
                 const SizedBox(height: 10),
-                Text('Target type', style: Theme.of(ctx).textTheme.labelMedium),
+                Text(
+                  tx('Target type'),
+                  style: Theme.of(ctx).textTheme.labelMedium,
+                ),
                 const SizedBox(height: 6),
                 VbSelect<String>(
                   value: tgtType,
                   fullWidth: true,
-                  title: 'Target Type',
+                  title: tx('Target Type'),
                   options: const [
                     'person',
                     'organization',
@@ -912,15 +939,9 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                   onChanged: (v) => setModal(() => tgtType = v),
                 ),
                 const SizedBox(height: 10),
-                VbInput(
-                  controller: tgtCtrl,
-                  label: 'Target entity',
-                ),
+                VbInput(controller: tgtCtrl, label: tx('Target entity')),
                 const SizedBox(height: 10),
-                VbInput(
-                  controller: noteCtrl,
-                  label: 'Optional note',
-                ),
+                VbInput(controller: noteCtrl, label: tx('Optional note')),
               ],
             ),
             footer: Wrap(
@@ -929,19 +950,19 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               alignment: WrapAlignment.end,
               children: [
                 VbButton(
-                  label: 'Cancel',
+                  label: tx('Cancel'),
                   variant: VbButtonVariant.ghost,
                   size: VbButtonSize.sm,
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
                 VbButton(
-                  label: 'Link',
+                  label: tx('Link'),
                   variant: VbButtonVariant.primary,
                   size: VbButtonSize.sm,
                   onPressed: () {
                     if (srcCtrl.text.trim().isNotEmpty &&
                         tgtCtrl.text.trim().isNotEmpty) {
-                      state.createKnowledgeRelation(
+                      state.knowledge.createKnowledgeRelation(
                         sourceType: srcType,
                         sourceId: srcCtrl.text.trim().toLowerCase(),
                         sourceLabel: srcCtrl.text.trim(),
@@ -970,8 +991,9 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
   Future<void> _showAddBriefPresetDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
     final promptCtrl = TextEditingController(
-      text:
-          'Summarize key decisions, blockers, and next week action items across all workspace sessions.',
+      text: tx(
+        'Summarize key decisions, blockers, and next week action items across all workspace sessions.',
+      ),
     );
     var scope = 'workspace';
     try {
@@ -980,7 +1002,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setModal) => VbModalFrame(
-            title: 'New Custom Brief Preset',
+            title: tx('New Custom Brief Preset'),
             icon: Icons.tune_rounded,
             body: Column(
               mainAxisSize: MainAxisSize.min,
@@ -988,17 +1010,17 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               children: [
                 VbInput(
                   controller: nameCtrl,
-                  label: 'Preset name',
-                  hint: 'e.g. Friday Leadership Rollup',
+                  label: tx('Preset name'),
+                  hint: tx('e.g. Friday Leadership Rollup'),
                   autofocus: true,
                 ),
                 const SizedBox(height: 12),
-                Text('Scope', style: Theme.of(ctx).textTheme.labelMedium),
+                Text(tx('Scope'), style: Theme.of(ctx).textTheme.labelMedium),
                 const SizedBox(height: 6),
                 VbSelect<String>(
                   value: scope,
                   fullWidth: true,
-                  title: 'Brief Scope',
+                  title: tx('Brief Scope'),
                   options: const [
                     'daily',
                     'weekly',
@@ -1011,7 +1033,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                 const SizedBox(height: 12),
                 VbInput(
                   controller: promptCtrl,
-                  label: 'Prompt template',
+                  label: tx('Prompt template'),
                   minLines: 3,
                   maxLines: 6,
                 ),
@@ -1023,19 +1045,19 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               alignment: WrapAlignment.end,
               children: [
                 VbButton(
-                  label: 'Cancel',
+                  label: tx('Cancel'),
                   variant: VbButtonVariant.ghost,
                   size: VbButtonSize.sm,
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
                 VbButton(
-                  label: 'Save Preset',
+                  label: tx('Save Preset'),
                   variant: VbButtonVariant.primary,
                   size: VbButtonSize.sm,
                   onPressed: () {
                     if (nameCtrl.text.trim().isNotEmpty &&
                         promptCtrl.text.trim().isNotEmpty) {
-                      state.saveCustomBriefPreset(
+                      state.automation.saveCustomBriefPreset(
                         name: nameCtrl.text.trim(),
                         scope: scope,
                         promptTemplate: promptCtrl.text.trim(),
@@ -1067,7 +1089,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Ingested Documents (${state.documents.length}) · ${state.documentChunks.length} RAG Chunks',
+              txf('Ingested Documents ({0}) · {1} RAG Chunks', [
+                state.knowledge.documents.length,
+                state.knowledge.documentChunks.length,
+              ]),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Wrap(
@@ -1075,14 +1100,14 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               runSpacing: 8,
               children: [
                 VbButton(
-                  label: 'Search Chunks',
+                  label: tx('Search Chunks'),
                   icon: Icons.manage_search_rounded,
                   variant: VbButtonVariant.outline,
                   size: VbButtonSize.sm,
                   onPressed: () => _showChunkRagSearchDialog(context),
                 ),
                 VbButton(
-                  label: 'Ingest PDF / DOCX / MD',
+                  label: tx('Ingest PDF / DOCX / MD'),
                   icon: Icons.upload_file_rounded,
                   variant: VbButtonVariant.primary,
                   size: VbButtonSize.sm,
@@ -1095,14 +1120,15 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           ],
         ),
         const SizedBox(height: 14),
-        if (state.documents.isEmpty)
+        if (state.knowledge.documents.isEmpty)
           VbEmptyState(
             icon: Icons.description_outlined,
-            title: 'No documents ingested yet',
-            subtitle:
-                'Import PDF, DOCX, Markdown, TXT, CSV, or JSON files for local chunk-level RAG search.',
+            title: tx('No documents ingested yet'),
+            subtitle: tx(
+              'Import PDF, DOCX, Markdown, TXT, CSV, or JSON files for local chunk-level RAG search.',
+            ),
             action: VbButton(
-              label: 'Ingest Document',
+              label: tx('Ingest Document'),
               icon: Icons.upload_file_rounded,
               variant: VbButtonVariant.primary,
               size: VbButtonSize.sm,
@@ -1112,8 +1138,8 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             ),
           )
         else
-          ...state.documents.map((doc) {
-            final chunks = state.chunkCountForDocument(doc.id);
+          ...state.knowledge.documents.map((doc) {
+            final chunks = state.knowledge.chunkCountForDocument(doc.id);
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: VbCard(
@@ -1158,7 +1184,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                               ),
                               if (chunks > 0)
                                 VbStatusBadge(
-                                  label: '$chunks chunk(s)',
+                                  label: txf('{0} chunk(s)', [chunks]),
                                   tone: VbTone.accent,
                                   compact: true,
                                 ),
@@ -1195,9 +1221,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         context,
         maxWidth: 500,
         builder: (ctx) => VbModalFrame(
-          title: 'Ingest Document for Local RAG',
-          subtitle:
-              'Provide a local file path (.pdf, .docx, .md, .txt, .csv, .json) or paste raw text directly.',
+          title: tx('Ingest Document for Local RAG'),
+          subtitle: tx(
+            'Provide a local file path (.pdf, .docx, .md, .txt, .csv, .json) or paste raw text directly.',
+          ),
           icon: Icons.upload_file_rounded,
           body: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1205,21 +1232,21 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             children: [
               VbInput(
                 controller: pathCtrl,
-                label: 'Local file path (optional)',
-                hint: '/path/to/spec.pdf or /path/to/brief.docx',
+                label: tx('Local file path (optional)'),
+                hint: tx('/path/to/spec.pdf or /path/to/brief.docx'),
               ),
               const SizedBox(height: 14),
               const Divider(),
               const SizedBox(height: 10),
               VbInput(
                 controller: nameCtrl,
-                label: 'Or paste document title',
-                hint: 'Q3 Architecture Spec.md',
+                label: tx('Or paste document title'),
+                hint: tx('Q3 Architecture Spec.md'),
               ),
               const SizedBox(height: 10),
               VbInput(
                 controller: textCtrl,
-                label: 'Pasted text content',
+                label: tx('Pasted text content'),
                 minLines: 4,
                 maxLines: 6,
               ),
@@ -1231,13 +1258,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             alignment: WrapAlignment.end,
             children: [
               VbButton(
-                label: 'Cancel',
+                label: tx('Cancel'),
                 variant: VbButtonVariant.ghost,
                 size: VbButtonSize.sm,
                 onPressed: () => Navigator.pop(ctx),
               ),
               VbButton(
-                label: 'Ingest & Chunk',
+                label: tx('Ingest & Chunk'),
                 variant: VbButtonVariant.primary,
                 size: VbButtonSize.sm,
                 onPressed: () {
@@ -1264,9 +1291,9 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
       textCtrl.dispose();
     }
     if (pendingPath != null) {
-      await state.ingestDocumentFromPath(filePath: pendingPath!);
+      await state.knowledge.ingestDocumentFromPath(filePath: pendingPath!);
     } else if (pendingName != null && pendingText != null) {
-      await state.ingestDocumentText(
+      await state.knowledge.ingestDocumentText(
         fileName: pendingName!,
         text: pendingText!,
       );
@@ -1283,9 +1310,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           builder: (ctx, setDialogState) {
             final matches = queryCtrl.text.trim().isEmpty
                 ? const <DocumentChunkRecord>[]
-                : state.searchDocumentChunks(queryCtrl.text.trim(), limit: 8);
+                : state.knowledge.searchDocumentChunks(
+                    queryCtrl.text.trim(),
+                    limit: 8,
+                  );
             return VbModalFrame(
-              title: 'Document Chunk RAG Search',
+              title: tx('Document Chunk RAG Search'),
               icon: Icons.manage_search_rounded,
               scrollableBody: false,
               body: Column(
@@ -1296,7 +1326,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                     autofocus: true,
                     showClear: true,
                     prefixIcon: Icons.search_rounded,
-                    hint: 'Search ingested PDF/DOCX/MD chunks...',
+                    hint: tx('Search ingested PDF/DOCX/MD chunks...'),
                     onChanged: (_) => setDialogState(() {}),
                   ),
                   const SizedBox(height: 12),
@@ -1305,8 +1335,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                         ? Center(
                             child: Text(
                               queryCtrl.text.trim().isEmpty
-                                  ? 'Type a query to score chunks by BM25-style keyword relevance.'
-                                  : 'No matching chunks found.',
+                                  ? tx(
+                                      'Type a query to score chunks by BM25-style keyword relevance.',
+                                    )
+                                  : tx('No matching chunks found.'),
                               style: Theme.of(ctx).textTheme.bodySmall,
                               textAlign: TextAlign.center,
                             ),
@@ -1315,7 +1347,8 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                             itemCount: matches.length,
                             itemBuilder: (_, i) {
                               final chunk = matches[i];
-                              final docTitle = state.documents
+                              final docTitle =
+                                  state.knowledge.documents
                                       .where((d) => d.id == chunk.documentId)
                                       .firstOrNull
                                       ?.title ??
@@ -1329,7 +1362,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        '$docTitle · chunk #${chunk.chunkIndex + 1} (${chunk.tokenEstimate} tok)',
+                                        '$docTitle · ${txf('chunk #{0} ({1} tokens)', [chunk.chunkIndex + 1, chunk.tokenEstimate])}',
                                         style: const TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w600,
@@ -1340,7 +1373,9 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                                         chunk.content,
                                         maxLines: 4,
                                         overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(ctx).textTheme.bodySmall,
+                                        style: Theme.of(ctx)
+                                            .textTheme
+                                            .bodySmall,
                                       ),
                                     ],
                                   ),
@@ -1355,7 +1390,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                 alignment: WrapAlignment.end,
                 children: [
                   VbButton(
-                    label: 'Close',
+                    label: tx('Close'),
                     variant: VbButtonVariant.primary,
                     size: VbButtonSize.sm,
                     onPressed: () => Navigator.pop(ctx),
@@ -1383,7 +1418,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Contacts & Meeting History (${state.contacts.length})',
+              '${tx('Contacts & Meeting History')} (${state.knowledge.contacts.length})',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Wrap(
@@ -1391,16 +1426,16 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               runSpacing: 8,
               children: [
                 VbButton(
-                  label: 'Auto-Discover',
+                  label: tx('Auto-Discover'),
                   icon: Icons.person_search_outlined,
                   variant: VbButtonVariant.outline,
                   size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
-                      : () => state.discoverContactsFromHistory(),
+                      : () => state.knowledge.discoverContactsFromHistory(),
                 ),
                 VbButton(
-                  label: 'Add Contact',
+                  label: tx('Add Contact'),
                   icon: Icons.person_add_outlined,
                   variant: VbButtonVariant.primary,
                   size: VbButtonSize.sm,
@@ -1411,14 +1446,15 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           ],
         ),
         const SizedBox(height: 14),
-        if (state.contacts.isEmpty)
+        if (state.knowledge.contacts.isEmpty)
           VbEmptyState(
             icon: Icons.people_outline_rounded,
-            title: 'No contacts yet',
-            subtitle:
-                'Click "Auto-Discover" to extract speakers and calendar attendees into Contacts.',
+            title: tx('No contacts yet'),
+            subtitle: tx(
+              'Click "Auto-Discover" to extract speakers and calendar attendees into Contacts.',
+            ),
             action: VbButton(
-              label: 'Add Contact',
+              label: tx('Add Contact'),
               icon: Icons.person_add_outlined,
               variant: VbButtonVariant.primary,
               size: VbButtonSize.sm,
@@ -1426,15 +1462,16 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             ),
           )
         else
-          ...state.contacts.map((person) {
-            final tl = state.timelineForContact(person);
+          ...state.knowledge.contacts.map((person) {
+            final tl = state.knowledge.timelineForContact(person);
             final subtitleParts = [
               person.role,
               person.company,
               person.email,
-              if (tl.sessions.isNotEmpty) '${tl.sessions.length} meeting(s)',
+              if (tl.sessions.isNotEmpty)
+                txf('{0} meeting(s)', [tl.sessions.length]),
               if (tl.openActionItems.isNotEmpty)
-                '${tl.openActionItems.length} open item(s)',
+                txf('{0} open item(s)', [tl.openActionItems.length]),
             ].where((e) => e.isNotEmpty).join(' · ');
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1504,7 +1541,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         context,
         maxWidth: 460,
         builder: (ctx) => VbModalFrame(
-          title: 'Add Contact',
+          title: tx('Add Contact'),
           icon: Icons.person_add_outlined,
           body: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1512,19 +1549,19 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             children: [
               VbInput(
                 controller: nameCtrl,
-                label: 'Full Name',
+                label: tx('Full Name'),
                 autofocus: true,
               ),
               const SizedBox(height: 10),
-              VbInput(controller: emailCtrl, label: 'Email'),
+              VbInput(controller: emailCtrl, label: tx('Email')),
               const SizedBox(height: 10),
-              VbInput(controller: roleCtrl, label: 'Role / Title'),
+              VbInput(controller: roleCtrl, label: tx('Role / Title')),
               const SizedBox(height: 10),
-              VbInput(controller: companyCtrl, label: 'Company'),
+              VbInput(controller: companyCtrl, label: tx('Company')),
               const SizedBox(height: 10),
               VbInput(
                 controller: notesCtrl,
-                label: 'Notes',
+                label: tx('Notes'),
                 minLines: 2,
                 maxLines: 3,
               ),
@@ -1536,18 +1573,18 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             alignment: WrapAlignment.end,
             children: [
               VbButton(
-                label: 'Cancel',
+                label: tx('Cancel'),
                 variant: VbButtonVariant.ghost,
                 size: VbButtonSize.sm,
                 onPressed: () => Navigator.pop(ctx),
               ),
               VbButton(
-                label: 'Save',
+                label: tx('Save'),
                 variant: VbButtonVariant.primary,
                 size: VbButtonSize.sm,
                 onPressed: () async {
                   if (nameCtrl.text.trim().isEmpty) return;
-                  await state.addContact(
+                  await state.knowledge.addContact(
                     name: nameCtrl.text.trim(),
                     email: emailCtrl.text.trim(),
                     role: roleCtrl.text.trim(),
@@ -1570,33 +1607,32 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
     }
   }
 
-  void _showContactTimelineDialog(
-    BuildContext context,
-    ContactRecord person,
-  ) {
-    final tl = state.timelineForContact(person);
+  void _showContactTimelineDialog(BuildContext context, ContactRecord person) {
+    final tl = state.knowledge.timelineForContact(person);
     final c = context.vox;
     VbModal.show<void>(
       context,
       maxWidth: 580,
       builder: (ctx) => VbModalFrame(
-        title: '${person.name} — Meeting History',
-        subtitle: [person.role, person.company, person.email]
-            .where((e) => e.isNotEmpty)
-            .join(' · '),
+        title: txf('{0} — Meeting History', [person.name]),
+        subtitle: [
+          person.role,
+          person.company,
+          person.email,
+        ].where((e) => e.isNotEmpty).join(' · '),
         icon: Icons.person_outline_rounded,
         body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Open Action Items (${tl.openActionItems.length})',
+              '${tx('Open Action Items')} (${tl.openActionItems.length})',
               style: Theme.of(ctx).textTheme.titleSmall,
             ),
             const SizedBox(height: 6),
             if (tl.openActionItems.isEmpty)
               Text(
-                'No open action items.',
+                tx('No open action items.'),
                 style: Theme.of(ctx).textTheme.bodySmall,
               )
             else
@@ -1616,9 +1652,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(it.title, style: const TextStyle(fontSize: 13)),
                             Text(
-                              '${it.kind.label} · ${it.owner}',
+                              it.title,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            Text(
+                              '${it.kind.labelFor(isChinese: UiText.isChinese)} · ${it.owner}',
                               style: Theme.of(ctx).textTheme.bodySmall,
                             ),
                           ],
@@ -1630,13 +1669,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               ),
             const Divider(height: 22),
             Text(
-              'Past Meetings (${tl.sessions.length})',
+              '${tx('Past Meetings')} (${tl.sessions.length})',
               style: Theme.of(ctx).textTheme.titleSmall,
             ),
             const SizedBox(height: 6),
             if (tl.sessions.isEmpty)
               Text(
-                'No linked sessions yet.',
+                tx('No linked sessions yet.'),
                 style: Theme.of(ctx).textTheme.bodySmall,
               )
             else
@@ -1690,7 +1729,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             if (tl.upcomingEvents.isNotEmpty) ...[
               const Divider(height: 22),
               Text(
-                'Upcoming Meetings (${tl.upcomingEvents.length})',
+                '${tx('Upcoming Meetings')} (${tl.upcomingEvents.length})',
                 style: Theme.of(ctx).textTheme.titleSmall,
               ),
               const SizedBox(height: 6),
@@ -1725,7 +1764,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           alignment: WrapAlignment.end,
           children: [
             VbButton(
-              label: 'Close',
+              label: tx('Close'),
               variant: VbButtonVariant.primary,
               size: VbButtonSize.sm,
               onPressed: () => Navigator.pop(ctx),
@@ -1738,26 +1777,29 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
 
   Widget _buildCompanies(BuildContext context) {
     final c = context.vox;
-    if (state.organizations.isEmpty) {
+    if (state.knowledge.organizations.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: VbEmptyState(
             icon: Icons.business_outlined,
-            title: 'No companies tracked yet',
-            subtitle:
-                'Run Knowledge Scan on a session to extract organizations.',
+            title: tx('No companies tracked yet'),
+            subtitle: tx(
+              'Run Knowledge Scan on a session to extract organizations.',
+            ),
           ),
         ),
       );
     }
     return ListView.builder(
       padding: const EdgeInsets.all(24),
-      itemCount: state.organizations.length,
+      itemCount: state.knowledge.organizations.length,
       itemBuilder: (_, idx) {
-        final org = state.organizations[idx];
-        final subtitle =
-            [org.industry, org.notes].where((e) => e.isNotEmpty).join(' · ');
+        final org = state.knowledge.organizations[idx];
+        final subtitle = [
+          org.industry,
+          org.notes,
+        ].where((e) => e.isNotEmpty).join(' · ');
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: VbCard(
@@ -1823,31 +1865,32 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
 
   Widget _buildActionItems(BuildContext context) {
     final c = context.vox;
-    if (state.actionItems.isEmpty) {
+    if (state.tasks.actionItems.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: VbEmptyState(
             icon: Icons.task_alt_rounded,
-            title: 'No action items captured yet',
-            subtitle:
-                'Summarize a session or run Knowledge Scan to populate follow-ups.',
+            title: tx('No action items captured yet'),
+            subtitle: tx(
+              'Summarize a session or run Knowledge Scan to populate follow-ups.',
+            ),
           ),
         ),
       );
     }
     return ListView.builder(
       padding: const EdgeInsets.all(24),
-      itemCount: state.actionItems.length,
+      itemCount: state.tasks.actionItems.length,
       itemBuilder: (_, idx) {
-        final item = state.actionItems[idx];
+        final item = state.tasks.actionItems[idx];
         final meta =
-            '${item.kind.label}${item.owner.isNotEmpty ? ' · ${item.owner}' : ''}${item.answer.isNotEmpty ? ' · Answer: ${item.answer}' : ''}';
+            '${item.kind.labelFor(isChinese: UiText.isChinese)}${item.owner.isNotEmpty ? ' · ${item.owner}' : ''}${item.answer.isNotEmpty ? ' · ${tx('Answer:')} ${item.answer}' : ''}';
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: () => state.toggleActionItemDone(item),
+            onTap: () => state.tasks.toggleActionItemDone(item),
             child: VbCard(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
@@ -1873,8 +1916,9 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w500,
-                            decoration:
-                                item.isDone ? TextDecoration.lineThrough : null,
+                            decoration: item.isDone
+                                ? TextDecoration.lineThrough
+                                : null,
                             color: item.isDone ? c.inkMuted : c.ink,
                           ),
                         ),
@@ -1905,23 +1949,26 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         maxWidth: 480,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) => VbModalFrame(
-            title: 'New Memory Card',
+            title: tx('New Memory Card'),
             icon: Icons.auto_stories_outlined,
             body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Category', style: Theme.of(ctx).textTheme.labelMedium),
+                Text(
+                  tx('Category'),
+                  style: Theme.of(ctx).textTheme.labelMedium,
+                ),
                 const SizedBox(height: 6),
                 VbSelect<KnowledgeCategory>(
                   value: category,
                   fullWidth: true,
-                  title: 'Memory Category',
+                  title: tx('Memory Category'),
                   options: KnowledgeCategory.values
                       .map(
                         (k) => VbSelectOption(
                           value: k,
-                          label: k.label,
+                          label: tx(k.label),
                           dotColor: _categoryColor(k),
                         ),
                       )
@@ -1931,13 +1978,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                 const SizedBox(height: 12),
                 VbInput(
                   controller: titleCtrl,
-                  label: 'Title',
+                  label: tx('Title'),
                   autofocus: true,
                 ),
                 const SizedBox(height: 12),
                 VbInput(
                   controller: bodyCtrl,
-                  label: 'Content',
+                  label: tx('Content'),
                   minLines: 4,
                   maxLines: 6,
                 ),
@@ -1949,18 +1996,18 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               alignment: WrapAlignment.end,
               children: [
                 VbButton(
-                  label: 'Cancel',
+                  label: tx('Cancel'),
                   variant: VbButtonVariant.ghost,
                   size: VbButtonSize.sm,
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
                 VbButton(
-                  label: 'Save',
+                  label: tx('Save'),
                   variant: VbButtonVariant.primary,
                   size: VbButtonSize.sm,
                   onPressed: () {
                     if (titleCtrl.text.trim().isNotEmpty) {
-                      state.addKnowledgeCard(
+                      state.knowledge.addKnowledgeCard(
                         title: titleCtrl.text.trim(),
                         body: bodyCtrl.text.trim(),
                         category: category,
@@ -1980,3 +2027,6 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
     }
   }
 }
+
+String _titleCase(String s) =>
+    s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';

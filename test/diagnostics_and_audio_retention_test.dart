@@ -50,7 +50,8 @@ Future<void> _deleteTempDirSafely(Directory dir) async {
       await dir.delete(recursive: true);
       return;
     } on FileSystemException catch (e) {
-      final isWindowsLock = Platform.isWindows &&
+      final isWindowsLock =
+          Platform.isWindows &&
           (e.osError?.errorCode == 32 || e.osError?.errorCode == 5);
       if (attempt == 11) {
         if (isWindowsLock) {
@@ -61,7 +62,9 @@ Future<void> _deleteTempDirSafely(Directory dir) async {
         rethrow;
       }
       final delayMs = (attempt + 1) * 50;
-      await Future<void>.delayed(Duration(milliseconds: delayMs > 300 ? 300 : delayMs));
+      await Future<void>.delayed(
+        Duration(milliseconds: delayMs > 300 ? 300 : delayMs),
+      );
     }
   }
 }
@@ -78,159 +81,173 @@ void main() {
       await _deleteTempDirSafely(tempDir);
     });
 
-    test('writes daily log file, redacts secrets, rotates on size limit', () async {
-      final diag = DiagnosticsService(
-        logDirectoryOverride: tempDir.path,
-        maxLogFileBytes: 400,
-        maxRotatedFiles: 2,
-      );
-      await diag.initialize();
+    test(
+      'writes daily log file, redacts secrets, rotates on size limit',
+      () async {
+        final diag = DiagnosticsService(
+          logDirectoryOverride: tempDir.path,
+          maxLogFileBytes: 400,
+          maxRotatedFiles: 2,
+        );
+        await diag.initialize();
 
-      expect(diag.logDirectoryPath, tempDir.path);
-      expect(diag.currentLogFilePath, isNotNull);
+        expect(diag.logDirectoryPath, tempDir.path);
+        expect(diag.currentLogFilePath, isNotNull);
 
-      diag.info('stt', 'Testing secret redaction', data: {
-        'apiKey': 'sk-live-secret-12345',
-        'authorization': 'Bearer top-secret-token',
-        'model': 'whisper-base',
-      });
-      // Write enough entries to trigger rotation.
-      for (var i = 0; i < 12; i++) {
-        diag.debug('audio', 'PCM frame burst #$i with padding payload text', data: {
-          'seq': i,
-          'rms': 0.042,
-        });
-      }
-      await diag.flush();
+        diag.info(
+          'stt',
+          'Testing secret redaction',
+          data: {
+            'apiKey': 'sk-live-secret-12345',
+            'authorization': 'Bearer top-secret-token',
+            'model': 'whisper-base',
+          },
+        );
+        // Write enough entries to trigger rotation.
+        for (var i = 0; i < 12; i++) {
+          diag.debug(
+            'audio',
+            'PCM frame burst #$i with padding payload text',
+            data: {'seq': i, 'rms': 0.042},
+          );
+        }
+        await diag.flush();
 
-      final logFile = File(diag.currentLogFilePath!);
-      expect(await logFile.exists(), isTrue);
+        final logFile = File(diag.currentLogFilePath!);
+        expect(await logFile.exists(), isTrue);
 
-      // Verify secret redaction in both memory entries and diagnostic report.
-      final redactedEntry = diag.entries.firstWhere(
-        (e) => e.message.contains('Testing secret redaction'),
-      );
-      final redactedLine = redactedEntry.formatLine();
-      expect(redactedLine, isNot(contains('sk-live-secret-12345')));
-      expect(redactedLine, isNot(contains('top-secret-token')));
-      expect(redactedLine, contains('***'));
-      expect(redactedLine, contains('whisper-base'));
+        // Verify secret redaction in both memory entries and diagnostic report.
+        final redactedEntry = diag.entries.firstWhere(
+          (e) => e.message.contains('Testing secret redaction'),
+        );
+        final redactedLine = redactedEntry.formatLine();
+        expect(redactedLine, isNot(contains('sk-live-secret-12345')));
+        expect(redactedLine, isNot(contains('top-secret-token')));
+        expect(redactedLine, contains('***'));
+        expect(redactedLine, contains('whisper-base'));
 
-      final report = diag.buildDiagnosticReport(maxRecentLogs: 50);
-      expect(report, contains('VoxBar Diagnostic Report'));
-      expect(report, isNot(contains('sk-live-secret-12345')));
+        final report = diag.buildDiagnosticReport(maxRecentLogs: 50);
+        expect(report, contains('VoxBar Diagnostic Report'));
+        expect(report, isNot(contains('sk-live-secret-12345')));
 
-      // Verify rotated backup file was created and capped by maxRotatedFiles.
-      final rotated1 = File('${diag.currentLogFilePath!}.1');
-      final rotated3 = File('${diag.currentLogFilePath!}.3');
-      expect(await rotated1.exists(), isTrue);
-      expect(await rotated3.exists(), isFalse);
+        // Verify rotated backup file was created and capped by maxRotatedFiles.
+        final rotated1 = File('${diag.currentLogFilePath!}.1');
+        final rotated3 = File('${diag.currentLogFilePath!}.3');
+        expect(await rotated1.exists(), isTrue);
+        expect(await rotated3.exists(), isFalse);
 
-      diag.dispose();
-    });
+        diag.dispose();
+      },
+    );
 
-    test('encodePcm16Wav & inspectWavFile distinguish audible audio from silence', () async {
-      final silentPcm = Uint8List(16000 * 2);
-      final silentWav = DiagnosticsService.encodePcm16Wav(silentPcm);
-      final silentPath = p.join(tempDir.path, 'silent.wav');
-      await File(silentPath).writeAsBytes(silentWav);
+    test(
+      'encodePcm16Wav & inspectWavFile distinguish audible audio from silence',
+      () async {
+        final silentPcm = Uint8List(16000 * 2);
+        final silentWav = DiagnosticsService.encodePcm16Wav(silentPcm);
+        final silentPath = p.join(tempDir.path, 'silent.wav');
+        await File(silentPath).writeAsBytes(silentWav);
 
-      final silentInfo = await DiagnosticsService.inspectWavFile(silentPath);
-      expect(silentInfo.exists, isTrue);
-      expect(silentInfo.sampleRate, 16000);
-      expect(silentInfo.channels, 1);
-      expect(silentInfo.bitsPerSample, 16);
-      expect(silentInfo.durationSeconds, closeTo(1.0, 0.02));
-      expect(silentInfo.hasAudibleSignal, isFalse);
+        final silentInfo = await DiagnosticsService.inspectWavFile(silentPath);
+        expect(silentInfo.exists, isTrue);
+        expect(silentInfo.sampleRate, 16000);
+        expect(silentInfo.channels, 1);
+        expect(silentInfo.bitsPerSample, 16);
+        expect(silentInfo.durationSeconds, closeTo(1.0, 0.02));
+        expect(silentInfo.hasAudibleSignal, isFalse);
 
-      final tonePcm = _makeSinePcm16Bytes(durationSec: 1.5, amplitude: 0.4);
-      final toneWav = DiagnosticsService.encodePcm16Wav(tonePcm);
-      final tonePath = p.join(tempDir.path, 'tone.wav');
-      await File(tonePath).writeAsBytes(toneWav);
+        final tonePcm = _makeSinePcm16Bytes(durationSec: 1.5, amplitude: 0.4);
+        final toneWav = DiagnosticsService.encodePcm16Wav(tonePcm);
+        final tonePath = p.join(tempDir.path, 'tone.wav');
+        await File(tonePath).writeAsBytes(toneWav);
 
-      final toneInfo = await DiagnosticsService.inspectWavFile(tonePath);
-      expect(toneInfo.exists, isTrue);
-      expect(toneInfo.durationSeconds, closeTo(1.5, 0.02));
-      expect(toneInfo.hasAudibleSignal, isTrue);
-      expect(toneInfo.avgRms, greaterThan(0.15));
-      expect(toneInfo.peakRms, greaterThan(0.2));
+        final toneInfo = await DiagnosticsService.inspectWavFile(tonePath);
+        expect(toneInfo.exists, isTrue);
+        expect(toneInfo.durationSeconds, closeTo(1.5, 0.02));
+        expect(toneInfo.hasAudibleSignal, isTrue);
+        expect(toneInfo.avgRms, greaterThan(0.15));
+        expect(toneInfo.peakRms, greaterThan(0.2));
 
-      final missingInfo = await DiagnosticsService.inspectWavFile(
-        p.join(tempDir.path, 'missing.wav'),
-      );
-      expect(missingInfo.exists, isFalse);
-      expect(missingInfo.hasAudibleSignal, isFalse);
-    });
+        final missingInfo = await DiagnosticsService.inspectWavFile(
+          p.join(tempDir.path, 'missing.wav'),
+        );
+        expect(missingInfo.exists, isFalse);
+        expect(missingInfo.hasAudibleSignal, isFalse);
+      },
+    );
   });
 
   group('LiveTranscriptionService — HTTP backoff & fast stop', () {
-    test('backs off unreachable local HTTP STT endpoint and stops cleanly', () async {
-      final diag = DiagnosticsService(enableFileLogging: false);
-      final ffi = NativeFfiEngineService(diagnostics: diag);
-      final audioCapture = AudioCaptureService(diagnostics: diag);
-      var httpCalls = 0;
-      final failingClient = MockClient((http.Request req) async {
-        httpCalls++;
-        throw const SocketException('Connection refused (simulated)');
-      });
-      final live = LiveTranscriptionService(
-        audioCapture: audioCapture,
-        httpClient: failingClient,
-        ffiEngine: ffi,
-        diagnostics: diag,
-      );
+    test(
+      'backs off unreachable local HTTP STT endpoint and stops cleanly',
+      () async {
+        final diag = DiagnosticsService(enableFileLogging: false);
+        final ffi = NativeFfiEngineService(diagnostics: diag);
+        final audioCapture = AudioCaptureService(diagnostics: diag);
+        var httpCalls = 0;
+        final failingClient = MockClient((http.Request req) async {
+          httpCalls++;
+          throw const SocketException('Connection refused (simulated)');
+        });
+        final live = LiveTranscriptionService(
+          audioCapture: audioCapture,
+          httpClient: failingClient,
+          ffiEngine: ffi,
+          diagnostics: diag,
+        );
 
-      // Point local STT to an unused loopback port so connection fails fast.
-      final settings = WorkspaceSettings(
-        sttBackendMode: 'local',
-        whisperServerUrl: 'http://127.0.0.1:19991',
-        activeAsrModelId: 'whisperSmall',
-      );
-      final pcm = _makeSinePcm16Bytes(durationSec: 1.0, amplitude: 0.3);
-      final seg = VadSegment(
-        channel: AudioChannel.mic,
-        pcm16: pcm,
-        sampleRate: 16000,
-        startMs: 0,
-        endMs: 1000,
-        peakRms: 0.3,
-        zeroCrossingRate: 0.05,
-        reason: VadTriggerReason.settled,
-      );
+        // Point local STT to an unused loopback port so connection fails fast.
+        final settings = WorkspaceSettings(
+          sttBackendMode: 'local',
+          whisperServerUrl: 'http://127.0.0.1:19991',
+          activeAsrModelId: 'whisperSmall',
+        );
+        final pcm = _makeSinePcm16Bytes(durationSec: 1.0, amplitude: 0.3);
+        final seg = VadSegment(
+          channel: AudioChannel.mic,
+          pcm16: pcm,
+          sampleRate: 16000,
+          startMs: 0,
+          endMs: 1000,
+          peakRms: 0.3,
+          zeroCrossingRate: 0.05,
+          reason: VadTriggerReason.settled,
+        );
 
-      // First attempt hits connection refused and activates HTTP backoff.
-      await live.transcribeSegment(
-        segment: seg,
-        settings: settings,
-        providers: const [],
-      );
-      final callsAfterFirst = httpCalls;
-      expect(callsAfterFirst, greaterThan(0));
-      expect(diag.telemetry.localHttpBackoffSummary, isNotNull);
+        // First attempt hits connection refused and activates HTTP backoff.
+        await live.transcribeSegment(
+          segment: seg,
+          settings: settings,
+          providers: const [],
+        );
+        final callsAfterFirst = httpCalls;
+        expect(callsAfterFirst, greaterThan(0));
+        expect(diag.telemetry.localHttpBackoffSummary, isNotNull);
 
-      // Second attempt should short-circuit immediately without making HTTP calls.
-      final sw = Stopwatch()..start();
-      await live.transcribeSegment(
-        segment: seg,
-        settings: settings,
-        providers: const [],
-      );
-      sw.stop();
-      expect(httpCalls, callsAfterFirst);
-      expect(sw.elapsedMilliseconds, lessThan(200));
+        // Second attempt should short-circuit immediately without making HTTP calls.
+        final sw = Stopwatch()..start();
+        await live.transcribeSegment(
+          segment: seg,
+          settings: settings,
+          providers: const [],
+        );
+        sw.stop();
+        expect(httpCalls, callsAfterFirst);
+        expect(sw.elapsedMilliseconds, lessThan(200));
 
-      // Resetting backoff clears the summary.
-      live.resetHttpBackoff();
-      expect(diag.telemetry.localHttpBackoffSummary, isNull);
+        // Resetting backoff clears the summary.
+        live.resetHttpBackoff();
+        expect(diag.telemetry.localHttpBackoffSummary, isNull);
 
-      // Fast stop with flush + async release must not hang.
-      final stopSw = Stopwatch()..start();
-      await live.stop(flush: true, releaseModelsAsync: true);
-      stopSw.stop();
-      expect(stopSw.elapsedMilliseconds, lessThan(1500));
+        // Fast stop with flush + async release must not hang.
+        final stopSw = Stopwatch()..start();
+        await live.stop(flush: true, releaseModelsAsync: true);
+        stopSw.stop();
+        expect(stopSw.elapsedMilliseconds, lessThan(1500));
 
-      diag.dispose();
-    });
+        diag.dispose();
+      },
+    );
   });
 
   group('AppState — local WAV retention, inspection, pruning & export', () {
@@ -272,7 +289,7 @@ void main() {
       expect(state.settings.keepAudioLocally, isTrue);
       expect(state.settings.audioRetentionDays, 0);
 
-      await state.updateSettings(
+      await state.settingsController.updateSettings(
         state.settings.copyWith(audioRetentionDays: 14),
       );
       expect(state.settings.audioRetentionDays, 14);
@@ -308,126 +325,143 @@ void main() {
 
       await state.db.upsertSession(recentSession);
       await state.db.upsertSession(expiredSession);
-      state.sessions = [recentSession, expiredSession, ...state.sessions];
+      state.meetings.sessions = [
+        recentSession,
+        expiredSession,
+        ...state.meetings.sessions,
+      ];
 
       // Inspect recent session's WAV via AppState.
-      final inspected = await state.inspectSessionAudio(recentSession.id);
+      final inspected = await state.recording.inspectSessionAudio(
+        recentSession.id,
+      );
       expect(inspected.exists, isTrue);
       expect(inspected.hasAudibleSignal, isTrue);
       expect(inspected.durationSeconds, closeTo(1.0, 0.05));
 
       // Prune expired WAV recordings (> 14 days old).
-      final prunedCount = await state.pruneExpiredSessionAudio();
+      final prunedCount = await state.recording.pruneExpiredSessionAudio();
       expect(prunedCount, 1);
       expect(await File(oldWavPath).exists(), isFalse);
       expect(await File(recentWavPath).exists(), isTrue);
-      expect(state.getSessionById(expiredSession.id)?.audioFilePath, isNull);
-      expect(state.getSessionById(recentSession.id)?.audioFilePath, recentWavPath);
+      expect(
+        state.meetings.getSessionById(expiredSession.id)?.audioFilePath,
+        isNull,
+      );
+      expect(
+        state.meetings.getSessionById(recentSession.id)?.audioFilePath,
+        recentWavPath,
+      );
 
       // Export diagnostic report to file.
-      final reportPath = await state.exportDiagnosticReportToFile();
+      final reportPath = await state.system.exportDiagnosticReportToFile();
       expect(reportPath, isNotNull);
       expect(await File(reportPath!).exists(), isTrue);
       final reportContent = await File(reportPath).readAsString();
       expect(reportContent, contains('VoxBar Diagnostic Report'));
     });
 
-    testWidgets('WorkspaceDiagnosticsSheet and WorkspaceSessionAudioStrip render with zero overflow', (tester) async {
-      late SessionRecord sess;
-      await tester.runAsync(() async {
-        final wavPath = p.join(tempDir.path, 'meeting_diag.wav');
-        await File(wavPath).writeAsBytes(
-          DiagnosticsService.encodePcm16Wav(
-            _makeSinePcm16Bytes(durationSec: 2.0, amplitude: 0.35),
-          ),
-        );
-        sess = SessionRecord(
-          id: 'sess_ui_diag',
-          title: 'Windows Debug Meeting',
-          templateId: 'general',
-          status: SessionStatus.completed,
-          audioMode: AudioSourceMode.microphone,
-          createdAt: DateTime.now(),
-          durationSeconds: 120,
-          audioFilePath: wavPath,
-        );
-        await state.db.upsertSession(sess);
-        state.sessions = [sess, ...state.sessions];
-      });
-      state.diagnostics.info('audio', 'Sample capture log entry');
-      state.diagnostics.warn('stt', 'Sample STT warning entry');
+    testWidgets(
+      'WorkspaceDiagnosticsSheet and WorkspaceSessionAudioStrip render with zero overflow',
+      (tester) async {
+        late SessionRecord sess;
+        await tester.runAsync(() async {
+          final wavPath = p.join(tempDir.path, 'meeting_diag.wav');
+          await File(wavPath).writeAsBytes(
+            DiagnosticsService.encodePcm16Wav(
+              _makeSinePcm16Bytes(durationSec: 2.0, amplitude: 0.35),
+            ),
+          );
+          sess = SessionRecord(
+            id: 'sess_ui_diag',
+            title: 'Windows Debug Meeting',
+            templateId: 'general',
+            status: SessionStatus.completed,
+            audioMode: AudioSourceMode.microphone,
+            createdAt: DateTime.now(),
+            durationSeconds: 120,
+            audioFilePath: wavPath,
+          );
+          await state.db.upsertSession(sess);
+          state.meetings.sessions = [sess, ...state.meetings.sessions];
+        });
+        state.diagnostics.info('audio', 'Sample capture log entry');
+        state.diagnostics.warn('stt', 'Sample STT warning entry');
 
-      // Test on desktop viewport (1280x800).
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+        // Test on desktop viewport (1280x800).
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(
-        _wrapTheme(
-          Column(
-            children: [
-              WorkspaceSessionAudioStrip(
-                state: state,
-                session: sess,
-                isZh: false,
-                onOpenDiagnostics: () {},
-              ),
-              Expanded(
-                child: WorkspaceDiagnosticsSheet(
+        await tester.pumpWidget(
+          _wrapTheme(
+            Column(
+              children: [
+                WorkspaceSessionAudioStrip(
                   state: state,
-                  sessionId: sess.id,
-                  initialTab: DiagnosticsTab.pipeline,
+                  session: sess,
+                  isZh: false,
+                  onOpenDiagnostics: () {},
                 ),
-              ),
-            ],
+                Expanded(
+                  child: WorkspaceDiagnosticsSheet(
+                    state: state,
+                    sessionId: sess.id,
+                    initialTab: DiagnosticsTab.pipeline,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
 
-      // Switch to Audio WAV tab.
-      await tester.tap(find.text('Audio WAV'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(find.textContaining('Re-transcribe WAV'), findsOneWidget);
+        // Switch to Audio WAV tab.
+        await tester.tap(find.text('Audio WAV'));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.textContaining('Re-transcribe WAV'), findsOneWidget);
 
-      // Switch to Logs tab.
-      await tester.tap(find.textContaining('Logs ('));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(find.textContaining('Sample capture log entry'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+        // Switch to Logs tab.
+        await tester.tap(find.textContaining('Logs ('));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.textContaining('Sample capture log entry'), findsOneWidget);
+        expect(tester.takeException(), isNull);
 
-      // Unmount widgets and flush pending diagnostic file writes before
-      // tearDown deletes tempDir (prevents Windows errno = 32 open-file locks).
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-      await tester.runAsync(() => state.diagnostics.flush());
-    });
+        // Unmount widgets and flush pending diagnostic file writes before
+        // tearDown deletes tempDir (prevents Windows errno = 32 open-file locks).
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.runAsync(() => state.diagnostics.flush());
+      },
+    );
 
-    test('dispose prevents subsequent log writes from locking temp directory',
-        () async {
-      final diag = DiagnosticsService(
-        enableFileLogging: true,
-        logDirectoryOverride: tempDir.path,
-      );
-      await diag.initialize();
-      diag.info('test', 'before dispose');
-      await diag.flush();
-      diag.dispose();
+    test(
+      'dispose prevents subsequent log writes from locking temp directory',
+      () async {
+        final diag = DiagnosticsService(
+          enableFileLogging: true,
+          logDirectoryOverride: tempDir.path,
+        );
+        await diag.initialize();
+        diag.info('test', 'before dispose');
+        await diag.flush();
+        diag.dispose();
 
-      final logFile = File(diag.currentLogFilePath!);
-      final lengthAfterDispose = await logFile.length();
-      diag.info('test', 'after dispose should be ignored');
-      await diag.flush();
-      expect(await logFile.length(), equals(lengthAfterDispose));
-    });
+        final logFile = File(diag.currentLogFilePath!);
+        final lengthAfterDispose = await logFile.length();
+        diag.info('test', 'after dispose should be ignored');
+        await diag.flush();
+        expect(await logFile.length(), equals(lengthAfterDispose));
+      },
+    );
   });
 }

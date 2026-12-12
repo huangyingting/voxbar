@@ -74,7 +74,8 @@ void main() {
       );
       expect(
         WorkspaceSettings.normalizeLegacyModelId(
-            'CohereLabs/cohere-transcribe-2.0-nano'),
+          'CohereLabs/cohere-transcribe-2.0-nano',
+        ),
         equals('cohere-transcribe-2-nano-q5_k'),
       );
     });
@@ -84,11 +85,17 @@ void main() {
     test('identifies crispasr executables and prepends --server flag', () {
       expect(LocalRuntimeService.isCrispAsrBinary('crispasr'), isTrue);
       expect(
-          LocalRuntimeService.isCrispAsrBinary('/usr/local/bin/crispasr'), isTrue);
+        LocalRuntimeService.isCrispAsrBinary('/usr/local/bin/crispasr'),
+        isTrue,
+      );
       expect(
-          LocalRuntimeService.isCrispAsrBinary(r'C:\tools\crispasr.exe'), isTrue);
-      expect(LocalRuntimeService.isCrispAsrBinary('/usr/bin/whisper-server'),
-          isFalse);
+        LocalRuntimeService.isCrispAsrBinary(r'C:\tools\crispasr.exe'),
+        isTrue,
+      );
+      expect(
+        LocalRuntimeService.isCrispAsrBinary('/usr/bin/whisper-server'),
+        isFalse,
+      );
 
       final crispArgs = LocalRuntimeService.buildAsrServerArgs(
         binaryPath: '/usr/local/bin/crispasr',
@@ -97,7 +104,13 @@ void main() {
         port: 8178,
       );
       expect(crispArgs.first, equals('--server'));
-      expect(crispArgs, containsAllInOrder(['-m', '/models/cohere-transcribe-2.0-nano-q5_k.gguf']));
+      expect(
+        crispArgs,
+        containsAllInOrder([
+          '-m',
+          '/models/cohere-transcribe-2.0-nano-q5_k.gguf',
+        ]),
+      );
       expect(crispArgs, containsAllInOrder(['--host', '127.0.0.1']));
       expect(crispArgs, containsAllInOrder(['--port', '8178']));
 
@@ -108,7 +121,10 @@ void main() {
         port: 8178,
       );
       expect(whisperArgs.first, isNot(equals('--server')));
-      expect(whisperArgs, containsAllInOrder(['-m', '/models/ggml-small-q5_1.bin']));
+      expect(
+        whisperArgs,
+        containsAllInOrder(['-m', '/models/ggml-small-q5_1.bin']),
+      );
     });
   });
 
@@ -124,52 +140,61 @@ void main() {
       HttpOverrides.global = previousHttpOverrides;
     });
 
-    test('resolveCloudAsrRequest formats Cohere v2 vs OpenAI/Groq accurately', () {
-      const cohere = AiProviderProfile(
-        id: 'cohere-transcribe-byok',
-        name: 'Cohere Transcribe',
-        type: AiProviderType.openAiCompatible,
-        baseUrl: 'https://api.cohere.com/v2',
-        modelId: 'cohere-transcribe-2.0-nano',
-        apiKey: 'co-test',
-        enabled: true,
-      );
-      final reqAuto = LiveTranscriptionService.resolveCloudAsrRequest(
-        provider: cohere,
-        language: 'auto',
-      );
-      expect(reqAuto.endpointUrl, equals('https://api.cohere.com/v2/audio/transcriptions'));
-      expect(reqAuto.modelId, equals('cohere-transcribe-2.0-nano'));
-      expect(reqAuto.languageField, equals('auto'));
-      expect(reqAuto.alwaysSendLanguage, isTrue);
-      expect(reqAuto.includeResponseFormat, isFalse);
-      expect(reqAuto.backendName, equals('cloud-cohere-transcribe-api'));
+    test(
+      'resolveCloudAsrRequest formats Cohere v2 vs OpenAI/Groq accurately',
+      () {
+        const cohere = AiProviderProfile(
+          id: 'cohere-transcribe-byok',
+          name: 'Cohere Transcribe',
+          type: AiProviderType.openAiCompatible,
+          baseUrl: 'https://api.cohere.com/v2',
+          modelId: 'cohere-transcribe-2.0-nano',
+          apiKey: 'co-test',
+          enabled: true,
+        );
+        final reqAuto = LiveTranscriptionService.resolveCloudAsrRequest(
+          provider: cohere,
+          language: 'auto',
+        );
+        expect(
+          reqAuto.endpointUrl,
+          equals('https://api.cohere.com/v2/audio/transcriptions'),
+        );
+        expect(reqAuto.modelId, equals('cohere-transcribe-2.0-nano'));
+        expect(reqAuto.languageField, equals('auto'));
+        expect(reqAuto.alwaysSendLanguage, isTrue);
+        expect(reqAuto.includeResponseFormat, isFalse);
+        expect(reqAuto.backendName, equals('cloud-cohere-transcribe-api'));
 
-      final reqZh = LiveTranscriptionService.resolveCloudAsrRequest(
-        provider: cohere,
-        language: 'zh-CN',
-      );
-      expect(reqZh.languageField, equals('zh'));
+        final reqZh = LiveTranscriptionService.resolveCloudAsrRequest(
+          provider: cohere,
+          language: 'zh-CN',
+        );
+        expect(reqZh.languageField, equals('zh'));
 
-      const openai = AiProviderProfile(
-        id: 'openai-byok',
-        name: 'OpenAI',
-        type: AiProviderType.openAiCompatible,
-        baseUrl: 'https://api.openai.com/v1',
-        modelId: 'gpt-4o-mini',
-        apiKey: 'sk-test',
-        enabled: true,
-      );
-      final oaiReq = LiveTranscriptionService.resolveCloudAsrRequest(
-        provider: openai,
-        language: 'auto',
-      );
-      expect(oaiReq.endpointUrl, equals('https://api.openai.com/v1/audio/transcriptions'));
-      expect(oaiReq.modelId, equals('whisper-1'));
-      expect(oaiReq.languageField, isNull);
-      expect(oaiReq.alwaysSendLanguage, isFalse);
-      expect(oaiReq.includeResponseFormat, isTrue);
-    });
+        const openai = AiProviderProfile(
+          id: 'openai-byok',
+          name: 'OpenAI',
+          type: AiProviderType.openAiCompatible,
+          baseUrl: 'https://api.openai.com/v1',
+          modelId: 'gpt-4o-mini',
+          apiKey: 'sk-test',
+          enabled: true,
+        );
+        final oaiReq = LiveTranscriptionService.resolveCloudAsrRequest(
+          provider: openai,
+          language: 'auto',
+        );
+        expect(
+          oaiReq.endpointUrl,
+          equals('https://api.openai.com/v1/audio/transcriptions'),
+        );
+        expect(oaiReq.modelId, equals('whisper-1'));
+        expect(oaiReq.languageField, isNull);
+        expect(oaiReq.alwaysSendLanguage, isFalse);
+        expect(oaiReq.includeResponseFormat, isTrue);
+      },
+    );
 
     test('transcribeSegment sends Cohere v2 multipart contract without response_format', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -187,10 +212,12 @@ void main() {
         );
         seenBody = utf8.decode(bytes.takeBytes(), allowMalformed: true);
         req.response.headers.contentType = ContentType.json;
-        req.response.write(jsonEncode({
-          'text': 'Cohere Transcribe 2.0 Nano works.',
-          'language': 'en',
-        }));
+        req.response.write(
+          jsonEncode({
+            'text': 'Cohere Transcribe 2.0 Nano works.',
+            'language': 'en',
+          }),
+        );
         await req.response.close();
       });
 
@@ -230,43 +257,55 @@ void main() {
       expect(result.text, equals('Cohere Transcribe 2.0 Nano works.'));
     });
 
-    test('transcribeSegment labels local CrispASR HTTP server backend accurately', () async {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => server.close(force: true));
+    test(
+      'transcribeSegment labels local CrispASR HTTP server backend accurately',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
 
-      server.listen((req) async {
-        await req.drain<void>();
-        req.response.headers.contentType = ContentType.json;
-        req.response.write(jsonEncode({'text': 'Local CrispASR output'}));
-        await req.response.close();
-      });
+        server.listen((req) async {
+          await req.drain<void>();
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode({'text': 'Local CrispASR output'}));
+          await req.response.close();
+        });
 
-      final service = LiveTranscriptionService(
-        audioCapture: AudioCaptureService(),
-      );
-      final settings = WorkspaceSettings(
-        privateAiMode: true,
-        activeAsrModelId: 'cohere-transcribe-2-nano-q5_k',
-        whisperServerUrl: 'http://127.0.0.1:${server.port}',
-        onnxWorkerUrl: '',
-      );
+        final service = LiveTranscriptionService(
+          audioCapture: AudioCaptureService(),
+        );
+        final settings = WorkspaceSettings(
+          privateAiMode: true,
+          activeAsrModelId: 'cohere-transcribe-2-nano-q5_k',
+          whisperServerUrl: 'http://127.0.0.1:${server.port}',
+          onnxWorkerUrl: '',
+        );
 
-      final result = await service.transcribeSegment(
-        segment: _dummySpeechSegment(),
-        settings: settings,
-        providers: const [],
-      );
+        final result = await service.transcribeSegment(
+          segment: _dummySpeechSegment(),
+          settings: settings,
+          providers: const [],
+        );
 
-      expect(result.backend, equals('local-crispasr-http'));
-      expect(result.text, equals('Local CrispASR output'));
-    });
+        expect(result.backend, equals('local-crispasr-http'));
+        expect(result.text, equals('Local CrispASR output'));
+      },
+    );
   });
 
   group('NativeFfiEngineService CrispASR helpers', () {
     test('normalizes BCP-47 language codes for CrispASR', () {
-      expect(NativeFfiEngineService.normalizeAsrLanguageCode('zh-CN'), equals('zh'));
-      expect(NativeFfiEngineService.normalizeAsrLanguageCode('en_US'), equals('en'));
-      expect(NativeFfiEngineService.normalizeAsrLanguageCode('auto'), equals(''));
+      expect(
+        NativeFfiEngineService.normalizeAsrLanguageCode('zh-CN'),
+        equals('zh'),
+      );
+      expect(
+        NativeFfiEngineService.normalizeAsrLanguageCode('en_US'),
+        equals('en'),
+      );
+      expect(
+        NativeFfiEngineService.normalizeAsrLanguageCode('auto'),
+        equals(''),
+      );
       expect(NativeFfiEngineService.normalizeAsrLanguageCode('  '), equals(''));
     });
   });

@@ -15,11 +15,11 @@ enum DiagLevel {
   error;
 
   String get tag => switch (this) {
-        DiagLevel.debug => 'DEBUG',
-        DiagLevel.info => 'INFO',
-        DiagLevel.warn => 'WARN',
-        DiagLevel.error => 'ERROR',
-      };
+    DiagLevel.debug => 'DEBUG',
+    DiagLevel.info => 'INFO',
+    DiagLevel.warn => 'WARN',
+    DiagLevel.error => 'ERROR',
+  };
 }
 
 class DiagLogEntry {
@@ -325,8 +325,9 @@ class DiagnosticTelemetrySnapshot {
       sttFallbackCount: sttFallbackCount ?? this.sttFallbackCount,
       lastSttLatencyMs: lastSttLatencyMs ?? this.lastSttLatencyMs,
       lastSttEngine: lastSttEngine ?? this.lastSttEngine,
-      lastSttError:
-          clearLastSttError ? null : (lastSttError ?? this.lastSttError),
+      lastSttError: clearLastSttError
+          ? null
+          : (lastSttError ?? this.lastSttError),
       localHttpBackoffSummary: clearLocalHttpBackoffSummary
           ? null
           : (localHttpBackoffSummary ?? this.localHttpBackoffSummary),
@@ -420,29 +421,25 @@ class DiagnosticsService extends ChangeNotifier {
     String category,
     String message, {
     Map<String, Object?> data = const {},
-  }) =>
-      log(DiagLevel.debug, category, message, data: data);
+  }) => log(DiagLevel.debug, category, message, data: data);
 
   void info(
     String category,
     String message, {
     Map<String, Object?> data = const {},
-  }) =>
-      log(DiagLevel.info, category, message, data: data);
+  }) => log(DiagLevel.info, category, message, data: data);
 
   void warn(
     String category,
     String message, {
     Map<String, Object?> data = const {},
-  }) =>
-      log(DiagLevel.warn, category, message, data: data);
+  }) => log(DiagLevel.warn, category, message, data: data);
 
   void error(
     String category,
     String message, {
     Map<String, Object?> data = const {},
-  }) =>
-      log(DiagLevel.error, category, message, data: data);
+  }) => log(DiagLevel.error, category, message, data: data);
 
   void log(
     DiagLevel level,
@@ -471,7 +468,7 @@ class DiagnosticsService extends ChangeNotifier {
 
   void updateTelemetry(
     DiagnosticTelemetrySnapshot Function(DiagnosticTelemetrySnapshot current)
-        updater, {
+    updater, {
     bool immediate = false,
   }) {
     if (_disposed) return;
@@ -660,7 +657,10 @@ class DiagnosticsService extends ChangeNotifier {
         cursor += 8 + chunkSize + (chunkSize.isOdd ? 1 : 0);
       }
 
-      final bytesPerFrame = math.max(1, (bitsPerSample ~/ 8) * math.max(1, channels));
+      final bytesPerFrame = math.max(
+        1,
+        (bitsPerSample ~/ 8) * math.max(1, channels),
+      );
       final frameCount = dataLength ~/ bytesPerFrame;
       final durationSec = sampleRate > 0 ? frameCount / sampleRate : 0.0;
 

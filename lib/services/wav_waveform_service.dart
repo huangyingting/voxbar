@@ -57,8 +57,7 @@ class _ParsedWavLayout {
   final int dataSize;
 
   int get totalFrames => blockAlign > 0 ? dataSize ~/ blockAlign : 0;
-  double get durationSeconds =>
-      sampleRate > 0 ? totalFrames / sampleRate : 0.0;
+  double get durationSeconds => sampleRate > 0 ? totalFrames / sampleRate : 0.0;
 }
 
 /// Pure-Dart RIFF/WAVE peak envelope extractor and highlight audio clip exporter.
@@ -124,8 +123,9 @@ class WavWaveformService {
     }
     if (audioFormat != 1 && audioFormat != 3) return null;
     final bytesPerSample = bitsPerSample ~/ 8;
-    final effectiveBlockAlign =
-        (blockAlign != null && blockAlign > 0) ? blockAlign : channels * bytesPerSample;
+    final effectiveBlockAlign = (blockAlign != null && blockAlign > 0)
+        ? blockAlign
+        : channels * bytesPerSample;
     if (effectiveBlockAlign <= 0) return null;
 
     return _ParsedWavLayout(
@@ -146,23 +146,20 @@ class WavWaveformService {
     int bucketCount = 96,
   }) async {
     if (filePath.trim().isEmpty || bucketCount <= 0) return null;
-    return BackgroundCompute.run<WavWaveformData?>(
-      () {
-        final file = File(filePath);
-        if (!file.existsSync()) return null;
-        try {
-          final bytes = file.readAsBytesSync();
-          return extractEnvelopeFromBytes(
-            bytes,
-            bucketCount: bucketCount,
-            filePath: filePath,
-          );
-        } catch (_) {
-          return null;
-        }
-      },
-      debugLabel: 'wav_extract_envelope',
-    );
+    return BackgroundCompute.run<WavWaveformData?>(() {
+      final file = File(filePath);
+      if (!file.existsSync()) return null;
+      try {
+        final bytes = file.readAsBytesSync();
+        return extractEnvelopeFromBytes(
+          bytes,
+          bucketCount: bucketCount,
+          filePath: filePath,
+        );
+      } catch (_) {
+        return null;
+      }
+    }, debugLabel: 'wav_extract_envelope');
   }
 
   /// Extracts a normalized `[0.0, 1.0]` peak envelope from raw WAV bytes.
@@ -183,8 +180,10 @@ class WavWaveformService {
     var maxPeak = 0.0;
     for (var b = 0; b < bucketCount; b++) {
       final startFrame = (b * framesPerBucket).floor();
-      final endFrame =
-          max(startFrame + 1, ((b + 1) * framesPerBucket).floor().clamp(1, totalFrames));
+      final endFrame = max(
+        startFrame + 1,
+        ((b + 1) * framesPerBucket).floor().clamp(1, totalFrames),
+      );
       final span = endFrame - startFrame;
       // Sample at most 128 evenly spaced frames per bucket for instant UI responsiveness.
       final step = max(1, span ~/ 128);
@@ -243,7 +242,10 @@ class WavWaveformService {
         return ((bytes[pos] - 128).abs() / 128.0).clamp(0.0, 1.0);
       case 16:
         if (pos + 2 > bytes.length) return 0.0;
-        return (bd.getInt16(pos, Endian.little).abs() / 32768.0).clamp(0.0, 1.0);
+        return (bd.getInt16(pos, Endian.little).abs() / 32768.0).clamp(
+          0.0,
+          1.0,
+        );
       case 24:
         if (pos + 3 > bytes.length) return 0.0;
         var val = bytes[pos] | (bytes[pos + 1] << 8) | (bytes[pos + 2] << 16);
@@ -251,8 +253,10 @@ class WavWaveformService {
         return (val.abs() / 8388608.0).clamp(0.0, 1.0);
       case 32:
         if (pos + 4 > bytes.length) return 0.0;
-        return (bd.getInt32(pos, Endian.little).abs() / 2147483648.0)
-            .clamp(0.0, 1.0);
+        return (bd.getInt32(pos, Endian.little).abs() / 2147483648.0).clamp(
+          0.0,
+          1.0,
+        );
       default:
         return 0.0;
     }
@@ -269,11 +273,17 @@ class WavWaveformService {
     final peaks = List<double>.filled(bucketCount, 0.14);
     for (final turn in turns) {
       final startFrac = (turn.startSeconds / total).clamp(0.0, 1.0);
-      final endFrac =
-          (max(turn.endSeconds, turn.startSeconds + 2) / total).clamp(0.0, 1.0);
+      final endFrac = (max(turn.endSeconds, turn.startSeconds + 2) / total)
+          .clamp(0.0, 1.0);
       final sIdx = (startFrac * (bucketCount - 1)).floor();
-      final eIdx = (endFrac * (bucketCount - 1)).ceil().clamp(sIdx, bucketCount - 1);
-      final energy = (0.35 + (turn.text.length.clamp(8, 120) / 180.0)).clamp(0.35, 0.96);
+      final eIdx = (endFrac * (bucketCount - 1)).ceil().clamp(
+        sIdx,
+        bucketCount - 1,
+      );
+      final energy = (0.35 + (turn.text.length.clamp(8, 120) / 180.0)).clamp(
+        0.35,
+        0.96,
+      );
       for (var i = sIdx; i <= eIdx; i++) {
         final wave = 0.78 + 0.22 * sin((i + 1) * 1.37 + turn.startSeconds);
         peaks[i] = max(peaks[i], (energy * wave).clamp(0.18, 1.0));
@@ -300,25 +310,22 @@ class WavWaveformService {
     required double startSeconds,
     required double endSeconds,
   }) async {
-    return BackgroundCompute.run<double?>(
-      () {
-        final srcFile = File(sourcePath);
-        if (!srcFile.existsSync()) return null;
-        final bytes = srcFile.readAsBytesSync();
-        final clipped = sliceWavBytes(
-          bytes,
-          startSeconds: startSeconds,
-          endSeconds: endSeconds,
-        );
-        if (clipped == null) return null;
+    return BackgroundCompute.run<double?>(() {
+      final srcFile = File(sourcePath);
+      if (!srcFile.existsSync()) return null;
+      final bytes = srcFile.readAsBytesSync();
+      final clipped = sliceWavBytes(
+        bytes,
+        startSeconds: startSeconds,
+        endSeconds: endSeconds,
+      );
+      if (clipped == null) return null;
 
-        final outFile = File(outputPath);
-        outFile.parent.createSync(recursive: true);
-        outFile.writeAsBytesSync(clipped.$1, flush: true);
-        return clipped.$2;
-      },
-      debugLabel: 'wav_export_clip',
-    );
+      final outFile = File(outputPath);
+      outFile.parent.createSync(recursive: true);
+      outFile.writeAsBytesSync(clipped.$1, flush: true);
+      return clipped.$2;
+    }, debugLabel: 'wav_export_clip');
   }
 
   /// Pure byte-level WAV time-range slicer returning `(wavBytes, clipDurationSec)`.
@@ -333,8 +340,10 @@ class WavWaveformService {
     final clampedStart = startSeconds.clamp(0.0, layout.durationSeconds);
     final clampedEnd = endSeconds.clamp(clampedStart, layout.durationSeconds);
     final startFrame = (clampedStart * layout.sampleRate).floor();
-    final endFrame =
-        min(layout.totalFrames, (clampedEnd * layout.sampleRate).ceil());
+    final endFrame = min(
+      layout.totalFrames,
+      (clampedEnd * layout.sampleRate).ceil(),
+    );
     final frameCount = endFrame - startFrame;
     if (frameCount <= 0) return null;
 

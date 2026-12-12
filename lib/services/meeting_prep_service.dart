@@ -32,7 +32,7 @@ class ContactTimelineSummary {
 /// when available and falls back to a deterministic local brief generator.
 class MeetingPrepService {
   MeetingPrepService({AiRouterService? aiRouter})
-      : _aiRouter = aiRouter ?? AiRouterService();
+    : _aiRouter = aiRouter ?? AiRouterService();
 
   final AiRouterService _aiRouter;
   static const _uuid = Uuid();
@@ -65,8 +65,11 @@ class MeetingPrepService {
     final matchedSessions = <SessionRecord>[];
     for (final s in sessions) {
       final turns = turnsBySession[s.id] ?? const <TranscriptTurn>[];
-      final hasSpeaker = turns.any((t) => contact.matchesSpeaker(t.speakerName));
-      final hasTitleOrNotes = textMatches(s.title) ||
+      final hasSpeaker = turns.any(
+        (t) => contact.matchesSpeaker(t.speakerName),
+      );
+      final hasTitleOrNotes =
+          textMatches(s.title) ||
           textMatches(s.liveNotes) ||
           textMatches(s.summary?.overview ?? '');
       if (hasSpeaker || hasTitleOrNotes) {
@@ -84,12 +87,10 @@ class MeetingPrepService {
       return textMatches(t.title);
     }).toList();
 
-    final openTasks =
-        matchedTasks.where((t) => !t.isDone).toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    final completedTasks =
-        matchedTasks.where((t) => t.isDone).toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final openTasks = matchedTasks.where((t) => !t.isDone).toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final completedTasks = matchedTasks.where((t) => t.isDone).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     final matchedMemories = knowledgeCards.where((c) {
       if (c.sourceSessionId != null &&
@@ -102,10 +103,11 @@ class MeetingPrepService {
     final now = DateTime.now();
     final upcoming = calendarEvents.where((e) {
       if (e.endsAt.isBefore(now)) return false;
-      return e.attendees.any((a) => contact.matchesSpeaker(a) || textMatches(a)) ||
+      return e.attendees.any(
+            (a) => contact.matchesSpeaker(a) || textMatches(a),
+          ) ||
           textMatches(e.title);
-    }).toList()
-      ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    }).toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
 
     DateTime? lastInteraction;
     if (matchedSessions.isNotEmpty) {
@@ -224,8 +226,9 @@ class MeetingPrepService {
             (contact.email.isNotEmpty &&
                 a.toLowerCase().contains(contact.email.toLowerCase())),
       );
-      final matchesTitle =
-          event.title.toLowerCase().contains(contact.name.toLowerCase());
+      final matchesTitle = event.title.toLowerCase().contains(
+        contact.name.toLowerCase(),
+      );
       if (matchesAttendee || matchesTitle) {
         matchedContacts.add(contact);
       }
@@ -237,8 +240,9 @@ class MeetingPrepService {
           .split(RegExp(r'[^a-z0-9]+'))
           .where((w) => w.length >= 4),
     };
-    for (final m
-        in RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]{2,}').allMatches(event.title)) {
+    for (final m in RegExp(
+      r'[\u4E00-\u9FFF\u3400-\u4DBF]{2,}',
+    ).allMatches(event.title)) {
       final run = m.group(0)!;
       titleWords.add(run);
       for (var i = 0; i + 2 <= run.length; i++) {
@@ -267,34 +271,46 @@ class MeetingPrepService {
     final topSessions = relatedSessions.take(5).toList();
     final topSessionIds = topSessions.map((s) => s.id).toSet();
 
-    final openTasks = actionItems.where((item) {
-      if (item.isDone) return false;
-      if (item.sessionId != null && topSessionIds.contains(item.sessionId)) {
-        return true;
-      }
-      if (matchedContacts.any((c) => c.matchesSpeaker(item.owner))) return true;
-      return titleWords.any((w) => item.title.toLowerCase().contains(w));
-    }).take(8).toList();
+    final openTasks = actionItems
+        .where((item) {
+          if (item.isDone) return false;
+          if (item.sessionId != null &&
+              topSessionIds.contains(item.sessionId)) {
+            return true;
+          }
+          if (matchedContacts.any((c) => c.matchesSpeaker(item.owner))) {
+            return true;
+          }
+          return titleWords.any((w) => item.title.toLowerCase().contains(w));
+        })
+        .take(8)
+        .toList();
 
-    final relevantCards = knowledgeCards.where((c) {
-      if (c.sourceSessionId != null &&
-          topSessionIds.contains(c.sourceSessionId)) {
-        return true;
-      }
-      return titleWords.any(
-        (w) =>
-            c.title.toLowerCase().contains(w) ||
-            c.body.toLowerCase().contains(w),
-      );
-    }).take(6).toList();
+    final relevantCards = knowledgeCards
+        .where((c) {
+          if (c.sourceSessionId != null &&
+              topSessionIds.contains(c.sourceSessionId)) {
+            return true;
+          }
+          return titleWords.any(
+            (w) =>
+                c.title.toLowerCase().contains(w) ||
+                c.body.toLowerCase().contains(w),
+          );
+        })
+        .take(6)
+        .toList();
 
-    final relevantDocs = documents.where((d) {
-      return titleWords.any(
-        (w) =>
-            d.title.toLowerCase().contains(w) ||
-            d.content.toLowerCase().contains(w),
-      );
-    }).take(3).toList();
+    final relevantDocs = documents
+        .where((d) {
+          return titleWords.any(
+            (w) =>
+                d.title.toLowerCase().contains(w) ||
+                d.content.toLowerCase().contains(w),
+          );
+        })
+        .take(3)
+        .toList();
 
     final talkingPoints = <String>[
       if (openTasks.isNotEmpty)
@@ -420,12 +436,17 @@ class MeetingPrepService {
 
     buf.writeln('## Prior Meeting Context');
     if (topSessions.isEmpty) {
-      buf.writeln('- No prior sessions matched yet — first recorded meeting on this topic.');
+      buf.writeln(
+        '- No prior sessions matched yet — first recorded meeting on this topic.',
+      );
     } else {
       for (final s in topSessions) {
-        final overview = s.summary?.overview ??
+        final overview =
+            s.summary?.overview ??
             (s.liveNotes.isNotEmpty ? s.liveNotes : 'Transcript archived.');
-        buf.writeln('- **${s.title}** (${s.createdAt.toLocal().toIso8601String().split('T').first}): $overview');
+        buf.writeln(
+          '- **${s.title}** (${s.createdAt.toLocal().toIso8601String().split('T').first}): $overview',
+        );
       }
     }
     buf.writeln();

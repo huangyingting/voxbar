@@ -48,8 +48,7 @@ Future<void> _disposeEnv(
 
 void main() {
   group('v9 DeviceBenchmarkService & Hybrid ASR/LLM Advisor', () {
-    test('mid-tier hardware recommends Hybrid (Local ASR + Cloud LLM) and never locks LLM remote forever',
-        () {
+    test('mid-tier hardware recommends Hybrid (Local ASR + Cloud LLM) and never locks LLM remote forever', () {
       // 4 GB RAM / 1.25 GB available: local Whisper Small fits smoothly,
       // while local LLM is above comfortable memory budget -> Hybrid Mode.
       const hybridProbe = HardwareProbeSnapshot(
@@ -89,8 +88,7 @@ void main() {
       }
     });
 
-    test('high-spec hardware with full FFI engines recommends Full Local (ASR + LLM)',
-        () {
+    test('high-spec hardware with full FFI engines recommends Full Local (ASR + LLM)', () {
       const highProbe = HardwareProbeSnapshot(
         platform: 'windows',
         cpuCores: 12,
@@ -120,8 +118,7 @@ void main() {
       expect(report.recommendedLlmModelId, isNotNull);
     });
 
-    test('low-end or engine-missing hardware marks models as engineMissing and recommends Cloud safely',
-        () {
+    test('low-end or engine-missing hardware marks models as engineMissing and recommends Cloud safely', () {
       const lowProbe = HardwareProbeSnapshot(
         platform: 'android',
         cpuCores: 4,
@@ -152,49 +149,55 @@ void main() {
       expect(whisperFit.canRunLocally, isFalse);
     });
 
-    test('live benchmark executes off UI thread and produces valid measurements',
-        () async {
-      final service = DeviceBenchmarkService();
-      const engines = LocalEngineAvailability(
-        whisperReady: true,
-        onnxAsrReady: false,
-        llamaReady: true,
-      );
-      final report = await service.runBenchmark(engines: engines);
-      expect(report.cpuCores, greaterThanOrEqualTo(1));
-      expect(report.computeGflops, greaterThan(0));
-      expect(report.computeScore, inInclusiveRange(0, 100));
-      expect(report.isLlmLockedRemoteForever, isFalse);
-      expect(report.modelFits.length, equals(AppCatalogs.localModels.length));
-    });
+    test(
+      'live benchmark executes off UI thread and produces valid measurements',
+      () async {
+        final service = DeviceBenchmarkService();
+        const engines = LocalEngineAvailability(
+          whisperReady: true,
+          onnxAsrReady: false,
+          llamaReady: true,
+        );
+        final report = await service.runBenchmark(engines: engines);
+        expect(report.cpuCores, greaterThanOrEqualTo(1));
+        expect(report.computeGflops, greaterThan(0));
+        expect(report.computeScore, inInclusiveRange(0, 100));
+        expect(report.isLlmLockedRemoteForever, isFalse);
+        expect(report.modelFits.length, equals(AppCatalogs.localModels.length));
+      },
+    );
   });
 
   group('Unified Local Model Activation & Quad-FFI Snapshot', () {
-    test('NativeFfiEngineService exposes 4 voxbar shims + 4 upstream statuses',
-        () {
-      final service = NativeFfiEngineService(additionalSearchPaths: const []);
-      final snap = service.probeAllEngines();
-      expect(snap.all.length, equals(8));
-      expect(snap.voxbarWhisperShim, isNotNull);
-      expect(snap.voxbarLlmShim, isNotNull);
-      expect(snap.voxbarSherpaShim, isNotNull);
-      expect(snap.voxbarCrispAsrShim, isNotNull);
-      expect(service.lastSnapshot, same(snap));
-    });
+    test(
+      'NativeFfiEngineService exposes 4 voxbar shims + 4 upstream statuses',
+      () {
+        final service = NativeFfiEngineService(additionalSearchPaths: const []);
+        final snap = service.probeAllEngines();
+        expect(snap.all.length, equals(8));
+        expect(snap.voxbarWhisperShim, isNotNull);
+        expect(snap.voxbarLlmShim, isNotNull);
+        expect(snap.voxbarSherpaShim, isNotNull);
+        expect(snap.voxbarCrispAsrShim, isNotNull);
+        expect(service.lastSnapshot, same(snap));
+      },
+    );
 
-    test('AppState.activateLocalModel switches ASR and LLM cleanly and persists settings',
-        () async {
+    test('AppState.activateLocalModel switches ASR and LLM cleanly and persists settings', () async {
       final env = await _createEnv();
       try {
         // Activate a local Whisper ASR model.
-        await env.state.activateLocalModel('whisperSmall', warmUp: false);
+        await env.state.models.activateLocalModel(
+          'whisperSmall',
+          warmUp: false,
+        );
         expect(env.state.settings.sttBackendMode, equals('local'));
         expect(env.state.settings.activeAsrModelId, equals('whisperSmall'));
 
         // Activate a local GGUF LLM model — even if benchmark prefers cloud,
         // manual override is always honored (never locked remote forever).
-        await env.state.activateLocalModel('qwen3.5-2b', warmUp: false);
-        expect(env.state.activeLlmProviderId, equals('builtin-local'));
+        await env.state.models.activateLocalModel('qwen3.5-2b', warmUp: false);
+        expect(env.state.models.activeLlmProviderId, equals('builtin-local'));
         expect(env.state.settings.activeLocalModelId, equals('qwen3.5-2b'));
       } finally {
         await _disposeEnv(env);
@@ -203,150 +206,155 @@ void main() {
   });
 
   group('v9 React-Style Pure Vb* Components & Refactored UI', () {
-    testWidgets('VbMeetingDetectorBanner renders detected Teams meeting and emits callbacks',
-        (tester) async {
-      var started = false;
-      var dismissed = false;
+    testWidgets(
+      'VbMeetingDetectorBanner renders detected Teams meeting and emits callbacks',
+      (tester) async {
+        var started = false;
+        var dismissed = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: VoxbarTheme.build(Brightness.light),
-          home: Scaffold(
-            body: VbMeetingDetectorBanner(
-              appName: 'Microsoft Teams',
-              isChinese: false,
-              onStartRecording: () => started = true,
-              onDismiss: () => dismissed = true,
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Microsoft Teams meeting detected'), findsOneWidget);
-      expect(find.text('Take Notes'), findsOneWidget);
-
-      await tester.tap(find.text('Take Notes'));
-      await tester.pump();
-      expect(started, isTrue);
-
-      await tester.tap(find.byIcon(Icons.close_rounded));
-      await tester.pump();
-      expect(dismissed, isTrue);
-    });
-
-    testWidgets('VbDeviceBenchmarkCard renders hybrid recommendation and triggers callbacks',
-        (tester) async {
-      var applied = false;
-      var switchedCloud = false;
-      final report = DeviceBenchmarkService.evaluateHardware(
-        probe: const HardwareProbeSnapshot(
-          platform: 'windows',
-          cpuCores: 4,
-          totalRamMb: 4096,
-          availableRamMb: 1250,
-          computeGflops: 1.9,
-          computeScore: 24,
-          benchmarkDurationMs: 35,
-        ),
-        engines: const LocalEngineAvailability(
-          whisperReady: true,
-          onnxAsrReady: true,
-          llamaReady: true,
-        ),
-        uiLocale: 'zh',
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: VoxbarTheme.build(Brightness.light),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: VbDeviceBenchmarkCard(
-                report: report,
-                isRunning: false,
-                isChinese: true,
-                onRerun: () {},
-                onApplyRecommended: () => applied = true,
-                onSwitchToCloudLlmTab: () => switchedCloud = true,
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(find.textContaining('混合'), findsWidgets);
-      expect(find.text('语音: 本地'), findsOneWidget);
-      expect(find.text('AI: 建议云端'), findsOneWidget);
-
-      await tester.tap(find.text('一键应用推荐方案'));
-      await tester.pump();
-      expect(applied, isTrue);
-
-      await tester.tap(find.text('配置云端 AI 密钥 →'));
-      await tester.pump();
-      expect(switchedCloud, isTrue);
-    });
-
-    testWidgets('WorkspaceShell shows meeting detector banner when meeting is detected and opens ModelSetupSheet',
-        (tester) async {
-      final env = await tester.runAsync(_createEnv);
-      expect(env, isNotNull);
-      try {
-        await tester.runAsync(() => env!.state.runDeviceBenchmark());
-        expect(env!.state.deviceBenchmark, isNotNull);
-        env.state.detectedMeetingApp = DetectedMeetingApp(
-          appId: 'teams',
-          nameEn: 'Microsoft Teams',
-          nameZh: 'Microsoft Teams',
-          matchedProcess: 'ms-teams.exe',
-          detectedAt: DateTime.now(),
-        );
-
-        await tester.binding.setSurfaceSize(const Size(1280, 820));
-        await tester.pumpWidget(
-          VoxBarApp(state: env.state),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-
-        expect(find.byType(WorkspaceShell), findsOneWidget);
-        expect(find.byType(VbMeetingDetectorBanner), findsOneWidget);
-
-        // Render ModelSetupSheet and verify Benchmark card renders cleanly.
         await tester.pumpWidget(
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
             home: Scaffold(
-              body: ModelSetupSheet(state: env.state),
+              body: VbMeetingDetectorBanner(
+                appName: 'Microsoft Teams',
+                isChinese: false,
+                onStartRecording: () => started = true,
+                onDismiss: () => dismissed = true,
+              ),
             ),
           ),
         );
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(find.byType(VbDeviceBenchmarkCard), findsOneWidget);
-      } finally {
-        await tester.binding.setSurfaceSize(null);
-        await tester.runAsync(() => _disposeEnv(env!));
-      }
-    });
 
-    test('NativeFfiEngineService.probeAllEnginesAsync coalesces concurrent calls', () async {
-      final ffi = NativeFfiEngineService();
-      final results = await Future.wait([
-        ffi.probeAllEnginesAsync(),
-        ffi.probeAllEnginesAsync(),
-      ]);
-      expect(results[0].all.length, 8);
-      expect(results[1].all.length, 8);
-      expect(ffi.lastSnapshot, isNotNull);
-      expect(
-        results[0].all.map((e) => e.engineName).join(' '),
-        allOf(
-          contains('whisper'),
-          contains('sherpa'),
-          contains('CrispASR'),
-          contains('llama'),
-        ),
-      );
-    });
+        expect(find.text('Microsoft Teams meeting detected'), findsOneWidget);
+        expect(find.text('Take Notes'), findsOneWidget);
+
+        await tester.tap(find.text('Take Notes'));
+        await tester.pump();
+        expect(started, isTrue);
+
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pump();
+        expect(dismissed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'VbDeviceBenchmarkCard renders hybrid recommendation and triggers callbacks',
+      (tester) async {
+        var applied = false;
+        var switchedCloud = false;
+        final report = DeviceBenchmarkService.evaluateHardware(
+          probe: const HardwareProbeSnapshot(
+            platform: 'windows',
+            cpuCores: 4,
+            totalRamMb: 4096,
+            availableRamMb: 1250,
+            computeGflops: 1.9,
+            computeScore: 24,
+            benchmarkDurationMs: 35,
+          ),
+          engines: const LocalEngineAvailability(
+            whisperReady: true,
+            onnxAsrReady: true,
+            llamaReady: true,
+          ),
+          uiLocale: 'zh',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: VoxbarTheme.build(Brightness.light),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: VbDeviceBenchmarkCard(
+                  report: report,
+                  isRunning: false,
+                  isChinese: true,
+                  onRerun: () {},
+                  onApplyRecommended: () => applied = true,
+                  onSwitchToCloudLlmTab: () => switchedCloud = true,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.textContaining('混合'), findsWidgets);
+        expect(find.text('语音: 本地'), findsOneWidget);
+        expect(find.text('AI: 建议云端'), findsOneWidget);
+
+        await tester.tap(find.text('一键应用推荐方案'));
+        await tester.pump();
+        expect(applied, isTrue);
+
+        await tester.tap(find.text('配置云端 AI 密钥 →'));
+        await tester.pump();
+        expect(switchedCloud, isTrue);
+      },
+    );
+
+    testWidgets(
+      'WorkspaceShell shows meeting detector banner when meeting is detected and opens ModelSetupSheet',
+      (tester) async {
+        final env = await tester.runAsync(_createEnv);
+        expect(env, isNotNull);
+        try {
+          await tester.runAsync(() => env!.state.models.runDeviceBenchmark());
+          expect(env!.state.models.deviceBenchmark, isNotNull);
+          env.state.recording.detectedMeetingApp = DetectedMeetingApp(
+            appId: 'teams',
+            nameEn: 'Microsoft Teams',
+            nameZh: 'Microsoft Teams',
+            matchedProcess: 'ms-teams.exe',
+            detectedAt: DateTime.now(),
+          );
+
+          await tester.binding.setSurfaceSize(const Size(1280, 820));
+          await tester.pumpWidget(VoxBarApp(state: env.state));
+          await tester.pump(const Duration(milliseconds: 100));
+
+          expect(find.byType(WorkspaceShell), findsOneWidget);
+          expect(find.byType(VbMeetingDetectorBanner), findsOneWidget);
+
+          // Render ModelSetupSheet and verify Benchmark card renders cleanly.
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: VoxbarTheme.build(Brightness.light),
+              home: Scaffold(body: ModelSetupSheet(state: env.state)),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(find.byType(VbDeviceBenchmarkCard), findsOneWidget);
+        } finally {
+          await tester.binding.setSurfaceSize(null);
+          await tester.runAsync(() => _disposeEnv(env!));
+        }
+      },
+    );
+
+    test(
+      'NativeFfiEngineService.probeAllEnginesAsync coalesces concurrent calls',
+      () async {
+        final ffi = NativeFfiEngineService();
+        final results = await Future.wait([
+          ffi.probeAllEnginesAsync(),
+          ffi.probeAllEnginesAsync(),
+        ]);
+        expect(results[0].all.length, 8);
+        expect(results[1].all.length, 8);
+        expect(ffi.lastSnapshot, isNotNull);
+        expect(
+          results[0].all.map((e) => e.engineName).join(' '),
+          allOf(
+            contains('whisper'),
+            contains('sherpa'),
+            contains('CrispASR'),
+            contains('llama'),
+          ),
+        );
+      },
+    );
 
     test('Windows native FFI probes (RAM + meeting process scan) run without subprocesses', () async {
       final winMem = DeviceBenchmarkService.detectWindowsMemoryMb();
@@ -363,15 +371,18 @@ void main() {
       await detector.detectActiveMeetings();
     });
 
-    test('AppCatalogs GigaAM v3 and SenseVoice declare tokens.txt companion files', () {
-      for (final id in ['gigaamV3', 'sensevoice-small-int8']) {
-        final spec = AppCatalogs.localModels.firstWhere((m) => m.id == id);
-        expect(
-          spec.files.any((f) => f.fileName == 'tokens.txt'),
-          isTrue,
-          reason: '$id must include tokens.txt for sherpa-onnx',
-        );
-      }
-    });
+    test(
+      'AppCatalogs GigaAM v3 and SenseVoice declare tokens.txt companion files',
+      () {
+        for (final id in ['gigaamV3', 'sensevoice-small-int8']) {
+          final spec = AppCatalogs.localModels.firstWhere((m) => m.id == id);
+          expect(
+            spec.files.any((f) => f.fileName == 'tokens.txt'),
+            isTrue,
+            reason: '$id must include tokens.txt for sherpa-onnx',
+          );
+        }
+      },
+    );
   });
 }

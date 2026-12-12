@@ -21,11 +21,11 @@ class VbMemoryModeSelector extends StatelessWidget {
   final bool compact;
 
   static IconData iconFor(SessionMemoryMode mode) => switch (mode) {
-        SessionMemoryMode.normal => Icons.auto_awesome_outlined,
-        SessionMemoryMode.sessionOnly => Icons.timelapse_rounded,
-        SessionMemoryMode.manualOnly => Icons.edit_note_rounded,
-        SessionMemoryMode.sensitive => Icons.shield_outlined,
-      };
+    SessionMemoryMode.normal => Icons.auto_awesome_outlined,
+    SessionMemoryMode.sessionOnly => Icons.timelapse_rounded,
+    SessionMemoryMode.manualOnly => Icons.edit_note_rounded,
+    SessionMemoryMode.sensitive => Icons.shield_outlined,
+  };
 
   static Color accentFor(SessionMemoryMode mode, VoxbarColors c) =>
       switch (mode) {
@@ -114,8 +114,10 @@ class VbSummaryLengthControl extends StatelessWidget {
                 borderRadius: BorderRadius.circular(7),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 120),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: key == normalized ? c.surface : Colors.transparent,
                     borderRadius: BorderRadius.circular(7),
@@ -284,9 +286,7 @@ class VbTopicChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? color.withAlpha(28) : c.elevated,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? color.withAlpha(110) : c.border,
-          ),
+          border: Border.all(color: selected ? color.withAlpha(110) : c.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

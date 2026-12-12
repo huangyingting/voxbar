@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/voxbar_theme.dart';
 import 'vb_modal.dart';
 import 'vb_primitives.dart';
+import '../../l10n/ui_text.dart';
 
 // ---------------------------------------------------------------------------
 // VbButton — React/shadcn-style composable button replacing stock Material buttons
@@ -58,39 +59,40 @@ class _VbButtonState extends State<VbButton> {
       double iconSize,
       double radius,
       double gap,
-    }) metrics = switch (widget.size) {
+    })
+    metrics = switch (widget.size) {
       VbButtonSize.xs => (
-          height: 28,
-          hPad: 9,
-          fontSize: 11.5,
-          iconSize: 13.5,
-          radius: 8,
-          gap: 5,
-        ),
+        height: 28,
+        hPad: 9,
+        fontSize: 11.5,
+        iconSize: 13.5,
+        radius: 8,
+        gap: 5,
+      ),
       VbButtonSize.sm => (
-          height: 34,
-          hPad: 12,
-          fontSize: 12.5,
-          iconSize: 15,
-          radius: 9,
-          gap: 6,
-        ),
+        height: 34,
+        hPad: 12,
+        fontSize: 12.5,
+        iconSize: 15,
+        radius: 9,
+        gap: 6,
+      ),
       VbButtonSize.md => (
-          height: 40,
-          hPad: 15,
-          fontSize: 13.5,
-          iconSize: 16,
-          radius: 10,
-          gap: 7,
-        ),
+        height: 40,
+        hPad: 15,
+        fontSize: 13.5,
+        iconSize: 16,
+        radius: 10,
+        gap: 7,
+      ),
       VbButtonSize.lg => (
-          height: 46,
-          hPad: 18,
-          fontSize: 14.5,
-          iconSize: 18,
-          radius: 12,
-          gap: 8,
-        ),
+        height: 46,
+        hPad: 18,
+        fontSize: 14.5,
+        iconSize: 18,
+        radius: 12,
+        gap: 8,
+      ),
     };
 
     final onOlive = c.olive.computeLuminance() > 0.42
@@ -99,45 +101,45 @@ class _VbButtonState extends State<VbButton> {
 
     final ({Color bg, Color hoverBg, Color fg, Color? border}) style =
         switch (widget.variant) {
-      VbButtonVariant.primary => (
-          bg: c.ink,
-          hoverBg: c.isDark
-              ? Color.alphaBlend(Colors.black.withAlpha(24), c.ink)
-              : Color.alphaBlend(Colors.white.withAlpha(28), c.ink),
-          fg: c.paper,
-          border: null,
-        ),
-      VbButtonVariant.accent => (
-          bg: c.olive,
-          hoverBg: Color.alphaBlend(c.ink.withAlpha(20), c.olive),
-          fg: onOlive,
-          border: null,
-        ),
-      VbButtonVariant.secondary => (
-          bg: c.elevated,
-          hoverBg: Color.alphaBlend(c.ink.withAlpha(14), c.elevated),
-          fg: c.ink,
-          border: c.border,
-        ),
-      VbButtonVariant.outline => (
-          bg: c.paper,
-          hoverBg: c.elevated,
-          fg: c.ink,
-          border: c.border,
-        ),
-      VbButtonVariant.ghost => (
-          bg: Colors.transparent,
-          hoverBg: c.elevated,
-          fg: c.inkSecondary,
-          border: null,
-        ),
-      VbButtonVariant.danger => (
-          bg: c.liveRed.withAlpha(20),
-          hoverBg: c.liveRed.withAlpha(36),
-          fg: c.liveRed,
-          border: c.liveRed.withAlpha(76),
-        ),
-    };
+          VbButtonVariant.primary => (
+            bg: c.ink,
+            hoverBg: c.isDark
+                ? Color.alphaBlend(Colors.black.withAlpha(24), c.ink)
+                : Color.alphaBlend(Colors.white.withAlpha(28), c.ink),
+            fg: c.paper,
+            border: null,
+          ),
+          VbButtonVariant.accent => (
+            bg: c.olive,
+            hoverBg: Color.alphaBlend(c.ink.withAlpha(20), c.olive),
+            fg: onOlive,
+            border: null,
+          ),
+          VbButtonVariant.secondary => (
+            bg: c.elevated,
+            hoverBg: Color.alphaBlend(c.ink.withAlpha(14), c.elevated),
+            fg: c.ink,
+            border: c.border,
+          ),
+          VbButtonVariant.outline => (
+            bg: c.paper,
+            hoverBg: c.elevated,
+            fg: c.ink,
+            border: c.border,
+          ),
+          VbButtonVariant.ghost => (
+            bg: Colors.transparent,
+            hoverBg: c.elevated,
+            fg: c.inkSecondary,
+            border: null,
+          ),
+          VbButtonVariant.danger => (
+            bg: c.liveRed.withAlpha(20),
+            hoverBg: c.liveRed.withAlpha(36),
+            fg: c.liveRed,
+            border: c.liveRed.withAlpha(76),
+          ),
+        };
 
     final resolvedBg = !enabled
         ? style.bg.withAlpha((style.bg.a * 255 * 0.5).round())
@@ -191,8 +193,9 @@ class _VbButtonState extends State<VbButton> {
                       : null,
                 ),
                 child: Row(
-                  mainAxisSize:
-                      widget.fullWidth ? MainAxisSize.max : MainAxisSize.min,
+                  mainAxisSize: widget.fullWidth
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (widget.loading) ...[
@@ -206,7 +209,11 @@ class _VbButtonState extends State<VbButton> {
                       ),
                       SizedBox(width: metrics.gap),
                     ] else if (widget.icon != null) ...[
-                      Icon(widget.icon, size: metrics.iconSize, color: resolvedFg),
+                      Icon(
+                        widget.icon,
+                        size: metrics.iconSize,
+                        color: resolvedFg,
+                      ),
                       SizedBox(width: metrics.gap),
                     ],
                     Flexible(
@@ -306,7 +313,8 @@ class _VbIconButtonState extends State<VbIconButton> {
       bg = _hovered && enabled
           ? c.elevated
           : (widget.outlined ? c.paper : Colors.transparent);
-      fg = widget.color ??
+      fg =
+          widget.color ??
           (enabled ? c.inkSecondary : c.inkMuted.withAlpha(120));
       border = widget.outlined ? c.border : null;
     }
@@ -378,8 +386,8 @@ class _VbSwitchState extends State<VbSwitch> {
     final trackColor = widget.value
         ? c.olive
         : (_hovered && enabled
-            ? Color.alphaBlend(c.ink.withAlpha(18), c.elevated)
-            : c.elevated);
+              ? Color.alphaBlend(c.ink.withAlpha(18), c.elevated)
+              : c.elevated);
     final borderColor = widget.value ? c.olive : c.border;
 
     return Semantics(
@@ -417,8 +425,8 @@ class _VbSwitchState extends State<VbSwitch> {
                   decoration: BoxDecoration(
                     color: widget.value
                         ? (c.olive.computeLuminance() > 0.42
-                            ? const Color(0xFF161907)
-                            : Colors.white)
+                              ? const Color(0xFF161907)
+                              : Colors.white)
                         : c.paper,
                     shape: BoxShape.circle,
                     boxShadow: [
@@ -659,8 +667,9 @@ class _VbSegmentItemState<T> extends State<_VbSegmentItem<T>> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: widget.compact ? 12 : 12.5,
-                    fontWeight:
-                        widget.selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: widget.selected
+                        ? FontWeight.w600
+                        : FontWeight.w500,
                     color: widget.selected ? c.ink : c.inkSecondary,
                   ),
                 ),
@@ -751,8 +760,9 @@ class _VbChipState extends State<VbChip> {
     }
 
     return MouseRegion(
-      cursor:
-          widget.onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      cursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Material(
@@ -799,8 +809,9 @@ class _VbChipState extends State<VbChip> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: widget.compact ? 11.5 : 12.5,
-                      fontWeight:
-                          widget.selected ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight: widget.selected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                       color: widget.selected ? c.ink : fg,
                       height: 1.15,
                     ),
@@ -906,7 +917,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
           onTap: () async {
             final picked = await VbPickerModal.show<T>(
               context,
-              title: widget.title ?? widget.label ?? widget.placeholder,
+              title: widget.title ?? widget.label ?? tx(widget.placeholder),
               selectedValue: widget.value,
               searchable: widget.searchable || widget.options.length > 7,
               options: widget.options,
@@ -935,8 +946,9 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
               ),
             ),
             child: Row(
-              mainAxisSize:
-                  widget.fullWidth ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisSize: widget.fullWidth
+                  ? MainAxisSize.max
+                  : MainAxisSize.min,
               children: [
                 if (current?.dotColor != null) ...[
                   Container(
@@ -958,7 +970,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
                 Flexible(
                   fit: widget.fullWidth ? FlexFit.tight : FlexFit.loose,
                   child: Text(
-                    current?.label ?? widget.placeholder,
+                    current?.label ?? tx(widget.placeholder),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -969,11 +981,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Icon(
-                  Icons.unfold_more_rounded,
-                  size: 16,
-                  color: c.inkMuted,
-                ),
+                Icon(Icons.unfold_more_rounded, size: 16, color: c.inkMuted),
               ],
             ),
           ),
@@ -1139,7 +1147,7 @@ class VbMenuButton<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     if (child != null) {
       return Tooltip(
-        message: tooltip,
+        message: tx(tooltip),
         child: InkWell(
           borderRadius: BorderRadius.circular(9),
           onTap: () => _openMenu(context),
@@ -1149,7 +1157,7 @@ class VbMenuButton<T> extends StatelessWidget {
     }
     return VbIconButton(
       icon: icon,
-      tooltip: tooltip,
+      tooltip: tx(tooltip),
       size: size,
       iconSize: iconSize,
       outlined: outlined,
@@ -1229,11 +1237,9 @@ class _VbInputState extends State<VbInput> {
     Widget? suffixWidget = widget.suffix;
     if (widget.obscureText) {
       suffixWidget = IconButton(
-        tooltip: _obscured ? 'Show' : 'Hide',
+        tooltip: _obscured ? tx('Show') : tx('Hide'),
         icon: Icon(
-          _obscured
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
+          _obscured ? Icons.visibility_outlined : Icons.visibility_off_outlined,
           size: 18,
           color: c.inkMuted,
         ),
@@ -1241,7 +1247,7 @@ class _VbInputState extends State<VbInput> {
       );
     } else if (widget.showClear && hasText) {
       suffixWidget = IconButton(
-        tooltip: 'Clear',
+        tooltip: tx('Clear'),
         icon: Icon(Icons.close_rounded, size: 16, color: c.inkMuted),
         onPressed: () {
           widget.controller?.clear();

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/voxbar_theme.dart';
 import 'vb_controls.dart';
 import 'vb_primitives.dart';
+import '../../l10n/ui_text.dart';
 
 /// Centered React/shadcn-style modal presentation system.
 ///
@@ -29,7 +30,7 @@ class VbModal {
     return showGeneralDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
-      barrierLabel: barrierLabel,
+      barrierLabel: tx(barrierLabel),
       barrierColor: Colors.black.withAlpha(115),
       transitionDuration: const Duration(milliseconds: 190),
       pageBuilder: (dialogCtx, animation, secondaryAnimation) {
@@ -79,7 +80,8 @@ class _VbCenteredModalHost extends StatelessWidget {
     final c = context.voxColors;
     final mq = MediaQuery.of(context);
     final isCompact = mq.size.width < 600;
-    final resolvedMargin = margin ??
+    final resolvedMargin =
+        margin ??
         EdgeInsets.symmetric(
           horizontal: isCompact ? 12 : 24,
           vertical: isCompact ? 16 : 24,
@@ -251,7 +253,7 @@ class VbModalFrame extends StatelessWidget {
               const SizedBox(width: 4),
               VbIconButton(
                 icon: Icons.close_rounded,
-                tooltip: 'Close',
+                tooltip: tx('Close'),
                 size: 32,
                 iconSize: 17,
                 onPressed: onClose ?? () => Navigator.of(context).maybePop(),
@@ -270,7 +272,8 @@ class VbModalFrame extends StatelessWidget {
           Container(
             color: c.canvas.withAlpha(180),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-            child: footer ??
+            child:
+                footer ??
                 Wrap(
                   alignment: WrapAlignment.end,
                   spacing: 8,
@@ -302,7 +305,8 @@ class VbConfirmModal {
       maxWidth: 440,
       builder: (ctx) => VbModalFrame(
         title: title,
-        icon: icon ??
+        icon:
+            icon ??
             (destructive
                 ? Icons.warning_amber_rounded
                 : Icons.help_outline_rounded),
@@ -321,13 +325,13 @@ class VbConfirmModal {
           runSpacing: 8,
           children: [
             VbButton(
-              label: cancelLabel,
+              label: tx(cancelLabel),
               variant: VbButtonVariant.outline,
               size: VbButtonSize.sm,
               onPressed: () => Navigator.of(ctx).pop(false),
             ),
             VbButton(
-              label: confirmLabel,
+              label: tx(confirmLabel),
               variant: destructive
                   ? VbButtonVariant.danger
                   : VbButtonVariant.primary,
@@ -412,12 +416,12 @@ class _VbPickerModalState<T> extends State<VbPickerModal<T>> {
     final filtered = q.isEmpty
         ? widget.options
         : widget.options
-            .where(
-              (o) =>
-                  o.label.toLowerCase().contains(q) ||
-                  (o.subtitle?.toLowerCase().contains(q) ?? false),
-            )
-            .toList();
+              .where(
+                (o) =>
+                    o.label.toLowerCase().contains(q) ||
+                    (o.subtitle?.toLowerCase().contains(q) ?? false),
+              )
+              .toList();
 
     return VbModalFrame(
       title: widget.title,
@@ -432,7 +436,7 @@ class _VbPickerModalState<T> extends State<VbPickerModal<T>> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: VbInput(
                 controller: _searchCtrl,
-                hint: widget.searchHint,
+                hint: tx(widget.searchHint),
                 prefixIcon: Icons.search_rounded,
                 showClear: true,
                 compact: true,
@@ -447,7 +451,7 @@ class _VbPickerModalState<T> extends State<VbPickerModal<T>> {
                       vertical: 32,
                     ),
                     child: Text(
-                      widget.emptyLabel,
+                      tx(widget.emptyLabel),
                       style: TextStyle(fontSize: 13, color: c.inkMuted),
                     ),
                   )
@@ -553,8 +557,7 @@ class _VbPickerRowState<T> extends State<_VbPickerRow<T>> {
                           color: c.ink,
                         ),
                       ),
-                      if (opt.subtitle != null &&
-                          opt.subtitle!.isNotEmpty) ...[
+                      if (opt.subtitle != null && opt.subtitle!.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
                           opt.subtitle!,

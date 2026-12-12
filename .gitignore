@@ -53,3 +53,5 @@ app.*.map.json
 *.voxvault
 .keystore/
 
+# Locally built native AI runtime DLLs (scripts/build_native_runtimes.ps1)
+/windows/native_libs/

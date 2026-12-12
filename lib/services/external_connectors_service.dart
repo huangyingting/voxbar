@@ -34,7 +34,7 @@ class ConnectorPublishResult {
 /// - **Custom Webhook**: posts structured JSON payload.
 class ExternalConnectorsService {
   ExternalConnectorsService({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+    : _http = httpClient ?? http.Client();
 
   final http.Client _http;
 
@@ -195,8 +195,9 @@ class ExternalConnectorsService {
 
     final datePrefix = session.createdAt.toIso8601String().split('T').first;
     final slug = _safeSlug(session.title);
-    final shortId =
-        session.id.length > 8 ? session.id.substring(0, 8) : session.id;
+    final shortId = session.id.length > 8
+        ? session.id.substring(0, 8)
+        : session.id;
     final fileName = '${datePrefix}_${slug.isEmpty ? shortId : slug}.md';
     final outFile = File(p.join(targetDir.path, fileName));
 
@@ -273,7 +274,9 @@ class ExternalConnectorsService {
       }
     }
 
-    final tmpFile = File('${outFile.path}.tmp.${DateTime.now().microsecondsSinceEpoch}');
+    final tmpFile = File(
+      '${outFile.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    );
     await tmpFile.writeAsString(md.toString(), flush: true);
     await tmpFile.rename(outFile.path);
     return ConnectorPublishResult(
@@ -332,12 +335,16 @@ class ExternalConnectorsService {
     ];
 
     // Notion API enforces a hard maximum of 100 children blocks per create request.
-    final boundedChildren =
-        children.length > 100 ? children.sublist(0, 100) : children;
+    final boundedChildren = children.length > 100
+        ? children.sublist(0, 100)
+        : children;
 
-    final usePageParent = connector.channelOrFolder.trim().toLowerCase() == 'page';
+    final usePageParent =
+        connector.channelOrFolder.trim().toLowerCase() == 'page';
     final payload = {
-      'parent': usePageParent ? {'page_id': parentId} : {'database_id': parentId},
+      'parent': usePageParent
+          ? {'page_id': parentId}
+          : {'database_id': parentId},
       'properties': {
         usePageParent ? 'title' : 'Name': {
           'title': [
@@ -392,14 +399,16 @@ class ExternalConnectorsService {
     required SessionRecord session,
     required List<ActionItem> actionItems,
   }) async {
-    final overview =
-        session.summary?.overview ?? 'Meeting recorded in VoxBar.';
+    final overview = session.summary?.overview ?? 'Meeting recorded in VoxBar.';
     final tasksText = actionItems.isEmpty
         ? '_No open action items._'
         : actionItems
-            .take(8)
-            .map((a) => '• ${a.isDone ? '✅' : '⬜'} *${a.title}*${a.owner.isEmpty ? '' : ' (${a.owner})'}')
-            .join('\n');
+              .take(8)
+              .map(
+                (a) =>
+                    '• ${a.isDone ? '✅' : '⬜'} *${a.title}*${a.owner.isEmpty ? '' : ' (${a.owner})'}',
+              )
+              .join('\n');
 
     // Slack Block Kit header plain_text is strictly capped at 150 characters.
     final slackHeader = session.title.length > 148
@@ -453,8 +462,7 @@ class ExternalConnectorsService {
     required SessionRecord session,
     required List<ActionItem> actionItems,
   }) async {
-    final overview =
-        session.summary?.overview ?? 'Meeting recorded in VoxBar.';
+    final overview = session.summary?.overview ?? 'Meeting recorded in VoxBar.';
     final payload = {
       '@type': 'MessageCard',
       '@context': 'https://schema.org/extensions',
@@ -467,10 +475,7 @@ class ExternalConnectorsService {
           'text': overview,
           'facts': [
             for (final a in actionItems.take(8))
-              {
-                'name': a.owner.isEmpty ? 'Task' : a.owner,
-                'value': a.title,
-              },
+              {'name': a.owner.isEmpty ? 'Task' : a.owner, 'value': a.title},
           ],
         },
       ],
@@ -542,43 +547,45 @@ class ExternalConnectorsService {
   }
 
   Map<String, dynamic> _notionHeading(String text) => {
-        'object': 'block',
-        'type': 'heading_2',
-        'heading_2': {
-          'rich_text': [
-            {
-              'type': 'text',
-              'text': {'content': text},
-            },
-          ],
+    'object': 'block',
+    'type': 'heading_2',
+    'heading_2': {
+      'rich_text': [
+        {
+          'type': 'text',
+          'text': {'content': text},
         },
-      };
+      ],
+    },
+  };
 
   Map<String, dynamic> _notionParagraph(String text) => {
-        'object': 'block',
-        'type': 'paragraph',
-        'paragraph': {
-          'rich_text': [
-            {
-              'type': 'text',
-              'text': {'content': text.length > 1900 ? text.substring(0, 1900) : text},
-            },
-          ],
+    'object': 'block',
+    'type': 'paragraph',
+    'paragraph': {
+      'rich_text': [
+        {
+          'type': 'text',
+          'text': {
+            'content': text.length > 1900 ? text.substring(0, 1900) : text,
+          },
         },
-      };
+      ],
+    },
+  };
 
   Map<String, dynamic> _notionBullet(String text) => {
-        'object': 'block',
-        'type': 'bulleted_list_item',
-        'bulleted_list_item': {
-          'rich_text': [
-            {
-              'type': 'text',
-              'text': {'content': text},
-            },
-          ],
+    'object': 'block',
+    'type': 'bulleted_list_item',
+    'bulleted_list_item': {
+      'rich_text': [
+        {
+          'type': 'text',
+          'text': {'content': text},
         },
-      };
+      ],
+    },
+  };
 
   // ---- Telegram Bot Connector (TalkBar telegram_probe / detect_chats / send) ----
 
@@ -598,7 +605,8 @@ class ExternalConnectorsService {
     final buf = StringBuffer()
       ..writeln('*${_escapeTelegramMarkdown(session.title)}*')
       ..writeln();
-    if (session.summary != null && session.summary!.overview.trim().isNotEmpty) {
+    if (session.summary != null &&
+        session.summary!.overview.trim().isNotEmpty) {
       buf.writeln(_escapeTelegramMarkdown(session.summary!.overview.trim()));
       if (session.summary!.takeaways.isNotEmpty) {
         buf.writeln();
@@ -715,17 +723,19 @@ class ExternalConnectorsService {
     final seen = <String, TelegramChatCandidate>{};
     for (final raw in updates) {
       if (raw is! Map) continue;
-      final msg = raw['message'] ?? raw['channel_post'] ?? raw['edited_message'];
+      final msg =
+          raw['message'] ?? raw['channel_post'] ?? raw['edited_message'];
       if (msg is! Map) continue;
       final chat = msg['chat'];
       if (chat is! Map) continue;
       final id = chat['id']?.toString() ?? '';
       if (id.isEmpty) continue;
-      final title = (chat['title'] as String?) ??
-          [chat['first_name'], chat['last_name']]
-              .whereType<String>()
-              .join(' ')
-              .trim();
+      final title =
+          (chat['title'] as String?) ??
+          [
+            chat['first_name'],
+            chat['last_name'],
+          ].whereType<String>().join(' ').trim();
       seen[id] = TelegramChatCandidate(
         chatId: id,
         title: title.isEmpty ? 'Chat $id' : title,
@@ -770,22 +780,25 @@ class InstalledAiToolsDetector {
       return '';
     }
 
-    final specs = <({
-      String id,
-      String name,
-      String category,
-      bool supportsMcp,
-      String mcpConfig,
-      List<String> paths,
-    })>[
-      (
-        id: 'claude_desktop',
-        name: 'Claude Desktop',
-        category: 'AI Assistant',
-        supportsMcp: true,
-        mcpConfig: Platform.isWindows
-            ? p.join(appData, 'Claude', 'claude_desktop_config.json')
-            : Platform.isMacOS
+    final specs =
+        <
+          ({
+            String id,
+            String name,
+            String category,
+            bool supportsMcp,
+            String mcpConfig,
+            List<String> paths,
+          })
+        >[
+          (
+            id: 'claude_desktop',
+            name: 'Claude Desktop',
+            category: 'AI Assistant',
+            supportsMcp: true,
+            mcpConfig: Platform.isWindows
+                ? p.join(appData, 'Claude', 'claude_desktop_config.json')
+                : Platform.isMacOS
                 ? p.join(
                     home,
                     'Library',
@@ -793,105 +806,110 @@ class InstalledAiToolsDetector {
                     'Claude',
                     'claude_desktop_config.json',
                   )
-                : p.join(home, '.config', 'Claude', 'claude_desktop_config.json'),
-        paths: [
-          '/Applications/Claude.app',
-          p.join(appData, 'Claude'),
-          p.join(home, '.config', 'Claude'),
-          p.join(home, 'Library', 'Application Support', 'Claude'),
-        ],
-      ),
-      (
-        id: 'cursor',
-        name: 'Cursor IDE',
-        category: 'AI Code Editor',
-        supportsMcp: true,
-        mcpConfig: p.join(home, '.cursor', 'mcp.json'),
-        paths: [
-          '/Applications/Cursor.app',
-          p.join(home, '.cursor'),
-          p.join(appData, 'Cursor'),
-          p.join(localAppData, 'Programs', 'cursor'),
-        ],
-      ),
-      (
-        id: 'vscode',
-        name: 'Visual Studio Code',
-        category: 'Code Editor',
-        supportsMcp: true,
-        mcpConfig: p.join(home, '.vscode', 'mcp.json'),
-        paths: [
-          '/Applications/Visual Studio Code.app',
-          '/usr/bin/code',
-          p.join(home, '.vscode'),
-          p.join(appData, 'Code'),
-          p.join(localAppData, 'Programs', 'Microsoft VS Code'),
-        ],
-      ),
-      (
-        id: 'windsurf',
-        name: 'Windsurf',
-        category: 'AI Code Editor',
-        supportsMcp: true,
-        mcpConfig: p.join(home, '.codeium', 'windsurf', 'mcp_config.json'),
-        paths: [
-          '/Applications/Windsurf.app',
-          p.join(home, '.codeium', 'windsurf'),
-          p.join(appData, 'Windsurf'),
-        ],
-      ),
-      (
-        id: 'ollama',
-        name: 'Ollama',
-        category: 'Local LLM Runtime',
-        supportsMcp: false,
-        mcpConfig: '',
-        paths: [
-          '/usr/local/bin/ollama',
-          '/usr/bin/ollama',
-          '/opt/homebrew/bin/ollama',
-          p.join(home, '.ollama'),
-          p.join(localAppData, 'Programs', 'Ollama', 'ollama.exe'),
-        ],
-      ),
-      (
-        id: 'lm_studio',
-        name: 'LM Studio',
-        category: 'Local LLM Runtime',
-        supportsMcp: false,
-        mcpConfig: '',
-        paths: [
-          '/Applications/LM Studio.app',
-          p.join(home, '.lmstudio'),
-          p.join(home, '.cache', 'lm-studio'),
-          p.join(localAppData, 'LM-Studio'),
-        ],
-      ),
-      (
-        id: 'obsidian',
-        name: 'Obsidian',
-        category: 'Knowledge Vault',
-        supportsMcp: false,
-        mcpConfig: '',
-        paths: [
-          '/Applications/Obsidian.app',
-          p.join(home, '.config', 'obsidian'),
-          p.join(appData, 'obsidian'),
-          p.join(localAppData, 'Obsidian'),
-        ],
-      ),
-      (
-        id: 'chatgpt',
-        name: 'ChatGPT Desktop',
-        category: 'AI Assistant',
-        supportsMcp: false,
-        mcpConfig: '',
-        paths: [
-          '/Applications/ChatGPT.app',
-          p.join(localAppData, 'Packages'),
-        ],
-      ),
-    ];
+                : p.join(
+                    home,
+                    '.config',
+                    'Claude',
+                    'claude_desktop_config.json',
+                  ),
+            paths: [
+              '/Applications/Claude.app',
+              p.join(appData, 'Claude'),
+              p.join(home, '.config', 'Claude'),
+              p.join(home, 'Library', 'Application Support', 'Claude'),
+            ],
+          ),
+          (
+            id: 'cursor',
+            name: 'Cursor IDE',
+            category: 'AI Code Editor',
+            supportsMcp: true,
+            mcpConfig: p.join(home, '.cursor', 'mcp.json'),
+            paths: [
+              '/Applications/Cursor.app',
+              p.join(home, '.cursor'),
+              p.join(appData, 'Cursor'),
+              p.join(localAppData, 'Programs', 'cursor'),
+            ],
+          ),
+          (
+            id: 'vscode',
+            name: 'Visual Studio Code',
+            category: 'Code Editor',
+            supportsMcp: true,
+            mcpConfig: p.join(home, '.vscode', 'mcp.json'),
+            paths: [
+              '/Applications/Visual Studio Code.app',
+              '/usr/bin/code',
+              p.join(home, '.vscode'),
+              p.join(appData, 'Code'),
+              p.join(localAppData, 'Programs', 'Microsoft VS Code'),
+            ],
+          ),
+          (
+            id: 'windsurf',
+            name: 'Windsurf',
+            category: 'AI Code Editor',
+            supportsMcp: true,
+            mcpConfig: p.join(home, '.codeium', 'windsurf', 'mcp_config.json'),
+            paths: [
+              '/Applications/Windsurf.app',
+              p.join(home, '.codeium', 'windsurf'),
+              p.join(appData, 'Windsurf'),
+            ],
+          ),
+          (
+            id: 'ollama',
+            name: 'Ollama',
+            category: 'Local LLM Runtime',
+            supportsMcp: false,
+            mcpConfig: '',
+            paths: [
+              '/usr/local/bin/ollama',
+              '/usr/bin/ollama',
+              '/opt/homebrew/bin/ollama',
+              p.join(home, '.ollama'),
+              p.join(localAppData, 'Programs', 'Ollama', 'ollama.exe'),
+            ],
+          ),
+          (
+            id: 'lm_studio',
+            name: 'LM Studio',
+            category: 'Local LLM Runtime',
+            supportsMcp: false,
+            mcpConfig: '',
+            paths: [
+              '/Applications/LM Studio.app',
+              p.join(home, '.lmstudio'),
+              p.join(home, '.cache', 'lm-studio'),
+              p.join(localAppData, 'LM-Studio'),
+            ],
+          ),
+          (
+            id: 'obsidian',
+            name: 'Obsidian',
+            category: 'Knowledge Vault',
+            supportsMcp: false,
+            mcpConfig: '',
+            paths: [
+              '/Applications/Obsidian.app',
+              p.join(home, '.config', 'obsidian'),
+              p.join(appData, 'obsidian'),
+              p.join(localAppData, 'Obsidian'),
+            ],
+          ),
+          (
+            id: 'chatgpt',
+            name: 'ChatGPT Desktop',
+            category: 'AI Assistant',
+            supportsMcp: false,
+            mcpConfig: '',
+            paths: [
+              '/Applications/ChatGPT.app',
+              p.join(localAppData, 'Packages'),
+            ],
+          ),
+        ];
 
     return specs.map((spec) {
       final found = firstExisting(spec.paths);
@@ -910,10 +928,7 @@ class InstalledAiToolsDetector {
 
   /// Generates a ready-to-paste MCP server configuration JSON pointing to
   /// VoxBar's local MCP endpoint (`http://127.0.0.1:<port>/mcp`).
-  static String buildMcpConfigSnippet({
-    int port = 37419,
-    String? bearerToken,
-  }) {
+  static String buildMcpConfigSnippet({int port = 37419, String? bearerToken}) {
     final config = {
       'mcpServers': {
         'voxbar': {
@@ -926,4 +941,3 @@ class InstalledAiToolsDetector {
     return const JsonEncoder.withIndent('  ').convert(config);
   }
 }
-

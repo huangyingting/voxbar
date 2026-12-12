@@ -51,7 +51,8 @@ class SessionAnalytics {
   final int totalUnits;
   final double overallUnitsPerMinute;
   final List<SpeakerMetrics> speakers;
-  final int balanceScore; // 0..100 (higher = more balanced multi-speaker discussion)
+  final int
+  balanceScore; // 0..100 (higher = more balanced multi-speaker discussion)
   final int actionItemCount;
   final int completedActionItems;
   final int questionCount;
@@ -129,9 +130,7 @@ class MeetingAnalyticsService {
     required List<ActionItem> actionItems,
   }) {
     final activeTurns = turns.where((t) => !t.isExcluded).toList();
-    final colorById = {
-      for (final sp in session.speakers) sp.id: sp.colorHex,
-    };
+    final colorById = {for (final sp in session.speakers) sp.id: sp.colorHex};
 
     final turnCounts = <String, int>{};
     final talkSecs = <String, int>{};
@@ -167,17 +166,19 @@ class MeetingAnalyticsService {
       final u = units[spId] ?? 0;
       final ratio = totalSpeechSec > 0 ? sec / totalSpeechSec : 0.0;
       final upm = sec > 0 ? (u / (sec / 60.0)) : 0.0;
-      speakerMetrics.add(SpeakerMetrics(
-        speakerId: spId,
-        speakerName: names[spId] ?? spId,
-        colorHex: colorById[spId] ?? '#D98A1C',
-        turnCount: turnCounts[spId] ?? 0,
-        talkSeconds: sec,
-        talkRatio: double.parse(ratio.toStringAsFixed(3)),
-        unitCount: u,
-        unitsPerMinute: double.parse(upm.toStringAsFixed(1)),
-        questionCount: questions[spId] ?? 0,
-      ));
+      speakerMetrics.add(
+        SpeakerMetrics(
+          speakerId: spId,
+          speakerName: names[spId] ?? spId,
+          colorHex: colorById[spId] ?? '#D98A1C',
+          turnCount: turnCounts[spId] ?? 0,
+          talkSeconds: sec,
+          talkRatio: double.parse(ratio.toStringAsFixed(3)),
+          unitCount: u,
+          unitsPerMinute: double.parse(upm.toStringAsFixed(1)),
+          questionCount: questions[spId] ?? 0,
+        ),
+      );
     }
     speakerMetrics.sort((a, b) => b.talkSeconds.compareTo(a.talkSeconds));
 
@@ -198,14 +199,16 @@ class MeetingAnalyticsService {
     }
 
     final effectiveSec = max(totalSpeechSec, session.durationSeconds);
-    final overallUpm =
-        totalSpeechSec > 0 ? (totalUnits / (totalSpeechSec / 60.0)) : 0.0;
+    final overallUpm = totalSpeechSec > 0
+        ? (totalUnits / (totalSpeechSec / 60.0))
+        : 0.0;
 
-    final completedItems =
-        actionItems.where((i) => i.status == ActionItemStatus.done).length;
+    final completedItems = actionItems
+        .where((i) => i.status == ActionItemStatus.done)
+        .length;
     final decisionCount =
         actionItems.where((i) => i.kind == ActionItemKind.decision).length +
-            (session.summary?.decisions.length ?? 0);
+        (session.summary?.decisions.length ?? 0);
 
     return SessionAnalytics(
       sessionId: session.id,
@@ -277,10 +280,12 @@ class MeetingAnalyticsService {
     }
 
     final activeTasks = actionItems;
-    final doneTasks =
-        activeTasks.where((i) => i.status == ActionItemStatus.done).length;
-    final completionRate =
-        activeTasks.isEmpty ? 0.0 : doneTasks / activeTasks.length;
+    final doneTasks = activeTasks
+        .where((i) => i.status == ActionItemStatus.done)
+        .length;
+    final completionRate = activeTasks.isEmpty
+        ? 0.0
+        : doneTasks / activeTasks.length;
 
     final dailyLoad = [
       for (var i = 0; i < 7; i++)
@@ -302,7 +307,8 @@ class MeetingAnalyticsService {
       averageSessionMinutes: activeSessions.isEmpty
           ? 0.0
           : double.parse(
-              ((totalSec / 60.0) / activeSessions.length).toStringAsFixed(1)),
+              ((totalSec / 60.0) / activeSessions.length).toStringAsFixed(1),
+            ),
       totalActionItems: activeTasks.length,
       completedActionItems: doneTasks,
       taskCompletionRate: double.parse(completionRate.toStringAsFixed(3)),

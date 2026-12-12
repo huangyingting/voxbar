@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../services/diagnostics_service.dart';
 import '../../state/app_state.dart';
@@ -78,23 +79,26 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
 
   String? _resolveInitialSessionId() {
     if (widget.sessionId != null &&
-        widget.state.getSessionById(widget.sessionId) != null) {
+        widget.state.meetings.getSessionById(widget.sessionId) != null) {
       return widget.sessionId;
     }
-    if (widget.state.activeLiveSessionId != null) {
-      return widget.state.activeLiveSessionId;
+    if (widget.state.recording.activeLiveSessionId != null) {
+      return widget.state.recording.activeLiveSessionId;
     }
-    if (widget.state.selectedSessionId != null &&
-        widget.state.getSessionById(widget.state.selectedSessionId) != null) {
-      return widget.state.selectedSessionId;
+    if (widget.state.meetings.selectedSessionId != null &&
+        widget.state.meetings.getSessionById(
+              widget.state.meetings.selectedSessionId,
+            ) !=
+            null) {
+      return widget.state.meetings.selectedSessionId;
     }
-    for (final s in widget.state.sessions) {
+    for (final s in widget.state.meetings.sessions) {
       if (!s.isTrashed && (s.audioFilePath?.isNotEmpty ?? false)) {
         return s.id;
       }
     }
-    return widget.state.sessions.isNotEmpty
-        ? widget.state.sessions.first.id
+    return widget.state.meetings.sessions.isNotEmpty
+        ? widget.state.meetings.sessions.first.id
         : null;
   }
 
@@ -102,7 +106,9 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     if (_inspectingWav) return;
     setState(() => _inspectingWav = true);
     try {
-      final result = await widget.state.inspectSessionAudio(sessionId);
+      final result = await widget.state.recording.inspectSessionAudio(
+        sessionId,
+      );
       if (mounted && _selectedSessionId == sessionId) {
         setState(() => _wavInspection = result);
       }
@@ -119,7 +125,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     if (_retranscribing) return;
     setState(() => _retranscribing = true);
     try {
-      final count = await widget.state.retranscribeSessionAudio(
+      final count = await widget.state.recording.retranscribeSessionAudio(
         session.id,
         replaceExisting: replaceExisting,
       );
@@ -127,10 +133,12 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
       VbToast.show(
         context,
         count > 0
-            ? (isZh ? '已从录音 WAV 转写出 $count 段文字' : 'Transcribed $count segment(s) from saved WAV')
+            ? (isZh
+                  ? '已从录音 WAV 转写出 $count 段文字'
+                  : 'Transcribed $count segment(s) from saved WAV')
             : (isZh
-                ? '重新转写未产出语音段落，请检查下方日志与 RMS 电平'
-                : 'Re-transcription produced 0 segments — check RMS & STT logs'),
+                  ? '重新转写未产出语音段落，请检查下方日志与 RMS 电平'
+                  : 'Re-transcription produced 0 segments — check RMS & STT logs'),
         tone: count > 0 ? VbTone.success : VbTone.warning,
       );
     } finally {
@@ -142,7 +150,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     if (_probingFfi) return;
     setState(() => _probingFfi = true);
     try {
-      await widget.state.refreshNativeFfiEnginesAsync();
+      await widget.state.models.refreshNativeFfiEnginesAsync();
       if (!mounted) return;
       VbToast.show(
         context,
@@ -166,7 +174,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
   }
 
   Future<void> _handleExportReport(bool isZh) async {
-    final path = await widget.state.exportDiagnosticReportToFile();
+    final path = await widget.state.system.exportDiagnosticReportToFile();
     if (!mounted) return;
     if (path != null) {
       VbToast.show(
@@ -189,7 +197,11 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     final state = widget.state;
 
     return ListenableBuilder(
-      listenable: Listenable.merge([state, state.diagnostics]),
+      listenable: Listenable.merge([
+        state,
+        state.diagnostics,
+        state.live.playback,
+      ]),
       builder: (context, _) {
         final isZh = state.settings.uiLocale.startsWith('zh');
         final diag = state.diagnostics;
@@ -254,8 +266,8 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                           logPath != null && logPath.isNotEmpty
                               ? (isZh ? '日志文件：$logPath' : 'Log file: $logPath')
                               : (isZh
-                                  ? '实时排查麦克风 PCM、VAD、STT/FFI、停止耗时与录音 WAV'
-                                  : 'Inspect live PCM, VAD, STT/FFI, Stop latency & recorded WAVs'),
+                                    ? '实时排查麦克风 PCM、VAD、STT/FFI、停止耗时与录音 WAV'
+                                    : 'Inspect live PCM, VAD, STT/FFI, Stop latency & recorded WAVs'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: VoxbarTypography.mono(
@@ -276,7 +288,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                   VbIconButton(
                     icon: Icons.folder_open_rounded,
                     tooltip: isZh ? '打开日志目录' : 'Open logs folder',
-                    onPressed: () => state.openDiagnosticsLogsFolder(),
+                    onPressed: () => state.system.openDiagnosticsLogsFolder(),
                   ),
                   const SizedBox(width: 4),
                   VbIconButton(
@@ -334,22 +346,14 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
             Expanded(
               child: switch (_tab) {
                 DiagnosticsTab.pipeline => _buildPipelineTab(
-                    context,
-                    state,
-                    telemetry,
-                    telemetry.lastStopTrace,
-                    isZh,
-                  ),
-                DiagnosticsTab.audio => _buildAudioTab(
-                    context,
-                    state,
-                    isZh,
-                  ),
-                DiagnosticsTab.logs => _buildLogsTab(
-                    context,
-                    diag,
-                    isZh,
-                  ),
+                  context,
+                  state,
+                  telemetry,
+                  telemetry.lastStopTrace,
+                  isZh,
+                ),
+                DiagnosticsTab.audio => _buildAudioTab(context, state, isZh),
+                DiagnosticsTab.logs => _buildLogsTab(context, diag, isZh),
               },
             ),
 
@@ -387,14 +391,15 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                         icon: Icons.folder_outlined,
                         variant: VbButtonVariant.ghost,
                         size: VbButtonSize.sm,
-                        onPressed: () => state.openDiagnosticsLogsFolder(),
+                        onPressed: () =>
+                            state.system.openDiagnosticsLogsFolder(),
                       ),
                       VbButton(
                         label: isZh ? '录音目录' : 'Recordings',
                         icon: Icons.audiotrack_outlined,
                         variant: VbButtonVariant.ghost,
                         size: VbButtonSize.sm,
-                        onPressed: () => state.openRecordingsFolder(
+                        onPressed: () => state.recording.openRecordingsFolder(
                           sessionId: _selectedSessionId,
                         ),
                       ),
@@ -435,8 +440,8 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
           trailing: VbStatusBadge(
             label: t.isCapturing
                 ? (t.usingNativeCapture
-                    ? (isZh ? '原生采集' : 'Native')
-                    : (isZh ? '回退模式' : 'Fallback'))
+                      ? (isZh ? '原生采集' : 'Native')
+                      : (isZh ? '回退模式' : 'Fallback'))
                 : (isZh ? '未在录音' : 'Stopped'),
             tone: t.isCapturing
                 ? (t.usingNativeCapture ? VbTone.success : VbTone.warning)
@@ -448,10 +453,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
             children: [
               _KvGrid(
                 items: [
-                  _KvItem(
-                    isZh ? '采集引擎' : 'Engine',
-                    t.captureEngineLabel,
-                  ),
+                  _KvItem(isZh ? '采集引擎' : 'Engine', t.captureEngineLabel),
                   _KvItem(
                     isZh ? 'EventChannel' : 'EventChannel',
                     t.eventChannelAttached
@@ -469,8 +471,8 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                     isZh ? '本地保留 WAV' : 'Keep WAV Locally',
                     t.keepAudioLocally
                         ? (isZh
-                            ? '开启 (${_formatBytes(t.recordingWavBytes)})'
-                            : 'ON (${_formatBytes(t.recordingWavBytes)})')
+                              ? '开启 (${_formatBytes(t.recordingWavBytes)})'
+                              : 'ON (${_formatBytes(t.recordingWavBytes)})')
                         : (isZh ? '关闭' : 'OFF'),
                   ),
                 ],
@@ -536,7 +538,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                   ),
                   _KvItem(
                     isZh ? '缓冲时长 (麦/系)' : 'Buffered ms (Mic/Sys)',
-                    '${t.vadMicBufferedMs}ms / ${t.vadSystemBufferedMs}ms',
+                    '${t.vadMicBufferedMs} ms / ${t.vadSystemBufferedMs} ms',
                   ),
                   _KvItem(
                     isZh ? '已送出段落 / 丢弃' : 'Emitted / Dropped',
@@ -569,7 +571,9 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
 
         // 3. STT & Native FFI Card
         _DiagCard(
-          title: isZh ? '3. 语音转写 (STT) 与本地 FFI 引擎' : '3. STT Pipeline & Native FFI',
+          title: isZh
+              ? '3. 语音转写 (STT) 与本地 FFI 引擎'
+              : '3. STT Pipeline & Native FFI',
           trailing: Wrap(
             spacing: 6,
             children: [
@@ -578,8 +582,8 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                 tone: t.sttSegmentsSucceeded > 0
                     ? VbTone.success
                     : (t.sttSegmentsFailed > 0
-                        ? VbTone.danger
-                        : VbTone.neutral),
+                          ? VbTone.danger
+                          : VbTone.neutral),
                 compact: true,
               ),
               VbButton(
@@ -605,7 +609,11 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                   ),
                   _KvItem(
                     isZh ? '后端模式 / 队列' : 'Mode / Queue',
-                    '${t.sttBackendMode} · q=${t.sttQueueDepth} · inFlight=${t.sttInFlight}',
+                    txf('{0} · queue {1} · in flight {2}', [
+                      t.sttBackendMode,
+                      t.sttQueueDepth,
+                      t.sttInFlight,
+                    ]),
                   ),
                   _KvItem(
                     isZh ? '成功 / 空 / 失败 / 回退' : 'OK / Empty / Fail / Fallback',
@@ -678,7 +686,10 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
           title: isZh ? '4. 最近一次停止录音耗时追踪' : '4. Last Stop-Session Trace',
           trailing: stopTrace != null
               ? VbStatusBadge(
-                  label: 'UI ${stopTrace.uiUnlockMs}ms · Total ${stopTrace.totalMs}ms',
+                  label: txf('UI {0} ms · total {1} ms', [
+                    stopTrace.uiUnlockMs,
+                    stopTrace.totalMs,
+                  ]),
                   tone: stopTrace.uiUnlockMs <= 500
                       ? VbTone.success
                       : VbTone.warning,
@@ -687,9 +698,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
               : null,
           child: stopTrace == null
               ? Text(
-                  isZh
-                      ? '尚无停止录音记录。完成一次录音后，此处会展示每一步的精确耗时。'
-                      : 'No completed stop trace yet. Finish a recording to see per-step durations.',
+                  isZh ? '尚无停止录音记录。完成一次录音后，此处会展示每一步的精确耗时。' : 'No completed stop trace yet. Finish a recording to see per-step durations.',
                   style: TextStyle(fontSize: 12.5, color: colors.inkMuted),
                 )
               : Column(
@@ -701,7 +710,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                       children: [
                         for (final e in stopTrace.stepDurationsMs.entries)
                           VbStatusBadge(
-                            label: '${e.key}: ${e.value}ms',
+                            label: '${tx(e.key)}: ${e.value} ms',
                             tone: e.value > 1500
                                 ? VbTone.warning
                                 : VbTone.neutral,
@@ -715,8 +724,8 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                               (stopTrace.savedAudioPath?.isNotEmpty ?? false)
                           ? '${isZh ? '已保留录音 WAV：' : 'Retained WAV: '}${stopTrace.savedAudioPath}'
                           : (isZh
-                              ? '未保留本地 WAV 录音（可于下方“录音对照”或设置中开启）'
-                              : 'Local WAV not retained (enable in Audio WAV tab or Settings)'),
+                                ? '未保留本地 WAV 录音（可于下方“录音对照”或设置中开启）'
+                                : 'Local WAV not retained (enable in Audio WAV tab or Settings)'),
                       style: VoxbarTypography.mono(
                         fontSize: 11.5,
                         color: colors.inkSecondary,
@@ -731,17 +740,19 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
 
   Widget _buildAudioTab(BuildContext context, AppState state, bool isZh) {
     final colors = context.voxColors;
-    final availableSessions = state.sessions
+    final availableSessions = state.meetings.sessions
         .where((s) => !s.isTrashed)
         .toList(growable: false);
     final selected = _selectedSessionId != null
-        ? state.getSessionById(_selectedSessionId)
+        ? state.meetings.getSessionById(_selectedSessionId)
         : (availableSessions.isNotEmpty ? availableSessions.first : null);
     final inspection = _wavInspection;
-    final turns =
-        selected != null ? state.turnsForSession(selected.id) : const <TranscriptTurn>[];
-    final pb = state.playbackState;
-    final isPlayingThis = selected != null &&
+    final turns = selected != null
+        ? state.meetings.turnsForSession(selected.id)
+        : const <TranscriptTurn>[];
+    final pb = state.live.playback.value;
+    final isPlayingThis =
+        selected != null &&
         selected.audioFilePath != null &&
         pb.audioPath == selected.audioFilePath &&
         pb.isPlaying;
@@ -757,14 +768,12 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
               VbSwitchTile(
                 value: state.settings.keepAudioLocally,
                 onChanged: (v) {
-                  state.updateSettings(
+                  state.settingsController.updateSettings(
                     state.settings.copyWith(keepAudioLocally: v),
                   );
                 },
                 title: isZh ? '保留本地录音 WAV 文件' : 'Keep local WAV recordings',
-                subtitle: isZh
-                    ? '开启后每次录音都会保留 16kHz PCM WAV，便于回放、对照排查和重新转写'
-                    : 'Retains a 16kHz PCM WAV per session for playback, troubleshooting, and re-transcription',
+                subtitle: isZh ? '开启后每次录音都会保留 16kHz PCM WAV，便于回放、对照排查和重新转写' : 'Retains a 16kHz PCM WAV per session for playback, troubleshooting, and re-transcription',
               ),
               Divider(height: 1, color: colors.border),
               Padding(
@@ -784,8 +793,13 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                       ),
                     ),
                     VbSelect<int>(
-                      value: const [0, 7, 30, 90]
-                              .contains(state.settings.audioRetentionDays)
+                      value:
+                          const [
+                            0,
+                            7,
+                            30,
+                            90,
+                          ].contains(state.settings.audioRetentionDays)
                           ? state.settings.audioRetentionDays
                           : 0,
                       options: [
@@ -807,7 +821,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                         ),
                       ],
                       onChanged: (days) {
-                        state.updateSettings(
+                        state.settingsController.updateSettings(
                           state.settings.copyWith(audioRetentionDays: days),
                         );
                       },
@@ -901,7 +915,9 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                         children: [
                           VbStatusBadge(
                             label: inspection.hasAudibleSignal
-                                ? (isZh ? '检测到有效音频信号' : 'Audible signal present')
+                                ? (isZh
+                                      ? '检测到有效音频信号'
+                                      : 'Audible signal present')
                                 : (isZh ? '音频接近静音' : 'Near-silent audio'),
                             tone: inspection.hasAudibleSignal
                                 ? VbTone.success
@@ -913,13 +929,18 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                             compact: true,
                           ),
                           VbStatusBadge(
-                            label:
-                                '${inspection.durationSeconds.toStringAsFixed(1)}s · ${inspection.sampleRate}Hz · ${inspection.channels}ch',
+                            label: txf('{0}s · {1} Hz · {2} ch', [
+                              inspection.durationSeconds.toStringAsFixed(1),
+                              inspection.sampleRate,
+                              inspection.channels,
+                            ]),
                             compact: true,
                           ),
                           VbStatusBadge(
-                            label:
-                                'RMS avg=${inspection.avgRms.toStringAsFixed(4)} peak=${inspection.peakRms.toStringAsFixed(4)}',
+                            label: txf('RMS avg {0} · peak {1}', [
+                              inspection.avgRms.toStringAsFixed(4),
+                              inspection.peakRms.toStringAsFixed(4),
+                            ]),
                             compact: true,
                           ),
                         ],
@@ -954,12 +975,10 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                             variant: VbButtonVariant.primary,
                             size: VbButtonSize.sm,
                             onPressed: () =>
-                                state.toggleAudioPlayback(selected),
+                                state.recording.toggleAudioPlayback(selected),
                           ),
                           VbButton(
-                            label: isZh
-                                ? '用当前模型重新转写'
-                                : 'Re-transcribe WAV',
+                            label: isZh ? '用当前模型重新转写' : 'Re-transcribe WAV',
                             icon: Icons.refresh_rounded,
                             variant: VbButtonVariant.secondary,
                             size: VbButtonSize.sm,
@@ -967,19 +986,18 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                             onPressed: _retranscribing
                                 ? null
                                 : () => _handleRetranscribe(
-                                      selected,
-                                      replaceExisting: turns.isEmpty,
-                                      isZh: isZh,
-                                    ),
+                                    selected,
+                                    replaceExisting: turns.isEmpty,
+                                    isZh: isZh,
+                                  ),
                           ),
                           VbButton(
                             label: isZh ? '定位文件' : 'Show in Folder',
                             icon: Icons.folder_open_rounded,
                             variant: VbButtonVariant.ghost,
                             size: VbButtonSize.sm,
-                            onPressed: () => state.openRecordingsFolder(
-                              sessionId: selected.id,
-                            ),
+                            onPressed: () => state.recording
+                                .openRecordingsFolder(sessionId: selected.id),
                           ),
                         ],
                       ),
@@ -999,9 +1017,9 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                               child: Slider(
                                 value: pb.progress,
                                 onChanged: (ratio) {
-                                  final sec =
-                                      ((pb.durationMs * ratio) / 1000).round();
-                                  state.seekAudioPlaybackSeconds(sec);
+                                  final sec = ((pb.durationMs * ratio) / 1000)
+                                      .round();
+                                  state.recording.seekAudioPlaybackSeconds(sec);
                                 },
                               ),
                             ),
@@ -1070,17 +1088,19 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     final colors = context.voxColors;
     final all = diag.entries;
     final q = _logSearch.trim().toLowerCase();
-    final filtered = all.where((e) {
-      if (_levelFilter != null && e.level != _levelFilter) return false;
-      if (_categoryFilter != 'all' && e.category != _categoryFilter) {
-        return false;
-      }
-      if (q.isNotEmpty) {
-        final line = e.formatLine().toLowerCase();
-        if (!line.contains(q)) return false;
-      }
-      return true;
-    }).toList(growable: false);
+    final filtered = all
+        .where((e) {
+          if (_levelFilter != null && e.level != _levelFilter) return false;
+          if (_categoryFilter != 'all' && e.category != _categoryFilter) {
+            return false;
+          }
+          if (q.isNotEmpty) {
+            final line = e.formatLine().toLowerCase();
+            if (!line.contains(q)) return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
 
     final categories = <String>[
       'all',
@@ -1243,11 +1263,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
 }
 
 class _DiagCard extends StatelessWidget {
-  const _DiagCard({
-    required this.title,
-    required this.child,
-    this.trailing,
-  });
+  const _DiagCard({required this.title, required this.child, this.trailing});
 
   final String title;
   final Widget child;
@@ -1375,7 +1391,10 @@ class _RmsBar extends StatelessWidget {
               ),
             ),
             Text(
-              'cur=${current.toStringAsFixed(4)} · peak=${peak.toStringAsFixed(4)}',
+              txf('now {0} · peak {1}', [
+                current.toStringAsFixed(4),
+                peak.toStringAsFixed(4),
+              ]),
               style: VoxbarTypography.mono(
                 fontSize: 11,
                 color: aboveGate ? colors.decisionGreen : colors.inkMuted,
@@ -1401,11 +1420,7 @@ class _RmsBar extends StatelessWidget {
 }
 
 class _AlertStrip extends StatelessWidget {
-  const _AlertStrip({
-    required this.tone,
-    required this.message,
-    this.trailing,
-  });
+  const _AlertStrip({required this.tone, required this.message, this.trailing});
 
   final VbTone tone;
   final String message;
@@ -1432,10 +1447,7 @@ class _AlertStrip extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: p.fg, height: 1.4),
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );
@@ -1463,9 +1475,7 @@ class _FilterChipButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? colors.olive : colors.elevated,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? colors.olive : colors.border,
-          ),
+          border: Border.all(color: selected ? colors.olive : colors.border),
         ),
         child: Text(
           label,
@@ -1553,11 +1563,11 @@ class _WorkspaceSessionAudioStripState
     final state = widget.state;
     final session = widget.session;
     final isZh = widget.isZh;
-    final pb = state.playbackState;
+    final pb = state.live.playback.value;
     final isThisAudio =
         session.audioFilePath != null && pb.audioPath == session.audioFilePath;
     final isPlaying = isThisAudio && pb.isPlaying;
-    final turns = state.turnsForSession(session.id);
+    final turns = state.meetings.turnsForSession(session.id);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -1581,7 +1591,7 @@ class _WorkspaceSessionAudioStripState
                 tooltip: isPlaying
                     ? (isZh ? '暂停录音回放' : 'Pause recording')
                     : (isZh ? '播放本地录音 WAV' : 'Play local WAV recording'),
-                onPressed: () => state.toggleAudioPlayback(session),
+                onPressed: () => state.recording.toggleAudioPlayback(session),
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1615,20 +1625,21 @@ class _WorkspaceSessionAudioStripState
                     : () async {
                         setState(() => _retranscribing = true);
                         try {
-                          final count = await state.retranscribeSessionAudio(
-                            session.id,
-                            replaceExisting: turns.isEmpty,
-                          );
+                          final count = await state.recording
+                              .retranscribeSessionAudio(
+                                session.id,
+                                replaceExisting: turns.isEmpty,
+                              );
                           if (!context.mounted) return;
                           VbToast.show(
                             context,
                             count > 0
                                 ? (isZh
-                                    ? '已从录音 WAV 转写出 $count 段文字'
-                                    : 'Transcribed $count segment(s) from WAV')
+                                      ? '已从录音 WAV 转写出 $count 段文字'
+                                      : 'Transcribed $count segment(s) from WAV')
                                 : (isZh
-                                    ? '未识别到语音段落，可打开诊断面板检查 RMS'
-                                    : 'No speech detected — open Diagnostics to inspect RMS'),
+                                      ? '未识别到语音段落，可打开诊断面板检查 RMS'
+                                      : 'No speech detected — open Diagnostics to inspect RMS'),
                             tone: count > 0 ? VbTone.success : VbTone.warning,
                           );
                         } finally {
@@ -1647,13 +1658,13 @@ class _WorkspaceSessionAudioStripState
                 icon: Icons.folder_open_rounded,
                 tooltip: isZh ? '在文件夹中显示 WAV' : 'Show WAV in folder',
                 onPressed: () =>
-                    state.openRecordingsFolder(sessionId: session.id),
+                    state.recording.openRecordingsFolder(sessionId: session.id),
               ),
               VbIconButton(
                 icon: Icons.delete_outline_rounded,
                 tooltip: isZh ? '仅删除本地音频文件' : 'Delete local WAV only',
                 onPressed: () async {
-                  await state.deleteSessionAudio(session.id);
+                  await state.recording.deleteSessionAudio(session.id);
                   await _checkFile();
                   if (!context.mounted) return;
                   VbToast.show(
@@ -1680,7 +1691,7 @@ class _WorkspaceSessionAudioStripState
                     value: pb.progress,
                     onChanged: (ratio) {
                       final sec = ((pb.durationMs * ratio) / 1000).round();
-                      state.seekAudioPlaybackSeconds(sec);
+                      state.recording.seekAudioPlaybackSeconds(sec);
                     },
                   ),
                 ),

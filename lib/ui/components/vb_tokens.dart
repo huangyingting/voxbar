@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/voxbar_theme.dart';
+import '../../l10n/ui_text.dart';
 
 /// Named semantic color token for topics, folders, speakers, and memory badges.
 class VbColorToken {
@@ -141,11 +142,7 @@ class VbColorToken {
 
 /// Compact circular color swatch dot.
 class VbColorDot extends StatelessWidget {
-  const VbColorDot({
-    super.key,
-    required this.color,
-    this.size = 9,
-  });
+  const VbColorDot({super.key, required this.color, this.size = 9});
 
   final Color color;
   final double size;
@@ -155,10 +152,7 @@ class VbColorDot extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-      ),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }
@@ -187,7 +181,7 @@ class VbColorSwatchPicker extends StatelessWidget {
       children: [
         for (final token in tokens)
           Tooltip(
-            message: token.label,
+            message: tx(token.label),
             child: InkWell(
               onTap: () => onSelected(token),
               borderRadius: BorderRadius.circular(999),
@@ -199,15 +193,16 @@ class VbColorSwatchPicker extends StatelessWidget {
                   color: token.color,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: (current == token.hex.toLowerCase() ||
+                    color:
+                        (current == token.hex.toLowerCase() ||
                             current == token.id)
                         ? c.ink
                         : Colors.transparent,
                     width: 2,
                   ),
                 ),
-                child: (current == token.hex.toLowerCase() ||
-                        current == token.id)
+                child:
+                    (current == token.hex.toLowerCase() || current == token.id)
                     ? const Icon(
                         Icons.check_rounded,
                         size: 14,

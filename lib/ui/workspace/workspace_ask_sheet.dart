@@ -6,6 +6,7 @@ import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../../l10n/ui_text.dart';
 
 enum _AskScope { thisNote, folder, allNotes }
 
@@ -76,7 +77,7 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
     _promptController.clear();
     setState(() => _sending = true);
     try {
-      final thread = await widget.state.askMeetingChat(
+      final thread = await widget.state.chat.askMeetingChat(
         question: q,
         sessionId: _scope == _AskScope.thisNote ? widget.sessionId : null,
         folderId: _scope == _AskScope.folder ? widget.folderId : null,
@@ -110,28 +111,24 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
         final isZh = state.settings.uiLocale.startsWith('zh');
         final messages = _threadId == null
             ? const <ChatMessage>[]
-            : (state.messagesByThread[_threadId] ?? const <ChatMessage>[]);
+            : (state.chat.messagesByThread[_threadId] ?? const <ChatMessage>[]);
 
         final suggestions = isZh
-            ? const [
-                '总结核心结论和下一步行动',
-                '有哪些未决问题或风险？',
-                '起草一封会后跟进邮件',
-              ]
-            : const [
-                'Summarize key takeaways & next steps',
-                'What open questions or risks came up?',
-                'Draft a concise follow-up email',
+            ? const ['总结核心结论和下一步行动', '有哪些未决问题或风险？', '起草一封会后跟进邮件']
+            : [
+                tx('Summarize key takeaways & next steps'),
+                tx('What open questions or risks came up?'),
+                tx('Draft a concise follow-up email'),
               ];
 
-        final readiness = state.modelReadiness;
+        final readiness = state.models.modelReadiness;
         final engineLabel = state.settings.privateAiMode
             ? (isZh ? '隐私离线' : 'Private local')
             : (readiness.llmReady
-                ? (!readiness.llmIsCloud
-                    ? (isZh ? '本地 AI' : 'Local AI')
-                    : (isZh ? '云端 AI' : 'Cloud AI'))
-                : (isZh ? '基础提取' : 'Offline fallback'));
+                  ? (!readiness.llmIsCloud
+                        ? (isZh ? '本地 AI' : 'Local AI')
+                        : (isZh ? '云端 AI' : 'Cloud AI'))
+                  : (isZh ? '基础提取' : 'Offline fallback'));
 
         return Column(
           children: [
@@ -232,9 +229,7 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
                       children: [
                         Text(
-                          isZh
-                              ? '基于你的会议笔记和逐字稿直接提问'
-                              : 'Ask anything grounded in your notes and transcripts.',
+                          isZh ? '基于你的会议笔记和逐字稿直接提问' : 'Ask anything grounded in your notes and transcripts.',
                           style: TextStyle(
                             fontSize: 13.5,
                             color: colors.inkSecondary,
@@ -274,25 +269,29 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
                               vertical: 11,
                             ),
                             decoration: BoxDecoration(
-                              color:
-                                  isUser ? colors.oliveSoft : colors.elevated,
+                              color: isUser
+                                  ? colors.oliveSoft
+                                  : colors.elevated,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color:
-                                    isUser ? colors.oliveBorder : colors.border,
+                                color: isUser
+                                    ? colors.oliveBorder
+                                    : colors.border,
                               ),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                SelectableText(
-                                  msg.content,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    height: 1.5,
-                                    color: colors.ink,
-                                  ),
-                                ),
+                                isUser
+                                    ? SelectableText(
+                                        msg.content,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          height: 1.5,
+                                          color: colors.ink,
+                                        ),
+                                      )
+                                    : VbMarkdownText(msg.content),
                                 if (msg.citations.isNotEmpty) ...[
                                   const SizedBox(height: 8),
                                   Wrap(

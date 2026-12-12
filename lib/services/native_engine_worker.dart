@@ -1,0 +1,813 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:ffi';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+/// Scheduling priority for a job submitted to a [NativeEngineWorker].
+///
+/// The worker executes one native call at a time (the C shims serialize on a
+/// global lock anyway), so priority only decides which *queued* job starts
+/// next. A running job is never preempted.
+enum EngineJobPriority {
+  /// Model release/teardown; jumps ahead of everything queued.
+  urgent,
+
+  /// Final VAD segments, user-initiated generations, warm-ups.
+  normal,
+
+  /// Speculative work such as rolling interim captions.
+  background,
+}
+
+/// Thrown when a job submitted with `skipIfBusy: true` was not started
+/// because the worker was already running or had queued work.
+class EngineBusyException implements Exception {
+  const EngineBusyException(this.lane);
+  final String lane;
+
+  @override
+  String toString() => 'EngineBusyException: $lane worker is busy';
+}
+
+/// Thrown when the worker isolate died or was disposed before replying.
+class EngineWorkerException implements Exception {
+  const EngineWorkerException(this.message);
+  final String message;
+
+  @override
+  String toString() => 'EngineWorkerException: $message';
+}
+
+/// Result of one native inference call executed on a worker isolate.
+class EngineCallResult {
+  const EngineCallResult({
+    required this.ok,
+    this.text,
+    this.error,
+    this.latencyMs = 0,
+  });
+
+  factory EngineCallResult.fromMessage(Object? message) {
+    final map = (message as Map).cast<String, Object?>();
+    return EngineCallResult(
+      ok: map['ok'] == true,
+      text: map['text'] as String?,
+      error: map['error'] as String?,
+      latencyMs: (map['latencyMs'] as int?) ?? 0,
+    );
+  }
+
+  final bool ok;
+  final String? text;
+  final String? error;
+  final int latencyMs;
+}
+
+class _EngineJob {
+  _EngineJob(this.op, this.args, this.priority);
+
+  final String op;
+  final Map<String, Object?> args;
+  final EngineJobPriority priority;
+  final Completer<Object?> completer = Completer<Object?>();
+}
+
+/// Long-lived background isolate that owns all native AI (FFI) execution for
+/// one engine family ("lane").
+///
+/// Compared with spawning `Isolate.run` per call, the worker:
+/// - opens each shim `DynamicLibrary` and resolves its symbols once;
+/// - keeps the UI isolate free of any FFI, file conversion, or PCM math;
+/// - runs jobs strictly one at a time with a priority queue on the UI side, so
+///   final segments are never stuck behind speculative interim passes and
+///   stale background work can be dropped before it starts;
+/// - reports real native error strings (`voxbar_last_error`) instead of null.
+///
+/// Separate lanes (ASR vs LLM) map to separate shim libraries with separate
+/// native locks, so a long LLM generation never blocks live transcription.
+class NativeEngineWorker {
+  NativeEngineWorker(this.lane);
+
+  final String lane;
+
+  Isolate? _isolate;
+  SendPort? _sendPort;
+  ReceivePort? _replyPort;
+  Future<void>? _starting;
+  bool _disposed = false;
+
+  final Queue<_EngineJob> _queue = Queue<_EngineJob>();
+  _EngineJob? _running;
+  final Map<int, _EngineJob> _awaitingReply = {};
+  int _nextId = 0;
+
+  bool get isSpawned => _sendPort != null;
+  bool get isBusy => _running != null || _queue.isNotEmpty;
+  int get queuedJobs => _queue.length;
+
+  /// Submits [op] to the worker. Completes with the worker's raw reply or
+  /// throws [EngineBusyException] / [EngineWorkerException].
+  Future<Object?> submit(
+    String op,
+    Map<String, Object?> args, {
+    EngineJobPriority priority = EngineJobPriority.normal,
+    bool skipIfBusy = false,
+  }) {
+    if (_disposed) {
+      return Future.error(EngineWorkerException('$lane worker disposed'));
+    }
+    if (skipIfBusy && isBusy) {
+      return Future.error(EngineBusyException(lane));
+    }
+    final job = _EngineJob(op, args, priority);
+    _enqueue(job);
+    _pump();
+    return job.completer.future;
+  }
+
+  /// Fails every job that has not started yet with [EngineBusyException]
+  /// while letting the running job finish.
+  void dropQueued({EngineJobPriority? onlyPriority}) {
+    final keep = <_EngineJob>[];
+    while (_queue.isNotEmpty) {
+      final job = _queue.removeFirst();
+      if (onlyPriority != null && job.priority != onlyPriority) {
+        keep.add(job);
+      } else {
+        job.completer.completeError(EngineBusyException(lane));
+      }
+    }
+    _queue.addAll(keep);
+  }
+
+  void _enqueue(_EngineJob job) {
+    if (_queue.isEmpty || job.priority.index >= _queue.last.priority.index) {
+      _queue.addLast(job);
+      return;
+    }
+    final ordered = _queue.toList();
+    final insertAt = ordered.indexWhere(
+      (j) => j.priority.index > job.priority.index,
+    );
+    ordered.insert(insertAt < 0 ? ordered.length : insertAt, job);
+    _queue
+      ..clear()
+      ..addAll(ordered);
+  }
+
+  void _pump() {
+    if (_running != null || _queue.isEmpty || _disposed) return;
+    final job = _queue.removeFirst();
+    _running = job;
+    unawaited(_execute(job));
+  }
+
+  Future<void> _execute(_EngineJob job) async {
+    try {
+      await _ensureStarted();
+      if (_disposed) {
+        throw EngineWorkerException('$lane worker disposed');
+      }
+      final port = _sendPort;
+      if (port == null) {
+        throw EngineWorkerException('$lane worker failed to start');
+      }
+      final id = _nextId++;
+      _awaitingReply[id] = job;
+      port.send(<Object?>[id, job.op, job.args]);
+    } catch (e) {
+      _finish(
+        job,
+        error: e is EngineWorkerException ? e : EngineWorkerException('$e'),
+      );
+    }
+  }
+
+  /// Settles [job] and immediately starts the next queued one, so the worker
+  /// is never reported busy after its last job has replied.
+  void _finish(_EngineJob job, {Object? result, Object? error}) {
+    if (identical(_running, job)) _running = null;
+    if (!job.completer.isCompleted) {
+      if (error != null) {
+        job.completer.completeError(error);
+      } else {
+        job.completer.complete(result);
+      }
+    }
+    _pump();
+  }
+
+  Future<void> _ensureStarted() {
+    if (_sendPort != null) return Future.value();
+    return _starting ??= _spawn().whenComplete(() => _starting = null);
+  }
+
+  Future<void> _spawn() async {
+    final reply = ReceivePort('voxbar-$lane-reply');
+    final ready = Completer<SendPort>();
+    reply.listen((message) {
+      // Exit notification (null) shares this port, so every reply the worker
+      // sent before dying is processed first.
+      if (message == null) {
+        _handleWorkerExit();
+        return;
+      }
+      if (message is SendPort) {
+        if (!ready.isCompleted) ready.complete(message);
+        return;
+      }
+      if (message is List && message.length == 3) {
+        final job = _awaitingReply.remove(message[0] as int);
+        if (job == null) return;
+        if (message[1] == true) {
+          _finish(job, result: message[2]);
+        } else {
+          _finish(
+            job,
+            error: EngineWorkerException(
+              message[2]?.toString() ?? 'unknown error',
+            ),
+          );
+        }
+      }
+    });
+    _replyPort = reply;
+    final isolate = await Isolate.spawn<SendPort>(
+      _engineWorkerMain,
+      reply.sendPort,
+      debugName: 'voxbar-$lane-engine',
+      onExit: reply.sendPort,
+      errorsAreFatal: false,
+    );
+    if (_disposed) {
+      isolate.kill(priority: Isolate.immediate);
+      return;
+    }
+    _isolate = isolate;
+    final port = await ready.future;
+    if (!_disposed) _sendPort = port;
+  }
+
+  void _handleWorkerExit() {
+    _sendPort = null;
+    _isolate = null;
+    _replyPort?.close();
+    _replyPort = null;
+    final orphaned = _awaitingReply.values.toList();
+    _awaitingReply.clear();
+    for (final job in orphaned) {
+      _finish(
+        job,
+        error: EngineWorkerException('$lane worker exited unexpectedly'),
+      );
+    }
+  }
+
+  /// Kills the worker isolate (after its current native call returns) and
+  /// fails all outstanding jobs.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    dropQueued();
+    final running = _running;
+    if (running != null) {
+      _finish(running, error: EngineWorkerException('$lane worker disposed'));
+    }
+    _isolate?.kill(priority: Isolate.immediate);
+    _handleWorkerExit();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Worker isolate side. Everything below runs off the UI isolate.
+// ---------------------------------------------------------------------------
+
+typedef _WhisperTranscribeNative = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  Int32,
+  Pointer<Utf8>,
+  Int32,
+);
+typedef _WhisperTranscribeDart = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  int,
+  Pointer<Utf8>,
+  int,
+);
+
+typedef _SherpaTranscribeNative = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  Int32,
+  Int32,
+  Pointer<Utf8>,
+);
+typedef _SherpaTranscribeDart = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  int,
+  int,
+  Pointer<Utf8>,
+);
+
+typedef _CrispTranscribeNative = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  Int32,
+  Int32,
+  Pointer<Utf8>,
+  Int32,
+);
+typedef _CrispTranscribeDart = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  int,
+  int,
+  Pointer<Utf8>,
+  int,
+);
+
+typedef _LlamaGenerateNative = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Int32,
+  Int32,
+);
+typedef _LlamaGenerateDart = Pointer<Utf8> Function(
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  int,
+  int,
+);
+
+typedef _FreeStringNative = Void Function(Pointer<Utf8>);
+typedef _FreeStringDart = void Function(Pointer<Utf8>);
+typedef _LastErrorNative = Pointer<Utf8> Function();
+typedef _LastErrorDart = Pointer<Utf8> Function();
+typedef _WarmupNative = Int32 Function(Pointer<Utf8>);
+typedef _WarmupDart = int Function(Pointer<Utf8>);
+typedef _VoidNative = Void Function();
+typedef _VoidDart = void Function();
+
+typedef _CrispOpenNative = Pointer<Void> Function(Pointer<Utf8>, Int32);
+typedef _CrispOpenDart = Pointer<Void> Function(Pointer<Utf8>, int);
+typedef _CrispRunNative = Pointer<Void> Function(
+  Pointer<Void>,
+  Pointer<Float>,
+  Int32,
+);
+typedef _CrispRunDart = Pointer<Void> Function(
+  Pointer<Void>,
+  Pointer<Float>,
+  int,
+);
+typedef _CrispRunLangNative = Pointer<Void> Function(
+  Pointer<Void>,
+  Pointer<Float>,
+  Int32,
+  Pointer<Utf8>,
+);
+typedef _CrispRunLangDart = Pointer<Void> Function(
+  Pointer<Void>,
+  Pointer<Float>,
+  int,
+  Pointer<Utf8>,
+);
+typedef _CrispCountNative = Int32 Function(Pointer<Void>);
+typedef _CrispCountDart = int Function(Pointer<Void>);
+typedef _CrispSegTextNative = Pointer<Utf8> Function(Pointer<Void>, Int32);
+typedef _CrispSegTextDart = Pointer<Utf8> Function(Pointer<Void>, int);
+typedef _CrispFreeNative = Void Function(Pointer<Void>);
+typedef _CrispFreeDart = void Function(Pointer<Void>);
+
+/// Shim library opened once per worker, with its common symbols resolved.
+class _ShimHandle {
+  _ShimHandle(this.lib)
+    : free = lib.providesSymbol('voxbar_free_string')
+          ? lib.lookupFunction<_FreeStringNative, _FreeStringDart>(
+              'voxbar_free_string',
+            )
+          : null,
+      lastError = lib.providesSymbol('voxbar_last_error')
+          ? lib.lookupFunction<_LastErrorNative, _LastErrorDart>(
+              'voxbar_last_error',
+            )
+          : null;
+
+  final DynamicLibrary lib;
+  final _FreeStringDart? free;
+  final _LastErrorDart? lastError;
+  final Map<String, Object> fns = {};
+
+  T fn<T extends Function>(String symbol, T Function() resolve) =>
+      fns.putIfAbsent(symbol, resolve) as T;
+
+  /// Reads the native failure reason; must be called in the same synchronous
+  /// turn as the failing call (thread-local storage in the shim).
+  String? readLastError() {
+    final reader = lastError;
+    if (reader == null) return null;
+    try {
+      final ptr = reader();
+      if (ptr == nullptr) return null;
+      final msg = ptr.toDartString().trim();
+      return msg.isEmpty ? null : msg;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+final Map<String, _ShimHandle> _workerLibs = {};
+
+_ShimHandle _openShim(String path) => _workerLibs.putIfAbsent(
+  path,
+  () => _ShimHandle(
+    path == 'process-static-link'
+        ? DynamicLibrary.process()
+        : DynamicLibrary.open(path),
+  ),
+);
+
+void _engineWorkerMain(SendPort replyTo) {
+  final inbox = ReceivePort('voxbar-engine-inbox');
+  replyTo.send(inbox.sendPort);
+  inbox.listen((message) {
+    final msg = message as List;
+    final id = msg[0] as int;
+    final op = msg[1] as String;
+    final args = (msg[2] as Map).cast<String, Object?>();
+    try {
+      replyTo.send(<Object?>[id, true, _dispatch(op, args)]);
+    } catch (e) {
+      replyTo.send(<Object?>[id, false, '$op: $e']);
+    }
+  });
+}
+
+Map<String, Object?> _dispatch(String op, Map<String, Object?> args) {
+  switch (op) {
+    case 'whisper':
+      return _runWhisper(args);
+    case 'sherpa':
+      return _runSherpa(args);
+    case 'crispShim':
+      return _runCrispShim(args);
+    case 'crispDirect':
+      return _runCrispDirect(args);
+    case 'llama':
+      return _runLlama(args);
+    case 'warmup':
+      return _runWarmup(args);
+    case 'release':
+      return _runRelease(args);
+    case 'ping':
+      return {'ok': true};
+  }
+  throw UnsupportedError('unknown engine op "$op"');
+}
+
+Int16List _materializePcm(Map<String, Object?> args) {
+  final transfer = args['pcm'] as TransferableTypedData;
+  final count = args['sampleCount'] as int;
+  return transfer.materialize().asInt16List(0, count);
+}
+
+/// Converts PCM16 to float32 in native memory, linearly resampling to
+/// [targetRate] when the source rate differs. Caller frees the buffer.
+(Pointer<Float>, int) _toNativeFloat(
+  Int16List pcm16,
+  int sourceRate, {
+  int? targetRate,
+}) {
+  final n = pcm16.length;
+  if (targetRate == null || sourceRate == targetRate || sourceRate <= 0) {
+    final buf = calloc<Float>(n);
+    final view = buf.asTypedList(n);
+    for (var i = 0; i < n; i++) {
+      view[i] = pcm16[i] / 32768.0;
+    }
+    return (buf, n);
+  }
+  final outCount = ((n * targetRate) / sourceRate).round().clamp(1, 1 << 30);
+  final buf = calloc<Float>(outCount);
+  final view = buf.asTypedList(outCount);
+  final ratio = sourceRate / targetRate;
+  for (var i = 0; i < outCount; i++) {
+    final pos = i * ratio;
+    final idx = pos.floor().clamp(0, n - 1);
+    final next = (idx + 1).clamp(0, n - 1);
+    final frac = pos - idx;
+    view[i] = (pcm16[idx] * (1.0 - frac) + pcm16[next] * frac) / 32768.0;
+  }
+  return (buf, outCount);
+}
+
+Map<String, Object?> _textResult(
+  _ShimHandle shim,
+  Pointer<Utf8> out,
+  Stopwatch sw,
+  String failureStage,
+) {
+  if (out == nullptr) {
+    return {
+      'ok': false,
+      'error': shim.readLastError() ?? '$failureStage returned no result',
+      'latencyMs': sw.elapsedMilliseconds,
+    };
+  }
+  try {
+    return {
+      'ok': true,
+      'text': out.toDartString().trim(),
+      'latencyMs': sw.elapsedMilliseconds,
+    };
+  } finally {
+    shim.free?.call(out);
+  }
+}
+
+Map<String, Object?> _runWhisper(Map<String, Object?> args) {
+  final sw = Stopwatch()..start();
+  final shim = _openShim(args['lib'] as String);
+  final transcribe = shim.fn<_WhisperTranscribeDart>(
+    'voxbar_whisper_transcribe_pcm16',
+    () => shim.lib
+        .lookupFunction<_WhisperTranscribeNative, _WhisperTranscribeDart>(
+          'voxbar_whisper_transcribe_pcm16',
+        ),
+  );
+  final pcm = _materializePcm(args);
+  // whisper.cpp only accepts 16 kHz mono float PCM.
+  final (buf, count) = _toNativeFloat(
+    pcm,
+    args['sampleRate'] as int,
+    targetRate: 16000,
+  );
+  final modelPtr = (args['model'] as String).toNativeUtf8();
+  final langPtr = (args['language'] as String).toNativeUtf8();
+  try {
+    final out = transcribe(
+      modelPtr,
+      buf,
+      count,
+      langPtr,
+      args['threads'] as int,
+    );
+    return _textResult(shim, out, sw, 'whisper');
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(langPtr);
+    calloc.free(buf);
+  }
+}
+
+Map<String, Object?> _runSherpa(Map<String, Object?> args) {
+  final sw = Stopwatch()..start();
+  final shim = _openShim(args['lib'] as String);
+  final transcribe = shim.fn<_SherpaTranscribeDart>(
+    'voxbar_sherpa_transcribe_pcm16',
+    () =>
+        shim.lib.lookupFunction<_SherpaTranscribeNative, _SherpaTranscribeDart>(
+          'voxbar_sherpa_transcribe_pcm16',
+        ),
+  );
+  final pcm = _materializePcm(args);
+  final sampleRate = args['sampleRate'] as int;
+  final (buf, count) = _toNativeFloat(pcm, sampleRate);
+  final modelPtr = (args['model'] as String).toNativeUtf8();
+  final langPtr = (args['language'] as String).toNativeUtf8();
+  try {
+    final out = transcribe(modelPtr, buf, count, sampleRate, langPtr);
+    return _textResult(shim, out, sw, 'sherpa-onnx');
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(langPtr);
+    calloc.free(buf);
+  }
+}
+
+Map<String, Object?> _runCrispShim(Map<String, Object?> args) {
+  final sw = Stopwatch()..start();
+  final shim = _openShim(args['lib'] as String);
+  final transcribe = shim.fn<_CrispTranscribeDart>(
+    'voxbar_crispasr_transcribe_pcm16',
+    () => shim.lib.lookupFunction<_CrispTranscribeNative, _CrispTranscribeDart>(
+      'voxbar_crispasr_transcribe_pcm16',
+    ),
+  );
+  final pcm = _materializePcm(args);
+  final sampleRate = args['sampleRate'] as int;
+  final (buf, count) = _toNativeFloat(pcm, sampleRate);
+  final lang = args['language'] as String;
+  final modelPtr = (args['model'] as String).toNativeUtf8();
+  final langPtr = (lang.isEmpty ? 'auto' : lang).toNativeUtf8();
+  try {
+    final out = transcribe(
+      modelPtr,
+      buf,
+      count,
+      sampleRate,
+      langPtr,
+      args['threads'] as int,
+    );
+    return _textResult(shim, out, sw, 'crispasr');
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(langPtr);
+    calloc.free(buf);
+  }
+}
+
+Map<String, Object?> _runCrispDirect(Map<String, Object?> args) {
+  final sw = Stopwatch()..start();
+  final handle = _openShim(args['lib'] as String);
+  final lib = handle.lib;
+  final open = handle.fn<_CrispOpenDart>(
+    'crispasr_session_open',
+    () => lib.lookupFunction<_CrispOpenNative, _CrispOpenDart>(
+      'crispasr_session_open',
+    ),
+  );
+  final run = handle.fn<_CrispRunDart>(
+    'crispasr_session_transcribe',
+    () => lib.lookupFunction<_CrispRunNative, _CrispRunDart>(
+      'crispasr_session_transcribe',
+    ),
+  );
+  final runLang = lib.providesSymbol('crispasr_session_transcribe_lang')
+      ? handle.fn<_CrispRunLangDart>(
+          'crispasr_session_transcribe_lang',
+          () => lib.lookupFunction<_CrispRunLangNative, _CrispRunLangDart>(
+            'crispasr_session_transcribe_lang',
+          ),
+        )
+      : null;
+  final count = handle.fn<_CrispCountDart>(
+    'crispasr_session_result_n_segments',
+    () => lib.lookupFunction<_CrispCountNative, _CrispCountDart>(
+      'crispasr_session_result_n_segments',
+    ),
+  );
+  final segText = handle.fn<_CrispSegTextDart>(
+    'crispasr_session_result_segment_text',
+    () => lib.lookupFunction<_CrispSegTextNative, _CrispSegTextDart>(
+      'crispasr_session_result_segment_text',
+    ),
+  );
+  final freeResult = handle.fn<_CrispFreeDart>(
+    'crispasr_session_result_free',
+    () => lib.lookupFunction<_CrispFreeNative, _CrispFreeDart>(
+      'crispasr_session_result_free',
+    ),
+  );
+  final close = handle.fn<_CrispFreeDart>(
+    'crispasr_session_close',
+    () => lib.lookupFunction<_CrispFreeNative, _CrispFreeDart>(
+      'crispasr_session_close',
+    ),
+  );
+
+  final pcm = _materializePcm(args);
+  final (buf, n) = _toNativeFloat(
+    pcm,
+    args['sampleRate'] as int,
+    targetRate: 16000,
+  );
+  final lang = args['language'] as String;
+  final modelPtr = (args['model'] as String).toNativeUtf8();
+  Pointer<Utf8>? langPtr;
+  try {
+    final session = open(modelPtr, args['threads'] as int);
+    if (session == nullptr) {
+      return {
+        'ok': false,
+        'error': 'crispasr_session_open failed for ${args['model']}',
+        'latencyMs': sw.elapsedMilliseconds,
+      };
+    }
+    try {
+      Pointer<Void> result;
+      if (lang.isNotEmpty && runLang != null) {
+        langPtr = lang.toNativeUtf8();
+        result = runLang(session, buf, n, langPtr);
+      } else {
+        result = run(session, buf, n);
+      }
+      if (result == nullptr) {
+        return {
+          'ok': false,
+          'error': 'crispasr_session_transcribe returned no result',
+          'latencyMs': sw.elapsedMilliseconds,
+        };
+      }
+      try {
+        final text = StringBuffer();
+        final segments = count(result);
+        for (var i = 0; i < segments; i++) {
+          final ptr = segText(result, i);
+          if (ptr == nullptr) continue;
+          final piece = ptr.toDartString();
+          if (piece.isEmpty) continue;
+          if (text.isNotEmpty &&
+              !text.toString().endsWith(' ') &&
+              !piece.startsWith(' ')) {
+            text.write(' ');
+          }
+          text.write(piece);
+        }
+        return {
+          'ok': true,
+          'text': text.toString().trim(),
+          'latencyMs': sw.elapsedMilliseconds,
+        };
+      } finally {
+        freeResult(result);
+      }
+    } finally {
+      close(session);
+    }
+  } finally {
+    calloc.free(modelPtr);
+    if (langPtr != null) calloc.free(langPtr);
+    calloc.free(buf);
+  }
+}
+
+Map<String, Object?> _runLlama(Map<String, Object?> args) {
+  final sw = Stopwatch()..start();
+  final shim = _openShim(args['lib'] as String);
+  final generate = shim.fn<_LlamaGenerateDart>(
+    'voxbar_llama_generate',
+    () => shim.lib.lookupFunction<_LlamaGenerateNative, _LlamaGenerateDart>(
+      'voxbar_llama_generate',
+    ),
+  );
+  final modelPtr = (args['model'] as String).toNativeUtf8();
+  final sysPtr = (args['system'] as String).toNativeUtf8();
+  final userPtr = (args['user'] as String).toNativeUtf8();
+  try {
+    final out = generate(
+      modelPtr,
+      sysPtr,
+      userPtr,
+      args['maxTokens'] as int,
+      args['threads'] as int,
+    );
+    return _textResult(shim, out, sw, 'llama.cpp');
+  } finally {
+    calloc.free(modelPtr);
+    calloc.free(sysPtr);
+    calloc.free(userPtr);
+  }
+}
+
+Map<String, Object?> _runWarmup(Map<String, Object?> args) {
+  final sw = Stopwatch()..start();
+  final shim = _openShim(args['lib'] as String);
+  final symbol = args['symbol'] as String;
+  if (!shim.lib.providesSymbol(symbol)) {
+    return {'ok': false, 'error': '$symbol not exported by shim'};
+  }
+  final warm = shim.fn<_WarmupDart>(
+    symbol,
+    () => shim.lib.lookupFunction<_WarmupNative, _WarmupDart>(symbol),
+  );
+  final modelPtr = (args['model'] as String).toNativeUtf8();
+  try {
+    final ok = warm(modelPtr) != 0;
+    return {
+      'ok': ok,
+      if (!ok) 'error': shim.readLastError() ?? 'model warm-up failed',
+      'latencyMs': sw.elapsedMilliseconds,
+    };
+  } finally {
+    calloc.free(modelPtr);
+  }
+}
+
+Map<String, Object?> _runRelease(Map<String, Object?> args) {
+  var released = false;
+  for (final path in (args['libs'] as List).cast<String>()) {
+    final shim = _workerLibs[path];
+    if (shim == null ||
+        !shim.lib.providesSymbol('voxbar_release_cached_models')) {
+      continue;
+    }
+    shim.fn<_VoidDart>(
+      'voxbar_release_cached_models',
+      () => shim.lib.lookupFunction<_VoidNative, _VoidDart>(
+        'voxbar_release_cached_models',
+      ),
+    )();
+    released = true;
+  }
+  return {'ok': released};
+}

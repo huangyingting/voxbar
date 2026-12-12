@@ -6,10 +6,7 @@ import 'package:http/http.dart' as http;
 import '../models/domain_models.dart';
 
 class NotificationResult {
-  const NotificationResult({
-    required this.ok,
-    required this.statusMessage,
-  });
+  const NotificationResult({required this.ok, required this.statusMessage});
 
   final bool ok;
   final String statusMessage;
@@ -20,7 +17,7 @@ class NotificationResult {
 /// while honoring Private AI Mode firewall boundaries.
 class NotificationDeliveryService {
   NotificationDeliveryService({http.Client? client})
-      : _client = client ?? http.Client();
+    : _client = client ?? http.Client();
 
   final http.Client _client;
 
@@ -78,8 +75,7 @@ class NotificationDeliveryService {
       if (privateAiMode) {
         return const NotificationResult(
           ok: false,
-          statusMessage:
-              'Blocked by Private AI Mode firewall (disable Private AI Mode to test Telegram Bot)',
+          statusMessage: 'Blocked by Private AI Mode firewall (disable Private AI Mode to test Telegram Bot)',
         );
       }
       final token = channel.secretToken.trim();
@@ -124,11 +120,14 @@ class NotificationDeliveryService {
   Future<NotificationResult> _sendDesktop(String title, String body) async {
     try {
       if (Platform.isLinux) {
-        final which = await Process.run('which', ['notify-send'])
-            .timeout(const Duration(seconds: 5));
+        final which = await Process.run('which', [
+          'notify-send',
+        ]).timeout(const Duration(seconds: 5));
         if (which.exitCode == 0) {
-          await Process.run('notify-send', ['VoxBar: $title', body])
-              .timeout(const Duration(seconds: 5));
+          await Process.run('notify-send', [
+            'VoxBar: $title',
+            body,
+          ]).timeout(const Duration(seconds: 5));
           return const NotificationResult(
             ok: true,
             statusMessage: 'Sent desktop notification via notify-send',
@@ -158,7 +157,8 @@ class NotificationDeliveryService {
     } catch (e) {
       return NotificationResult(
         ok: true,
-        statusMessage: 'Recorded in-app notification (OS notifier fallback: $e)',
+        statusMessage:
+            'Recorded in-app notification (OS notifier fallback: $e)',
       );
     }
   }
@@ -204,10 +204,7 @@ class NotificationDeliveryService {
         statusMessage: 'Webhook HTTP ${resp.statusCode}',
       );
     } catch (e) {
-      return NotificationResult(
-        ok: false,
-        statusMessage: 'Webhook error: $e',
-      );
+      return NotificationResult(ok: false, statusMessage: 'Webhook error: $e');
     }
   }
 
@@ -245,10 +242,7 @@ class NotificationDeliveryService {
             .post(
               url,
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'chat_id': chatId,
-                'text': '$title\n$body',
-              }),
+              body: jsonEncode({'chat_id': chatId, 'text': '$title\n$body'}),
             )
             .timeout(const Duration(seconds: 12));
       }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'workspace_models.dart';
 
 export 'workspace_models.dart';
@@ -25,10 +26,8 @@ Map<String, dynamic>? _safeDecodeMap(String? raw) {
 List<String> _safeDecodeStringList(String? raw) =>
     _safeDecodeList(raw).map((e) => e.toString()).toList();
 
-List<double> _safeDecodeDoubleList(String? raw) => _safeDecodeList(raw)
-    .whereType<num>()
-    .map((e) => e.toDouble())
-    .toList();
+List<double> _safeDecodeDoubleList(String? raw) =>
+    _safeDecodeList(raw).whereType<num>().map((e) => e.toDouble()).toList();
 
 List<T> _safeDecodeObjectList<T>(
   String? raw,
@@ -45,71 +44,79 @@ enum AudioSourceMode { microphone, systemAudio, micAndSystem, uploadedFile }
 
 extension AudioSourceModeX on AudioSourceMode {
   String get label => switch (this) {
-        AudioSourceMode.microphone => 'Microphone',
-        AudioSourceMode.systemAudio => 'System Audio',
-        AudioSourceMode.micAndSystem => 'Mic + System Audio',
-        AudioSourceMode.uploadedFile => 'Audio File',
-      };
+    AudioSourceMode.microphone => 'Microphone',
+    AudioSourceMode.systemAudio => 'System Audio',
+    AudioSourceMode.micAndSystem => 'Mic + System Audio',
+    AudioSourceMode.uploadedFile => 'Audio File',
+  };
 }
 
 enum ActionItemKind { task, followUp, question, decision }
 
 extension ActionItemKindX on ActionItemKind {
   String get label => switch (this) {
-        ActionItemKind.task => 'Task',
-        ActionItemKind.followUp => 'Follow-up',
-        ActionItemKind.question => 'Question',
-        ActionItemKind.decision => 'Decision',
-      };
+    ActionItemKind.task => 'Task',
+    ActionItemKind.followUp => 'Follow-up',
+    ActionItemKind.question => 'Question',
+    ActionItemKind.decision => 'Decision',
+  };
+
+  String labelFor({required bool isChinese}) => !isChinese
+      ? label
+      : switch (this) {
+          ActionItemKind.task => '任务',
+          ActionItemKind.followUp => '跟进',
+          ActionItemKind.question => '问题',
+          ActionItemKind.decision => '决策',
+        };
 }
 
 enum ActionItemStatus { open, done }
 
 /// Per-session memory privacy mode controlling live recall, Ask AI memory
 /// retrieval, knowledge suggestions, and cross-session workspace search.
-enum SessionMemoryMode {
-  normal,
-  sessionOnly,
-  manualOnly,
-  sensitive,
-}
+enum SessionMemoryMode { normal, sessionOnly, manualOnly, sensitive }
 
 extension SessionMemoryModeX on SessionMemoryMode {
   String get storageValue => switch (this) {
-        SessionMemoryMode.normal => 'normal',
-        SessionMemoryMode.sessionOnly => 'session_only',
-        SessionMemoryMode.manualOnly => 'manual_only',
-        SessionMemoryMode.sensitive => 'sensitive',
-      };
+    SessionMemoryMode.normal => 'normal',
+    SessionMemoryMode.sessionOnly => 'session_only',
+    SessionMemoryMode.manualOnly => 'manual_only',
+    SessionMemoryMode.sensitive => 'sensitive',
+  };
 
   static SessionMemoryMode fromStorage(String? raw) => switch (raw) {
-        'session_only' || 'sessionOnly' => SessionMemoryMode.sessionOnly,
-        'manual_only' || 'manualOnly' => SessionMemoryMode.manualOnly,
-        'sensitive' => SessionMemoryMode.sensitive,
-        _ => SessionMemoryMode.normal,
-      };
+    'session_only' || 'sessionOnly' => SessionMemoryMode.sessionOnly,
+    'manual_only' || 'manualOnly' => SessionMemoryMode.manualOnly,
+    'sensitive' => SessionMemoryMode.sensitive,
+    _ => SessionMemoryMode.normal,
+  };
 
   String label({required bool isChinese}) => switch (this) {
-        SessionMemoryMode.normal => isChinese ? '标准记忆' : 'Normal',
-        SessionMemoryMode.sessionOnly => isChinese ? '仅限本会话' : 'Session Only',
-        SessionMemoryMode.manualOnly => isChinese ? '仅手动保存' : 'Manual Only',
-        SessionMemoryMode.sensitive => isChinese ? '敏感保密' : 'Sensitive',
-      };
+    SessionMemoryMode.normal => isChinese ? '标准记忆' : 'Normal',
+    SessionMemoryMode.sessionOnly => isChinese ? '仅限本会话' : 'Session Only',
+    SessionMemoryMode.manualOnly => isChinese ? '仅手动保存' : 'Manual Only',
+    SessionMemoryMode.sensitive => isChinese ? '敏感保密' : 'Sensitive',
+  };
 
   String description({required bool isChinese}) => switch (this) {
-        SessionMemoryMode.normal => isChinese
-            ? '参与实时记忆召回、AI 检索与知识建议'
-            : 'Included in live recall, Ask AI, suggestions, and search',
-        SessionMemoryMode.sessionOnly => isChinese
-            ? '仅使用本次会话内容，不召回历史记忆'
-            : 'Uses only this session context; no cross-session recall',
-        SessionMemoryMode.manualOnly => isChinese
-            ? '不自动提取记忆建议，仅保留手动保存的卡片'
-            : 'No automatic memory suggestions; manual saves only',
-        SessionMemoryMode.sensitive => isChinese
-            ? '完全隔离：禁止记忆召回、建议与全局搜索'
-            : 'Isolated: excluded from recall, suggestions, and global search',
-      };
+    SessionMemoryMode.normal =>
+      isChinese
+          ? '参与实时记忆召回、AI 检索与知识建议'
+          : 'Included in live recall, Ask AI, suggestions, and search',
+    SessionMemoryMode.sessionOnly =>
+      isChinese
+          ? '仅使用本次会话内容，不召回历史记忆'
+          : 'Uses only this session context; no cross-session recall',
+    SessionMemoryMode.manualOnly =>
+      isChinese
+          ? '不自动提取记忆建议，仅保留手动保存的卡片'
+          : 'No automatic memory suggestions; manual saves only',
+    SessionMemoryMode.sensitive =>
+      isChinese
+          ? '完全隔离：禁止记忆召回、建议与全局搜索'
+          : 'Isolated: excluded from recall, suggestions, and global search',
+  };
 
   bool get allowsLiveRecall => this == SessionMemoryMode.normal;
   bool get allowsAskAiMemory =>
@@ -135,52 +142,52 @@ enum KnowledgeCategory {
 
 extension KnowledgeCategoryX on KnowledgeCategory {
   String get label => switch (this) {
-        KnowledgeCategory.fact => 'Fact',
-        KnowledgeCategory.preference => 'Preference',
-        KnowledgeCategory.decision => 'Decision',
-        KnowledgeCategory.commitment => 'Commitment',
-        KnowledgeCategory.risk => 'Risk',
-        KnowledgeCategory.openQuestion => 'Open Question',
-        KnowledgeCategory.relationshipContext => 'Relationship Context',
-        KnowledgeCategory.instruction => 'Instruction',
-        KnowledgeCategory.keyMoment => 'Key Moment',
-        KnowledgeCategory.contractTerm => 'Contract Term',
-        KnowledgeCategory.pricingDetail => 'Pricing Detail',
-        KnowledgeCategory.technicalDetail => 'Technical Detail',
-      };
+    KnowledgeCategory.fact => 'Fact',
+    KnowledgeCategory.preference => 'Preference',
+    KnowledgeCategory.decision => 'Decision',
+    KnowledgeCategory.commitment => 'Commitment',
+    KnowledgeCategory.risk => 'Risk',
+    KnowledgeCategory.openQuestion => 'Open Question',
+    KnowledgeCategory.relationshipContext => 'Relationship Context',
+    KnowledgeCategory.instruction => 'Instruction',
+    KnowledgeCategory.keyMoment => 'Key Moment',
+    KnowledgeCategory.contractTerm => 'Contract Term',
+    KnowledgeCategory.pricingDetail => 'Pricing Detail',
+    KnowledgeCategory.technicalDetail => 'Technical Detail',
+  };
 
   String get labelZh => switch (this) {
-        KnowledgeCategory.fact => '事实',
-        KnowledgeCategory.preference => '偏好',
-        KnowledgeCategory.decision => '决策',
-        KnowledgeCategory.commitment => '承诺',
-        KnowledgeCategory.risk => '风险',
-        KnowledgeCategory.openQuestion => '待解问题',
-        KnowledgeCategory.relationshipContext => '关系背景',
-        KnowledgeCategory.instruction => '指令规范',
-        KnowledgeCategory.keyMoment => '关键时刻',
-        KnowledgeCategory.contractTerm => '合同条款',
-        KnowledgeCategory.pricingDetail => '定价细节',
-        KnowledgeCategory.technicalDetail => '技术细节',
-      };
+    KnowledgeCategory.fact => '事实',
+    KnowledgeCategory.preference => '偏好',
+    KnowledgeCategory.decision => '决策',
+    KnowledgeCategory.commitment => '承诺',
+    KnowledgeCategory.risk => '风险',
+    KnowledgeCategory.openQuestion => '待解问题',
+    KnowledgeCategory.relationshipContext => '关系背景',
+    KnowledgeCategory.instruction => '指令规范',
+    KnowledgeCategory.keyMoment => '关键时刻',
+    KnowledgeCategory.contractTerm => '合同条款',
+    KnowledgeCategory.pricingDetail => '定价细节',
+    KnowledgeCategory.technicalDetail => '技术细节',
+  };
 
   String localizedLabel({required bool isChinese}) =>
       isChinese ? labelZh : label;
 
   String get colorHex => switch (this) {
-        KnowledgeCategory.fact => '#0EA5E9',
-        KnowledgeCategory.preference => '#A855F7',
-        KnowledgeCategory.decision => '#10B981',
-        KnowledgeCategory.commitment => '#6366F1',
-        KnowledgeCategory.risk => '#F43F5E',
-        KnowledgeCategory.openQuestion => '#F59E0B',
-        KnowledgeCategory.relationshipContext => '#EC4899',
-        KnowledgeCategory.instruction => '#14B8A6',
-        KnowledgeCategory.keyMoment => '#EAB308',
-        KnowledgeCategory.contractTerm => '#78716C',
-        KnowledgeCategory.pricingDetail => '#22C55E',
-        KnowledgeCategory.technicalDetail => '#3B82F6',
-      };
+    KnowledgeCategory.fact => '#0EA5E9',
+    KnowledgeCategory.preference => '#A855F7',
+    KnowledgeCategory.decision => '#10B981',
+    KnowledgeCategory.commitment => '#6366F1',
+    KnowledgeCategory.risk => '#F43F5E',
+    KnowledgeCategory.openQuestion => '#F59E0B',
+    KnowledgeCategory.relationshipContext => '#EC4899',
+    KnowledgeCategory.instruction => '#14B8A6',
+    KnowledgeCategory.keyMoment => '#EAB308',
+    KnowledgeCategory.contractTerm => '#78716C',
+    KnowledgeCategory.pricingDetail => '#22C55E',
+    KnowledgeCategory.technicalDetail => '#3B82F6',
+  };
 }
 
 enum SuggestionStatus { pending, approved, dismissed, snoozed }
@@ -211,40 +218,40 @@ enum AiOperation {
 
 extension AiOperationX on AiOperation {
   String get label => switch (this) {
-        AiOperation.summary => 'Session Summaries',
-        AiOperation.liveTimeline => 'Live Timeline',
-        AiOperation.groundedChat => 'Grounded Chat',
-        AiOperation.knowledgeScan => 'Knowledge Scan',
-        AiOperation.transcription => 'Transcription',
-        AiOperation.dictationPolish => 'Dictation Polish',
-        AiOperation.notesAi => 'Notes AI',
-        AiOperation.translation => 'Live Translation',
-        AiOperation.briefing => 'Pre-Meeting Briefs',
-        AiOperation.skillRun => 'Skills Runner',
-        AiOperation.briefGeneration => 'Workspace Briefs',
-      };
+    AiOperation.summary => 'Session Summaries',
+    AiOperation.liveTimeline => 'Live Timeline',
+    AiOperation.groundedChat => 'Grounded Chat',
+    AiOperation.knowledgeScan => 'Knowledge Scan',
+    AiOperation.transcription => 'Transcription',
+    AiOperation.dictationPolish => 'Dictation Polish',
+    AiOperation.notesAi => 'Notes AI',
+    AiOperation.translation => 'Live Translation',
+    AiOperation.briefing => 'Pre-Meeting Briefs',
+    AiOperation.skillRun => 'Skills Runner',
+    AiOperation.briefGeneration => 'Workspace Briefs',
+  };
 }
 
 enum AudioChannel { mic, system }
 
 extension AudioChannelX on AudioChannel {
   String get label => switch (this) {
-        AudioChannel.mic => 'Mic',
-        AudioChannel.system => 'System',
-      };
+    AudioChannel.mic => 'Mic',
+    AudioChannel.system => 'System',
+  };
 }
 
 enum DictationStyle { clean, concise, formal, bulletPoints, email, raw }
 
 extension DictationStyleX on DictationStyle {
   String get label => switch (this) {
-        DictationStyle.clean => 'Clean',
-        DictationStyle.concise => 'Concise',
-        DictationStyle.formal => 'Formal',
-        DictationStyle.bulletPoints => 'Bullet Points',
-        DictationStyle.email => 'Email',
-        DictationStyle.raw => 'Raw / Verbatim',
-      };
+    DictationStyle.clean => 'Clean',
+    DictationStyle.concise => 'Concise',
+    DictationStyle.formal => 'Formal',
+    DictationStyle.bulletPoints => 'Bullet Points',
+    DictationStyle.email => 'Email',
+    DictationStyle.raw => 'Raw / Verbatim',
+  };
 }
 
 enum NotesAiAction {
@@ -260,38 +267,38 @@ enum NotesAiAction {
 
 extension NotesAiActionX on NotesAiAction {
   String get label => switch (this) {
-        NotesAiAction.improve => 'Improve Writing',
-        NotesAiAction.concise => 'Make Concise',
-        NotesAiAction.expand => 'Expand',
-        NotesAiAction.actionItems => 'Extract Action Items',
-        NotesAiAction.summarize => 'Summarize',
-        NotesAiAction.toneProfessional => 'Professional Tone',
-        NotesAiAction.toneCasual => 'Casual Tone',
-        NotesAiAction.translate => 'Translate',
-      };
+    NotesAiAction.improve => 'Improve Writing',
+    NotesAiAction.concise => 'Make Concise',
+    NotesAiAction.expand => 'Expand',
+    NotesAiAction.actionItems => 'Extract Action Items',
+    NotesAiAction.summarize => 'Summarize',
+    NotesAiAction.toneProfessional => 'Professional Tone',
+    NotesAiAction.toneCasual => 'Casual Tone',
+    NotesAiAction.translate => 'Translate',
+  };
 }
 
 enum WorkflowTrigger { sessionStopped, sessionStarted, dictationSaved, manual }
 
 extension WorkflowTriggerX on WorkflowTrigger {
   String get label => switch (this) {
-        WorkflowTrigger.sessionStopped => 'When Session Ends',
-        WorkflowTrigger.sessionStarted => 'When Session Starts',
-        WorkflowTrigger.dictationSaved => 'When Dictation Saved',
-        WorkflowTrigger.manual => 'Manual Trigger',
-      };
+    WorkflowTrigger.sessionStopped => 'When Session Ends',
+    WorkflowTrigger.sessionStarted => 'When Session Starts',
+    WorkflowTrigger.dictationSaved => 'When Dictation Saved',
+    WorkflowTrigger.manual => 'Manual Trigger',
+  };
 }
 
 enum LocalModelKind { llm, embedding, asr, vad, diarizer }
 
 extension LocalModelKindX on LocalModelKind {
   String get label => switch (this) {
-        LocalModelKind.llm => 'Local LLM',
-        LocalModelKind.asr => 'Speech-to-Text (ASR)',
-        LocalModelKind.vad => 'Voice Activity (VAD)',
-        LocalModelKind.diarizer => 'Speaker Diarization',
-        LocalModelKind.embedding => 'Embeddings',
-      };
+    LocalModelKind.llm => 'Local LLM',
+    LocalModelKind.asr => 'Speech-to-Text (ASR)',
+    LocalModelKind.vad => 'Voice Activity (VAD)',
+    LocalModelKind.diarizer => 'Speaker Diarization',
+    LocalModelKind.embedding => 'Embeddings',
+  };
 }
 
 enum LivePauseMode { running, manual, autoInactivity }
@@ -302,22 +309,40 @@ typedef TaskPriority = ActionItemPriority;
 
 extension ActionItemPriorityX on ActionItemPriority {
   String get label => switch (this) {
-        ActionItemPriority.low => 'Low',
-        ActionItemPriority.medium => 'Medium',
-        ActionItemPriority.high => 'High',
-        ActionItemPriority.urgent => 'Urgent',
-      };
+    ActionItemPriority.low => 'Low',
+    ActionItemPriority.medium => 'Medium',
+    ActionItemPriority.high => 'High',
+    ActionItemPriority.urgent => 'Urgent',
+  };
+
+  String labelFor({required bool isChinese}) => !isChinese
+      ? label
+      : switch (this) {
+          ActionItemPriority.low => '低',
+          ActionItemPriority.medium => '中',
+          ActionItemPriority.high => '高',
+          ActionItemPriority.urgent => '紧急',
+        };
 }
 
 enum TaskBoardColumn { backlog, todo, inProgress, done }
 
 extension TaskBoardColumnX on TaskBoardColumn {
   String get label => switch (this) {
-        TaskBoardColumn.backlog => 'Backlog',
-        TaskBoardColumn.todo => 'To Do',
-        TaskBoardColumn.inProgress => 'In Progress',
-        TaskBoardColumn.done => 'Done',
-      };
+    TaskBoardColumn.backlog => 'Backlog',
+    TaskBoardColumn.todo => 'To Do',
+    TaskBoardColumn.inProgress => 'In Progress',
+    TaskBoardColumn.done => 'Done',
+  };
+
+  String labelFor({required bool isChinese}) => !isChinese
+      ? label
+      : switch (this) {
+          TaskBoardColumn.backlog => '待规划',
+          TaskBoardColumn.todo => '待处理',
+          TaskBoardColumn.inProgress => '进行中',
+          TaskBoardColumn.done => '已完成',
+        };
 }
 
 enum ProposalStatus { pending, confirmed, dismissed }
@@ -336,16 +361,16 @@ enum AccentPreset {
 
 extension AccentPresetX on AccentPreset {
   String get label => switch (this) {
-        AccentPreset.amber => 'Amber',
-        AccentPreset.blue => 'Ocean Blue',
-        AccentPreset.violet => 'Violet',
-        AccentPreset.graphite => 'Graphite',
-        AccentPreset.teal => 'Teal',
-        AccentPreset.emerald => 'Emerald',
-        AccentPreset.indigo => 'Indigo',
-        AccentPreset.slate => 'Slate',
-        AccentPreset.rose => 'Rose',
-      };
+    AccentPreset.amber => 'Amber',
+    AccentPreset.blue => 'Ocean Blue',
+    AccentPreset.violet => 'Violet',
+    AccentPreset.graphite => 'Graphite',
+    AccentPreset.teal => 'Teal',
+    AccentPreset.emerald => 'Emerald',
+    AccentPreset.indigo => 'Indigo',
+    AccentPreset.slate => 'Slate',
+    AccentPreset.rose => 'Rose',
+  };
 }
 
 class SessionMarker {
@@ -370,20 +395,20 @@ class SessionMarker {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'offsetSeconds': offsetSeconds,
-        'label': label,
-        'kind': kind,
-        'colorHex': colorHex,
-      };
+    'id': id,
+    'offsetSeconds': offsetSeconds,
+    'label': label,
+    'kind': kind,
+    'colorHex': colorHex,
+  };
 
   static SessionMarker fromJson(Map<String, dynamic> json) => SessionMarker(
-        id: json['id'] as String,
-        offsetSeconds: (json['offsetSeconds'] as int?) ?? 0,
-        label: (json['label'] as String?) ?? '',
-        kind: (json['kind'] as String?) ?? 'bookmark',
-        colorHex: (json['colorHex'] as String?) ?? '#D98A1C',
-      );
+    id: json['id'] as String,
+    offsetSeconds: (json['offsetSeconds'] as int?) ?? 0,
+    label: (json['label'] as String?) ?? '',
+    kind: (json['kind'] as String?) ?? 'bookmark',
+    colorHex: (json['colorHex'] as String?) ?? '#D98A1C',
+  );
 }
 
 class AgendaItem {
@@ -398,22 +423,18 @@ class AgendaItem {
   final bool checked;
 
   AgendaItem copyWith({String? text, bool? checked}) => AgendaItem(
-        id: id,
-        text: text ?? this.text,
-        checked: checked ?? this.checked,
-      );
+    id: id,
+    text: text ?? this.text,
+    checked: checked ?? this.checked,
+  );
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'text': text,
-        'checked': checked,
-      };
+  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'checked': checked};
 
   static AgendaItem fromJson(Map<String, dynamic> json) => AgendaItem(
-        id: json['id'] as String,
-        text: (json['text'] as String?) ?? '',
-        checked: (json['checked'] as bool?) ?? false,
-      );
+    id: json['id'] as String,
+    text: (json['text'] as String?) ?? '',
+    checked: (json['checked'] as bool?) ?? false,
+  );
 }
 
 class TranscriptEnhancementCandidate {
@@ -436,22 +457,25 @@ class TranscriptEnhancementCandidate {
   List<TranscriptTurn> get proposedTurns => turns;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'engineLabel': engineLabel,
-        'turns': turns.map((t) => t.toMap()).toList(),
-        'speakers': speakers.map((s) => s.toJson()).toList(),
-        'createdAt': createdAt.millisecondsSinceEpoch,
-        'notes': notes,
-      };
+    'id': id,
+    'engineLabel': engineLabel,
+    'turns': turns.map((t) => t.toMap()).toList(),
+    'speakers': speakers.map((s) => s.toJson()).toList(),
+    'createdAt': createdAt.millisecondsSinceEpoch,
+    'notes': notes,
+  };
 
   static TranscriptEnhancementCandidate? fromJsonString(String? raw) {
     final json = _safeDecodeMap(raw);
     if (json == null) return null;
     return TranscriptEnhancementCandidate(
       id: (json['id'] as String?) ?? 'enh',
-      engineLabel: (json['engineLabel'] as String?) ?? 'Local Whisper + Diarizer',
+      engineLabel:
+          (json['engineLabel'] as String?) ?? 'Local Whisper + Diarizer',
       turns: ((json['turns'] as List?) ?? const [])
-          .map((e) => TranscriptTurn.fromMap(Map<String, Object?>.from(e as Map)))
+          .map(
+            (e) => TranscriptTurn.fromMap(Map<String, Object?>.from(e as Map)),
+          )
           .toList(),
       speakers: ((json['speakers'] as List?) ?? const [])
           .map((e) => SessionSpeaker.fromJson(e as Map<String, dynamic>))
@@ -492,41 +516,40 @@ class Project {
     String? workspaceId,
     bool? isPinned,
     bool? isTrashed,
-  }) =>
-      Project(
-        id: id,
-        name: name ?? this.name,
-        colorHex: colorHex ?? this.colorHex,
-        description: description ?? this.description,
-        workspaceId: workspaceId ?? this.workspaceId,
-        isPinned: isPinned ?? this.isPinned,
-        isTrashed: isTrashed ?? this.isTrashed,
-        createdAt: createdAt,
-      );
+  }) => Project(
+    id: id,
+    name: name ?? this.name,
+    colorHex: colorHex ?? this.colorHex,
+    description: description ?? this.description,
+    workspaceId: workspaceId ?? this.workspaceId,
+    isPinned: isPinned ?? this.isPinned,
+    isTrashed: isTrashed ?? this.isTrashed,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'color_hex': colorHex,
-        'description': description,
-        'workspace_id': workspaceId,
-        'is_pinned': isPinned ? 1 : 0,
-        'is_trashed': isTrashed ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'color_hex': colorHex,
+    'description': description,
+    'workspace_id': workspaceId,
+    'is_pinned': isPinned ? 1 : 0,
+    'is_trashed': isTrashed ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static Project fromMap(Map<String, Object?> map) => Project(
-        id: map['id']! as String,
-        name: map['name']! as String,
-        colorHex: (map['color_hex'] as String?) ?? '#D98A1C',
-        description: (map['description'] as String?) ?? '',
-        workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
-        isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
-        isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: map['name']! as String,
+    colorHex: (map['color_hex'] as String?) ?? '#D98A1C',
+    description: (map['description'] as String?) ?? '',
+    workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
+    isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
+    isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class SessionTemplate {
@@ -585,36 +608,35 @@ class SessionSpeaker {
     String? contactId,
     bool clearContact = false,
     bool? isExcluded,
-  }) =>
-      SessionSpeaker(
-        id: id,
-        name: name ?? this.name,
-        colorHex: colorHex ?? this.colorHex,
-        role: role ?? this.role,
-        talkSeconds: talkSeconds ?? this.talkSeconds,
-        contactId: clearContact ? null : (contactId ?? this.contactId),
-        isExcluded: isExcluded ?? this.isExcluded,
-      );
+  }) => SessionSpeaker(
+    id: id,
+    name: name ?? this.name,
+    colorHex: colorHex ?? this.colorHex,
+    role: role ?? this.role,
+    talkSeconds: talkSeconds ?? this.talkSeconds,
+    contactId: clearContact ? null : (contactId ?? this.contactId),
+    isExcluded: isExcluded ?? this.isExcluded,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'colorHex': colorHex,
-        'role': role,
-        'talkSeconds': talkSeconds,
-        'contactId': contactId,
-        'isExcluded': isExcluded,
-      };
+    'id': id,
+    'name': name,
+    'colorHex': colorHex,
+    'role': role,
+    'talkSeconds': talkSeconds,
+    'contactId': contactId,
+    'isExcluded': isExcluded,
+  };
 
   static SessionSpeaker fromJson(Map<String, dynamic> json) => SessionSpeaker(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        colorHex: (json['colorHex'] as String?) ?? '#D98A1C',
-        role: (json['role'] as String?) ?? '',
-        talkSeconds: (json['talkSeconds'] as int?) ?? 0,
-        contactId: json['contactId'] as String?,
-        isExcluded: (json['isExcluded'] as bool?) ?? false,
-      );
+    id: json['id'] as String,
+    name: json['name'] as String,
+    colorHex: (json['colorHex'] as String?) ?? '#D98A1C',
+    role: (json['role'] as String?) ?? '',
+    talkSeconds: (json['talkSeconds'] as int?) ?? 0,
+    contactId: json['contactId'] as String?,
+    isExcluded: (json['isExcluded'] as bool?) ?? false,
+  );
 }
 
 class SessionSummary {
@@ -650,44 +672,43 @@ class SessionSummary {
     DateTime? updatedAt,
     String? summaryLength,
     String? summaryLanguage,
-  }) =>
-      SessionSummary(
-        overview: overview ?? this.overview,
-        takeaways: takeaways ?? this.takeaways,
-        decisions: decisions ?? this.decisions,
-        topics: topics ?? this.topics,
-        templateName: templateName ?? this.templateName,
-        generatedBy: generatedBy ?? this.generatedBy,
-        updatedAt: updatedAt ?? this.updatedAt,
-        summaryLength: summaryLength ?? this.summaryLength,
-        summaryLanguage: summaryLanguage ?? this.summaryLanguage,
-      );
+  }) => SessionSummary(
+    overview: overview ?? this.overview,
+    takeaways: takeaways ?? this.takeaways,
+    decisions: decisions ?? this.decisions,
+    topics: topics ?? this.topics,
+    templateName: templateName ?? this.templateName,
+    generatedBy: generatedBy ?? this.generatedBy,
+    updatedAt: updatedAt ?? this.updatedAt,
+    summaryLength: summaryLength ?? this.summaryLength,
+    summaryLanguage: summaryLanguage ?? this.summaryLanguage,
+  );
 
   Map<String, dynamic> toJson() => {
-        'overview': overview,
-        'takeaways': takeaways,
-        'decisions': decisions,
-        'topics': topics,
-        'templateName': templateName,
-        'generatedBy': generatedBy,
-        'updatedAt': updatedAt.millisecondsSinceEpoch,
-        'summaryLength': summaryLength,
-        'summaryLanguage': summaryLanguage,
-      };
+    'overview': overview,
+    'takeaways': takeaways,
+    'decisions': decisions,
+    'topics': topics,
+    'templateName': templateName,
+    'generatedBy': generatedBy,
+    'updatedAt': updatedAt.millisecondsSinceEpoch,
+    'summaryLength': summaryLength,
+    'summaryLanguage': summaryLanguage,
+  };
 
   static SessionSummary fromJson(Map<String, dynamic> json) => SessionSummary(
-        overview: (json['overview'] as String?) ?? '',
-        takeaways: List<String>.from((json['takeaways'] as List?) ?? const []),
-        decisions: List<String>.from((json['decisions'] as List?) ?? const []),
-        topics: List<String>.from((json['topics'] as List?) ?? const []),
-        templateName: (json['templateName'] as String?) ?? 'Meeting',
-        generatedBy: (json['generatedBy'] as String?) ?? 'Built-in Local AI',
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(
-          (json['updatedAt'] as int?) ?? 0,
-        ),
-        summaryLength: (json['summaryLength'] as String?) ?? 'balanced',
-        summaryLanguage: (json['summaryLanguage'] as String?) ?? 'auto',
-      );
+    overview: (json['overview'] as String?) ?? '',
+    takeaways: List<String>.from((json['takeaways'] as List?) ?? const []),
+    decisions: List<String>.from((json['decisions'] as List?) ?? const []),
+    topics: List<String>.from((json['topics'] as List?) ?? const []),
+    templateName: (json['templateName'] as String?) ?? 'Meeting',
+    generatedBy: (json['generatedBy'] as String?) ?? 'Built-in Local AI',
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(
+      (json['updatedAt'] as int?) ?? 0,
+    ),
+    summaryLength: (json['summaryLength'] as String?) ?? 'balanced',
+    summaryLanguage: (json['summaryLanguage'] as String?) ?? 'auto',
+  );
 
   static SessionSummary? fromJsonString(String? raw) {
     final json = _safeDecodeMap(raw);
@@ -714,16 +735,16 @@ class TimelineBeat {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'offsetSeconds': offsetSeconds,
-        'text': text,
-      };
+    'id': id,
+    'offsetSeconds': offsetSeconds,
+    'text': text,
+  };
 
   static TimelineBeat fromJson(Map<String, dynamic> json) => TimelineBeat(
-        id: json['id'] as String,
-        offsetSeconds: (json['offsetSeconds'] as int?) ?? 0,
-        text: (json['text'] as String?) ?? '',
-      );
+    id: json['id'] as String,
+    offsetSeconds: (json['offsetSeconds'] as int?) ?? 0,
+    text: (json['text'] as String?) ?? '',
+  );
 }
 
 class SessionRecord {
@@ -799,10 +820,13 @@ class SessionRecord {
   final List<String> attachedNoteIds;
   final List<String> attachedMemoryIds;
 
-  String get durationLabel {
-    final h = durationSeconds ~/ 3600;
-    final m = (durationSeconds % 3600) ~/ 60;
-    final s = durationSeconds % 60;
+  String get durationLabel => formatDurationLabel(durationSeconds);
+
+  /// Compact `1h 05m` / `3m 07s` / `42s` label for [seconds].
+  static String formatDurationLabel(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
     if (h > 0) {
       return '${h}h ${m.toString().padLeft(2, '0')}m';
     }
@@ -848,85 +872,85 @@ class SessionRecord {
     String? summaryLanguage,
     List<String>? attachedNoteIds,
     List<String>? attachedMemoryIds,
-  }) =>
-      SessionRecord(
-        id: id,
-        title: title ?? this.title,
-        templateId: templateId ?? this.templateId,
-        status: status ?? this.status,
-        audioMode: audioMode ?? this.audioMode,
-        createdAt: createdAt,
-        scheduledFor: scheduledFor ?? this.scheduledFor,
-        durationSeconds: durationSeconds ?? this.durationSeconds,
-        projectId: clearProject ? null : (projectId ?? this.projectId),
-        seriesName: seriesName ?? this.seriesName,
-        isPinned: isPinned ?? this.isPinned,
-        privateAiOnly: privateAiOnly ?? this.privateAiOnly,
-        memoryMode: memoryMode ?? this.memoryMode,
-        topics: topics ?? this.topics,
-        speakers: speakers ?? this.speakers,
-        prepNotes: prepNotes ?? this.prepNotes,
-        liveNotes: liveNotes ?? this.liveNotes,
-        summary: summary ?? this.summary,
-        timeline: timeline ?? this.timeline,
-        audioFilePath:
-            clearAudioFilePath ? null : (audioFilePath ?? this.audioFilePath),
-        waveform: waveform ?? this.waveform,
-        agendaItems: agendaItems ?? this.agendaItems,
-        markers: markers ?? this.markers,
-        calendarEventId: calendarEventId ?? this.calendarEventId,
-        seriesId: seriesId ?? this.seriesId,
-        language: language ?? this.language,
-        translationTarget: translationTarget ?? this.translationTarget,
-        enhancementCandidate: clearEnhancementCandidate
-            ? null
-            : (enhancementCandidate ?? this.enhancementCandidate),
-        workspaceId: workspaceId ?? this.workspaceId,
-        isTrashed: isTrashed ?? this.isTrashed,
-        summaryLength: summaryLength ?? this.summaryLength,
-        summaryLanguage: summaryLanguage ?? this.summaryLanguage,
-        attachedNoteIds: attachedNoteIds ?? this.attachedNoteIds,
-        attachedMemoryIds: attachedMemoryIds ?? this.attachedMemoryIds,
-      );
+  }) => SessionRecord(
+    id: id,
+    title: title ?? this.title,
+    templateId: templateId ?? this.templateId,
+    status: status ?? this.status,
+    audioMode: audioMode ?? this.audioMode,
+    createdAt: createdAt,
+    scheduledFor: scheduledFor ?? this.scheduledFor,
+    durationSeconds: durationSeconds ?? this.durationSeconds,
+    projectId: clearProject ? null : (projectId ?? this.projectId),
+    seriesName: seriesName ?? this.seriesName,
+    isPinned: isPinned ?? this.isPinned,
+    privateAiOnly: privateAiOnly ?? this.privateAiOnly,
+    memoryMode: memoryMode ?? this.memoryMode,
+    topics: topics ?? this.topics,
+    speakers: speakers ?? this.speakers,
+    prepNotes: prepNotes ?? this.prepNotes,
+    liveNotes: liveNotes ?? this.liveNotes,
+    summary: summary ?? this.summary,
+    timeline: timeline ?? this.timeline,
+    audioFilePath: clearAudioFilePath
+        ? null
+        : (audioFilePath ?? this.audioFilePath),
+    waveform: waveform ?? this.waveform,
+    agendaItems: agendaItems ?? this.agendaItems,
+    markers: markers ?? this.markers,
+    calendarEventId: calendarEventId ?? this.calendarEventId,
+    seriesId: seriesId ?? this.seriesId,
+    language: language ?? this.language,
+    translationTarget: translationTarget ?? this.translationTarget,
+    enhancementCandidate: clearEnhancementCandidate
+        ? null
+        : (enhancementCandidate ?? this.enhancementCandidate),
+    workspaceId: workspaceId ?? this.workspaceId,
+    isTrashed: isTrashed ?? this.isTrashed,
+    summaryLength: summaryLength ?? this.summaryLength,
+    summaryLanguage: summaryLanguage ?? this.summaryLanguage,
+    attachedNoteIds: attachedNoteIds ?? this.attachedNoteIds,
+    attachedMemoryIds: attachedMemoryIds ?? this.attachedMemoryIds,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'title': title,
-        'template_id': templateId,
-        'status': status.name,
-        'audio_mode': audioMode.name,
-        'created_at': createdAt.millisecondsSinceEpoch,
-        'scheduled_for': scheduledFor?.millisecondsSinceEpoch,
-        'duration_seconds': durationSeconds,
-        'project_id': projectId,
-        'series_name': seriesName,
-        'is_pinned': isPinned ? 1 : 0,
-        'private_ai_only': privateAiOnly ? 1 : 0,
-        'memory_mode': memoryMode.storageValue,
-        'topics_json': jsonEncode(topics),
-        'speakers_json': jsonEncode(speakers.map((s) => s.toJson()).toList()),
-        'prep_notes': prepNotes,
-        'live_notes': liveNotes,
-        'summary_json': summary == null ? null : jsonEncode(summary!.toJson()),
-        'timeline_json': jsonEncode(timeline.map((t) => t.toJson()).toList()),
-        'audio_file_path': audioFilePath,
-        'waveform_json': jsonEncode(waveform),
-        'agenda_json': jsonEncode(agendaItems.map((a) => a.toJson()).toList()),
-        'markers_json': jsonEncode(markers.map((m) => m.toJson()).toList()),
-        'calendar_event_id': calendarEventId,
-        'series_id': seriesId,
-        'language': language,
-        'translation_target': translationTarget,
-        'enhancement_json': enhancementCandidate == null
-            ? null
-            : jsonEncode(enhancementCandidate!.toJson()),
-        'workspace_id': workspaceId,
-        'is_trashed': isTrashed ? 1 : 0,
-        'summary_length': summaryLength,
-        'summary_language': summaryLanguage,
-        'attached_note_ids_json': jsonEncode(attachedNoteIds),
-        'attached_memory_ids_json': jsonEncode(attachedMemoryIds),
-      };
+    'id': id,
+    'title': title,
+    'template_id': templateId,
+    'status': status.name,
+    'audio_mode': audioMode.name,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'scheduled_for': scheduledFor?.millisecondsSinceEpoch,
+    'duration_seconds': durationSeconds,
+    'project_id': projectId,
+    'series_name': seriesName,
+    'is_pinned': isPinned ? 1 : 0,
+    'private_ai_only': privateAiOnly ? 1 : 0,
+    'memory_mode': memoryMode.storageValue,
+    'topics_json': jsonEncode(topics),
+    'speakers_json': jsonEncode(speakers.map((s) => s.toJson()).toList()),
+    'prep_notes': prepNotes,
+    'live_notes': liveNotes,
+    'summary_json': summary == null ? null : jsonEncode(summary!.toJson()),
+    'timeline_json': jsonEncode(timeline.map((t) => t.toJson()).toList()),
+    'audio_file_path': audioFilePath,
+    'waveform_json': jsonEncode(waveform),
+    'agenda_json': jsonEncode(agendaItems.map((a) => a.toJson()).toList()),
+    'markers_json': jsonEncode(markers.map((m) => m.toJson()).toList()),
+    'calendar_event_id': calendarEventId,
+    'series_id': seriesId,
+    'language': language,
+    'translation_target': translationTarget,
+    'enhancement_json': enhancementCandidate == null
+        ? null
+        : jsonEncode(enhancementCandidate!.toJson()),
+    'workspace_id': workspaceId,
+    'is_trashed': isTrashed ? 1 : 0,
+    'summary_length': summaryLength,
+    'summary_language': summaryLanguage,
+    'attached_note_ids_json': jsonEncode(attachedNoteIds),
+    'attached_memory_ids_json': jsonEncode(attachedMemoryIds),
+  };
 
   static SessionRecord fromMap(Map<String, Object?> map) {
     final speakersRaw = (map['speakers_json'] as String?) ?? '[]';
@@ -1044,55 +1068,54 @@ class TranscriptTurn {
     bool? isExcluded,
     bool? isInterim,
     double? confidence,
-  }) =>
-      TranscriptTurn(
-        id: id,
-        sessionId: sessionId,
-        speakerId: speakerId ?? this.speakerId,
-        speakerName: speakerName ?? this.speakerName,
-        startSeconds: startSeconds ?? this.startSeconds,
-        endSeconds: endSeconds ?? this.endSeconds,
-        text: text ?? this.text,
-        isBookmarked: isBookmarked ?? this.isBookmarked,
-        channel: channel ?? this.channel,
-        translatedText: translatedText ?? this.translatedText,
-        isEdited: isEdited ?? this.isEdited,
-        isExcluded: isExcluded ?? this.isExcluded,
-        isInterim: isInterim ?? this.isInterim,
-        confidence: confidence ?? this.confidence,
-      );
+  }) => TranscriptTurn(
+    id: id,
+    sessionId: sessionId,
+    speakerId: speakerId ?? this.speakerId,
+    speakerName: speakerName ?? this.speakerName,
+    startSeconds: startSeconds ?? this.startSeconds,
+    endSeconds: endSeconds ?? this.endSeconds,
+    text: text ?? this.text,
+    isBookmarked: isBookmarked ?? this.isBookmarked,
+    channel: channel ?? this.channel,
+    translatedText: translatedText ?? this.translatedText,
+    isEdited: isEdited ?? this.isEdited,
+    isExcluded: isExcluded ?? this.isExcluded,
+    isInterim: isInterim ?? this.isInterim,
+    confidence: confidence ?? this.confidence,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'session_id': sessionId,
-        'speaker_id': speakerId,
-        'speaker_name': speakerName,
-        'start_seconds': startSeconds,
-        'end_seconds': endSeconds,
-        'text': text,
-        'is_bookmarked': isBookmarked ? 1 : 0,
-        'channel': channel,
-        'translated_text': translatedText,
-        'is_edited': isEdited ? 1 : 0,
-        'is_excluded': isExcluded ? 1 : 0,
-        'confidence': confidence,
-      };
+    'id': id,
+    'session_id': sessionId,
+    'speaker_id': speakerId,
+    'speaker_name': speakerName,
+    'start_seconds': startSeconds,
+    'end_seconds': endSeconds,
+    'text': text,
+    'is_bookmarked': isBookmarked ? 1 : 0,
+    'channel': channel,
+    'translated_text': translatedText,
+    'is_edited': isEdited ? 1 : 0,
+    'is_excluded': isExcluded ? 1 : 0,
+    'confidence': confidence,
+  };
 
   static TranscriptTurn fromMap(Map<String, Object?> map) => TranscriptTurn(
-        id: map['id']! as String,
-        sessionId: map['session_id']! as String,
-        speakerId: (map['speaker_id'] as String?) ?? 'sp1',
-        speakerName: (map['speaker_name'] as String?) ?? 'Speaker',
-        startSeconds: (map['start_seconds'] as int?) ?? 0,
-        endSeconds: (map['end_seconds'] as int?) ?? 0,
-        text: (map['text'] as String?) ?? '',
-        isBookmarked: ((map['is_bookmarked'] as int?) ?? 0) == 1,
-        channel: (map['channel'] as String?) ?? 'mic',
-        translatedText: (map['translated_text'] as String?) ?? '',
-        isEdited: ((map['is_edited'] as int?) ?? 0) == 1,
-        isExcluded: ((map['is_excluded'] as int?) ?? 0) == 1,
-        confidence: ((map['confidence'] as num?) ?? 0.94).toDouble(),
-      );
+    id: map['id']! as String,
+    sessionId: map['session_id']! as String,
+    speakerId: (map['speaker_id'] as String?) ?? 'sp1',
+    speakerName: (map['speaker_name'] as String?) ?? 'Speaker',
+    startSeconds: (map['start_seconds'] as int?) ?? 0,
+    endSeconds: (map['end_seconds'] as int?) ?? 0,
+    text: (map['text'] as String?) ?? '',
+    isBookmarked: ((map['is_bookmarked'] as int?) ?? 0) == 1,
+    channel: (map['channel'] as String?) ?? 'mic',
+    translatedText: (map['translated_text'] as String?) ?? '',
+    isEdited: ((map['is_edited'] as int?) ?? 0) == 1,
+    isExcluded: ((map['is_excluded'] as int?) ?? 0) == 1,
+    confidence: ((map['confidence'] as num?) ?? 0.94).toDouble(),
+  );
 }
 
 class ActionItem {
@@ -1155,52 +1178,52 @@ class ActionItem {
     String? carriedOverFromSessionId,
     String? projectId,
     bool clearProject = false,
-  }) =>
-      ActionItem(
-        id: id,
-        sessionId: sessionId,
-        projectId: clearProject ? null : (projectId ?? this.projectId),
-        kind: kind ?? this.kind,
-        title: title ?? this.title,
-        detail: detail ?? this.detail,
-        answer: answer ?? this.answer,
-        owner: owner ?? this.owner,
-        dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
-        sourceQuote: sourceQuote ?? this.sourceQuote,
-        status: status ?? this.status,
-        fromSummary: fromSummary,
-        createdAt: createdAt,
-        priority: priority ?? this.priority,
-        boardColumn: boardColumn ??
-            (status == ActionItemStatus.done
-                ? TaskBoardColumn.done
-                : this.boardColumn),
-        labelIds: labelIds ?? this.labelIds,
-        assigneeContactId: assigneeContactId ?? this.assigneeContactId,
-        carriedOverFromSessionId:
-            carriedOverFromSessionId ?? this.carriedOverFromSessionId,
-      );
+  }) => ActionItem(
+    id: id,
+    sessionId: sessionId,
+    projectId: clearProject ? null : (projectId ?? this.projectId),
+    kind: kind ?? this.kind,
+    title: title ?? this.title,
+    detail: detail ?? this.detail,
+    answer: answer ?? this.answer,
+    owner: owner ?? this.owner,
+    dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+    sourceQuote: sourceQuote ?? this.sourceQuote,
+    status: status ?? this.status,
+    fromSummary: fromSummary,
+    createdAt: createdAt,
+    priority: priority ?? this.priority,
+    boardColumn:
+        boardColumn ??
+        (status == ActionItemStatus.done
+            ? TaskBoardColumn.done
+            : this.boardColumn),
+    labelIds: labelIds ?? this.labelIds,
+    assigneeContactId: assigneeContactId ?? this.assigneeContactId,
+    carriedOverFromSessionId:
+        carriedOverFromSessionId ?? this.carriedOverFromSessionId,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'session_id': sessionId,
-        'project_id': projectId,
-        'kind': kind.name,
-        'title': title,
-        'detail': detail,
-        'answer': answer,
-        'owner': owner,
-        'due_date': dueDate?.millisecondsSinceEpoch,
-        'source_quote': sourceQuote,
-        'status': status.name,
-        'from_summary': fromSummary ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-        'priority': priority.name,
-        'board_column': boardColumn.name,
-        'label_ids_json': jsonEncode(labelIds),
-        'assignee_contact_id': assigneeContactId,
-        'carried_over_from_session_id': carriedOverFromSessionId,
-      };
+    'id': id,
+    'session_id': sessionId,
+    'project_id': projectId,
+    'kind': kind.name,
+    'title': title,
+    'detail': detail,
+    'answer': answer,
+    'owner': owner,
+    'due_date': dueDate?.millisecondsSinceEpoch,
+    'source_quote': sourceQuote,
+    'status': status.name,
+    'from_summary': fromSummary ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'priority': priority.name,
+    'board_column': boardColumn.name,
+    'label_ids_json': jsonEncode(labelIds),
+    'assignee_contact_id': assigneeContactId,
+    'carried_over_from_session_id': carriedOverFromSessionId,
+  };
 
   static ActionItem fromMap(Map<String, Object?> map) {
     final status = ActionItemStatus.values.firstWhere(
@@ -1216,8 +1239,8 @@ class ActionItem {
                 : TaskBoardColumn.todo,
           )
         : (status == ActionItemStatus.done
-            ? TaskBoardColumn.done
-            : TaskBoardColumn.todo);
+              ? TaskBoardColumn.done
+              : TaskBoardColumn.todo);
     return ActionItem(
       id: map['id']! as String,
       sessionId: map['session_id'] as String?,
@@ -1246,8 +1269,7 @@ class ActionItem {
       boardColumn: column,
       labelIds: _safeDecodeStringList(map['label_ids_json'] as String?),
       assigneeContactId: map['assignee_contact_id'] as String?,
-      carriedOverFromSessionId:
-          map['carried_over_from_session_id'] as String?,
+      carriedOverFromSessionId: map['carried_over_from_session_id'] as String?,
     );
   }
 }
@@ -1280,24 +1302,24 @@ class NoteAttachment {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'fileName': fileName,
-        'filePath': filePath,
-        'mimeType': mimeType,
-        'sizeBytes': sizeBytes,
-        'createdAt': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'fileName': fileName,
+    'filePath': filePath,
+    'mimeType': mimeType,
+    'sizeBytes': sizeBytes,
+    'createdAt': createdAt.millisecondsSinceEpoch,
+  };
 
   static NoteAttachment fromJson(Map<String, dynamic> json) => NoteAttachment(
-        id: (json['id'] as String?) ?? '',
-        fileName: (json['fileName'] as String?) ?? 'attachment',
-        filePath: (json['filePath'] as String?) ?? '',
-        mimeType: (json['mimeType'] as String?) ?? 'application/octet-stream',
-        sizeBytes: (json['sizeBytes'] as int?) ?? 0,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (json['createdAt'] as int?) ?? 0,
-        ),
-      );
+    id: (json['id'] as String?) ?? '',
+    fileName: (json['fileName'] as String?) ?? 'attachment',
+    filePath: (json['filePath'] as String?) ?? '',
+    mimeType: (json['mimeType'] as String?) ?? 'application/octet-stream',
+    sizeBytes: (json['sizeBytes'] as int?) ?? 0,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (json['createdAt'] as int?) ?? 0,
+    ),
+  );
 }
 
 class NoteRecord {
@@ -1320,10 +1342,10 @@ class NoteRecord {
     int? audioDurationSeconds,
     this.tags = const [],
     this.attachments = const [],
-  })  : isTrashed = isDeleted ?? isTrashed,
-        voiceMemoPath = audioPath ?? voiceMemoPath,
-        voiceMemoDurationSeconds =
-            audioDurationSeconds ?? voiceMemoDurationSeconds;
+  }) : isTrashed = isDeleted ?? isTrashed,
+       voiceMemoPath = audioPath ?? voiceMemoPath,
+       voiceMemoDurationSeconds =
+           audioDurationSeconds ?? voiceMemoDurationSeconds;
 
   final String id;
   final String title;
@@ -1365,9 +1387,9 @@ class NoteRecord {
     List<String>? tags,
     List<NoteAttachment>? attachments,
   }) {
-    final nextDeletedAt =
-        clearDeletedAt ? null : (deletedAt ?? this.deletedAt);
-    final nextTrashed = isDeleted ?? isTrashed ?? (clearDeletedAt ? false : this.isTrashed);
+    final nextDeletedAt = clearDeletedAt ? null : (deletedAt ?? this.deletedAt);
+    final nextTrashed =
+        isDeleted ?? isTrashed ?? (clearDeletedAt ? false : this.isTrashed);
     return NoteRecord(
       id: id,
       title: title ?? this.title,
@@ -1381,7 +1403,8 @@ class NoteRecord {
       deletedAt: nextDeletedAt,
       isVoiceMemo: isVoiceMemo ?? this.isVoiceMemo,
       voiceMemoPath: audioPath ?? voiceMemoPath ?? this.voiceMemoPath,
-      voiceMemoDurationSeconds: audioDurationSeconds ??
+      voiceMemoDurationSeconds:
+          audioDurationSeconds ??
           voiceMemoDurationSeconds ??
           this.voiceMemoDurationSeconds,
       tags: tags ?? this.tags,
@@ -1390,22 +1413,20 @@ class NoteRecord {
   }
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'title': title,
-        'content': content,
-        'project_id': projectId,
-        'template_name': templateName,
-        'is_pinned': isPinned ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-        'updated_at': updatedAt.millisecondsSinceEpoch,
-        'is_trashed': isDeleted ? 1 : 0,
-        'voice_memo_path': voiceMemoPath,
-        'voice_memo_duration': voiceMemoDurationSeconds,
-        'tags_json': jsonEncode(tags),
-        'attachments_json': jsonEncode(
-          attachments.map((a) => a.toJson()).toList(),
-        ),
-      };
+    'id': id,
+    'title': title,
+    'content': content,
+    'project_id': projectId,
+    'template_name': templateName,
+    'is_pinned': isPinned ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'updated_at': updatedAt.millisecondsSinceEpoch,
+    'is_trashed': isDeleted ? 1 : 0,
+    'voice_memo_path': voiceMemoPath,
+    'voice_memo_duration': voiceMemoDurationSeconds,
+    'tags_json': jsonEncode(tags),
+    'attachments_json': jsonEncode(attachments.map((a) => a.toJson()).toList()),
+  };
 
   static NoteRecord fromMap(Map<String, Object?> map) {
     final trashed = ((map['is_trashed'] as int?) ?? 0) == 1;
@@ -1479,28 +1500,28 @@ class DocumentRecord {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'title': title,
-        'file_type': fileType,
-        'content': content,
-        'project_id': projectId,
-        'session_id': sessionId,
-        'file_path': filePath,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'title': title,
+    'file_type': fileType,
+    'content': content,
+    'project_id': projectId,
+    'session_id': sessionId,
+    'file_path': filePath,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static DocumentRecord fromMap(Map<String, Object?> map) => DocumentRecord(
-        id: map['id']! as String,
-        title: map['title']! as String,
-        fileType: (map['file_type'] as String?) ?? 'md',
-        content: (map['content'] as String?) ?? '',
-        projectId: map['project_id'] as String?,
-        sessionId: map['session_id'] as String?,
-        filePath: map['file_path'] as String?,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    title: map['title']! as String,
+    fileType: (map['file_type'] as String?) ?? 'md',
+    content: (map['content'] as String?) ?? '',
+    projectId: map['project_id'] as String?,
+    sessionId: map['session_id'] as String?,
+    filePath: map['file_path'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class KnowledgeCard {
@@ -1554,26 +1575,25 @@ class KnowledgeCard {
     String? customCategoryId,
     bool clearCustomCategory = false,
     String? supersededById,
-  }) =>
-      KnowledgeCard(
-        id: id,
-        title: title ?? this.title,
-        body: body ?? this.body,
-        category: category ?? this.category,
-        keywords: keywords ?? this.keywords,
-        projectId: clearProject ? null : (projectId ?? this.projectId),
-        sourceSessionId: sourceSessionId ?? this.sourceSessionId,
-        sourceQuote: sourceQuote ?? this.sourceQuote,
-        isPinned: isPinned ?? this.isPinned,
-        lifecycleStatus: lifecycleStatus ?? this.lifecycleStatus,
-        confidence: confidence ?? this.confidence,
-        scope: scope ?? this.scope,
-        customCategoryId: clearCustomCategory
-            ? null
-            : (customCategoryId ?? this.customCategoryId),
-        supersededById: supersededById ?? this.supersededById,
-        createdAt: createdAt,
-      );
+  }) => KnowledgeCard(
+    id: id,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    category: category ?? this.category,
+    keywords: keywords ?? this.keywords,
+    projectId: clearProject ? null : (projectId ?? this.projectId),
+    sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+    sourceQuote: sourceQuote ?? this.sourceQuote,
+    isPinned: isPinned ?? this.isPinned,
+    lifecycleStatus: lifecycleStatus ?? this.lifecycleStatus,
+    confidence: confidence ?? this.confidence,
+    scope: scope ?? this.scope,
+    customCategoryId: clearCustomCategory
+        ? null
+        : (customCategoryId ?? this.customCategoryId),
+    supersededById: supersededById ?? this.supersededById,
+    createdAt: createdAt,
+  );
 
   bool matchesText(String text) {
     final lower = text.toLowerCase();
@@ -1590,51 +1610,51 @@ class KnowledgeCard {
   }
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'title': title,
-        'body': body,
-        'category': category.name,
-        'keywords_json': jsonEncode(keywords),
-        'project_id': projectId,
-        'source_session_id': sourceSessionId,
-        'source_quote': sourceQuote,
-        'is_pinned': isPinned ? 1 : 0,
-        'lifecycle_status': lifecycleStatus.name,
-        'confidence': confidence,
-        'scope': scope.name,
-        'custom_category_id': customCategoryId,
-        'superseded_by_id': supersededById,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'title': title,
+    'body': body,
+    'category': category.name,
+    'keywords_json': jsonEncode(keywords),
+    'project_id': projectId,
+    'source_session_id': sourceSessionId,
+    'source_quote': sourceQuote,
+    'is_pinned': isPinned ? 1 : 0,
+    'lifecycle_status': lifecycleStatus.name,
+    'confidence': confidence,
+    'scope': scope.name,
+    'custom_category_id': customCategoryId,
+    'superseded_by_id': supersededById,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static KnowledgeCard fromMap(Map<String, Object?> map) => KnowledgeCard(
-        id: map['id']! as String,
-        title: map['title']! as String,
-        body: (map['body'] as String?) ?? '',
-        category: KnowledgeCategory.values.firstWhere(
-          (e) => e.name == map['category'],
-          orElse: () => KnowledgeCategory.fact,
-        ),
-        keywords: _safeDecodeStringList(map['keywords_json'] as String?),
-        projectId: map['project_id'] as String?,
-        sourceSessionId: map['source_session_id'] as String?,
-        sourceQuote: (map['source_quote'] as String?) ?? '',
-        isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
-        lifecycleStatus: MemoryLifecycleStatus.values.firstWhere(
-          (e) => e.name == map['lifecycle_status'],
-          orElse: () => MemoryLifecycleStatus.active,
-        ),
-        confidence: ((map['confidence'] as num?) ?? 0.85).toDouble(),
-        scope: MemoryScope.values.firstWhere(
-          (e) => e.name == map['scope'],
-          orElse: () => MemoryScope.workspace,
-        ),
-        customCategoryId: map['custom_category_id'] as String?,
-        supersededById: map['superseded_by_id'] as String?,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    title: map['title']! as String,
+    body: (map['body'] as String?) ?? '',
+    category: KnowledgeCategory.values.firstWhere(
+      (e) => e.name == map['category'],
+      orElse: () => KnowledgeCategory.fact,
+    ),
+    keywords: _safeDecodeStringList(map['keywords_json'] as String?),
+    projectId: map['project_id'] as String?,
+    sourceSessionId: map['source_session_id'] as String?,
+    sourceQuote: (map['source_quote'] as String?) ?? '',
+    isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
+    lifecycleStatus: MemoryLifecycleStatus.values.firstWhere(
+      (e) => e.name == map['lifecycle_status'],
+      orElse: () => MemoryLifecycleStatus.active,
+    ),
+    confidence: ((map['confidence'] as num?) ?? 0.85).toDouble(),
+    scope: MemoryScope.values.firstWhere(
+      (e) => e.name == map['scope'],
+      orElse: () => MemoryScope.workspace,
+    ),
+    customCategoryId: map['custom_category_id'] as String?,
+    supersededById: map['superseded_by_id'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class ContactRecord {
@@ -1671,19 +1691,18 @@ class ContactRecord {
     List<String>? speakerAliases,
     List<String>? tags,
     bool? isArchived,
-  }) =>
-      ContactRecord(
-        id: id,
-        name: name ?? this.name,
-        role: role ?? this.role,
-        company: company ?? this.company,
-        email: email ?? this.email,
-        notes: notes ?? this.notes,
-        speakerAliases: speakerAliases ?? this.speakerAliases,
-        tags: tags ?? this.tags,
-        isArchived: isArchived ?? this.isArchived,
-        createdAt: createdAt,
-      );
+  }) => ContactRecord(
+    id: id,
+    name: name ?? this.name,
+    role: role ?? this.role,
+    company: company ?? this.company,
+    email: email ?? this.email,
+    notes: notes ?? this.notes,
+    speakerAliases: speakerAliases ?? this.speakerAliases,
+    tags: tags ?? this.tags,
+    isArchived: isArchived ?? this.isArchived,
+    createdAt: createdAt,
+  );
 
   bool matchesSpeaker(String speakerName) {
     final norm = speakerName.trim().toLowerCase();
@@ -1696,17 +1715,17 @@ class ContactRecord {
   }
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'role': role,
-        'company': company,
-        'email': email,
-        'notes': notes,
-        'speaker_aliases_json': jsonEncode(speakerAliases),
-        'tags_json': jsonEncode(tags),
-        'is_archived': isArchived ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'role': role,
+    'company': company,
+    'email': email,
+    'notes': notes,
+    'speaker_aliases_json': jsonEncode(speakerAliases),
+    'tags_json': jsonEncode(tags),
+    'is_archived': isArchived ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ContactRecord fromMap(Map<String, Object?> map) {
     List<String> decodeList(String? raw) {
@@ -1755,13 +1774,13 @@ class OrganizationRecord {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'industry': industry,
-        'website': website,
-        'notes': notes,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'industry': industry,
+    'website': website,
+    'notes': notes,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static OrganizationRecord fromMap(Map<String, Object?> map) =>
       OrganizationRecord(
@@ -1816,40 +1835,39 @@ class KnowledgeSuggestion {
     bool clearProject = false,
     SuggestionStatus? status,
     DateTime? snoozedUntil,
-  }) =>
-      KnowledgeSuggestion(
-        id: id,
-        entityType: entityType,
-        category: category,
-        title: title ?? this.title,
-        detail: detail ?? this.detail,
-        rationale: rationale,
-        sourceTitle: sourceTitle,
-        sourceSessionId: sourceSessionId,
-        sourceQuote: sourceQuote,
-        projectId: clearProject ? null : (projectId ?? this.projectId),
-        status: status ?? this.status,
-        snoozedUntil: snoozedUntil ?? this.snoozedUntil,
-        dedupeKey: dedupeKey,
-        createdAt: createdAt,
-      );
+  }) => KnowledgeSuggestion(
+    id: id,
+    entityType: entityType,
+    category: category,
+    title: title ?? this.title,
+    detail: detail ?? this.detail,
+    rationale: rationale,
+    sourceTitle: sourceTitle,
+    sourceSessionId: sourceSessionId,
+    sourceQuote: sourceQuote,
+    projectId: clearProject ? null : (projectId ?? this.projectId),
+    status: status ?? this.status,
+    snoozedUntil: snoozedUntil ?? this.snoozedUntil,
+    dedupeKey: dedupeKey,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'entity_type': entityType.name,
-        'category': category.name,
-        'title': title,
-        'detail': detail,
-        'rationale': rationale,
-        'source_title': sourceTitle,
-        'source_session_id': sourceSessionId,
-        'source_quote': sourceQuote,
-        'project_id': projectId,
-        'status': status.name,
-        'snoozed_until': snoozedUntil?.millisecondsSinceEpoch,
-        'dedupe_key': dedupeKey,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'entity_type': entityType.name,
+    'category': category.name,
+    'title': title,
+    'detail': detail,
+    'rationale': rationale,
+    'source_title': sourceTitle,
+    'source_session_id': sourceSessionId,
+    'source_quote': sourceQuote,
+    'project_id': projectId,
+    'status': status.name,
+    'snoozed_until': snoozedUntil?.millisecondsSinceEpoch,
+    'dedupe_key': dedupeKey,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static KnowledgeSuggestion fromMap(Map<String, Object?> map) =>
       KnowledgeSuggestion(
@@ -1904,42 +1922,38 @@ class Citation {
   final bool isDisputed;
   final String disputeNote;
 
-  Citation copyWith({
-    bool? isDisputed,
-    String? disputeNote,
-  }) =>
-      Citation(
-        index: index,
-        sourceType: sourceType,
-        sourceId: sourceId,
-        sourceTitle: sourceTitle,
-        excerpt: excerpt,
-        speaker: speaker,
-        isDisputed: isDisputed ?? this.isDisputed,
-        disputeNote: disputeNote ?? this.disputeNote,
-      );
+  Citation copyWith({bool? isDisputed, String? disputeNote}) => Citation(
+    index: index,
+    sourceType: sourceType,
+    sourceId: sourceId,
+    sourceTitle: sourceTitle,
+    excerpt: excerpt,
+    speaker: speaker,
+    isDisputed: isDisputed ?? this.isDisputed,
+    disputeNote: disputeNote ?? this.disputeNote,
+  );
 
   Map<String, dynamic> toJson() => {
-        'index': index,
-        'sourceType': sourceType,
-        'sourceId': sourceId,
-        'sourceTitle': sourceTitle,
-        'excerpt': excerpt,
-        'speaker': speaker,
-        'isDisputed': isDisputed,
-        'disputeNote': disputeNote,
-      };
+    'index': index,
+    'sourceType': sourceType,
+    'sourceId': sourceId,
+    'sourceTitle': sourceTitle,
+    'excerpt': excerpt,
+    'speaker': speaker,
+    'isDisputed': isDisputed,
+    'disputeNote': disputeNote,
+  };
 
   static Citation fromJson(Map<String, dynamic> json) => Citation(
-        index: (json['index'] as int?) ?? 1,
-        sourceType: (json['sourceType'] as String?) ?? 'session',
-        sourceId: (json['sourceId'] as String?) ?? '',
-        sourceTitle: (json['sourceTitle'] as String?) ?? '',
-        excerpt: (json['excerpt'] as String?) ?? '',
-        speaker: (json['speaker'] as String?) ?? '',
-        isDisputed: (json['isDisputed'] as bool?) ?? false,
-        disputeNote: (json['disputeNote'] as String?) ?? '',
-      );
+    index: (json['index'] as int?) ?? 1,
+    sourceType: (json['sourceType'] as String?) ?? 'session',
+    sourceId: (json['sourceId'] as String?) ?? '',
+    sourceTitle: (json['sourceTitle'] as String?) ?? '',
+    excerpt: (json['excerpt'] as String?) ?? '',
+    speaker: (json['speaker'] as String?) ?? '',
+    isDisputed: (json['isDisputed'] as bool?) ?? false,
+    disputeNote: (json['disputeNote'] as String?) ?? '',
+  );
 }
 
 class ChatActionProposal {
@@ -1960,22 +1974,22 @@ class ChatActionProposal {
   final ProposalStatus status;
 
   ChatActionProposal copyWith({ProposalStatus? status}) => ChatActionProposal(
-        id: id,
-        kind: kind,
-        title: title,
-        detail: detail,
-        owner: owner,
-        status: status ?? this.status,
-      );
+    id: id,
+    kind: kind,
+    title: title,
+    detail: detail,
+    owner: owner,
+    status: status ?? this.status,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'kind': kind,
-        'title': title,
-        'detail': detail,
-        'owner': owner,
-        'status': status.name,
-      };
+    'id': id,
+    'kind': kind,
+    'title': title,
+    'detail': detail,
+    'owner': owner,
+    'status': status.name,
+  };
 
   static ChatActionProposal fromJson(Map<String, dynamic> json) =>
       ChatActionProposal(
@@ -2009,8 +2023,8 @@ class ChatThread {
     String? activeSkillId,
     required this.createdAt,
     required this.updatedAt,
-  })  : modelOverrideProviderId = modelOverrideId ?? modelOverrideProviderId,
-        skillId = activeSkillId ?? skillId;
+  }) : modelOverrideProviderId = modelOverrideId ?? modelOverrideProviderId,
+       skillId = activeSkillId ?? skillId;
 
   final String id;
   final String title;
@@ -2048,73 +2062,72 @@ class ChatThread {
     bool clearSkill = false,
     bool clearActiveSkill = false,
     DateTime? updatedAt,
-  }) =>
-      ChatThread(
-        id: id,
-        title: title ?? this.title,
-        attachedSessionIds: attachedSessionIds ?? this.attachedSessionIds,
-        attachedDocumentIds: attachedDocumentIds ?? this.attachedDocumentIds,
-        attachedNoteIds: attachedNoteIds ?? this.attachedNoteIds,
-        includeAllKnowledge: includeAllKnowledge ?? this.includeAllKnowledge,
-        groundingMode: groundingMode ?? this.groundingMode,
-        isPinned: isPinned ?? this.isPinned,
-        isTrashed: isTrashed ?? this.isTrashed,
-        workspaceId: workspaceId ?? this.workspaceId,
-        modelOverrideProviderId: clearModelOverride
-            ? null
-            : (modelOverrideId ??
-                modelOverrideProviderId ??
-                this.modelOverrideProviderId),
-        skillId: (clearSkill || clearActiveSkill)
-            ? null
-            : (activeSkillId ?? skillId ?? this.skillId),
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
+  }) => ChatThread(
+    id: id,
+    title: title ?? this.title,
+    attachedSessionIds: attachedSessionIds ?? this.attachedSessionIds,
+    attachedDocumentIds: attachedDocumentIds ?? this.attachedDocumentIds,
+    attachedNoteIds: attachedNoteIds ?? this.attachedNoteIds,
+    includeAllKnowledge: includeAllKnowledge ?? this.includeAllKnowledge,
+    groundingMode: groundingMode ?? this.groundingMode,
+    isPinned: isPinned ?? this.isPinned,
+    isTrashed: isTrashed ?? this.isTrashed,
+    workspaceId: workspaceId ?? this.workspaceId,
+    modelOverrideProviderId: clearModelOverride
+        ? null
+        : (modelOverrideId ??
+              modelOverrideProviderId ??
+              this.modelOverrideProviderId),
+    skillId: (clearSkill || clearActiveSkill)
+        ? null
+        : (activeSkillId ?? skillId ?? this.skillId),
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'title': title,
-        'attached_sessions_json': jsonEncode(attachedSessionIds),
-        'attached_documents_json': jsonEncode(attachedDocumentIds),
-        'attached_notes_json': jsonEncode(attachedNoteIds),
-        'include_all_knowledge': includeAllKnowledge ? 1 : 0,
-        'grounding_mode': groundingMode,
-        'is_pinned': isPinned ? 1 : 0,
-        'is_trashed': isTrashed ? 1 : 0,
-        'workspace_id': workspaceId,
-        'model_override_provider_id': modelOverrideProviderId,
-        'skill_id': skillId,
-        'created_at': createdAt.millisecondsSinceEpoch,
-        'updated_at': updatedAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'title': title,
+    'attached_sessions_json': jsonEncode(attachedSessionIds),
+    'attached_documents_json': jsonEncode(attachedDocumentIds),
+    'attached_notes_json': jsonEncode(attachedNoteIds),
+    'include_all_knowledge': includeAllKnowledge ? 1 : 0,
+    'grounding_mode': groundingMode,
+    'is_pinned': isPinned ? 1 : 0,
+    'is_trashed': isTrashed ? 1 : 0,
+    'workspace_id': workspaceId,
+    'model_override_provider_id': modelOverrideProviderId,
+    'skill_id': skillId,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'updated_at': updatedAt.millisecondsSinceEpoch,
+  };
 
   static ChatThread fromMap(Map<String, Object?> map) => ChatThread(
-        id: map['id']! as String,
-        title: map['title']! as String,
-        attachedSessionIds: _safeDecodeStringList(
-          map['attached_sessions_json'] as String?,
-        ),
-        attachedDocumentIds: _safeDecodeStringList(
-          map['attached_documents_json'] as String?,
-        ),
-        attachedNoteIds: _safeDecodeStringList(
-          map['attached_notes_json'] as String?,
-        ),
-        includeAllKnowledge: ((map['include_all_knowledge'] as int?) ?? 1) == 1,
-        groundingMode: (map['grounding_mode'] as String?) ?? 'workspace',
-        isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
-        isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
-        workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
-        modelOverrideProviderId: map['model_override_provider_id'] as String?,
-        skillId: map['skill_id'] as String?,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['updated_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    title: map['title']! as String,
+    attachedSessionIds: _safeDecodeStringList(
+      map['attached_sessions_json'] as String?,
+    ),
+    attachedDocumentIds: _safeDecodeStringList(
+      map['attached_documents_json'] as String?,
+    ),
+    attachedNoteIds: _safeDecodeStringList(
+      map['attached_notes_json'] as String?,
+    ),
+    includeAllKnowledge: ((map['include_all_knowledge'] as int?) ?? 1) == 1,
+    groundingMode: (map['grounding_mode'] as String?) ?? 'workspace',
+    isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
+    isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
+    workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
+    modelOverrideProviderId: map['model_override_provider_id'] as String?,
+    skillId: map['skill_id'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['updated_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class ChatMessage {
@@ -2146,47 +2159,46 @@ class ChatMessage {
     List<Citation>? citations,
     List<ChatActionProposal>? proposals,
     List<ChatActionProposal>? actionProposals,
-  }) =>
-      ChatMessage(
-        id: id,
-        threadId: threadId,
-        role: role,
-        content: content ?? this.content,
-        citations: citations ?? this.citations,
-        proposals: actionProposals ?? proposals ?? this.proposals,
-        modelLabel: modelLabel,
-        createdAt: createdAt,
-      );
+  }) => ChatMessage(
+    id: id,
+    threadId: threadId,
+    role: role,
+    content: content ?? this.content,
+    citations: citations ?? this.citations,
+    proposals: actionProposals ?? proposals ?? this.proposals,
+    modelLabel: modelLabel,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'thread_id': threadId,
-        'role': role,
-        'content': content,
-        'citations_json': jsonEncode(citations.map((c) => c.toJson()).toList()),
-        'proposals_json': jsonEncode(proposals.map((p) => p.toJson()).toList()),
-        'model_label': modelLabel,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'thread_id': threadId,
+    'role': role,
+    'content': content,
+    'citations_json': jsonEncode(citations.map((c) => c.toJson()).toList()),
+    'proposals_json': jsonEncode(proposals.map((p) => p.toJson()).toList()),
+    'model_label': modelLabel,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ChatMessage fromMap(Map<String, Object?> map) => ChatMessage(
-        id: map['id']! as String,
-        threadId: map['thread_id']! as String,
-        role: (map['role'] as String?) ?? 'user',
-        content: (map['content'] as String?) ?? '',
-        citations: _safeDecodeObjectList(
-          map['citations_json'] as String?,
-          Citation.fromJson,
-        ),
-        proposals: _safeDecodeObjectList(
-          map['proposals_json'] as String?,
-          ChatActionProposal.fromJson,
-        ),
-        modelLabel: (map['model_label'] as String?) ?? '',
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    threadId: map['thread_id']! as String,
+    role: (map['role'] as String?) ?? 'user',
+    content: (map['content'] as String?) ?? '',
+    citations: _safeDecodeObjectList(
+      map['citations_json'] as String?,
+      Citation.fromJson,
+    ),
+    proposals: _safeDecodeObjectList(
+      map['proposals_json'] as String?,
+      ChatActionProposal.fromJson,
+    ),
+    modelLabel: (map['model_label'] as String?) ?? '',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class AiProviderProfile {
@@ -2260,28 +2272,27 @@ class AiProviderProfile {
     String? apiKey,
     bool? isLocal,
     bool? enabled,
-  }) =>
-      AiProviderProfile(
-        id: id,
-        name: name ?? this.name,
-        type: type ?? this.type,
-        baseUrl: baseUrl ?? this.baseUrl,
-        modelId: modelId ?? this.modelId,
-        apiKey: apiKey ?? this.apiKey,
-        isLocal: isLocal ?? this.isLocal,
-        enabled: enabled ?? this.enabled,
-      );
+  }) => AiProviderProfile(
+    id: id,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    baseUrl: baseUrl ?? this.baseUrl,
+    modelId: modelId ?? this.modelId,
+    apiKey: apiKey ?? this.apiKey,
+    isLocal: isLocal ?? this.isLocal,
+    enabled: enabled ?? this.enabled,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'type': type.name,
-        'baseUrl': baseUrl,
-        'modelId': modelId,
-        'apiKey': apiKey,
-        'isLocal': isLocal,
-        'enabled': enabled,
-      };
+    'id': id,
+    'name': name,
+    'type': type.name,
+    'baseUrl': baseUrl,
+    'modelId': modelId,
+    'apiKey': apiKey,
+    'isLocal': isLocal,
+    'enabled': enabled,
+  };
 
   static AiProviderProfile fromJson(Map<String, dynamic> json) =>
       AiProviderProfile(
@@ -2441,32 +2452,31 @@ class LocalModelSpec {
     bool clearProgress = false,
     String? downloadError,
     bool clearError = false,
-  }) =>
-      LocalModelSpec(
-        id: id,
-        name: name,
-        family: family,
-        kind: kind,
-        sizeLabel: sizeLabel,
-        sizeBytes: sizeBytes,
-        ramRequirementGb: ramRequirementGb,
-        downloadUrl: downloadUrl,
-        fileName: fileName,
-        description: description,
-        sha256: sha256,
-        isArchive: isArchive,
-        files: files,
-        runtimeEngine: runtimeEngine,
-        languages: languages,
-        isInstalled: isInstalled ?? this.isInstalled,
-        isVerified: isVerified ?? this.isVerified,
-        verifiedBytes: verifiedBytes ?? this.verifiedBytes,
-        localPath: clearLocalPath ? null : (localPath ?? this.localPath),
-        downloadProgress:
-            clearProgress ? null : (downloadProgress ?? this.downloadProgress),
-        downloadError:
-            clearError ? null : (downloadError ?? this.downloadError),
-      );
+  }) => LocalModelSpec(
+    id: id,
+    name: name,
+    family: family,
+    kind: kind,
+    sizeLabel: sizeLabel,
+    sizeBytes: sizeBytes,
+    ramRequirementGb: ramRequirementGb,
+    downloadUrl: downloadUrl,
+    fileName: fileName,
+    description: description,
+    sha256: sha256,
+    isArchive: isArchive,
+    files: files,
+    runtimeEngine: runtimeEngine,
+    languages: languages,
+    isInstalled: isInstalled ?? this.isInstalled,
+    isVerified: isVerified ?? this.isVerified,
+    verifiedBytes: verifiedBytes ?? this.verifiedBytes,
+    localPath: clearLocalPath ? null : (localPath ?? this.localPath),
+    downloadProgress: clearProgress
+        ? null
+        : (downloadProgress ?? this.downloadProgress),
+    downloadError: clearError ? null : (downloadError ?? this.downloadError),
+  );
 }
 
 class WorkspaceSettings {
@@ -2542,6 +2552,7 @@ class WorkspaceSettings {
     this.dictationLanguageLock = 'auto',
     this.activeLiveLayoutId = 'layout-standard',
     this.onboardingCompleted = false,
+    this.dismissedHints = const [],
     this.mcpServerEnabled = false,
     this.mcpServerPort = 39812,
     this.shareBranding = const ShareBranding(),
@@ -2551,7 +2562,8 @@ class WorkspaceSettings {
     this.huggingFaceMirror = 'official',
     this.glossaryReplacements = const {},
     this.meetingDetectorEnabled = true,
-    this.sttBackendMode = 'local', // local | openai | azure | groq | deepgram | custom
+    this.sttBackendMode =
+        'local', // local | openai | azure | groq | deepgram | custom
     this.cloudSttApiKey = '',
     this.cloudSttModel = 'gpt-4o-mini-transcribe',
     this.cloudSttEndpoint = '',
@@ -2613,19 +2625,26 @@ class WorkspaceSettings {
   final String dictationLanguageLock;
   final String activeLiveLayoutId;
   final bool onboardingCompleted;
+
+  /// Ids of first-run hint banners the user has dismissed.
+  final List<String> dismissedHints;
   final bool mcpServerEnabled;
   final int mcpServerPort;
   final ShareBranding shareBranding;
   final bool pocketMode;
   final bool wifiOnlyModelDownloads;
   final bool keepScreenAwakeWhileRecording;
+
   /// Hugging Face download source: `'official'`, `'hf_mirror'`, or a custom
   /// `https://...` mirror origin.
   final String huggingFaceMirror;
+
   /// Mistake -> canonical post-ASR glossary replacements (e.g. `非书 -> 飞书`).
   final Map<String, String> glossaryReplacements;
+
   /// Auto-detect active desktop conferencing apps (Zoom, Teams, WeMeet, Feishu).
   final bool meetingDetectorEnabled;
+
   /// Speech-to-text backend selection: `'local'` (default on-device),
   /// `'openai'`, `'azure'` (Azure AI Speech), `'groq'`, `'deepgram'`, or
   /// `'custom'` (OpenAI-compatible).
@@ -2649,29 +2668,25 @@ class WorkspaceSettings {
       AiProviderProfile.isUrlTrustedLocal(url, trustedLocalHosts);
 
   static String normalizeLegacyModelId(String id) => switch (id) {
-        'qwen3-0.6b-q4' => 'qwen3-0.6b',
-        'qwen3.5-2b-q4' || 'qwen3.5-2b-q4km' => 'qwen3.5-2b',
-        'qwen3.5-4b-q4' || 'qwen3.5-4b-q4km' => 'qwen3.5-4b',
-        'qwen3.5-9b-q4' || 'qwen3.5-9b-q4km' => 'qwen3.5-9b',
-        'gemma4-e4b-q4' => 'gemma4-e4b',
-        'bge-m3-q4' || 'bge-m3-q8' => 'bge-m3-q4-k-m',
-        'whisper-small-q5' => 'whisperSmall',
-        'whisper-large-v3-turbo' ||
-        'whisper-large-v3-turbo-q5' =>
-          'whisperTurbo',
-        'cohere-transcribe-2.0-nano' ||
-        'CohereLabs/cohere-transcribe-2.0-nano' =>
-          'cohere-transcribe-2-nano-q5_k',
-        'parakeet-tdt-0.6b' => 'parakeetV3',
-        'moonshine-base-en' || 'moonshine-tiny-onnx' => 'canary-180m-flash',
-        'sensevoice-small' => 'sensevoice-small-int8',
-        'silero-vad-v5' => 'silero-vad',
-        'speaker-diarizer-3dspeaker' ||
-        '3dspeaker-eres2net-onnx' ||
-        'pyannote-diarization-3' =>
-          'sortformer-4spk',
-        _ => id,
-      };
+    'qwen3-0.6b-q4' => 'qwen3-0.6b',
+    'qwen3.5-2b-q4' || 'qwen3.5-2b-q4km' => 'qwen3.5-2b',
+    'qwen3.5-4b-q4' || 'qwen3.5-4b-q4km' => 'qwen3.5-4b',
+    'qwen3.5-9b-q4' || 'qwen3.5-9b-q4km' => 'qwen3.5-9b',
+    'gemma4-e4b-q4' => 'gemma4-e4b',
+    'bge-m3-q4' || 'bge-m3-q8' => 'bge-m3-q4-k-m',
+    'whisper-small-q5' => 'whisperSmall',
+    'whisper-large-v3-turbo' || 'whisper-large-v3-turbo-q5' => 'whisperTurbo',
+    'cohere-transcribe-2.0-nano' ||
+    'CohereLabs/cohere-transcribe-2.0-nano' => 'cohere-transcribe-2-nano-q5_k',
+    'parakeet-tdt-0.6b' => 'parakeetV3',
+    'moonshine-base-en' || 'moonshine-tiny-onnx' => 'canary-180m-flash',
+    'sensevoice-small' => 'sensevoice-small-int8',
+    'silero-vad-v5' => 'silero-vad',
+    'speaker-diarizer-3dspeaker' ||
+    '3dspeaker-eres2net-onnx' ||
+    'pyannote-diarization-3' => 'sortformer-4spk',
+    _ => id,
+  };
 
   WorkspaceSettings copyWith({
     String? workspaceName,
@@ -2729,6 +2744,7 @@ class WorkspaceSettings {
     String? dictationLanguageLock,
     String? activeLiveLayoutId,
     bool? onboardingCompleted,
+    List<String>? dismissedHints,
     bool? mcpServerEnabled,
     int? mcpServerPort,
     ShareBranding? shareBranding,
@@ -2747,320 +2763,307 @@ class WorkspaceSettings {
     String? azureSpeechEndpoint,
     AudioSourceMode? defaultAudioMode,
     String? defaultTemplateId,
-  }) =>
-      WorkspaceSettings(
-        workspaceName: workspaceName ?? this.workspaceName,
-        userName: userName ?? this.userName,
-        themeMode: themeMode ?? this.themeMode,
-        accentPreset: accentPreset ?? this.accentPreset,
-        privateAiMode: privateAiMode ?? this.privateAiMode,
-        trustedLocalHosts: trustedLocalHosts ?? this.trustedLocalHosts,
-        keepAudioLocally: keepAudioLocally ?? this.keepAudioLocally,
-        activeLocalModelId: activeLocalModelId ?? this.activeLocalModelId,
-        activeEmbeddingModelId:
-            activeEmbeddingModelId ?? this.activeEmbeddingModelId,
-        activeAsrModelId: activeAsrModelId ?? this.activeAsrModelId,
-        activeVadModelId: activeVadModelId ?? this.activeVadModelId,
-        activeDiarizerModelId:
-            activeDiarizerModelId ?? this.activeDiarizerModelId,
-        llamaServerUrl: llamaServerUrl ?? this.llamaServerUrl,
-        whisperServerUrl: whisperServerUrl ?? this.whisperServerUrl,
-        embeddingServerUrl: embeddingServerUrl ?? this.embeddingServerUrl,
-        onnxWorkerUrl: onnxWorkerUrl ?? this.onnxWorkerUrl,
-        llamaServerPath: llamaServerPath ?? this.llamaServerPath,
-        whisperServerPath: whisperServerPath ?? this.whisperServerPath,
-        whisperCliPath: whisperCliPath ?? this.whisperCliPath,
-        onnxWorkerScriptPath:
-            onnxWorkerScriptPath ?? this.onnxWorkerScriptPath,
-        autoStartLocalRuntime:
-            autoStartLocalRuntime ?? this.autoStartLocalRuntime,
-        localGpuLayers: localGpuLayers ?? this.localGpuLayers,
-        localContextSize: localContextSize ?? this.localContextSize,
-        transcriptionLanguage:
-            transcriptionLanguage ?? this.transcriptionLanguage,
-        liveTranslationEnabled:
-            liveTranslationEnabled ?? this.liveTranslationEnabled,
-        liveTranslationTarget: translationTargetLanguage ??
-            liveTranslationTarget ??
-            this.liveTranslationTarget,
-        vadSpeechThreshold:
-            vadEnergyThreshold ?? vadSpeechThreshold ?? this.vadSpeechThreshold,
-        vadSilenceTailMs: vadSilenceTailMs ?? this.vadSilenceTailMs,
-        vadMaxSegmentMs: vadMaxSegmentMs ?? this.vadMaxSegmentMs,
-        inactivityAutoPauseSec:
-            inactivityAutoPauseSec ?? this.inactivityAutoPauseSec,
-        inactivityAutoStopSec:
-            inactivityAutoStopSec ?? this.inactivityAutoStopSec,
-        compactBarEnabled:
-            compactBarAutoShow ?? compactBarEnabled ?? this.compactBarEnabled,
-        dictationStyle: dictationStyle ?? this.dictationStyle,
-        dictationAutoPolish: dictationAutoPolish ?? this.dictationAutoPolish,
-        dictationPolishOnInsert:
-            dictationPolishOnInsert ?? this.dictationPolishOnInsert,
-        anonymizeSharesByDefault:
-            anonymizeSharesByDefault ?? this.anonymizeSharesByDefault,
-        preferredMicDeviceId: selectedMicDeviceId ??
-            preferredMicDeviceId ??
-            this.preferredMicDeviceId,
-        preferredSystemDeviceId:
-            preferredSystemDeviceId ?? this.preferredSystemDeviceId,
-        operationProviderMap: operationProviderMap ?? this.operationProviderMap,
-        customVocabulary: customVocabulary ?? this.customVocabulary,
-        activeWorkspaceId: activeWorkspaceId ?? this.activeWorkspaceId,
-        uiLocale: uiLocale ?? this.uiLocale,
-        computeMode: computeMode ?? this.computeMode,
-        gpuDeviceLabel: gpuDeviceLabel ?? this.gpuDeviceLabel,
-        modelBudgetProfile: modelBudgetProfile ?? this.modelBudgetProfile,
-        audioRetentionDays: audioRetentionDays ?? this.audioRetentionDays,
-        trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
-        dictationCustomPolishPrompt:
-            dictationCustomPolishPrompt ?? this.dictationCustomPolishPrompt,
-        dictationLanguageLock:
-            dictationLanguageLock ?? this.dictationLanguageLock,
-        activeLiveLayoutId: activeLiveLayoutId ?? this.activeLiveLayoutId,
-        onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
-        mcpServerEnabled: mcpServerEnabled ?? this.mcpServerEnabled,
-        mcpServerPort: mcpServerPort ?? this.mcpServerPort,
-        shareBranding: shareBranding ?? this.shareBranding,
-        pocketMode: pocketMode ?? this.pocketMode,
-        wifiOnlyModelDownloads:
-            wifiOnlyModelDownloads ?? this.wifiOnlyModelDownloads,
-        keepScreenAwakeWhileRecording: keepScreenAwakeWhileRecording ??
-            this.keepScreenAwakeWhileRecording,
-        huggingFaceMirror: huggingFaceMirror ?? this.huggingFaceMirror,
-        glossaryReplacements:
-            glossaryReplacements ?? this.glossaryReplacements,
-        meetingDetectorEnabled:
-            meetingDetectorEnabled ?? this.meetingDetectorEnabled,
-        sttBackendMode: sttBackendMode ?? this.sttBackendMode,
-        cloudSttApiKey: cloudSttApiKey ?? this.cloudSttApiKey,
-        cloudSttModel: cloudSttModel ?? this.cloudSttModel,
-        cloudSttEndpoint: cloudSttEndpoint ?? this.cloudSttEndpoint,
-        azureSpeechKey: azureSpeechKey ?? this.azureSpeechKey,
-        azureSpeechRegion: azureSpeechRegion ?? this.azureSpeechRegion,
-        azureSpeechEndpoint: azureSpeechEndpoint ?? this.azureSpeechEndpoint,
-        defaultAudioMode: defaultAudioMode ?? this.defaultAudioMode,
-        defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
-      );
+  }) => WorkspaceSettings(
+    workspaceName: workspaceName ?? this.workspaceName,
+    userName: userName ?? this.userName,
+    themeMode: themeMode ?? this.themeMode,
+    accentPreset: accentPreset ?? this.accentPreset,
+    privateAiMode: privateAiMode ?? this.privateAiMode,
+    trustedLocalHosts: trustedLocalHosts ?? this.trustedLocalHosts,
+    keepAudioLocally: keepAudioLocally ?? this.keepAudioLocally,
+    activeLocalModelId: activeLocalModelId ?? this.activeLocalModelId,
+    activeEmbeddingModelId:
+        activeEmbeddingModelId ?? this.activeEmbeddingModelId,
+    activeAsrModelId: activeAsrModelId ?? this.activeAsrModelId,
+    activeVadModelId: activeVadModelId ?? this.activeVadModelId,
+    activeDiarizerModelId: activeDiarizerModelId ?? this.activeDiarizerModelId,
+    llamaServerUrl: llamaServerUrl ?? this.llamaServerUrl,
+    whisperServerUrl: whisperServerUrl ?? this.whisperServerUrl,
+    embeddingServerUrl: embeddingServerUrl ?? this.embeddingServerUrl,
+    onnxWorkerUrl: onnxWorkerUrl ?? this.onnxWorkerUrl,
+    llamaServerPath: llamaServerPath ?? this.llamaServerPath,
+    whisperServerPath: whisperServerPath ?? this.whisperServerPath,
+    whisperCliPath: whisperCliPath ?? this.whisperCliPath,
+    onnxWorkerScriptPath: onnxWorkerScriptPath ?? this.onnxWorkerScriptPath,
+    autoStartLocalRuntime: autoStartLocalRuntime ?? this.autoStartLocalRuntime,
+    localGpuLayers: localGpuLayers ?? this.localGpuLayers,
+    localContextSize: localContextSize ?? this.localContextSize,
+    transcriptionLanguage: transcriptionLanguage ?? this.transcriptionLanguage,
+    liveTranslationEnabled:
+        liveTranslationEnabled ?? this.liveTranslationEnabled,
+    liveTranslationTarget:
+        translationTargetLanguage ??
+        liveTranslationTarget ??
+        this.liveTranslationTarget,
+    vadSpeechThreshold:
+        vadEnergyThreshold ?? vadSpeechThreshold ?? this.vadSpeechThreshold,
+    vadSilenceTailMs: vadSilenceTailMs ?? this.vadSilenceTailMs,
+    vadMaxSegmentMs: vadMaxSegmentMs ?? this.vadMaxSegmentMs,
+    inactivityAutoPauseSec:
+        inactivityAutoPauseSec ?? this.inactivityAutoPauseSec,
+    inactivityAutoStopSec: inactivityAutoStopSec ?? this.inactivityAutoStopSec,
+    compactBarEnabled:
+        compactBarAutoShow ?? compactBarEnabled ?? this.compactBarEnabled,
+    dictationStyle: dictationStyle ?? this.dictationStyle,
+    dictationAutoPolish: dictationAutoPolish ?? this.dictationAutoPolish,
+    dictationPolishOnInsert:
+        dictationPolishOnInsert ?? this.dictationPolishOnInsert,
+    anonymizeSharesByDefault:
+        anonymizeSharesByDefault ?? this.anonymizeSharesByDefault,
+    preferredMicDeviceId:
+        selectedMicDeviceId ??
+        preferredMicDeviceId ??
+        this.preferredMicDeviceId,
+    preferredSystemDeviceId:
+        preferredSystemDeviceId ?? this.preferredSystemDeviceId,
+    operationProviderMap: operationProviderMap ?? this.operationProviderMap,
+    customVocabulary: customVocabulary ?? this.customVocabulary,
+    activeWorkspaceId: activeWorkspaceId ?? this.activeWorkspaceId,
+    uiLocale: uiLocale ?? this.uiLocale,
+    computeMode: computeMode ?? this.computeMode,
+    gpuDeviceLabel: gpuDeviceLabel ?? this.gpuDeviceLabel,
+    modelBudgetProfile: modelBudgetProfile ?? this.modelBudgetProfile,
+    audioRetentionDays: audioRetentionDays ?? this.audioRetentionDays,
+    trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
+    dictationCustomPolishPrompt:
+        dictationCustomPolishPrompt ?? this.dictationCustomPolishPrompt,
+    dictationLanguageLock: dictationLanguageLock ?? this.dictationLanguageLock,
+    activeLiveLayoutId: activeLiveLayoutId ?? this.activeLiveLayoutId,
+    onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
+    dismissedHints: dismissedHints ?? this.dismissedHints,
+    mcpServerEnabled: mcpServerEnabled ?? this.mcpServerEnabled,
+    mcpServerPort: mcpServerPort ?? this.mcpServerPort,
+    shareBranding: shareBranding ?? this.shareBranding,
+    pocketMode: pocketMode ?? this.pocketMode,
+    wifiOnlyModelDownloads:
+        wifiOnlyModelDownloads ?? this.wifiOnlyModelDownloads,
+    keepScreenAwakeWhileRecording:
+        keepScreenAwakeWhileRecording ?? this.keepScreenAwakeWhileRecording,
+    huggingFaceMirror: huggingFaceMirror ?? this.huggingFaceMirror,
+    glossaryReplacements: glossaryReplacements ?? this.glossaryReplacements,
+    meetingDetectorEnabled:
+        meetingDetectorEnabled ?? this.meetingDetectorEnabled,
+    sttBackendMode: sttBackendMode ?? this.sttBackendMode,
+    cloudSttApiKey: cloudSttApiKey ?? this.cloudSttApiKey,
+    cloudSttModel: cloudSttModel ?? this.cloudSttModel,
+    cloudSttEndpoint: cloudSttEndpoint ?? this.cloudSttEndpoint,
+    azureSpeechKey: azureSpeechKey ?? this.azureSpeechKey,
+    azureSpeechRegion: azureSpeechRegion ?? this.azureSpeechRegion,
+    azureSpeechEndpoint: azureSpeechEndpoint ?? this.azureSpeechEndpoint,
+    defaultAudioMode: defaultAudioMode ?? this.defaultAudioMode,
+    defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
+  );
 
   Map<String, dynamic> toJson() => {
-        'workspaceName': workspaceName,
-        'userName': userName,
-        'themeMode': themeMode,
-        'accentPreset': accentPreset.name,
-        'privateAiMode': privateAiMode,
-        'trustedLocalHosts': trustedLocalHosts,
-        'keepAudioLocally': keepAudioLocally,
-        'activeLocalModelId': activeLocalModelId,
-        'activeEmbeddingModelId': activeEmbeddingModelId,
-        'activeAsrModelId': activeAsrModelId,
-        'activeVadModelId': activeVadModelId,
-        'activeDiarizerModelId': activeDiarizerModelId,
-        'llamaServerUrl': llamaServerUrl,
-        'whisperServerUrl': whisperServerUrl,
-        'embeddingServerUrl': embeddingServerUrl,
-        'onnxWorkerUrl': onnxWorkerUrl,
-        'llamaServerPath': llamaServerPath,
-        'whisperServerPath': whisperServerPath,
-        'whisperCliPath': whisperCliPath,
-        'onnxWorkerScriptPath': onnxWorkerScriptPath,
-        'autoStartLocalRuntime': autoStartLocalRuntime,
-        'localGpuLayers': localGpuLayers,
-        'localContextSize': localContextSize,
-        'transcriptionLanguage': transcriptionLanguage,
-        'liveTranslationEnabled': liveTranslationEnabled,
-        'liveTranslationTarget': liveTranslationTarget,
-        'vadSpeechThreshold': vadSpeechThreshold,
-        'vadSilenceTailMs': vadSilenceTailMs,
-        'vadMaxSegmentMs': vadMaxSegmentMs,
-        'inactivityAutoPauseSec': inactivityAutoPauseSec,
-        'inactivityAutoStopSec': inactivityAutoStopSec,
-        'compactBarEnabled': compactBarEnabled,
-        'dictationStyle': dictationStyle.name,
-        'dictationAutoPolish': dictationAutoPolish,
-        'dictationPolishOnInsert': dictationPolishOnInsert,
-        'anonymizeSharesByDefault': anonymizeSharesByDefault,
-        'preferredMicDeviceId': preferredMicDeviceId,
-        'preferredSystemDeviceId': preferredSystemDeviceId,
-        'operationProviderMap': operationProviderMap,
-        'customVocabulary': customVocabulary,
-        'activeWorkspaceId': activeWorkspaceId,
-        'uiLocale': uiLocale,
-        'computeMode': computeMode,
-        'gpuDeviceLabel': gpuDeviceLabel,
-        'modelBudgetProfile': modelBudgetProfile,
-        'audioRetentionDays': audioRetentionDays,
-        'trashRetentionDays': trashRetentionDays,
-        'dictationCustomPolishPrompt': dictationCustomPolishPrompt,
-        'dictationLanguageLock': dictationLanguageLock,
-        'activeLiveLayoutId': activeLiveLayoutId,
-        'onboardingCompleted': onboardingCompleted,
-        'mcpServerEnabled': mcpServerEnabled,
-        'mcpServerPort': mcpServerPort,
-        'shareBranding': shareBranding.toJson(),
-        'pocketMode': pocketMode,
-        'wifiOnlyModelDownloads': wifiOnlyModelDownloads,
-        'keepScreenAwakeWhileRecording': keepScreenAwakeWhileRecording,
-        'huggingFaceMirror': huggingFaceMirror,
-        'glossaryReplacements': glossaryReplacements,
-        'meetingDetectorEnabled': meetingDetectorEnabled,
-        'sttBackendMode': sttBackendMode,
-        'cloudSttApiKey': cloudSttApiKey,
-        'cloudSttModel': cloudSttModel,
-        'cloudSttEndpoint': cloudSttEndpoint,
-        'azureSpeechKey': azureSpeechKey,
-        'azureSpeechRegion': azureSpeechRegion,
-        'azureSpeechEndpoint': azureSpeechEndpoint,
-        'defaultAudioMode': defaultAudioMode.name,
-        'defaultTemplateId': defaultTemplateId,
-      };
+    'workspaceName': workspaceName,
+    'userName': userName,
+    'themeMode': themeMode,
+    'accentPreset': accentPreset.name,
+    'privateAiMode': privateAiMode,
+    'trustedLocalHosts': trustedLocalHosts,
+    'keepAudioLocally': keepAudioLocally,
+    'activeLocalModelId': activeLocalModelId,
+    'activeEmbeddingModelId': activeEmbeddingModelId,
+    'activeAsrModelId': activeAsrModelId,
+    'activeVadModelId': activeVadModelId,
+    'activeDiarizerModelId': activeDiarizerModelId,
+    'llamaServerUrl': llamaServerUrl,
+    'whisperServerUrl': whisperServerUrl,
+    'embeddingServerUrl': embeddingServerUrl,
+    'onnxWorkerUrl': onnxWorkerUrl,
+    'llamaServerPath': llamaServerPath,
+    'whisperServerPath': whisperServerPath,
+    'whisperCliPath': whisperCliPath,
+    'onnxWorkerScriptPath': onnxWorkerScriptPath,
+    'autoStartLocalRuntime': autoStartLocalRuntime,
+    'localGpuLayers': localGpuLayers,
+    'localContextSize': localContextSize,
+    'transcriptionLanguage': transcriptionLanguage,
+    'liveTranslationEnabled': liveTranslationEnabled,
+    'liveTranslationTarget': liveTranslationTarget,
+    'vadSpeechThreshold': vadSpeechThreshold,
+    'vadSilenceTailMs': vadSilenceTailMs,
+    'vadMaxSegmentMs': vadMaxSegmentMs,
+    'inactivityAutoPauseSec': inactivityAutoPauseSec,
+    'inactivityAutoStopSec': inactivityAutoStopSec,
+    'compactBarEnabled': compactBarEnabled,
+    'dictationStyle': dictationStyle.name,
+    'dictationAutoPolish': dictationAutoPolish,
+    'dictationPolishOnInsert': dictationPolishOnInsert,
+    'anonymizeSharesByDefault': anonymizeSharesByDefault,
+    'preferredMicDeviceId': preferredMicDeviceId,
+    'preferredSystemDeviceId': preferredSystemDeviceId,
+    'operationProviderMap': operationProviderMap,
+    'customVocabulary': customVocabulary,
+    'activeWorkspaceId': activeWorkspaceId,
+    'uiLocale': uiLocale,
+    'computeMode': computeMode,
+    'gpuDeviceLabel': gpuDeviceLabel,
+    'modelBudgetProfile': modelBudgetProfile,
+    'audioRetentionDays': audioRetentionDays,
+    'trashRetentionDays': trashRetentionDays,
+    'dictationCustomPolishPrompt': dictationCustomPolishPrompt,
+    'dictationLanguageLock': dictationLanguageLock,
+    'activeLiveLayoutId': activeLiveLayoutId,
+    'onboardingCompleted': onboardingCompleted,
+    'dismissedHints': dismissedHints,
+    'mcpServerEnabled': mcpServerEnabled,
+    'mcpServerPort': mcpServerPort,
+    'shareBranding': shareBranding.toJson(),
+    'pocketMode': pocketMode,
+    'wifiOnlyModelDownloads': wifiOnlyModelDownloads,
+    'keepScreenAwakeWhileRecording': keepScreenAwakeWhileRecording,
+    'huggingFaceMirror': huggingFaceMirror,
+    'glossaryReplacements': glossaryReplacements,
+    'meetingDetectorEnabled': meetingDetectorEnabled,
+    'sttBackendMode': sttBackendMode,
+    'cloudSttApiKey': cloudSttApiKey,
+    'cloudSttModel': cloudSttModel,
+    'cloudSttEndpoint': cloudSttEndpoint,
+    'azureSpeechKey': azureSpeechKey,
+    'azureSpeechRegion': azureSpeechRegion,
+    'azureSpeechEndpoint': azureSpeechEndpoint,
+    'defaultAudioMode': defaultAudioMode.name,
+    'defaultTemplateId': defaultTemplateId,
+  };
 
-  static WorkspaceSettings fromJson(Map<String, dynamic> json) =>
-      WorkspaceSettings(
-        workspaceName: (json['workspaceName'] as String?) ?? 'Personal Workspace',
-        userName: (json['userName'] as String?) ?? 'Alex',
-        themeMode: (json['themeMode'] as String?) ?? 'system',
-        accentPreset: AccentPreset.values.firstWhere(
-          (e) => e.name == json['accentPreset'],
-          orElse: () => AccentPreset.amber,
-        ),
-        privateAiMode: (json['privateAiMode'] as bool?) ?? true,
-        trustedLocalHosts: List<String>.from(
-          (json['trustedLocalHosts'] as List?) ??
-              const ['127.0.0.1', 'localhost'],
-        ),
-        keepAudioLocally: (json['keepAudioLocally'] as bool?) ?? true,
-        activeLocalModelId: normalizeLegacyModelId(
-          (json['activeLocalModelId'] as String?) ?? 'qwen3.5-4b',
-        ),
-        activeEmbeddingModelId: normalizeLegacyModelId(
-          (json['activeEmbeddingModelId'] as String?) ?? 'bge-m3-q4-k-m',
-        ),
-        activeAsrModelId: normalizeLegacyModelId(
-          (json['activeAsrModelId'] as String?) ?? 'whisperTurbo',
-        ),
-        activeVadModelId: normalizeLegacyModelId(
-          (json['activeVadModelId'] as String?) ?? 'silero-vad',
-        ),
-        activeDiarizerModelId: normalizeLegacyModelId(
-          (json['activeDiarizerModelId'] as String?) ?? 'sortformer-4spk',
-        ),
-        llamaServerUrl:
-            (json['llamaServerUrl'] as String?) ?? 'http://127.0.0.1:8081',
-        whisperServerUrl:
-            (json['whisperServerUrl'] as String?) ?? 'http://127.0.0.1:8082',
-        embeddingServerUrl:
-            (json['embeddingServerUrl'] as String?) ?? 'http://127.0.0.1:8083',
-        onnxWorkerUrl:
-            (json['onnxWorkerUrl'] as String?) ?? 'http://127.0.0.1:8084',
-        llamaServerPath: (json['llamaServerPath'] as String?) ?? '',
-        whisperServerPath: (json['whisperServerPath'] as String?) ?? '',
-        whisperCliPath: (json['whisperCliPath'] as String?) ?? '',
-        onnxWorkerScriptPath: (json['onnxWorkerScriptPath'] as String?) ?? '',
-        autoStartLocalRuntime:
-            (json['autoStartLocalRuntime'] as bool?) ?? false,
-        localGpuLayers: (json['localGpuLayers'] as int?) ?? 99,
-        localContextSize: (json['localContextSize'] as int?) ?? 4096,
-        transcriptionLanguage:
-            (json['transcriptionLanguage'] as String?) ?? 'auto',
-        liveTranslationEnabled: (json['liveTranslationEnabled'] as bool?) ??
-            ((json['liveTranslationTarget'] as String?)?.isNotEmpty ?? false),
-        liveTranslationTarget:
-            (json['liveTranslationTarget'] as String?) ?? '',
-        vadSpeechThreshold:
-            ((json['vadSpeechThreshold'] as num?) ?? 0.015).toDouble(),
-        vadSilenceTailMs: (json['vadSilenceTailMs'] as int?) ?? 1100,
-        vadMaxSegmentMs: (json['vadMaxSegmentMs'] as int?) ?? 14000,
-        inactivityAutoPauseSec:
-            (json['inactivityAutoPauseSec'] as int?) ?? 120,
-        inactivityAutoStopSec: (json['inactivityAutoStopSec'] as int?) ?? 300,
-        compactBarEnabled: (json['compactBarEnabled'] as bool?) ?? true,
-        dictationStyle: DictationStyle.values.firstWhere(
-          (e) => e.name == json['dictationStyle'],
-          orElse: () => DictationStyle.clean,
-        ),
-        dictationAutoPolish: (json['dictationAutoPolish'] as bool?) ?? true,
-        dictationPolishOnInsert:
-            (json['dictationPolishOnInsert'] as bool?) ?? false,
-        anonymizeSharesByDefault:
-            (json['anonymizeSharesByDefault'] as bool?) ?? false,
-        preferredMicDeviceId:
-            (json['preferredMicDeviceId'] as String?) ?? 'default-mic',
-        preferredSystemDeviceId:
-            (json['preferredSystemDeviceId'] as String?) ?? 'default-system',
-        operationProviderMap: Map<String, String>.from(
-          (json['operationProviderMap'] as Map?) ??
-              const {
-                'summary': 'builtin-local',
-                'liveTimeline': 'builtin-local',
-                'groundedChat': 'builtin-local',
-                'knowledgeScan': 'builtin-local',
-                'transcription': 'builtin-local',
-                'dictationPolish': 'builtin-local',
-                'notesAi': 'builtin-local',
-                'translation': 'builtin-local',
-                'briefing': 'builtin-local',
-                'skillRun': 'builtin-local',
-                'briefGeneration': 'builtin-local',
-              },
-        ),
-        customVocabulary: List<String>.from(
-          (json['customVocabulary'] as List?) ?? const [],
-        ),
-        activeWorkspaceId:
-            (json['activeWorkspaceId'] as String?) ?? 'ws_default',
-        uiLocale: (json['uiLocale'] as String?) ?? 'en',
-        computeMode: (json['computeMode'] as String?) ?? 'auto',
-        gpuDeviceLabel: (json['gpuDeviceLabel'] as String?) ?? 'Auto-detect',
-        modelBudgetProfile:
-            (json['modelBudgetProfile'] as String?) ?? 'balanced',
-        audioRetentionDays: (json['audioRetentionDays'] as int?) ?? 0,
-        trashRetentionDays: (json['trashRetentionDays'] as int?) ?? 30,
-        dictationCustomPolishPrompt:
-            (json['dictationCustomPolishPrompt'] as String?) ?? '',
-        dictationLanguageLock:
-            (json['dictationLanguageLock'] as String?) ?? 'auto',
-        activeLiveLayoutId:
-            (json['activeLiveLayoutId'] as String?) ?? 'layout-standard',
-        onboardingCompleted: (json['onboardingCompleted'] as bool?) ?? false,
-        mcpServerEnabled: (json['mcpServerEnabled'] as bool?) ?? false,
-        mcpServerPort: (json['mcpServerPort'] as int?) ?? 39812,
-        shareBranding: json['shareBranding'] is Map<String, dynamic>
-            ? ShareBranding.fromJson(
-                json['shareBranding']! as Map<String, dynamic>,
-              )
-            : const ShareBranding(),
-        pocketMode: (json['pocketMode'] as bool?) ?? false,
-        wifiOnlyModelDownloads:
-            (json['wifiOnlyModelDownloads'] as bool?) ?? true,
-        keepScreenAwakeWhileRecording:
-            (json['keepScreenAwakeWhileRecording'] as bool?) ?? true,
-        huggingFaceMirror:
-            (json['huggingFaceMirror'] as String?) ?? 'official',
-        glossaryReplacements: json['glossaryReplacements'] is Map
-            ? Map<String, String>.from(
-                (json['glossaryReplacements'] as Map).map(
-                  (k, v) => MapEntry(k.toString(), v.toString()),
-                ),
-              )
-            : const {},
-        meetingDetectorEnabled:
-            (json['meetingDetectorEnabled'] as bool?) ?? true,
-        sttBackendMode: (json['sttBackendMode'] as String?) ?? 'local',
-        cloudSttApiKey: (json['cloudSttApiKey'] as String?) ?? '',
-        cloudSttModel:
-            (json['cloudSttModel'] as String?) ?? 'gpt-4o-mini-transcribe',
-        cloudSttEndpoint: (json['cloudSttEndpoint'] as String?) ?? '',
-        azureSpeechKey: (json['azureSpeechKey'] as String?) ?? '',
-        azureSpeechRegion: (json['azureSpeechRegion'] as String?) ?? 'eastus',
-        azureSpeechEndpoint: (json['azureSpeechEndpoint'] as String?) ?? '',
-        defaultAudioMode: AudioSourceMode.values.firstWhere(
-          (e) => e.name == json['defaultAudioMode'],
-          orElse: () => AudioSourceMode.micAndSystem,
-        ),
-        defaultTemplateId:
-            (json['defaultTemplateId'] as String?) ?? 'tpl-general',
-      );
+  static WorkspaceSettings fromJson(
+    Map<String, dynamic> json,
+  ) => WorkspaceSettings(
+    workspaceName: (json['workspaceName'] as String?) ?? 'Personal Workspace',
+    userName: (json['userName'] as String?) ?? 'Alex',
+    themeMode: (json['themeMode'] as String?) ?? 'system',
+    accentPreset: AccentPreset.values.firstWhere(
+      (e) => e.name == json['accentPreset'],
+      orElse: () => AccentPreset.amber,
+    ),
+    privateAiMode: (json['privateAiMode'] as bool?) ?? true,
+    trustedLocalHosts: List<String>.from(
+      (json['trustedLocalHosts'] as List?) ?? const ['127.0.0.1', 'localhost'],
+    ),
+    keepAudioLocally: (json['keepAudioLocally'] as bool?) ?? true,
+    activeLocalModelId: normalizeLegacyModelId(
+      (json['activeLocalModelId'] as String?) ?? 'qwen3.5-4b',
+    ),
+    activeEmbeddingModelId: normalizeLegacyModelId(
+      (json['activeEmbeddingModelId'] as String?) ?? 'bge-m3-q4-k-m',
+    ),
+    activeAsrModelId: normalizeLegacyModelId(
+      (json['activeAsrModelId'] as String?) ?? 'whisperTurbo',
+    ),
+    activeVadModelId: normalizeLegacyModelId(
+      (json['activeVadModelId'] as String?) ?? 'silero-vad',
+    ),
+    activeDiarizerModelId: normalizeLegacyModelId(
+      (json['activeDiarizerModelId'] as String?) ?? 'sortformer-4spk',
+    ),
+    llamaServerUrl:
+        (json['llamaServerUrl'] as String?) ?? 'http://127.0.0.1:8081',
+    whisperServerUrl:
+        (json['whisperServerUrl'] as String?) ?? 'http://127.0.0.1:8082',
+    embeddingServerUrl:
+        (json['embeddingServerUrl'] as String?) ?? 'http://127.0.0.1:8083',
+    onnxWorkerUrl:
+        (json['onnxWorkerUrl'] as String?) ?? 'http://127.0.0.1:8084',
+    llamaServerPath: (json['llamaServerPath'] as String?) ?? '',
+    whisperServerPath: (json['whisperServerPath'] as String?) ?? '',
+    whisperCliPath: (json['whisperCliPath'] as String?) ?? '',
+    onnxWorkerScriptPath: (json['onnxWorkerScriptPath'] as String?) ?? '',
+    autoStartLocalRuntime: (json['autoStartLocalRuntime'] as bool?) ?? false,
+    localGpuLayers: (json['localGpuLayers'] as int?) ?? 99,
+    localContextSize: (json['localContextSize'] as int?) ?? 4096,
+    transcriptionLanguage: (json['transcriptionLanguage'] as String?) ?? 'auto',
+    liveTranslationEnabled:
+        (json['liveTranslationEnabled'] as bool?) ??
+        ((json['liveTranslationTarget'] as String?)?.isNotEmpty ?? false),
+    liveTranslationTarget: (json['liveTranslationTarget'] as String?) ?? '',
+    vadSpeechThreshold: ((json['vadSpeechThreshold'] as num?) ?? 0.015)
+        .toDouble(),
+    vadSilenceTailMs: (json['vadSilenceTailMs'] as int?) ?? 1100,
+    vadMaxSegmentMs: (json['vadMaxSegmentMs'] as int?) ?? 14000,
+    inactivityAutoPauseSec: (json['inactivityAutoPauseSec'] as int?) ?? 120,
+    inactivityAutoStopSec: (json['inactivityAutoStopSec'] as int?) ?? 300,
+    compactBarEnabled: (json['compactBarEnabled'] as bool?) ?? true,
+    dictationStyle: DictationStyle.values.firstWhere(
+      (e) => e.name == json['dictationStyle'],
+      orElse: () => DictationStyle.clean,
+    ),
+    dictationAutoPolish: (json['dictationAutoPolish'] as bool?) ?? true,
+    dictationPolishOnInsert:
+        (json['dictationPolishOnInsert'] as bool?) ?? false,
+    anonymizeSharesByDefault:
+        (json['anonymizeSharesByDefault'] as bool?) ?? false,
+    preferredMicDeviceId:
+        (json['preferredMicDeviceId'] as String?) ?? 'default-mic',
+    preferredSystemDeviceId:
+        (json['preferredSystemDeviceId'] as String?) ?? 'default-system',
+    operationProviderMap: Map<String, String>.from(
+      (json['operationProviderMap'] as Map?) ??
+          const {
+            'summary': 'builtin-local',
+            'liveTimeline': 'builtin-local',
+            'groundedChat': 'builtin-local',
+            'knowledgeScan': 'builtin-local',
+            'transcription': 'builtin-local',
+            'dictationPolish': 'builtin-local',
+            'notesAi': 'builtin-local',
+            'translation': 'builtin-local',
+            'briefing': 'builtin-local',
+            'skillRun': 'builtin-local',
+            'briefGeneration': 'builtin-local',
+          },
+    ),
+    customVocabulary: List<String>.from(
+      (json['customVocabulary'] as List?) ?? const [],
+    ),
+    activeWorkspaceId: (json['activeWorkspaceId'] as String?) ?? 'ws_default',
+    uiLocale: (json['uiLocale'] as String?) ?? 'en',
+    computeMode: (json['computeMode'] as String?) ?? 'auto',
+    gpuDeviceLabel: (json['gpuDeviceLabel'] as String?) ?? 'Auto-detect',
+    modelBudgetProfile: (json['modelBudgetProfile'] as String?) ?? 'balanced',
+    audioRetentionDays: (json['audioRetentionDays'] as int?) ?? 0,
+    trashRetentionDays: (json['trashRetentionDays'] as int?) ?? 30,
+    dictationCustomPolishPrompt:
+        (json['dictationCustomPolishPrompt'] as String?) ?? '',
+    dictationLanguageLock: (json['dictationLanguageLock'] as String?) ?? 'auto',
+    activeLiveLayoutId:
+        (json['activeLiveLayoutId'] as String?) ?? 'layout-standard',
+    onboardingCompleted: (json['onboardingCompleted'] as bool?) ?? false,
+    dismissedHints: ((json['dismissedHints'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList(),
+    mcpServerEnabled: (json['mcpServerEnabled'] as bool?) ?? false,
+    mcpServerPort: (json['mcpServerPort'] as int?) ?? 39812,
+    shareBranding: json['shareBranding'] is Map<String, dynamic>
+        ? ShareBranding.fromJson(json['shareBranding']! as Map<String, dynamic>)
+        : const ShareBranding(),
+    pocketMode: (json['pocketMode'] as bool?) ?? false,
+    wifiOnlyModelDownloads: (json['wifiOnlyModelDownloads'] as bool?) ?? true,
+    keepScreenAwakeWhileRecording:
+        (json['keepScreenAwakeWhileRecording'] as bool?) ?? true,
+    huggingFaceMirror: (json['huggingFaceMirror'] as String?) ?? 'official',
+    glossaryReplacements: json['glossaryReplacements'] is Map
+        ? Map<String, String>.from(
+            (json['glossaryReplacements'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v.toString()),
+            ),
+          )
+        : const {},
+    meetingDetectorEnabled: (json['meetingDetectorEnabled'] as bool?) ?? true,
+    sttBackendMode: (json['sttBackendMode'] as String?) ?? 'local',
+    cloudSttApiKey: (json['cloudSttApiKey'] as String?) ?? '',
+    cloudSttModel:
+        (json['cloudSttModel'] as String?) ?? 'gpt-4o-mini-transcribe',
+    cloudSttEndpoint: (json['cloudSttEndpoint'] as String?) ?? '',
+    azureSpeechKey: (json['azureSpeechKey'] as String?) ?? '',
+    azureSpeechRegion: (json['azureSpeechRegion'] as String?) ?? 'eastus',
+    azureSpeechEndpoint: (json['azureSpeechEndpoint'] as String?) ?? '',
+    defaultAudioMode: AudioSourceMode.values.firstWhere(
+      (e) => e.name == json['defaultAudioMode'],
+      orElse: () => AudioSourceMode.micAndSystem,
+    ),
+    defaultTemplateId: (json['defaultTemplateId'] as String?) ?? 'tpl-general',
+  );
 }
 
 class TaskLabel {
@@ -3077,20 +3080,20 @@ class TaskLabel {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'color_hex': colorHex,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'color_hex': colorHex,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static TaskLabel fromMap(Map<String, Object?> map) => TaskLabel(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? '',
-        colorHex: (map['color_hex'] as String?) ?? '#D97706',
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? '',
+    colorHex: (map['color_hex'] as String?) ?? '#D97706',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class DictationEntry {
@@ -3137,54 +3140,53 @@ class DictationEntry {
     String? sessionId,
     String? targetApp,
     bool? isStarred,
-  }) =>
-      DictationEntry(
-        id: id,
-        rawText: rawText ?? this.rawText,
-        polishedText: polishedText ?? this.polishedText,
-        style: style ?? this.style,
-        language: language ?? this.language,
-        durationMs: durationMs ?? this.durationMs,
-        audioPath: audioPath ?? this.audioPath,
-        noteId: noteId ?? this.noteId,
-        sessionId: sessionId ?? this.sessionId,
-        targetApp: targetApp ?? this.targetApp,
-        isStarred: isStarred ?? this.isStarred,
-        createdAt: createdAt,
-      );
+  }) => DictationEntry(
+    id: id,
+    rawText: rawText ?? this.rawText,
+    polishedText: polishedText ?? this.polishedText,
+    style: style ?? this.style,
+    language: language ?? this.language,
+    durationMs: durationMs ?? this.durationMs,
+    audioPath: audioPath ?? this.audioPath,
+    noteId: noteId ?? this.noteId,
+    sessionId: sessionId ?? this.sessionId,
+    targetApp: targetApp ?? this.targetApp,
+    isStarred: isStarred ?? this.isStarred,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'raw_text': rawText,
-        'polished_text': polishedText,
-        'style': style.name,
-        'language': language,
-        'duration_ms': durationMs,
-        'audio_path': audioPath,
-        'note_id': noteId,
-        'session_id': sessionId,
-        'is_starred': isStarred ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'raw_text': rawText,
+    'polished_text': polishedText,
+    'style': style.name,
+    'language': language,
+    'duration_ms': durationMs,
+    'audio_path': audioPath,
+    'note_id': noteId,
+    'session_id': sessionId,
+    'is_starred': isStarred ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static DictationEntry fromMap(Map<String, Object?> map) => DictationEntry(
-        id: map['id']! as String,
-        rawText: (map['raw_text'] as String?) ?? '',
-        polishedText: (map['polished_text'] as String?) ?? '',
-        style: DictationStyle.values.firstWhere(
-          (e) => e.name == map['style'],
-          orElse: () => DictationStyle.clean,
-        ),
-        language: (map['language'] as String?) ?? 'auto',
-        durationMs: (map['duration_ms'] as int?) ?? 0,
-        audioPath: map['audio_path'] as String?,
-        noteId: map['note_id'] as String?,
-        sessionId: map['session_id'] as String?,
-        isStarred: ((map['is_starred'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    rawText: (map['raw_text'] as String?) ?? '',
+    polishedText: (map['polished_text'] as String?) ?? '',
+    style: DictationStyle.values.firstWhere(
+      (e) => e.name == map['style'],
+      orElse: () => DictationStyle.clean,
+    ),
+    language: (map['language'] as String?) ?? 'auto',
+    durationMs: (map['duration_ms'] as int?) ?? 0,
+    audioPath: map['audio_path'] as String?,
+    noteId: map['note_id'] as String?,
+    sessionId: map['session_id'] as String?,
+    isStarred: ((map['is_starred'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class CalendarSeries {
@@ -3201,9 +3203,9 @@ class CalendarSeries {
     List<String>? defaultAttendees,
     this.colorHex = '#D97706',
     required this.createdAt,
-  })  : defaultProjectId = projectId ?? defaultProjectId,
-        participantIds =
-            defaultAttendees ?? participants ?? participantIds ?? const [];
+  }) : defaultProjectId = projectId ?? defaultProjectId,
+       participantIds =
+           defaultAttendees ?? participants ?? participantIds ?? const [];
 
   final String id;
   final String name;
@@ -3230,51 +3232,47 @@ class CalendarSeries {
     List<String>? participants,
     List<String>? defaultAttendees,
     String? colorHex,
-  }) =>
-      CalendarSeries(
-        id: id,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        cadence: cadence ?? this.cadence,
-        defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
-        defaultProjectId:
-            projectId ?? defaultProjectId ?? this.defaultProjectId,
-        participantIds: defaultAttendees ??
-            participants ??
-            participantIds ??
-            this.participantIds,
-        colorHex: colorHex ?? this.colorHex,
-        createdAt: createdAt,
-      );
+  }) => CalendarSeries(
+    id: id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    cadence: cadence ?? this.cadence,
+    defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
+    defaultProjectId: projectId ?? defaultProjectId ?? this.defaultProjectId,
+    participantIds:
+        defaultAttendees ??
+        participants ??
+        participantIds ??
+        this.participantIds,
+    colorHex: colorHex ?? this.colorHex,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'description': description,
-        'cadence': cadence,
-        'default_template_id': defaultTemplateId,
-        'default_project_id': defaultProjectId,
-        'participants_json': jsonEncode(participantIds),
-        'color_hex': colorHex,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'description': description,
+    'cadence': cadence,
+    'default_template_id': defaultTemplateId,
+    'default_project_id': defaultProjectId,
+    'participants_json': jsonEncode(participantIds),
+    'color_hex': colorHex,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static CalendarSeries fromMap(Map<String, Object?> map) => CalendarSeries(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? '',
-        description: (map['description'] as String?) ?? '',
-        cadence: (map['cadence'] as String?) ?? 'weekly',
-        defaultTemplateId:
-            (map['default_template_id'] as String?) ?? 'tpl-general',
-        defaultProjectId: map['default_project_id'] as String?,
-        participantIds: _safeDecodeStringList(
-          map['participants_json'] as String?,
-        ),
-        colorHex: (map['color_hex'] as String?) ?? '#D97706',
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? '',
+    description: (map['description'] as String?) ?? '',
+    cadence: (map['cadence'] as String?) ?? 'weekly',
+    defaultTemplateId: (map['default_template_id'] as String?) ?? 'tpl-general',
+    defaultProjectId: map['default_project_id'] as String?,
+    participantIds: _safeDecodeStringList(map['participants_json'] as String?),
+    colorHex: (map['color_hex'] as String?) ?? '#D97706',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class CalendarEventRecord {
@@ -3335,46 +3333,45 @@ class CalendarEventRecord {
     String? occurrenceStatus,
     DateTime? snoozedUntil,
     bool clearSnooze = false,
-  }) =>
-      CalendarEventRecord(
-        id: id,
-        title: title ?? this.title,
-        startsAt: startsAt ?? this.startsAt,
-        endsAt: endsAt ?? this.endsAt,
-        location: location ?? this.location,
-        meetingUrl: meetingUrl ?? this.meetingUrl,
-        notes: notes ?? this.notes,
-        attendees: attendees ?? this.attendees,
-        seriesId: seriesId ?? this.seriesId,
-        projectId: projectId ?? this.projectId,
-        linkedSessionId: linkedSessionId ?? this.linkedSessionId,
-        prepBrief: prepBrief ?? this.prepBrief,
-        reminderMinutes: reminderMinutes ?? this.reminderMinutes,
-        source: source,
-        occurrenceStatus: occurrenceStatus ?? this.occurrenceStatus,
-        snoozedUntil: clearSnooze ? null : (snoozedUntil ?? this.snoozedUntil),
-        createdAt: createdAt,
-      );
+  }) => CalendarEventRecord(
+    id: id,
+    title: title ?? this.title,
+    startsAt: startsAt ?? this.startsAt,
+    endsAt: endsAt ?? this.endsAt,
+    location: location ?? this.location,
+    meetingUrl: meetingUrl ?? this.meetingUrl,
+    notes: notes ?? this.notes,
+    attendees: attendees ?? this.attendees,
+    seriesId: seriesId ?? this.seriesId,
+    projectId: projectId ?? this.projectId,
+    linkedSessionId: linkedSessionId ?? this.linkedSessionId,
+    prepBrief: prepBrief ?? this.prepBrief,
+    reminderMinutes: reminderMinutes ?? this.reminderMinutes,
+    source: source,
+    occurrenceStatus: occurrenceStatus ?? this.occurrenceStatus,
+    snoozedUntil: clearSnooze ? null : (snoozedUntil ?? this.snoozedUntil),
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'title': title,
-        'starts_at': startsAt.millisecondsSinceEpoch,
-        'ends_at': endsAt.millisecondsSinceEpoch,
-        'location': location,
-        'meeting_url': meetingUrl,
-        'notes': notes,
-        'attendees_json': jsonEncode(attendees),
-        'series_id': seriesId,
-        'project_id': projectId,
-        'linked_session_id': linkedSessionId,
-        'prep_brief': prepBrief,
-        'reminder_minutes': reminderMinutes,
-        'source': source,
-        'occurrence_status': occurrenceStatus,
-        'snoozed_until': snoozedUntil?.millisecondsSinceEpoch,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'title': title,
+    'starts_at': startsAt.millisecondsSinceEpoch,
+    'ends_at': endsAt.millisecondsSinceEpoch,
+    'location': location,
+    'meeting_url': meetingUrl,
+    'notes': notes,
+    'attendees_json': jsonEncode(attendees),
+    'series_id': seriesId,
+    'project_id': projectId,
+    'linked_session_id': linkedSessionId,
+    'prep_brief': prepBrief,
+    'reminder_minutes': reminderMinutes,
+    'source': source,
+    'occurrence_status': occurrenceStatus,
+    'snoozed_until': snoozedUntil?.millisecondsSinceEpoch,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static CalendarEventRecord fromMap(Map<String, Object?> map) =>
       CalendarEventRecord(
@@ -3433,41 +3430,40 @@ class SkillDefinition {
     String? category,
     String? promptTemplate,
     bool? enabled,
-  }) =>
-      SkillDefinition(
-        id: id,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        category: category ?? this.category,
-        promptTemplate: promptTemplate ?? this.promptTemplate,
-        isBuiltIn: isBuiltIn,
-        enabled: enabled ?? this.enabled,
-        createdAt: createdAt,
-      );
+  }) => SkillDefinition(
+    id: id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    category: category ?? this.category,
+    promptTemplate: promptTemplate ?? this.promptTemplate,
+    isBuiltIn: isBuiltIn,
+    enabled: enabled ?? this.enabled,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'description': description,
-        'category': category,
-        'prompt_template': promptTemplate,
-        'is_built_in': isBuiltIn ? 1 : 0,
-        'enabled': enabled ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'description': description,
+    'category': category,
+    'prompt_template': promptTemplate,
+    'is_built_in': isBuiltIn ? 1 : 0,
+    'enabled': enabled ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static SkillDefinition fromMap(Map<String, Object?> map) => SkillDefinition(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? '',
-        description: (map['description'] as String?) ?? '',
-        category: (map['category'] as String?) ?? 'General',
-        promptTemplate: (map['prompt_template'] as String?) ?? '',
-        isBuiltIn: ((map['is_built_in'] as int?) ?? 0) == 1,
-        enabled: ((map['enabled'] as int?) ?? 1) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? '',
+    description: (map['description'] as String?) ?? '',
+    category: (map['category'] as String?) ?? 'General',
+    promptTemplate: (map['prompt_template'] as String?) ?? '',
+    isBuiltIn: ((map['is_built_in'] as int?) ?? 0) == 1,
+    enabled: ((map['enabled'] as int?) ?? 1) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class WorkflowRule {
@@ -3502,11 +3498,11 @@ class WorkflowRule {
   final DateTime createdAt;
 
   static WorkflowTrigger parseTrigger(String? raw) => switch (raw) {
-        'sessionStarted' || 'session_started' => WorkflowTrigger.sessionStarted,
-        'dictationSaved' || 'dictation_saved' => WorkflowTrigger.dictationSaved,
-        'manual' => WorkflowTrigger.manual,
-        _ => WorkflowTrigger.sessionStopped,
-      };
+    'sessionStarted' || 'session_started' => WorkflowTrigger.sessionStarted,
+    'dictationSaved' || 'dictation_saved' => WorkflowTrigger.dictationSaved,
+    'manual' => WorkflowTrigger.manual,
+    _ => WorkflowTrigger.sessionStopped,
+  };
 
   WorkflowRule copyWith({
     String? name,
@@ -3520,40 +3516,39 @@ class WorkflowRule {
     int? runCount,
     DateTime? lastRunAt,
     String? lastRunSummary,
-  }) =>
-      WorkflowRule(
-        id: id,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        trigger: trigger ?? this.trigger,
-        actionKind: actionKind ?? this.actionKind,
-        skillId: skillId ?? this.skillId,
-        enabled: enabled ?? this.enabled,
-        autoSaveNote: autoSaveNote ?? this.autoSaveNote,
-        autoScanKnowledge: autoScanKnowledge ?? this.autoScanKnowledge,
-        runCount: runCount ?? this.runCount,
-        lastRunAt: lastRunAt ?? this.lastRunAt,
-        lastRunSummary: lastRunSummary ?? this.lastRunSummary,
-        createdAt: createdAt,
-      );
+  }) => WorkflowRule(
+    id: id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    trigger: trigger ?? this.trigger,
+    actionKind: actionKind ?? this.actionKind,
+    skillId: skillId ?? this.skillId,
+    enabled: enabled ?? this.enabled,
+    autoSaveNote: autoSaveNote ?? this.autoSaveNote,
+    autoScanKnowledge: autoScanKnowledge ?? this.autoScanKnowledge,
+    runCount: runCount ?? this.runCount,
+    lastRunAt: lastRunAt ?? this.lastRunAt,
+    lastRunSummary: lastRunSummary ?? this.lastRunSummary,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'description': description,
-        'trigger_kind': trigger.name,
-        'action_kind': actionKind,
-        'skill_id': skillId,
-        'enabled': enabled ? 1 : 0,
-        'last_run_at': lastRunAt?.millisecondsSinceEpoch,
-        'last_run_summary': jsonEncode({
-          'summary': lastRunSummary,
-          'autoSaveNote': autoSaveNote,
-          'autoScanKnowledge': autoScanKnowledge,
-          'runCount': runCount,
-        }),
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'description': description,
+    'trigger_kind': trigger.name,
+    'action_kind': actionKind,
+    'skill_id': skillId,
+    'enabled': enabled ? 1 : 0,
+    'last_run_at': lastRunAt?.millisecondsSinceEpoch,
+    'last_run_summary': jsonEncode({
+      'summary': lastRunSummary,
+      'autoSaveNote': autoSaveNote,
+      'autoScanKnowledge': autoScanKnowledge,
+      'runCount': runCount,
+    }),
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static WorkflowRule fromMap(Map<String, Object?> map) {
     final rawSummary = (map['last_run_summary'] as String?) ?? '';

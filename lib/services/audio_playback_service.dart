@@ -57,8 +57,9 @@ class PlaybackStateSnapshot {
 /// 2. Linux `ffplay`/`paplay`/`aplay` subprocess fallback when available
 /// 3. Deterministic timeline scrubber clock when running headless / in tests
 class AudioPlaybackService {
-  static const MethodChannel _channel =
-      MethodChannel('com.voxbar.app/audio_playback');
+  static const MethodChannel _channel = MethodChannel(
+    'com.voxbar.app/audio_playback',
+  );
 
   final StreamController<PlaybackStateSnapshot> _stateController =
       StreamController<PlaybackStateSnapshot>.broadcast();
@@ -81,7 +82,10 @@ class AudioPlaybackService {
   /// Parses duration in milliseconds directly from RIFF/WAV chunks (properly
   /// handling LIST/INFO/JUNK/bext/fact metadata chunks before `data`), or
   /// estimates duration from file size for non-WAV formats.
-  Future<int> probeDurationMs(String filePath, {int fallbackDurationMs = 0}) async {
+  Future<int> probeDurationMs(
+    String filePath, {
+    int fallbackDurationMs = 0,
+  }) async {
     final file = File(filePath);
     if (!await file.exists()) return fallbackDurationMs;
     try {
@@ -125,7 +129,8 @@ class AudioPlaybackService {
               break;
             }
             if (chunkSize == 0 && id0 == 0 && id1 == 0) break;
-            final nextOffset = chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+            final nextOffset =
+                chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
             if (nextOffset <= offset) break;
             offset = nextOffset;
           }
@@ -166,7 +171,11 @@ class AudioPlaybackService {
   Future<void> play({String? audioPath, int? durationMs}) async {
     final targetPath = audioPath ?? _state.audioPath;
     if (targetPath == null || targetPath.isEmpty) {
-      _emit(_state.copyWith(errorMessage: 'No audio file attached to this session.'));
+      _emit(
+        _state.copyWith(
+          errorMessage: 'No audio file attached to this session.',
+        ),
+      );
       return;
     }
 
@@ -228,20 +237,17 @@ class AudioPlaybackService {
     try {
       final seconds = (positionMs / 1000.0).toStringAsFixed(2);
       final clampedSpeed = speed.clamp(0.5, 2.0).toStringAsFixed(2);
-      _linuxPlayerProcess = await Process.start(
-        'ffplay',
-        [
-          '-nodisp',
-          '-autoexit',
-          '-loglevel',
-          'quiet',
-          '-ss',
-          seconds,
-          '-af',
-          'atempo=$clampedSpeed',
-          path,
-        ],
-      );
+      _linuxPlayerProcess = await Process.start('ffplay', [
+        '-nodisp',
+        '-autoexit',
+        '-loglevel',
+        'quiet',
+        '-ss',
+        seconds,
+        '-af',
+        'atempo=$clampedSpeed',
+        path,
+      ]);
       return 'linux-ffplay';
     } catch (_) {
       // Fallback to PulseAudio/PipeWire `paplay` or ALSA `aplay` for WAV files.

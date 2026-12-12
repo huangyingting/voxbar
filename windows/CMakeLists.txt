@@ -93,6 +93,22 @@ install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime)
 
+# VoxBar in-process AI runtimes (voxbar_whisper/llm/sherpa/crispasr.dll and
+# their dependencies) staged by scripts\build_native_runtimes.ps1. They must
+# sit next to voxbar.exe for NativeFfiEngineService to load them; without them
+# on-device transcription is unavailable.
+file(GLOB VOXBAR_NATIVE_RUNTIME_DLLS "${CMAKE_CURRENT_SOURCE_DIR}/native_libs/*.dll")
+if(VOXBAR_NATIVE_RUNTIME_DLLS)
+  install(FILES ${VOXBAR_NATIVE_RUNTIME_DLLS}
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+else()
+  message(WARNING
+    "VoxBar native AI DLLs not found in windows/native_libs. On-device "
+    "Whisper/SenseVoice/LLM will be unavailable in this build. Run "
+    "scripts\\build_native_runtimes.ps1 once to build and stage them.")
+endif()
+
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.
 set(FLUTTER_ASSET_DIR_NAME "flutter_assets")

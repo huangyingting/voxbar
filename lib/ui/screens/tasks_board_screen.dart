@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
@@ -31,24 +32,30 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
     final c = context.vox;
 
     final allItems = _selectedLabelId == null
-        ? state.actionItems
-        : state.actionItems
-            .where((a) => a.labelIds.contains(_selectedLabelId))
-            .toList();
+        ? state.tasks.actionItems
+        : state.tasks.actionItems
+              .where((a) => a.labelIds.contains(_selectedLabelId))
+              .toList();
 
     final tasksOnly = allItems
-        .where((a) =>
-            a.kind == ActionItemKind.task || a.kind == ActionItemKind.followUp)
+        .where(
+          (a) =>
+              a.kind == ActionItemKind.task ||
+              a.kind == ActionItemKind.followUp,
+        )
         .toList();
-    final decisions =
-        allItems.where((a) => a.kind == ActionItemKind.decision).toList();
-    final questions =
-        allItems.where((a) => a.kind == ActionItemKind.question).toList();
+    final decisions = allItems
+        .where((a) => a.kind == ActionItemKind.decision)
+        .toList();
+    final questions = allItems
+        .where((a) => a.kind == ActionItemKind.question)
+        .toList();
 
     final activeContent = switch (_section) {
-      _TasksSection.tasks => _showBoardView
-          ? _buildKanbanBoard(context, tasksOnly)
-          : _buildFlatList(context, tasksOnly),
+      _TasksSection.tasks =>
+        _showBoardView
+            ? _buildKanbanBoard(context, tasksOnly)
+            : _buildFlatList(context, tasksOnly),
       _TasksSection.decisions => _buildFlatList(context, decisions),
       _TasksSection.questions => _buildFlatList(context, questions),
     };
@@ -62,9 +69,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
             children: [
               VbPageHeader(
                 title: strings.tasksBoardTitle,
-                subtitle: strings.isChinese
-                    ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。'
-                    : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
+                subtitle: strings.isChinese ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。' : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
                 icon: Icons.check_box_outlined,
                 actions: [
                   VbButton(
@@ -91,12 +96,12 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                     icon: Icons.forward_to_inbox_outlined,
                     variant: VbButtonVariant.outline,
                     size: VbButtonSize.sm,
-                    onPressed: state.activeSessions.length < 2
+                    onPressed: state.meetings.activeSessions.length < 2
                         ? null
                         : () => _showCarryOverDialog(context),
                   ),
                   VbMenuButton<String>(
-                    tooltip: 'Export tasks',
+                    tooltip: tx('Export tasks'),
                     icon: Icons.ios_share_rounded,
                     items: [
                       VbMenuItem<String>(
@@ -114,7 +119,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                       if (choice == 'md') {
                         final md = ExportService.exportTasksMarkdown(
                           allItems,
-                          state.taskLabels,
+                          state.tasks.taskLabels,
                         );
                         await Clipboard.setData(ClipboardData(text: md));
                         if (context.mounted) {
@@ -126,19 +131,19 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                           );
                         }
                       } else if (choice == 'csv') {
-                        final csv = state.exportActionItemsCsv();
+                        final csv = state.tasks.exportActionItemsCsv();
                         await Clipboard.setData(ClipboardData(text: csv));
-                        final savedPath = await state.saveTasksCsvFile();
+                        final savedPath = await state.tasks.saveTasksCsvFile();
                         if (context.mounted) {
                           VbToast.show(
                             context,
                             savedPath.isNotEmpty
                                 ? (strings.isChinese
-                                    ? '已复制并保存 CSV：$savedPath'
-                                    : 'Copied & saved CSV: $savedPath')
+                                      ? '已复制并保存 CSV：$savedPath'
+                                      : 'Copied & saved CSV: $savedPath')
                                 : (strings.isChinese
-                                    ? '已复制任务 CSV 到剪贴板。'
-                                    : 'Copied tasks CSV to clipboard.'),
+                                      ? '已复制任务 CSV 到剪贴板。'
+                                      : 'Copied tasks CSV to clipboard.'),
                           );
                         }
                       }
@@ -193,20 +198,23 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                     children: [
                       VbChip(
                         label: strings.isChinese
-                            ? '全部标签 (${state.actionItems.length})'
-                            : 'All Labels (${state.actionItems.length})',
+                            ? '全部标签 (${state.tasks.actionItems.length})'
+                            : 'All Labels (${state.tasks.actionItems.length})',
                         selected: _selectedLabelId == null,
                         onTap: () => setState(() => _selectedLabelId = null),
                       ),
-                      ...state.taskLabels.map((lbl) {
+                      ...state.tasks.taskLabels.map((lbl) {
                         final col = parseHexColor(lbl.colorHex);
                         return VbChip(
-                          label: lbl.name,
+                          label: tx(lbl.name),
                           dotColor: col,
                           selected: _selectedLabelId == lbl.id,
-                          onTap: () => setState(() => _selectedLabelId =
-                              _selectedLabelId == lbl.id ? null : lbl.id),
-                          onDelete: () => state.deleteTaskLabel(lbl.id),
+                          onTap: () => setState(
+                            () => _selectedLabelId = _selectedLabelId == lbl.id
+                                ? null
+                                : lbl.id,
+                          ),
+                          onDelete: () => state.tasks.deleteTaskLabel(lbl.id),
                         );
                       }),
                     ],
@@ -224,6 +232,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
 
   Widget _buildKanbanBoard(BuildContext context, List<ActionItem> items) {
     final c = context.vox;
+    final zh = widget.state.settings.uiLocale.startsWith('zh');
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = TaskBoardColumn.values.map((col) {
@@ -242,11 +251,11 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        col.label,
+                        col.labelFor(isChinese: zh),
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: c.ink,
-                            ),
+                          fontWeight: FontWeight.w700,
+                          color: c.ink,
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -263,19 +272,14 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Text(
-                      'No items in ${col.label}.',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
+                      zh ? '暂无事项' : 'No items in ${col.label}.',
+                      style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: c.inkMuted),
                     ),
                   )
                 else
                   ...colItems.map(
-                    (item) => _TaskCard(
-                      item: item,
-                      state: widget.state,
-                    ),
+                    (item) => _TaskCard(item: item, state: widget.state),
                   ),
               ],
             ),
@@ -316,9 +320,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
           child: VbEmptyState(
             icon: Icons.check_circle_outline_rounded,
             title: isZh ? '暂无条目' : 'Nothing here yet',
-            subtitle: isZh
-                ? '点击右上角“新建条目”或通过 AI 会话自动提取。'
-                : 'Click New Item above or let Private AI extract items from your meetings.',
+            subtitle: isZh ? '点击右上角“新建条目”或通过 AI 会话自动提取。' : 'Click New Item above or let Private AI extract items from your meetings.',
           ),
         ),
       );
@@ -354,8 +356,8 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
         maxWidth: 420,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setModal) => VbModalFrame(
-            title: 'New Task Label',
-            subtitle: 'Organize tasks and decisions with color-coded tags.',
+            title: tx('New Task Label'),
+            subtitle: tx('Organize tasks and decisions with color-coded tags.'),
             icon: Icons.label_outline_rounded,
             body: Column(
               mainAxisSize: MainAxisSize.min,
@@ -363,17 +365,17 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
               children: [
                 VbInput(
                   controller: nameCtrl,
-                  label: 'Label name',
-                  hint: 'e.g. Launch, Engineering, Follow-up',
+                  label: tx('Label name'),
+                  hint: tx('e.g. Launch, Engineering, Follow-up'),
                   autofocus: true,
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Color',
+                  tx('Color'),
                   style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                        color: ctx.vox.inkSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    color: ctx.vox.inkSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -390,10 +392,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                               color: parseHexColor(hex),
                               shape: BoxShape.circle,
                               border: colorHex == hex
-                                  ? Border.all(
-                                      color: ctx.vox.ink,
-                                      width: 2.5,
-                                    )
+                                  ? Border.all(color: ctx.vox.ink, width: 2.5)
                                   : null,
                             ),
                             child: colorHex == hex
@@ -414,18 +413,18 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 VbButton(
-                  label: 'Cancel',
+                  label: tx('Cancel'),
                   variant: VbButtonVariant.ghost,
                   onPressed: () => Navigator.pop(ctx),
                 ),
                 const SizedBox(width: 8),
                 VbButton(
-                  label: 'Create',
+                  label: tx('Create'),
                   variant: VbButtonVariant.primary,
                   onPressed: () async {
                     final trimmed = nameCtrl.text.trim();
                     if (trimmed.isEmpty) return;
-                    await widget.state.addTaskLabel(
+                    await widget.state.tasks.addTaskLabel(
                       name: trimmed,
                       colorHex: colorHex,
                     );
@@ -444,8 +443,9 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
 
   Future<void> _showAddTaskDialog(BuildContext context) async {
     final titleCtrl = TextEditingController();
-    final ownerCtrl =
-        TextEditingController(text: widget.state.settings.userName);
+    final ownerCtrl = TextEditingController(
+      text: widget.state.settings.userName,
+    );
     var kind = ActionItemKind.task;
     var priority = TaskPriority.medium;
 
@@ -455,8 +455,8 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
         maxWidth: 460,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setModal) => VbModalFrame(
-            title: 'New Action Item',
-            subtitle: 'Add a task, follow-up, decision, or open question.',
+            title: tx('New Action Item'),
+            subtitle: tx('Add a task, follow-up, decision, or open question.'),
             icon: Icons.add_task_rounded,
             body: Column(
               mainAxisSize: MainAxisSize.min,
@@ -464,33 +464,43 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
               children: [
                 VbInput(
                   controller: titleCtrl,
-                  label: 'Title',
-                  hint: 'What needs to happen?',
+                  label: tx('Title'),
+                  hint: tx('What needs to happen?'),
                   autofocus: true,
                 ),
                 const SizedBox(height: 12),
                 VbInput(
                   controller: ownerCtrl,
-                  label: 'Owner',
-                  hint: 'Assignee name',
+                  label: tx('Owner'),
+                  hint: tx('Assignee name'),
                 ),
                 const SizedBox(height: 12),
                 VbSelect<ActionItemKind>(
-                  label: 'Kind',
+                  label: tx('Kind'),
                   value: kind,
-                  title: 'Action Item Kind',
+                  title: tx('Action Item Kind'),
                   options: ActionItemKind.values
-                      .map((k) => VbSelectOption(value: k, label: k.label))
+                      .map(
+                        (k) => VbSelectOption(
+                          value: k,
+                          label: k.labelFor(isChinese: UiText.isChinese),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => setModal(() => kind = v),
                 ),
                 const SizedBox(height: 12),
                 VbSelect<TaskPriority>(
-                  label: 'Priority',
+                  label: tx('Priority'),
                   value: priority,
-                  title: 'Priority',
+                  title: tx('Priority'),
                   options: TaskPriority.values
-                      .map((p) => VbSelectOption(value: p, label: p.label))
+                      .map(
+                        (p) => VbSelectOption(
+                          value: p,
+                          label: p.labelFor(isChinese: UiText.isChinese),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => setModal(() => priority = v),
                 ),
@@ -500,18 +510,18 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 VbButton(
-                  label: 'Cancel',
+                  label: tx('Cancel'),
                   variant: VbButtonVariant.ghost,
                   onPressed: () => Navigator.pop(ctx),
                 ),
                 const SizedBox(width: 8),
                 VbButton(
-                  label: 'Add',
+                  label: tx('Add'),
                   variant: VbButtonVariant.primary,
                   onPressed: () async {
                     final title = titleCtrl.text.trim();
                     if (title.isEmpty) return;
-                    await widget.state.addActionItem(
+                    await widget.state.tasks.addActionItem(
                       kind: kind,
                       title: title,
                       owner: ownerCtrl.text.trim(),
@@ -532,7 +542,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
   }
 
   Future<void> _showCarryOverDialog(BuildContext context) async {
-    final sessions = widget.state.activeSessions;
+    final sessions = widget.state.meetings.activeSessions;
     if (sessions.length < 2) return;
     var fromId = sessions[1].id;
     var toId = sessions[0].id;
@@ -544,27 +554,28 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
       maxWidth: 460,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => VbModalFrame(
-          title: 'Carry Over Pending Tasks',
-          subtitle:
-              'Copy unfinished action items from an earlier meeting into a newer one.',
+          title: tx('Carry Over Pending Tasks'),
+          subtitle: tx(
+            'Copy unfinished action items from an earlier meeting into a newer one.',
+          ),
           icon: Icons.forward_to_inbox_outlined,
           body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               VbSelect<String>(
-                label: 'From session',
+                label: tx('From session'),
                 value: fromId,
                 options: options,
-                title: 'Source Session',
+                title: tx('Source Session'),
                 onChanged: (v) => setModal(() => fromId = v),
               ),
               const SizedBox(height: 12),
               VbSelect<String>(
-                label: 'Into session',
+                label: tx('Into session'),
                 value: toId,
                 options: options,
-                title: 'Target Session',
+                title: tx('Target Session'),
                 onChanged: (v) => setModal(() => toId = v),
               ),
             ],
@@ -573,18 +584,18 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               VbButton(
-                label: 'Cancel',
+                label: tx('Cancel'),
                 variant: VbButtonVariant.ghost,
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
               const SizedBox(width: 8),
               VbButton(
-                label: 'Carry Over',
+                label: tx('Carry Over'),
                 variant: VbButtonVariant.primary,
                 onPressed: fromId == toId
                     ? null
                     : () async {
-                        await widget.state.carryOverPendingTasks(
+                        await widget.state.tasks.carryOverPendingTasks(
                           fromSessionId: fromId,
                           toSessionId: toId,
                         );
@@ -608,7 +619,8 @@ class _TaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
-    final labelMap = {for (final l in state.taskLabels) l.id: l};
+    final labelMap = {for (final l in state.tasks.taskLabels) l.id: l};
+    final zh = state.settings.uiLocale.startsWith('zh');
     final priorityTone = switch (item.priority) {
       TaskPriority.urgent => VbTone.danger,
       TaskPriority.high => VbTone.warning,
@@ -627,7 +639,7 @@ class _TaskCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 GestureDetector(
-                  onTap: () => state.toggleActionItemDone(item),
+                  onTap: () => state.tasks.toggleActionItemDone(item),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 140),
                     width: 20,
@@ -659,17 +671,18 @@ class _TaskCard extends StatelessWidget {
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: item.isDone ? c.inkMuted : c.ink,
-                          decoration:
-                              item.isDone ? TextDecoration.lineThrough : null,
+                          decoration: item.isDone
+                              ? TextDecoration.lineThrough
+                              : null,
                         ),
                       ),
                       if (item.owner.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
-                          'Owner: ${item.owner} · ${item.kind.label}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          zh
+                              ? '负责人：${item.owner} · ${item.kind.labelFor(isChinese: true)}'
+                              : 'Owner: ${item.owner} · ${item.kind.labelFor(isChinese: zh)}',
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: c.inkMuted),
                         ),
                       ],
@@ -677,26 +690,29 @@ class _TaskCard extends StatelessWidget {
                   ),
                 ),
                 VbMenuButton<String>(
-                  tooltip: 'Task options',
+                  tooltip: tx('Task options'),
                   icon: Icons.more_horiz_rounded,
                   items: [
                     ...TaskBoardColumn.values.map(
                       (col) => VbMenuItem<String>(
                         value: 'col:${col.name}',
-                        label: 'Move to ${col.label}',
+                        label: zh
+                            ? '移到「${col.labelFor(isChinese: true)}」'
+                            : 'Move to ${col.label}',
                         icon: Icons.drive_file_move_outlined,
                       ),
                     ),
                     ...TaskPriority.values.map(
                       (p) => VbMenuItem<String>(
                         value: 'pri:${p.name}',
-                        label: 'Priority: ${p.label}',
+                        label:
+                            '${tx('Priority:')} ${p.labelFor(isChinese: zh)}',
                         icon: Icons.flag_outlined,
                       ),
                     ),
-                    const VbMenuItem<String>(
+                    VbMenuItem<String>(
                       value: 'delete',
-                      label: 'Delete',
+                      label: tx('Delete'),
                       icon: Icons.delete_outline_rounded,
                       destructive: true,
                     ),
@@ -707,15 +723,15 @@ class _TaskCard extends StatelessWidget {
                         (e) => e.name == val.substring(4),
                         orElse: () => item.boardColumn,
                       );
-                      state.moveActionItemColumn(item, col);
+                      state.tasks.moveActionItemColumn(item, col);
                     } else if (val.startsWith('pri:')) {
                       final p = TaskPriority.values.firstWhere(
                         (e) => e.name == val.substring(4),
                         orElse: () => item.priority,
                       );
-                      state.setActionItemPriority(item, p);
+                      state.tasks.setActionItemPriority(item, p);
                     } else if (val == 'delete') {
-                      state.deleteActionItem(item.id);
+                      state.tasks.deleteActionItem(item.id);
                     }
                   },
                 ),
@@ -727,13 +743,13 @@ class _TaskCard extends StatelessWidget {
               runSpacing: 6,
               children: [
                 VbStatusBadge(
-                  label: item.priority.label,
+                  label: item.priority.labelFor(isChinese: zh),
                   tone: priorityTone,
                   compact: true,
                 ),
                 if (item.carriedOverFromSessionId != null)
-                  const VbStatusBadge(
-                    label: 'Carried Over',
+                  VbStatusBadge(
+                    label: tx('Carried Over'),
                     tone: VbTone.warning,
                     compact: true,
                   ),
@@ -752,7 +768,7 @@ class _TaskCard extends StatelessWidget {
                       border: Border.all(color: col.withAlpha(70)),
                     ),
                     child: Text(
-                      lbl.name,
+                      tx(lbl.name),
                       style: TextStyle(
                         color: col,
                         fontSize: 11,

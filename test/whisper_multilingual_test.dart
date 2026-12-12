@@ -101,11 +101,13 @@ String _expectedNativeLibName() {
 }
 
 String? _resolveWhisperModelPath() {
-  final envPath = Platform.environment['VOXBAR_WHISPER_MODEL_PATH']?.trim() ?? '';
+  final envPath =
+      Platform.environment['VOXBAR_WHISPER_MODEL_PATH']?.trim() ?? '';
   if (envPath.isNotEmpty) {
     return File(envPath).existsSync() ? envPath : null;
   }
-  final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
+  final home =
+      Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
   if (home.isEmpty) return null;
   final candidates = <String>[
     '$home/.local/share/voxbar/models/ggml-small.bin',
@@ -138,35 +140,41 @@ Int16List _pcm16FromWavFile(String path) {
 
 void main() {
   group('Multilingual audio fixture integrity', () {
-    test('all 9 multilingual WAV fixtures exist and decode as 16kHz mono PCM16',
-        () async {
-      for (final fixture in _fixtures) {
-        final path = _fixturePath(fixture.fileName);
-        final file = File(path);
-        expect(
-          file.existsSync(),
-          isTrue,
-          reason: 'Missing audio fixture $path',
-        );
+    test(
+      'all 9 multilingual WAV fixtures exist and decode as 16kHz mono PCM16',
+      () async {
+        for (final fixture in _fixtures) {
+          final path = _fixturePath(fixture.fileName);
+          final file = File(path);
+          expect(
+            file.existsSync(),
+            isTrue,
+            reason: 'Missing audio fixture $path',
+          );
 
-        final inspection = await DiagnosticsService.inspectWavFile(path);
-        expect(inspection.exists, isTrue, reason: fixture.fileName);
-        expect(inspection.error, isNull, reason: fixture.fileName);
-        expect(inspection.sampleRate, 16000, reason: fixture.fileName);
-        expect(inspection.channels, 1, reason: fixture.fileName);
-        expect(inspection.bitsPerSample, 16, reason: fixture.fileName);
-        expect(
-          inspection.durationSeconds,
-          greaterThan(1.5),
-          reason: fixture.fileName,
-        );
-        expect(inspection.peakRms, greaterThan(0.02), reason: fixture.fileName);
+          final inspection = await DiagnosticsService.inspectWavFile(path);
+          expect(inspection.exists, isTrue, reason: fixture.fileName);
+          expect(inspection.error, isNull, reason: fixture.fileName);
+          expect(inspection.sampleRate, 16000, reason: fixture.fileName);
+          expect(inspection.channels, 1, reason: fixture.fileName);
+          expect(inspection.bitsPerSample, 16, reason: fixture.fileName);
+          expect(
+            inspection.durationSeconds,
+            greaterThan(1.5),
+            reason: fixture.fileName,
+          );
+          expect(
+            inspection.peakRms,
+            greaterThan(0.02),
+            reason: fixture.fileName,
+          );
 
-        final decoded = WavCodec.decodeWavTo16kMono(await file.readAsBytes());
-        expect(decoded.sampleRate, 16000);
-        expect(decoded.pcm16.length, greaterThan(32000));
-      }
-    });
+          final decoded = WavCodec.decodeWavTo16kMono(await file.readAsBytes());
+          expect(decoded.sampleRate, 16000);
+          expect(decoded.pcm16.length, greaterThan(32000));
+        }
+      },
+    );
   });
 
   final nativeDir = _resolveNativeLibDir();
@@ -177,165 +185,153 @@ void main() {
   final skipReason = !nativeLibFile.existsSync()
       ? 'Native Whisper FFI library not built at ${nativeLibFile.path}'
       : modelPath == null
-          ? 'No local Whisper GGML model found (set VOXBAR_WHISPER_MODEL_PATH)'
-          : null;
+      ? 'No local Whisper GGML model found (set VOXBAR_WHISPER_MODEL_PATH)'
+      : null;
 
-  group(
-    'Real Whisper FFI multilingual transcription',
-    () {
-      late DiagnosticsService diagnostics;
-      late NativeFfiEngineService ffiEngine;
+  group('Real Whisper FFI multilingual transcription', () {
+    late DiagnosticsService diagnostics;
+    late NativeFfiEngineService ffiEngine;
 
-      setUpAll(() async {
-        diagnostics = DiagnosticsService(enableFileLogging: false);
-        ffiEngine = NativeFfiEngineService(
-          additionalSearchPaths: [nativeDir],
-          diagnostics: diagnostics,
-        );
-        final status = await ffiEngine.probeAllEnginesAsync(
-          modelsDirectory: File(modelPath!).parent.path,
-        );
-        expect(
-          status.isWhisperFfiReady && ffiEngine.isWhisperFfiReady,
-          isTrue,
-          reason: 'Whisper FFI probe failed: ${status.voxbarWhisperShim?.message} '
-              '(${status.voxbarWhisperShim?.lastError})',
-        );
-        final warmed = await ffiEngine.warmupWhisperModel(modelPath);
-        expect(warmed, isTrue, reason: 'Failed to warm up $modelPath');
-      });
-
-      tearDownAll(() async {
-        await ffiEngine.releaseCachedModels();
-        diagnostics.dispose();
-      });
-
-      for (final fixture in _fixtures) {
-        test(
-          'transcribes ${fixture.languageLabel} (${fixture.fileName}) with explicit language=${fixture.explicitLanguage}',
-          () async {
-            final samples = _pcm16FromWavFile(_fixturePath(fixture.fileName));
-            final output = await ffiEngine.transcribeWhisperPcm16(
-              modelPath: modelPath!,
-              pcm16: samples,
-              language: fixture.explicitLanguage,
-              threads: 4,
-            );
-            expect(
-              output,
-              isNotNull,
-              reason: 'Whisper returned null for ${fixture.fileName}',
-            );
-            final text = output!.text.trim();
-            expect(text, isNotEmpty, reason: fixture.fileName);
-            expect(output.engine, 'ffi-whisper-cpp');
-            final lower = text.toLowerCase();
-            for (final token in fixture.expectedSubstrings) {
-              expect(
-                lower.contains(token.toLowerCase()),
-                isTrue,
-                reason:
-                    'Expected "${fixture.fileName}" (${fixture.languageLabel}) '
-                    'to contain "$token", got: "$text"',
-              );
-            }
-          },
-          timeout: const Timeout(Duration(minutes: 3)),
-        );
-      }
-
-      test(
-        'auto-detects and transcribes across language families (en, zh, ja, ko, de)',
-        () async {
-          for (final fixture in _fixtures.where((f) => f.testAutoDetect)) {
-            final samples = _pcm16FromWavFile(_fixturePath(fixture.fileName));
-            final output = await ffiEngine.transcribeWhisperPcm16(
-              modelPath: modelPath!,
-              pcm16: samples,
-              language: 'auto',
-              threads: 4,
-            );
-            expect(output, isNotNull, reason: 'auto failed on ${fixture.fileName}');
-            final text = output!.text.trim();
-            final lower = text.toLowerCase();
-            for (final token in fixture.expectedSubstrings) {
-              expect(
-                lower.contains(token.toLowerCase()),
-                isTrue,
-                reason:
-                    'Auto-detect on "${fixture.fileName}" expected "$token", '
-                    'got: "$text"',
-              );
-            }
-          }
-        },
-        timeout: const Timeout(Duration(minutes: 8)),
+    setUpAll(() async {
+      diagnostics = DiagnosticsService(enableFileLogging: false);
+      ffiEngine = NativeFfiEngineService(
+        additionalSearchPaths: [nativeDir],
+        diagnostics: diagnostics,
       );
+      final status = await ffiEngine.probeAllEnginesAsync(
+        modelsDirectory: File(modelPath!).parent.path,
+      );
+      expect(
+        status.isWhisperFfiReady && ffiEngine.isWhisperFfiReady,
+        isTrue,
+        reason:
+            'Whisper FFI probe failed: ${status.voxbarWhisperShim?.message} '
+            '(${status.voxbarWhisperShim?.lastError})',
+      );
+      final warmed = await ffiEngine.warmupWhisperModel(modelPath);
+      expect(warmed, isTrue, reason: 'Failed to warm up $modelPath');
+    });
 
+    tearDownAll(() async {
+      await ffiEngine.releaseCachedModels();
+      diagnostics.dispose();
+    });
+
+    for (final fixture in _fixtures) {
       test(
-        'LiveTranscriptionService.importWavBytes runs full WAV -> VAD -> Whisper FFI pipeline in Private AI mode',
+        'transcribes ${fixture.languageLabel} (${fixture.fileName}) with explicit language=${fixture.explicitLanguage}',
         () async {
-          final audioCapture = AudioCaptureService(diagnostics: diagnostics);
-          final liveService = LiveTranscriptionService(
-            audioCapture: audioCapture,
-            ffiEngine: ffiEngine,
-            activeAsrModelPathResolver: (modelId) => modelPath,
-            diagnostics: diagnostics,
+          final samples = _pcm16FromWavFile(_fixturePath(fixture.fileName));
+          final output = await ffiEngine.transcribeWhisperPcm16(
+            modelPath: modelPath!,
+            pcm16: samples,
+            language: fixture.explicitLanguage,
+            threads: 4,
           );
-          addTearDown(() {
-            liveService.dispose();
-            audioCapture.dispose();
-          });
-
-          const cases = <(String, String, String)>[
-            ('en_jfk.wav', 'en', 'country'),
-            ('zh.wav', 'zh-CN', '开放'),
-            ('ja.wav', 'ja', 'パン'),
-          ];
-
-          for (final (fileName, lang, expectedToken) in cases) {
-            final wavBytes = File(_fixturePath(fileName)).readAsBytesSync();
-            final settings = WorkspaceSettings(
-              activeAsrModelId: 'whisperSmall',
-              sttBackendMode: 'local',
-              transcriptionLanguage: lang,
-              privateAiMode: true,
-              whisperServerUrl: '',
-            );
-
-            final turns = await liveService.importWavBytes(
-              wavBytes: wavBytes,
-              sessionId: 'test_session_$lang',
-              settings: settings,
-              providers: const [],
-              sessionPrivateOnly: true,
-              channel: AudioChannel.mic,
-            );
-
+          expect(
+            output,
+            isNotNull,
+            reason: 'Whisper returned null for ${fixture.fileName}',
+          );
+          final text = output!.text.trim();
+          expect(text, isNotEmpty, reason: fixture.fileName);
+          expect(output.engine, 'ffi-whisper-cpp');
+          final lower = text.toLowerCase();
+          for (final token in fixture.expectedSubstrings) {
             expect(
-              turns,
-              isNotEmpty,
-              reason: 'Expected >= 1 transcript turn for $fileName',
-            );
-            final combined = turns.map((t) => t.text).join(' ');
-            expect(
-              combined.contains('[Captured'),
-              isFalse,
-              reason:
-                  'Unexpected offline VAD fallback for $fileName: $combined',
-            );
-            expect(
-              combined.toLowerCase().contains(expectedToken.toLowerCase()),
+              lower.contains(token.toLowerCase()),
               isTrue,
               reason:
-                  'Expected LiveTranscriptionService output for $fileName to '
-                  'contain "$expectedToken", got: "$combined"',
+                  'Expected "${fixture.fileName}" (${fixture.languageLabel}) '
+                  'to contain "$token", got: "$text"',
             );
           }
         },
-        timeout: const Timeout(Duration(minutes: 5)),
+        timeout: const Timeout(Duration(minutes: 3)),
       );
-    },
-    skip: skipReason,
-  );
+    }
+
+    test('auto-detects and transcribes across language families (en, zh, ja, ko, de)', () async {
+      for (final fixture in _fixtures.where((f) => f.testAutoDetect)) {
+        final samples = _pcm16FromWavFile(_fixturePath(fixture.fileName));
+        final output = await ffiEngine.transcribeWhisperPcm16(
+          modelPath: modelPath!,
+          pcm16: samples,
+          language: 'auto',
+          threads: 4,
+        );
+        expect(output, isNotNull, reason: 'auto failed on ${fixture.fileName}');
+        final text = output!.text.trim();
+        final lower = text.toLowerCase();
+        for (final token in fixture.expectedSubstrings) {
+          expect(
+            lower.contains(token.toLowerCase()),
+            isTrue,
+            reason:
+                'Auto-detect on "${fixture.fileName}" expected "$token", '
+                'got: "$text"',
+          );
+        }
+      }
+    }, timeout: const Timeout(Duration(minutes: 8)));
+
+    test('LiveTranscriptionService.importWavBytes runs full WAV -> VAD -> Whisper FFI pipeline in Private AI mode', () async {
+      final audioCapture = AudioCaptureService(diagnostics: diagnostics);
+      final liveService = LiveTranscriptionService(
+        audioCapture: audioCapture,
+        ffiEngine: ffiEngine,
+        activeAsrModelPathResolver: (modelId) => modelPath,
+        diagnostics: diagnostics,
+      );
+      addTearDown(() {
+        liveService.dispose();
+        audioCapture.dispose();
+      });
+
+      const cases = <(String, String, String)>[
+        ('en_jfk.wav', 'en', 'country'),
+        ('zh.wav', 'zh-CN', '开放'),
+        ('ja.wav', 'ja', 'パン'),
+      ];
+
+      for (final (fileName, lang, expectedToken) in cases) {
+        final wavBytes = File(_fixturePath(fileName)).readAsBytesSync();
+        final settings = WorkspaceSettings(
+          activeAsrModelId: 'whisperSmall',
+          sttBackendMode: 'local',
+          transcriptionLanguage: lang,
+          privateAiMode: true,
+          whisperServerUrl: '',
+        );
+
+        final turns = await liveService.importWavBytes(
+          wavBytes: wavBytes,
+          sessionId: 'test_session_$lang',
+          settings: settings,
+          providers: const [],
+          sessionPrivateOnly: true,
+          channel: AudioChannel.mic,
+        );
+
+        expect(
+          turns,
+          isNotEmpty,
+          reason: 'Expected >= 1 transcript turn for $fileName',
+        );
+        final combined = turns.map((t) => t.text).join(' ');
+        expect(
+          combined.contains('[Captured'),
+          isFalse,
+          reason: 'Unexpected offline VAD fallback for $fileName: $combined',
+        );
+        expect(
+          combined.toLowerCase().contains(expectedToken.toLowerCase()),
+          isTrue,
+          reason:
+              'Expected LiveTranscriptionService output for $fileName to '
+              'contain "$expectedToken", got: "$combined"',
+        );
+      }
+    }, timeout: const Timeout(Duration(minutes: 5)));
+  }, skip: skipReason);
 }

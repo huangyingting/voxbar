@@ -63,36 +63,41 @@ Future<void> _disposeTestEnv(
 
 void main() {
   group('v8 Multithreading (BackgroundCompute)', () {
-    test('offloads work to a worker isolate and increments dispatch counter',
-        () async {
-      final before = BackgroundCompute.totalDispatched;
-      final mainIsolateName = Isolate.current.debugName;
+    test(
+      'offloads work to a worker isolate and increments dispatch counter',
+      () async {
+        final before = BackgroundCompute.totalDispatched;
+        final mainIsolateName = Isolate.current.debugName;
 
-      final result = await BackgroundCompute.run<(int, String?)>(
-        () => (_isolateHeavySum(1000), Isolate.current.debugName),
-        debugLabel: 'v8-test-worker',
-      );
+        final result = await BackgroundCompute.run<(int, String?)>(
+          () => (_isolateHeavySum(1000), Isolate.current.debugName),
+          debugLabel: 'v8-test-worker',
+        );
 
-      expect(result.$1, equals(500500));
-      expect(result.$2, equals('v8-test-worker'));
-      expect(result.$2, isNot(equals(mainIsolateName)));
-      expect(BackgroundCompute.totalDispatched, greaterThan(before));
-    });
+        expect(result.$1, equals(500500));
+        expect(result.$2, equals('v8-test-worker'));
+        expect(result.$2, isNot(equals(mainIsolateName)));
+        expect(BackgroundCompute.totalDispatched, greaterThan(before));
+      },
+    );
 
-    test('handles typed binary buffers cleanly in a background isolate',
-        () async {
-      final payload = Uint8List.fromList(List<int>.generate(4096, (i) => i % 251));
-      final checksum = await BackgroundCompute.run<int>(
-        () => _isolateChecksum(payload),
-        debugLabel: 'v8-checksum',
-      );
-      expect(checksum, equals(_isolateChecksum(payload)));
-    });
+    test(
+      'handles typed binary buffers cleanly in a background isolate',
+      () async {
+        final payload = Uint8List.fromList(
+          List<int>.generate(4096, (i) => i % 251),
+        );
+        final checksum = await BackgroundCompute.run<int>(
+          () => _isolateChecksum(payload),
+          debugLabel: 'v8-checksum',
+        );
+        expect(checksum, equals(_isolateChecksum(payload)));
+      },
+    );
   });
 
   group('v8 Major Cloud LLM & Cloud STT Presets + URI Resolution', () {
-    test('curated presets include OpenAI, Azure OpenAI, Azure STT & major providers',
-        () {
+    test('curated presets include OpenAI, Azure OpenAI, Azure STT & major providers', () {
       final llmIds = AppCatalogs.cloudLlmPresets.map((p) => p.id).toSet();
       expect(llmIds, contains('openai-byok'));
       expect(llmIds, contains('azure-openai-byok'));
@@ -109,8 +114,7 @@ void main() {
       expect(sttModes, contains('deepgram'));
     });
 
-    test('AiRouterService.resolveAzureOpenAiChatUri builds deployment URI and preserves full URLs',
-        () {
+    test('AiRouterService.resolveAzureOpenAiChatUri builds deployment URI and preserves full URLs', () {
       final uri = AiRouterService.resolveAzureOpenAiChatUri(
         'https://contoso.openai.azure.com/',
         'gpt-4o-mini',
@@ -130,8 +134,7 @@ void main() {
       );
     });
 
-    test('LiveTranscriptionService resolves Azure AI Speech & Deepgram URIs accurately',
-        () {
+    test('LiveTranscriptionService resolves Azure AI Speech & Deepgram URIs accurately', () {
       final azureZh = LiveTranscriptionService.resolveAzureSpeechUri(
         region: 'eastasia',
         language: 'zh',
@@ -166,14 +169,13 @@ void main() {
   });
 
   group('v8 Model Readiness & One-Tap Preset Helpers', () {
-    test('tracks on-device default readiness, Azure cloud configuration, Private AI enforcement, and reset',
-        () async {
+    test('tracks on-device default readiness, Azure cloud configuration, Private AI enforcement, and reset', () async {
       final env = await _createTestEnv(seedIfEmpty: false);
       addTearDown(() => _disposeTestEnv(env));
       final state = env.state;
 
       // Fresh workspace defaults to on-device models; neither downloaded yet.
-      final initial = state.modelReadiness;
+      final initial = state.models.modelReadiness;
       expect(initial.sttIsCloud, isFalse);
       expect(initial.llmIsCloud, isFalse);
       expect(initial.sttReady, isFalse);
@@ -183,9 +185,10 @@ void main() {
       expect(initial.needsLlmSetup, isTrue);
 
       // 1-tap configure Azure OpenAI Cloud LLM
-      final azurePreset = AppCatalogs.cloudLlmPresets
-          .firstWhere((p) => p.id == 'azure-openai-byok');
-      await state.configureCloudLlmPreset(
+      final azurePreset = AppCatalogs.cloudLlmPresets.firstWhere(
+        (p) => p.id == 'azure-openai-byok',
+      );
+      await state.models.configureCloudLlmPreset(
         preset: azurePreset,
         apiKey: 'azure-test-key-123',
         baseUrl: 'https://myorg.openai.azure.com',
@@ -193,12 +196,12 @@ void main() {
       );
 
       expect(state.settings.privateAiMode, isFalse);
-      expect(state.modelReadiness.llmIsCloud, isTrue);
-      expect(state.modelReadiness.llmReady, isTrue);
-      expect(state.modelReadiness.llmBlockedByPrivateAi, isFalse);
+      expect(state.models.modelReadiness.llmIsCloud, isTrue);
+      expect(state.models.modelReadiness.llmReady, isTrue);
+      expect(state.models.modelReadiness.llmBlockedByPrivateAi, isFalse);
 
       // 1-tap configure Azure AI Speech STT
-      await state.configureCloudSttPreset(
+      await state.models.configureCloudSttPreset(
         mode: 'azure',
         apiKey: 'azure-stt-key-456',
         azureRegion: 'eastus',
@@ -207,22 +210,22 @@ void main() {
       expect(state.settings.sttBackendMode, equals('azure'));
       expect(state.settings.azureSpeechKey, equals('azure-stt-key-456'));
       expect(state.settings.azureSpeechRegion, equals('eastus'));
-      expect(state.modelReadiness.sttIsCloud, isTrue);
-      expect(state.modelReadiness.sttReady, isTrue);
-      expect(state.modelReadiness.allReady, isTrue);
+      expect(state.models.modelReadiness.sttIsCloud, isTrue);
+      expect(state.models.modelReadiness.sttReady, isTrue);
+      expect(state.models.modelReadiness.allReady, isTrue);
 
       // Re-enabling Private AI Mode blocks external Cloud STT & Cloud LLM
-      await state.togglePrivateAiMode(true);
-      expect(state.modelReadiness.sttBlockedByPrivateAi, isTrue);
-      expect(state.modelReadiness.llmBlockedByPrivateAi, isTrue);
-      expect(state.modelReadiness.sttReady, isFalse);
-      expect(state.modelReadiness.llmReady, isFalse);
+      await state.settingsController.setPrivateAiMode(true);
+      expect(state.models.modelReadiness.sttBlockedByPrivateAi, isTrue);
+      expect(state.models.modelReadiness.llmBlockedByPrivateAi, isTrue);
+      expect(state.models.modelReadiness.sttReady, isFalse);
+      expect(state.models.modelReadiness.llmReady, isFalse);
 
       // 1-tap reset back to on-device defaults
-      await state.useOnDeviceDefaultModels();
+      await state.models.useOnDeviceDefaultModels();
       expect(state.settings.sttBackendMode, equals('local'));
       expect(state.settings.privateAiMode, isTrue);
-      expect(state.activeLlmProviderId, equals('builtin-local'));
+      expect(state.models.activeLlmProviderId, equals('builtin-local'));
     });
   });
 
@@ -250,9 +253,11 @@ void main() {
         await tester.pumpWidget(VoxBarApp(state: env.state));
         await tester.pumpAndSettle();
 
-        // Top bar displays compact model readiness pill; tapping opens sheet.
-        expect(find.text('Setup Model'), findsOneWidget);
-        await tester.tap(find.text('Setup Model'));
+        // The notes list explains that speech-to-text is not set up yet and
+        // links straight to model setup.
+        expect(find.text('Speech-to-text not set up'), findsOneWidget);
+        await tester.ensureVisible(find.text('Set up'));
+        await tester.tap(find.text('Set up'));
         await tester.pumpAndSettle();
 
         // ModelSetupSheet opens on On-Device Default tab by default.

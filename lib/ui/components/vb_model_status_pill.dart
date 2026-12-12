@@ -54,8 +54,8 @@ class VbModelStatusPill extends StatelessWidget {
             !isReady
                 ? Icons.auto_fix_high_rounded
                 : (isHybrid
-                    ? Icons.hub_rounded
-                    : Icons.check_circle_outline_rounded),
+                      ? Icons.hub_rounded
+                      : Icons.check_circle_outline_rounded),
             size: 13.5,
           ),
           const SizedBox(width: 5),

@@ -112,8 +112,10 @@ class VoxHeroBanner extends StatelessWidget {
             children: [
               Flexible(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: c.accentSoft,
                     borderRadius: BorderRadius.circular(999),
@@ -122,8 +124,11 @@ class VoxHeroBanner extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.auto_awesome_rounded,
-                          size: 13, color: c.accent),
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 13,
+                        color: c.accent,
+                      ),
                       const SizedBox(width: 5),
                       Flexible(
                         child: Text(
@@ -142,17 +147,11 @@ class VoxHeroBanner extends StatelessWidget {
                   ),
                 ),
               ),
-              if (badge != null) ...[
-                const SizedBox(width: 8),
-                badge!,
-              ],
+              if (badge != null) ...[const SizedBox(width: 8), badge!],
             ],
           ),
           const SizedBox(height: 12),
-          Text(
-            title,
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
+          Text(title, style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 4),
           Text(
             subtitle,
@@ -350,9 +349,8 @@ class VoxSectionHeader extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
               if (subtitle != null && subtitle!.isNotEmpty)
                 Text(
@@ -386,7 +384,7 @@ class VoxWaveformScrubber extends StatefulWidget {
   final double totalSeconds;
   final ValueChanged<double> onSeek;
   final Future<void> Function(double startSeconds, double endSeconds)?
-      onExportClip;
+  onExportClip;
   final bool canExportClip;
   final bool isZh;
 
@@ -431,7 +429,8 @@ class _VoxWaveformScrubberState extends State<VoxWaveformScrubber> {
   Widget build(BuildContext context) {
     final c = context.vox;
     final dur = _effectiveDuration;
-    final peaks = widget.waveform?.peaks ??
+    final peaks =
+        widget.waveform?.peaks ??
         List<double>.generate(
           64,
           (i) => 0.18 + 0.55 * sin((i + 1) * 0.43).abs(),
@@ -458,8 +457,7 @@ class _VoxWaveformScrubberState extends State<VoxWaveformScrubber> {
               },
               child: Container(
                 height: 54,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 decoration: BoxDecoration(
                   color: c.elevated,
                   borderRadius: BorderRadius.circular(12),
@@ -508,8 +506,8 @@ class _VoxWaveformScrubberState extends State<VoxWaveformScrubber> {
                     VoxStatusPill(
                       label: widget.waveform!.isRealAudio
                           ? (widget.isZh
-                              ? '真实波形 · ${(widget.waveform!.sampleRate / 1000).toStringAsFixed(1)}kHz'
-                              : 'Real WAV · ${(widget.waveform!.sampleRate / 1000).toStringAsFixed(1)}kHz')
+                                ? '真实波形 · ${(widget.waveform!.sampleRate / 1000).toStringAsFixed(1)}kHz'
+                                : 'Real WAV · ${(widget.waveform!.sampleRate / 1000).toStringAsFixed(1)}kHz')
                           : (widget.isZh ? '转写能量波形' : 'Turn-Mapped Waveform'),
                       color: widget.waveform!.isRealAudio
                           ? c.decisionGreen
@@ -564,8 +562,11 @@ class _VoxWaveformScrubberState extends State<VoxWaveformScrubber> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.content_cut_rounded,
-                              size: 15, color: c.questionBlue),
+                          Icon(
+                            Icons.content_cut_rounded,
+                            size: 15,
+                            color: c.questionBlue,
+                          ),
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
@@ -588,7 +589,9 @@ class _VoxWaveformScrubberState extends State<VoxWaveformScrubber> {
                                 setState(() => _exporting = true);
                                 try {
                                   await widget.onExportClip!(
-                                      _clipStart, _clipEnd);
+                                    _clipStart,
+                                    _clipEnd,
+                                  );
                                 } finally {
                                   if (mounted) {
                                     setState(() => _exporting = false);
@@ -599,8 +602,9 @@ class _VoxWaveformScrubberState extends State<VoxWaveformScrubber> {
                             ? const SizedBox(
                                 width: 13,
                                 height: 13,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.download_rounded, size: 15),
                         label: Text(widget.isZh ? '导出 WAV 片段' : 'Export WAV'),
@@ -772,8 +776,10 @@ class VoxSpeakerBalanceCard extends StatelessWidget {
               children: [
                 for (final sp in analytics.speakers)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
                     decoration: BoxDecoration(
                       color: c.elevated,
                       borderRadius: BorderRadius.circular(11),
@@ -786,8 +792,10 @@ class VoxSpeakerBalanceCard extends StatelessWidget {
                           width: 9,
                           height: 9,
                           decoration: BoxDecoration(
-                            color: parseHexColor(sp.colorHex,
-                                fallback: c.accent),
+                            color: parseHexColor(
+                              sp.colorHex,
+                              fallback: c.accent,
+                            ),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -936,7 +944,7 @@ class VoxWeeklyInsightsCard extends StatelessWidget {
                               fontSize: 10.5,
                               color: c.inkMuted,
                               fontFeatures: const [
-                                FontFeature.tabularFigures()
+                                FontFeature.tabularFigures(),
                               ],
                             ),
                           ),
@@ -955,8 +963,10 @@ class VoxWeeklyInsightsCard extends StatelessWidget {
               children: [
                 for (final topic in analytics.topTopics.take(6))
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: c.pillSurface,
                       borderRadius: BorderRadius.circular(999),
@@ -1003,9 +1013,7 @@ class VoxMeetingDetectorBanner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [c.accentSoft, c.surface],
-        ),
+        gradient: LinearGradient(colors: [c.accentSoft, c.surface]),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: c.accent.withAlpha(110)),
       ),
@@ -1027,7 +1035,9 @@ class VoxMeetingDetectorBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  s.isChinese ? '检测到正在运行：$name' : 'Detected running meeting: $name',
+                  s.isChinese
+                      ? '检测到正在运行：$name'
+                      : 'Detected running meeting: $name',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
@@ -1035,9 +1045,7 @@ class VoxMeetingDetectorBanner extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  s.isChinese
-                      ? '一键开始双声道录制、双语字幕与实时会议教练'
-                      : 'Start 1-click recording with live subtitles and AI coach',
+                  s.isChinese ? '一键开始双声道录制、双语字幕与实时会议教练' : 'Start 1-click recording with live subtitles and AI coach',
                   style: TextStyle(fontSize: 11.5, color: c.inkSecondary),
                 ),
               ],
@@ -1089,8 +1097,9 @@ class VoxBatchImportQueueCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
-    final doneCount =
-        items.where((e) => e.status == BatchImportStatus.completed).length;
+    final doneCount = items
+        .where((e) => e.status == BatchImportStatus.completed)
+        .length;
     final progress = items.isEmpty ? 0.0 : doneCount / items.length;
     return VoxStudioCard(
       child: Column(
@@ -1172,19 +1181,31 @@ class VoxBatchImportQueueCard extends StatelessWidget {
 
   Widget _batchIcon(BatchImportStatus status, VoxbarColors c) {
     return switch (status) {
-      BatchImportStatus.queued =>
-        Icon(Icons.schedule_rounded, size: 16, color: c.inkMuted),
+      BatchImportStatus.queued => Icon(
+        Icons.schedule_rounded,
+        size: 16,
+        color: c.inkMuted,
+      ),
       BatchImportStatus.processing => SizedBox(
-          width: 15,
-          height: 15,
-          child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
-        ),
-      BatchImportStatus.completed =>
-        Icon(Icons.check_circle_rounded, size: 16, color: c.decisionGreen),
-      BatchImportStatus.failed =>
-        Icon(Icons.error_outline_rounded, size: 16, color: c.liveRed),
-      BatchImportStatus.cancelled =>
-        Icon(Icons.cancel_outlined, size: 16, color: c.inkMuted),
+        width: 15,
+        height: 15,
+        child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+      ),
+      BatchImportStatus.completed => Icon(
+        Icons.check_circle_rounded,
+        size: 16,
+        color: c.decisionGreen,
+      ),
+      BatchImportStatus.failed => Icon(
+        Icons.error_outline_rounded,
+        size: 16,
+        color: c.liveRed,
+      ),
+      BatchImportStatus.cancelled => Icon(
+        Icons.cancel_outlined,
+        size: 16,
+        color: c.inkMuted,
+      ),
     };
   }
 }
@@ -1242,8 +1263,10 @@ class VoxLiveCoachPanel extends StatelessWidget {
                   label: Text(s.liveCatchUp),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 34),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
                   ),
                 ),
               ),
@@ -1320,9 +1343,7 @@ class VoxLiveCoachPanel extends StatelessWidget {
         if (cues.isEmpty)
           VoxStudioCard(
             child: Text(
-              s.isChinese
-                  ? '点击「刷新建议」，AI 将结合当前讨论和本地知识库给出实时沟通提示。'
-                  : 'Tap Refresh Cues to generate real-time coaching suggestions grounded in your discussion and local knowledge.',
+              s.isChinese ? '点击「刷新建议」，AI 将结合当前讨论和本地知识库给出实时沟通提示。' : 'Tap Refresh Cues to generate real-time coaching suggestions grounded in your discussion and local knowledge.',
               style: TextStyle(color: c.inkSecondary, fontSize: 13),
             ),
           )
@@ -1336,24 +1357,23 @@ class VoxLiveCoachPanel extends StatelessWidget {
     );
   }
 
-  Widget _coachCueCard(
-      BuildContext context, LiveCoachCue cue, VoxbarColors c) {
+  Widget _coachCueCard(BuildContext context, LiveCoachCue cue, VoxbarColors c) {
     final (Color tone, IconData icon, String label) = switch (cue.kind) {
       'objection' => (
-          c.followUpAmber,
-          Icons.shield_outlined,
-          s.isChinese ? '异议应对' : 'Objection',
-        ),
+        c.followUpAmber,
+        Icons.shield_outlined,
+        s.isChinese ? '异议应对' : 'Objection',
+      ),
       'reference' => (
-          c.decisionGreen,
-          Icons.menu_book_rounded,
-          s.isChinese ? '知识关联' : 'Knowledge',
-        ),
+        c.decisionGreen,
+        Icons.menu_book_rounded,
+        s.isChinese ? '知识关联' : 'Knowledge',
+      ),
       _ => (
-          c.questionBlue,
-          Icons.live_help_outlined,
-          s.isChinese ? '建议追问' : 'Follow-up',
-        ),
+        c.questionBlue,
+        Icons.live_help_outlined,
+        s.isChinese ? '建议追问' : 'Follow-up',
+      ),
     };
     return VoxStudioCard(
       borderColor: tone.withAlpha(85),

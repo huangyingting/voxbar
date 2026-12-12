@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
@@ -33,7 +34,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (text.isEmpty) return;
 
     // Prompt user to download on-device default or configure a cloud model when LLM is missing.
-    if (!widget.state.modelReadiness.llmReady) {
+    if (!widget.state.models.modelReadiness.llmReady) {
       final proceed = await ModelSetupSheet.show(
         context,
         widget.state,
@@ -44,7 +45,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
 
     _inputController.clear();
-    await widget.state.sendChatMessage(thread.id, text);
+    await widget.state.chat.sendChatMessage(thread.id, text);
   }
 
   Future<void> _confirmEmptyChatTrash(BuildContext context) async {
@@ -53,15 +54,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
       context,
       title: isZh ? '清空对话回收站？' : 'Empty Chat Trash?',
       message: isZh
-          ? '这将永久删除回收站中的 ${widget.state.trashedChatThreads.length} 个对话，无法恢复。'
-          : 'This permanently deletes ${widget.state.trashedChatThreads.length} trashed chat thread(s) and cannot be undone.',
+          ? '这将永久删除回收站中的 ${widget.state.chat.trashedChatThreads.length} 个对话，无法恢复。'
+          : 'This permanently deletes ${widget.state.chat.trashedChatThreads.length} trashed chat thread(s) and cannot be undone.',
       confirmLabel: isZh ? '永久清空' : 'Empty Trash',
       cancelLabel: isZh ? '取消' : 'Cancel',
       destructive: true,
       icon: Icons.delete_forever_outlined,
     );
     if (confirmed == true) {
-      await widget.state.emptyChatTrash();
+      await widget.state.chat.emptyChatTrash();
     }
   }
 
@@ -69,18 +70,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     final c = context.vox;
     final state = widget.state;
-    final threads = state.showChatTrash
-        ? state.trashedChatThreads
-        : state.activeChatThreads;
+    final threads = state.chat.showChatTrash
+        ? state.chat.trashedChatThreads
+        : state.chat.activeChatThreads;
     final activeThread = threads.isEmpty
         ? null
         : threads.firstWhere(
-            (t) => t.id == state.selectedChatThreadId,
+            (t) => t.id == state.chat.selectedChatThreadId,
             orElse: () => threads.first,
           );
     final messages = activeThread == null
         ? const <ChatMessage>[]
-        : (state.messagesByThread[activeThread.id] ?? const []);
+        : (state.chat.messagesByThread[activeThread.id] ?? const []);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -97,7 +98,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     icon: Icons.add_rounded,
                     variant: VbButtonVariant.primary,
                     size: VbButtonSize.sm,
-                    onPressed: () => state.createChatThread(),
+                    onPressed: () => state.chat.createChatThread(),
                   ),
                 ),
               )
@@ -113,10 +114,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   decoration: BoxDecoration(
                     border: Border(right: BorderSide(color: c.border)),
                   ),
-                  child: Material(
-                    color: c.surface,
-                    child: threadList,
-                  ),
+                  child: Material(color: c.surface, child: threadList),
                 ),
               ),
               Expanded(child: chatPane),
@@ -162,7 +160,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (id) => state.selectChatThread(id),
+                            onChanged: (id) => state.chat.selectChatThread(id),
                           ),
                   ),
                   const SizedBox(width: 8),
@@ -170,7 +168,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     tooltip: strings.newChat,
                     icon: Icons.add_comment_outlined,
                     outlined: true,
-                    onPressed: () => state.createChatThread(),
+                    onPressed: () => state.chat.createChatThread(),
                   ),
                 ],
               ),
@@ -205,7 +203,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       variant: VbButtonVariant.primary,
                       size: VbButtonSize.sm,
                       fullWidth: true,
-                      onPressed: () => widget.state.createChatThread(),
+                      onPressed: () => widget.state.chat.createChatThread(),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -213,7 +211,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     tooltip: isZh ? '打开全局 AI 对话抽屉' : 'Open Global Chat Drawer',
                     icon: Icons.dock_rounded,
                     outlined: true,
-                    onPressed: () => widget.state.toggleGlobalChatDrawer(true),
+                    onPressed: () =>
+                        widget.state.shell.toggleGlobalChatDrawer(true),
                   ),
                 ],
               ),
@@ -221,27 +220,27 @@ class _ChatsScreenState extends State<ChatsScreen> {
               VbSegmentedControl<bool>(
                 expand: true,
                 compact: true,
-                value: widget.state.showChatTrash,
+                value: widget.state.chat.showChatTrash,
                 options: [
                   VbSegmentOption(
                     value: false,
                     label: isZh ? '活跃' : 'Active',
-                    badge: '${widget.state.activeChatThreads.length}',
+                    badge: '${widget.state.chat.activeChatThreads.length}',
                   ),
                   VbSegmentOption(
                     value: true,
                     label: strings.trashLabel,
-                    badge: '${widget.state.trashedChatThreads.length}',
+                    badge: '${widget.state.chat.trashedChatThreads.length}',
                   ),
                 ],
-                onChanged: widget.state.toggleChatTrashView,
+                onChanged: widget.state.chat.toggleChatTrashView,
               ),
-              if (widget.state.showChatTrash &&
-                  widget.state.trashedChatThreads.isNotEmpty) ...[
+              if (widget.state.chat.showChatTrash &&
+                  widget.state.chat.trashedChatThreads.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 VbButton(
-                  label:
-                      VoxStrings.of(widget.state.settings.uiLocale).emptyTrash,
+                  label: VoxStrings.of(widget.state.settings.uiLocale)
+                      .emptyTrash,
                   icon: Icons.delete_forever_outlined,
                   variant: VbButtonVariant.danger,
                   size: VbButtonSize.sm,
@@ -261,72 +260,78 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text(
-                      widget.state.showChatTrash
+                      widget.state.chat.showChatTrash
                           ? (VoxStrings.of(widget.state.settings.uiLocale)
-                                  .isChinese
-                              ? '回收站为空'
-                              : 'Trash is empty.')
+                                    .isChinese
+                                ? '回收站为空'
+                                : 'Trash is empty.')
                           : (VoxStrings.of(widget.state.settings.uiLocale)
-                                  .isChinese
-                              ? '暂无对话，点击上方新建。'
-                              : 'No chats yet. Start one above.'),
+                                    .isChinese
+                                ? '暂无对话，点击上方新建。'
+                                : 'No chats yet. Start one above.'),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
                 )
               : ListView.builder(
-            padding: const EdgeInsets.all(8),
-            itemCount: threads.length,
-            itemBuilder: (_, idx) {
-              final t = threads[idx];
-              final selected = active?.id == t.id;
-              return ListTile(
-                dense: true,
-                selected: selected,
-                selectedTileColor: c.accentSoft,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-                title: Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: c.ink,
-                  ),
-                ),
-                subtitle: Text(
-                  t.attachedSessionIds.isNotEmpty
-                      ? (isZh
-                          ? '已关联 ${t.attachedSessionIds.length} 场会话'
-                          : '${t.attachedSessionIds.length} session(s) attached')
-                      : (isZh ? '全部本地知识库' : 'All local knowledge'),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                trailing: widget.state.showChatTrash
-                    ? VbIconButton(
-                        tooltip: isZh ? '恢复对话' : 'Restore chat',
-                        icon: Icons.restore_from_trash_outlined,
-                        size: 28,
-                        iconSize: 16,
-                        onPressed: widget.state.isBusy
-                            ? null
-                            : () => widget.state.restoreChatThread(t.id),
-                      )
-                    : VbIconButton(
-                        tooltip: isZh ? '移至回收站' : 'Move to trash',
-                        icon: Icons.delete_outline,
-                        size: 28,
-                        iconSize: 16,
-                        onPressed: widget.state.isBusy
-                            ? null
-                            : () => widget.state.trashChatThread(t.id),
+                  padding: const EdgeInsets.all(8),
+                  itemCount: threads.length,
+                  itemBuilder: (_, idx) {
+                    final t = threads[idx];
+                    final selected = active?.id == t.id;
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      selectedTileColor: c.accentSoft,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                onTap: () => widget.state.selectChatThread(t.id),
-              );
-            },
-          ),
+                      title: Text(
+                        t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: c.ink,
+                        ),
+                      ),
+                      subtitle: Text(
+                        t.attachedSessionIds.isNotEmpty
+                            ? (isZh
+                                  ? '已关联 ${t.attachedSessionIds.length} 场会话'
+                                  : '${t.attachedSessionIds.length} session(s) attached')
+                            : (isZh ? '全部本地知识库' : 'All local knowledge'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      trailing: widget.state.chat.showChatTrash
+                          ? VbIconButton(
+                              tooltip: isZh ? '恢复对话' : 'Restore chat',
+                              icon: Icons.restore_from_trash_outlined,
+                              size: 28,
+                              iconSize: 16,
+                              onPressed: widget.state.isBusy
+                                  ? null
+                                  : () => widget.state.chat.restoreChatThread(
+                                      t.id,
+                                    ),
+                            )
+                          : VbIconButton(
+                              tooltip: isZh ? '移至回收站' : 'Move to trash',
+                              icon: Icons.delete_outline,
+                              size: 28,
+                              iconSize: 16,
+                              onPressed: widget.state.isBusy
+                                  ? null
+                                  : () =>
+                                        widget.state.chat.trashChatThread(t.id),
+                            ),
+                      onTap: () => widget.state.chat.selectChatThread(t.id),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -340,8 +345,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final c = context.vox;
     final strings = VoxStrings.of(widget.state.settings.uiLocale);
     final isZh = strings.isChinese;
-    final readiness = widget.state.modelReadiness;
-    final attachedCount = thread.attachedSessionIds.length +
+    final readiness = widget.state.models.modelReadiness;
+    final attachedCount =
+        thread.attachedSessionIds.length +
         thread.attachedNoteIds.length +
         thread.attachedDocumentIds.length +
         (thread.includeAllKnowledge && thread.groundingMode != 'assistant'
@@ -375,7 +381,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
                           decoration: BoxDecoration(
                             color: readiness.llmReady
                                 ? c.elevated
@@ -402,8 +410,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               ),
                               const SizedBox(width: 6),
                               ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 200),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 200,
+                                ),
                                 child: Text(
                                   readiness.llmReady
                                       ? readiness.llmSourceLabel
@@ -417,8 +426,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 ),
                               ),
                               const SizedBox(width: 2),
-                              Icon(Icons.expand_more_rounded,
-                                  size: 16, color: c.textSecondary),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 16,
+                                color: c.textSecondary,
+                              ),
                             ],
                           ),
                         ),
@@ -432,8 +444,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           iconSize: 16,
                           onPressed: widget.state.isBusy
                               ? null
-                              : () =>
-                                  widget.state.retryLastChatMessage(thread.id),
+                              : () => widget.state.chat.retryLastChatMessage(
+                                  thread.id,
+                                ),
                         ),
                       const SizedBox(width: 4),
                       VbButton(
@@ -446,7 +459,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         variant: VbButtonVariant.ghost,
                         size: VbButtonSize.xs,
                         onPressed: () => setState(
-                            () => _showChatOptions = !_showChatOptions),
+                          () => _showChatOptions = !_showChatOptions,
+                        ),
                       ),
                     ],
                   ),
@@ -474,66 +488,73 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               label: isZh ? '通用助手' : 'Assistant',
                             ),
                           ],
-                          onChanged: (v) =>
-                              widget.state.setChatGroundingMode(thread.id, v),
+                          onChanged: (v) => widget.state.chat
+                              .setChatGroundingMode(thread.id, v),
                         ),
                         if (thread.groundingMode != 'assistant') ...[
                           VbChip(
                             compact: true,
                             label: isZh ? '全部本地知识' : 'All Local Knowledge',
                             selected: thread.includeAllKnowledge,
-                            onTap: () => widget.state.updateChatAttachments(
-                              thread.copyWith(
-                                includeAllKnowledge: !thread.includeAllKnowledge,
-                              ),
-                            ),
+                            onTap: () =>
+                                widget.state.chat.updateChatAttachments(
+                                  thread.copyWith(
+                                    includeAllKnowledge:
+                                        !thread.includeAllKnowledge,
+                                  ),
+                                ),
                           ),
-                          ...widget.state.completedSessions.take(4).map((s) {
-                            final attached =
-                                thread.attachedSessionIds.contains(s.id);
-                            return VbChip(
-                              compact: true,
-                              label: s.title,
-                              selected: attached,
-                              onTap: () {
-                                final next = List<String>.from(
-                                    thread.attachedSessionIds);
-                                if (!attached) {
-                                  next.add(s.id);
-                                } else {
-                                  next.remove(s.id);
-                                }
-                                widget.state.updateChatAttachments(
-                                  thread.copyWith(attachedSessionIds: next),
+                          ...widget.state.meetings.completedSessions
+                              .take(4)
+                              .map((s) {
+                                final attached = thread.attachedSessionIds
+                                    .contains(s.id);
+                                return VbChip(
+                                  compact: true,
+                                  label: s.title,
+                                  selected: attached,
+                                  onTap: () {
+                                    final next = List<String>.from(
+                                      thread.attachedSessionIds,
+                                    );
+                                    if (!attached) {
+                                      next.add(s.id);
+                                    } else {
+                                      next.remove(s.id);
+                                    }
+                                    widget.state.chat.updateChatAttachments(
+                                      thread.copyWith(attachedSessionIds: next),
+                                    );
+                                  },
                                 );
-                              },
+                              }),
+                          ...widget.state.docs.notes.take(3).map((n) {
+                            final attached = thread.attachedNoteIds.contains(
+                              n.id,
                             );
-                          }),
-                          ...widget.state.notes.take(3).map((n) {
-                            final attached =
-                                thread.attachedNoteIds.contains(n.id);
                             return VbChip(
                               compact: true,
                               icon: Icons.note_outlined,
                               label: n.title,
                               selected: attached,
                               onTap: () {
-                                final next =
-                                    List<String>.from(thread.attachedNoteIds);
+                                final next = List<String>.from(
+                                  thread.attachedNoteIds,
+                                );
                                 if (!attached) {
                                   next.add(n.id);
                                 } else {
                                   next.remove(n.id);
                                 }
-                                widget.state.updateChatAttachments(
+                                widget.state.chat.updateChatAttachments(
                                   thread.copyWith(attachedNoteIds: next),
                                 );
                               },
                             );
                           }),
-                          ...widget.state.documents.take(3).map((d) {
-                            final attached =
-                                thread.attachedDocumentIds.contains(d.id);
+                          ...widget.state.knowledge.documents.take(3).map((d) {
+                            final attached = thread.attachedDocumentIds
+                                .contains(d.id);
                             return VbChip(
                               compact: true,
                               icon: Icons.description_outlined,
@@ -541,13 +562,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               selected: attached,
                               onTap: () {
                                 final next = List<String>.from(
-                                    thread.attachedDocumentIds);
+                                  thread.attachedDocumentIds,
+                                );
                                 if (!attached) {
                                   next.add(d.id);
                                 } else {
                                   next.remove(d.id);
                                 }
-                                widget.state.updateChatAttachments(
+                                widget.state.chat.updateChatAttachments(
                                   thread.copyWith(attachedDocumentIds: next),
                                 );
                               },
@@ -565,21 +587,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(isZh ? '模型:' : 'Model:',
-                                style: Theme.of(context).textTheme.bodySmall),
+                            Text(
+                              isZh ? '模型:' : 'Model:',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                             const SizedBox(width: 6),
                             VbSelect<String>(
                               compact: true,
                               title: isZh ? '选择模型' : 'Select Model',
-                              value: widget.state.providers
-                                      .any((p) => p.id == thread.modelOverrideId)
+                              value:
+                                  widget.state.providers.any(
+                                    (p) => p.id == thread.modelOverrideId,
+                                  )
                                   ? thread.modelOverrideId!
                                   : '__default__',
                               options: [
                                 VbSelectOption<String>(
                                   value: '__default__',
-                                  label:
-                                      isZh ? '工作区默认' : 'Workspace Default',
+                                  label: isZh ? '工作区默认' : 'Workspace Default',
                                 ),
                                 ...widget.state.providers.map(
                                   (p) => VbSelectOption<String>(
@@ -590,7 +615,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               ],
                               onChanged: (v) {
                                 final isDefault = v == '__default__';
-                                widget.state.setChatThreadOverrides(
+                                widget.state.chat.setChatThreadOverrides(
                                   thread.id,
                                   modelOverrideId: isDefault ? null : v,
                                   clearModelOverride: isDefault,
@@ -602,14 +627,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(isZh ? '技能:' : 'Skill:',
-                                style: Theme.of(context).textTheme.bodySmall),
+                            Text(
+                              isZh ? '技能:' : 'Skill:',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                             const SizedBox(width: 6),
                             VbSelect<String>(
                               compact: true,
                               title: isZh ? '选择技能' : 'Select Skill',
-                              value: widget.state.skills
-                                      .any((sk) => sk.id == thread.activeSkillId)
+                              value:
+                                  widget.state.automation.skills.any(
+                                    (sk) => sk.id == thread.activeSkillId,
+                                  )
                                   ? thread.activeSkillId!
                                   : '__none__',
                               options: [
@@ -617,7 +646,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   value: '__none__',
                                   label: isZh ? '无' : 'None',
                                 ),
-                                ...widget.state.skills.map(
+                                ...widget.state.automation.skills.map(
                                   (sk) => VbSelectOption<String>(
                                     value: sk.id,
                                     label: sk.name,
@@ -626,7 +655,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               ],
                               onChanged: (v) {
                                 final isNone = v == '__none__';
-                                widget.state.setChatThreadOverrides(
+                                widget.state.chat.setChatThreadOverrides(
                                   thread.id,
                                   activeSkillId: isNone ? null : v,
                                   clearActiveSkill: isNone,
@@ -637,7 +666,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ),
                         Builder(
                           builder: (_) {
-                            final budget = widget.state
+                            final budget = widget.state.chat
                                 .estimateThreadTokenBudget(thread.id);
                             return Row(
                               mainAxisSize: MainAxisSize.min,
@@ -677,20 +706,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.auto_awesome_outlined,
-                            size: 32, color: c.accent),
+                        Icon(
+                          Icons.auto_awesome_outlined,
+                          size: 32,
+                          color: c.accent,
+                        ),
                         const SizedBox(height: 10),
                         Text(
-                          isZh
-                              ? '跨转写、笔记与文档随时提问'
-                              : 'Ask anything across your transcripts, notes & documents',
+                          isZh ? '跨转写、笔记与文档随时提问' : 'Ask anything across your transcripts, notes & documents',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          isZh
-                              ? '每条回答均附带精确本地引用 [#1]，支持流式逐字生成与一键中断。'
-                              : 'Every answer cites exact local sources with clickable [#1] references and live streaming.',
+                          isZh ? '每条回答均附带精确本地引用 [#1]，支持流式逐字生成与一键中断。' : 'Every answer cites exact local sources with clickable [#1] references and live streaming.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -704,8 +732,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     final m = messages[idx];
                     final isUser = m.role == 'user';
                     final isStreamingThis =
-                        widget.state.isStreamingChat &&
-                            m.id == widget.state.streamingChatMessageId;
+                        widget.state.chat.isStreamingChat &&
+                        m.id == widget.state.chat.streamingChatMessageId;
                     return Align(
                       alignment: isUser
                           ? Alignment.centerRight
@@ -721,8 +749,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             color: isStreamingThis
                                 ? c.accent
                                 : isUser
-                                    ? c.accent.withAlpha(110)
-                                    : c.border,
+                                ? c.accent.withAlpha(110)
+                                : c.border,
                           ),
                         ),
                         child: Column(
@@ -746,8 +774,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 if (!isUser && m.modelLabel.isNotEmpty)
                                   Text(
                                     '· ${m.modelLabel}',
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
                                   ),
                                 if (isStreamingThis)
                                   VbStatusBadge(
@@ -758,10 +787,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 if (!isUser && !isStreamingThis)
                                   InkWell(
                                     onTap: () =>
-                                        widget.state.saveChatMessageAsNote(
-                                      content: m.content,
-                                      title: '${thread.title} — Answer',
-                                    ),
+                                        widget.state.chat.saveChatMessageAsNote(
+                                          content: m.content,
+                                          title: txf('{0} — Answer', [
+                                            thread.title,
+                                          ]),
+                                        ),
                                     child: Text(
                                       isZh ? '存为笔记' : 'Save as Note',
                                       style: TextStyle(
@@ -774,11 +805,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               ],
                             ),
                             const SizedBox(height: 6),
-                            SelectableText(
-                              m.content.isEmpty && isStreamingThis
-                                  ? (isZh ? '正在思考并生成…' : 'Thinking & streaming…')
-                                  : m.content,
-                            ),
+                            m.content.isEmpty && isStreamingThis
+                                ? Text(
+                                    isZh ? '正在思考并生成…' : 'Thinking & streaming…',
+                                  )
+                                : m.role == 'user'
+                                ? SelectableText(m.content)
+                                : VbMarkdownText(m.content),
                             if (m.citations.isNotEmpty) ...[
                               const SizedBox(height: 10),
                               Wrap(
@@ -810,8 +843,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   ),
                                   child: Row(
                                     children: [
-                                      Icon(Icons.bolt_rounded,
-                                          size: 16, color: c.accent),
+                                      Icon(
+                                        Icons.bolt_rounded,
+                                        size: 16,
+                                        color: c.accent,
+                                      ),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Column(
@@ -837,31 +873,31 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                       ),
                                       if (isPending) ...[
                                         VbButton(
-                                          label: 'Approve',
+                                          label: tx('Approve'),
                                           variant: VbButtonVariant.secondary,
                                           size: VbButtonSize.xs,
                                           onPressed: widget.state.isBusy
                                               ? null
-                                              : () => widget.state
-                                                  .approveChatProposal(
-                                                    thread.id,
-                                                    m.id,
-                                                    prop.id,
-                                                  ),
+                                              : () => widget.state.chat
+                                                    .approveChatProposal(
+                                                      thread.id,
+                                                      m.id,
+                                                      prop.id,
+                                                    ),
                                         ),
                                         const SizedBox(width: 4),
                                         VbButton(
-                                          label: 'Dismiss',
+                                          label: tx('Dismiss'),
                                           variant: VbButtonVariant.ghost,
                                           size: VbButtonSize.xs,
                                           onPressed: widget.state.isBusy
                                               ? null
-                                              : () => widget.state
-                                                  .dismissChatProposal(
-                                                    thread.id,
-                                                    m.id,
-                                                    prop.id,
-                                                  ),
+                                              : () => widget.state.chat
+                                                    .dismissChatProposal(
+                                                      thread.id,
+                                                      m.id,
+                                                      prop.id,
+                                                    ),
                                         ),
                                       ] else
                                         VbStatusBadge(
@@ -885,8 +921,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         // Follow-up suggestions bar
         Builder(
           builder: (_) {
-            final suggestions =
-                widget.state.followUpSuggestionsForThread(thread.id);
+            final suggestions = widget.state.chat.followUpSuggestionsForThread(
+              thread.id,
+            );
             if (suggestions.isEmpty) return const SizedBox.shrink();
             return Container(
               width: double.infinity,
@@ -902,11 +939,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           child: VbChip(
                             compact: true,
                             icon: Icons.auto_awesome,
-                            label: s,
+                            label: tx(s),
                             onTap: widget.state.isBusy
                                 ? null
-                                : () => widget.state
-                                    .sendChatMessage(thread.id, s),
+                                : () => widget.state.chat.sendChatMessage(
+                                    thread.id,
+                                    tx(s),
+                                  ),
                           ),
                         ),
                       )
@@ -930,19 +969,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 child: VbInput(
                   controller: _inputController,
                   onSubmitted: (_) => _send(thread),
-                  hint: isZh
-                      ? '询问会议决策、行动承诺或本地模型要点…'
-                      : 'Ask about decisions, speaker commitments, or local models...',
+                  hint: isZh ? '询问会议决策、行动承诺或本地模型要点…' : 'Ask about decisions, speaker commitments, or local models...',
                 ),
               ),
               const SizedBox(width: 10),
-              if (widget.state.isStreamingChat)
+              if (widget.state.chat.isStreamingChat)
                 VbButton(
                   label: strings.stopGeneration,
                   icon: Icons.stop_circle_outlined,
                   variant: VbButtonVariant.danger,
                   size: VbButtonSize.md,
-                  onPressed: widget.state.stopChatGeneration,
+                  onPressed: widget.state.chat.stopChatGeneration,
                 )
               else
                 VbButton(
@@ -961,10 +998,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 }
 
 class _CitationInspector extends StatelessWidget {
-  const _CitationInspector({
-    required this.citation,
-    required this.onClose,
-  });
+  const _CitationInspector({required this.citation, required this.onClose});
 
   final Citation citation;
   final VoidCallback onClose;
@@ -983,11 +1017,13 @@ class _CitationInspector extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('Source [#${citation.index}]',
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                txf('Source [#{0}]', [citation.index]),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const Spacer(),
               VbIconButton(
-                tooltip: 'Close',
+                tooltip: tx('Close'),
                 icon: Icons.close_rounded,
                 size: 28,
                 iconSize: 16,
@@ -1002,7 +1038,7 @@ class _CitationInspector extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Type: ${citation.sourceType}${citation.speaker.isNotEmpty ? ' · Speaker: ${citation.speaker}' : ''}',
+            '${tx('Type:')} ${tx(_citationType(citation.sourceType))}${citation.speaker.isNotEmpty ? ' · ${tx('Speaker:')} ${citation.speaker}' : ''}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
@@ -1025,3 +1061,14 @@ class _CitationInspector extends StatelessWidget {
     );
   }
 }
+
+/// Citation source kinds (`session`, `knowledge_card`, …) as display labels.
+String _citationType(String type) => switch (type) {
+  'session' => 'Session',
+  'knowledge_card' => 'Memory card',
+  'document' => 'Document',
+  'note' => 'Note',
+  'contact' => 'Person',
+  'organization' => 'Company',
+  _ => type,
+};

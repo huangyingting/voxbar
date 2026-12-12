@@ -7,6 +7,7 @@ import '../../services/export_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../../l10n/ui_text.dart';
 
 /// Centered `VbModal` to create and manage workspace Topics with the
 /// 16-color [VbColorToken] palette. When [sessionId] is supplied, each topic
@@ -50,13 +51,16 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
     final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-    final created = await widget.state.createTopic(
+    final created = await widget.state.meetings.createTopic(
       name: name,
       description: _descController.text.trim(),
       colorHex: _selectedColorHex,
     );
     if (widget.sessionId != null) {
-      await widget.state.toggleSessionTopic(widget.sessionId!, created.id);
+      await widget.state.meetings.toggleSessionTopic(
+        widget.sessionId!,
+        created.id,
+      );
     }
     _nameController.clear();
     _descController.clear();
@@ -75,9 +79,9 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
       listenable: widget.state,
       builder: (context, _) {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-        final topics = widget.state.topics;
+        final topics = widget.state.meetings.topics;
         final session = widget.sessionId != null
-            ? widget.state.getSessionById(widget.sessionId!)
+            ? widget.state.meetings.getSessionById(widget.sessionId!)
             : null;
         return VbModalFrame(
           title: zh ? '主题管理' : 'Topics',
@@ -92,7 +96,9 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                 VbInput(
                   controller: _nameController,
                   label: zh ? '新主题名称' : 'New topic name',
-                  hint: zh ? '例如：产品评审、客户反馈' : 'e.g. Product Review, Customer Calls',
+                  hint: zh
+                      ? '例如：产品评审、客户反馈'
+                      : 'e.g. Product Review, Customer Calls',
                   onSubmitted: (_) => _createTopic(),
                 ),
                 const SizedBox(height: 10),
@@ -129,7 +135,9 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                   Divider(height: 1, color: colors.border),
                   const SizedBox(height: 12),
                   Text(
-                    zh ? '已有主题 (${topics.length})' : 'Existing topics (${topics.length})',
+                    zh
+                        ? '已有主题 (${topics.length})'
+                        : 'Existing topics (${topics.length})',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -154,8 +162,10 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                                     ? Icons.check_box_rounded
                                     : Icons.check_box_outline_blank_rounded,
                                 iconSize: 18,
-                                tooltip: zh ? '切换该会话主题' : 'Toggle topic on session',
-                                onPressed: () => widget.state
+                                tooltip: zh
+                                    ? '切换该会话主题'
+                                    : 'Toggle topic on session',
+                                onPressed: () => widget.state.meetings
                                     .toggleSessionTopic(session.id, topic.id),
                               ),
                               const SizedBox(width: 4),
@@ -198,7 +208,8 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                               icon: Icons.delete_outline_rounded,
                               iconSize: 16,
                               tooltip: zh ? '删除主题' : 'Delete topic',
-                              onPressed: () => widget.state.deleteTopic(topic.id),
+                              onPressed: () =>
+                                  widget.state.meetings.deleteTopic(topic.id),
                             ),
                           ],
                         ),
@@ -258,7 +269,7 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
     final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-    await widget.state.createProject(
+    await widget.state.meetings.createProject(
       name: name,
       description: _descController.text.trim(),
       colorHex: _colorHex,
@@ -280,8 +291,8 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
       listenable: widget.state,
       builder: (context, _) {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-        final active = widget.state.activeProjects;
-        final trashed = widget.state.trashedProjects;
+        final active = widget.state.meetings.activeProjects;
+        final trashed = widget.state.meetings.trashedProjects;
         final items = _showTrash ? trashed : active;
 
         return VbModalFrame(
@@ -300,11 +311,15 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                   options: [
                     VbSegmentOption(
                       value: false,
-                      label: zh ? '文件夹 (${active.length})' : 'Active (${active.length})',
+                      label: zh
+                          ? '文件夹 (${active.length})'
+                          : 'Active (${active.length})',
                     ),
                     VbSegmentOption(
                       value: true,
-                      label: zh ? '回收站 (${trashed.length})' : 'Trash (${trashed.length})',
+                      label: zh
+                          ? '回收站 (${trashed.length})'
+                          : 'Trash (${trashed.length})',
                     ),
                   ],
                   onChanged: (v) => setState(() => _showTrash = v),
@@ -321,7 +336,9 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                   VbInput(
                     controller: _descController,
                     label: zh ? '说明（可选）' : 'Description (optional)',
-                    hint: zh ? '用于归档同类会议与知识' : 'Scope for related meetings and docs',
+                    hint: zh
+                        ? '用于归档同类会议与知识'
+                        : 'Scope for related meetings and docs',
                   ),
                   const SizedBox(height: 10),
                   VbColorSwatchPicker(
@@ -347,7 +364,8 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                       icon: Icons.delete_forever_outlined,
                       variant: VbButtonVariant.danger,
                       size: VbButtonSize.xs,
-                      onPressed: () => widget.state.emptyProjectTrash(),
+                      onPressed: () =>
+                          widget.state.meetings.emptyProjectTrash(),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -374,7 +392,9 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                         child: Row(
                           children: [
                             VbColorDot(
-                              color: VbColorToken.resolveColor(project.colorHex),
+                              color: VbColorToken.resolveColor(
+                                project.colorHex,
+                              ),
                               size: 10,
                             ),
                             const SizedBox(width: 10),
@@ -406,16 +426,16 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                                 label: zh ? '恢复' : 'Restore',
                                 variant: VbButtonVariant.secondary,
                                 size: VbButtonSize.xs,
-                                onPressed: () =>
-                                    widget.state.restoreProject(project.id),
+                                onPressed: () => widget.state.meetings
+                                    .restoreProject(project.id),
                               )
                             else
                               VbIconButton(
                                 icon: Icons.delete_outline_rounded,
                                 iconSize: 16,
                                 tooltip: zh ? '移入回收站' : 'Move to Trash',
-                                onPressed: () =>
-                                    widget.state.trashProject(project.id),
+                                onPressed: () => widget.state.meetings
+                                    .trashProject(project.id),
                               ),
                           ],
                         ),
@@ -449,10 +469,8 @@ class WorkspaceSummarySectionModal {
     return VbModal.show<void>(
       context,
       maxWidth: 620,
-      builder: (_) => _SummarySectionEditorBody(
-        state: state,
-        sessionId: session.id,
-      ),
+      builder: (_) =>
+          _SummarySectionEditorBody(state: state, sessionId: session.id),
     );
   }
 }
@@ -480,7 +498,9 @@ class _SummarySectionEditorBodyState extends State<_SummarySectionEditorBody> {
   @override
   void initState() {
     super.initState();
-    final summary = widget.state.getSessionById(widget.sessionId)?.summary;
+    final summary = widget.state.meetings
+        .getSessionById(widget.sessionId)
+        ?.summary;
     _overviewCtrl = TextEditingController(text: summary?.overview ?? '');
     _takeawaysCtrl = TextEditingController(
       text: (summary?.takeaways ?? const []).join('\n'),
@@ -499,7 +519,9 @@ class _SummarySectionEditorBodyState extends State<_SummarySectionEditorBody> {
   }
 
   void _syncFromSession() {
-    final summary = widget.state.getSessionById(widget.sessionId)?.summary;
+    final summary = widget.state.meetings
+        .getSessionById(widget.sessionId)
+        ?.summary;
     if (summary == null) return;
     _overviewCtrl.text = summary.overview;
     _takeawaysCtrl.text = summary.takeaways.join('\n');
@@ -509,7 +531,7 @@ class _SummarySectionEditorBodyState extends State<_SummarySectionEditorBody> {
   Future<void> _regenerate(String section) async {
     setState(() => _regenerating = section);
     try {
-      await widget.state.regenerateSessionSummarySection(
+      await widget.state.meetings.regenerateSessionSummarySection(
         widget.sessionId,
         section,
       );
@@ -535,7 +557,7 @@ class _SummarySectionEditorBodyState extends State<_SummarySectionEditorBody> {
         .map((l) => l.trim())
         .where((l) => l.isNotEmpty)
         .toList();
-    await widget.state.updateSessionSummarySection(
+    await widget.state.meetings.updateSessionSummarySection(
       widget.sessionId,
       overview: _overviewCtrl.text.trim(),
       takeaways: takeaways,
@@ -678,19 +700,13 @@ class WorkspaceSpeakersModal {
     return VbModal.show<void>(
       context,
       maxWidth: 560,
-      builder: (_) => _SpeakersModalBody(
-        state: state,
-        sessionId: session.id,
-      ),
+      builder: (_) => _SpeakersModalBody(state: state, sessionId: session.id),
     );
   }
 }
 
 class _SpeakersModalBody extends StatefulWidget {
-  const _SpeakersModalBody({
-    required this.state,
-    required this.sessionId,
-  });
+  const _SpeakersModalBody({required this.state, required this.sessionId});
 
   final AppState state;
   final String sessionId;
@@ -716,11 +732,11 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
     super.dispose();
   }
 
-  TextEditingController _nameFor(SessionSpeaker s) =>
-      _nameControllers.putIfAbsent(s.id, () => TextEditingController(text: s.name));
+  TextEditingController _nameFor(SessionSpeaker s) => _nameControllers
+      .putIfAbsent(s.id, () => TextEditingController(text: s.name));
 
-  TextEditingController _roleFor(SessionSpeaker s) =>
-      _roleControllers.putIfAbsent(s.id, () => TextEditingController(text: s.role));
+  TextEditingController _roleFor(SessionSpeaker s) => _roleControllers
+      .putIfAbsent(s.id, () => TextEditingController(text: s.role));
 
   @override
   Widget build(BuildContext context) {
@@ -729,14 +745,12 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
       listenable: widget.state,
       builder: (context, _) {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-        final session = widget.state.getSessionById(widget.sessionId);
+        final session = widget.state.meetings.getSessionById(widget.sessionId);
         final speakers = session?.speakers ?? const <SessionSpeaker>[];
 
         return VbModalFrame(
           title: zh ? '发言人标签与合并' : 'Speaker Labels & AI Scope',
-          subtitle: zh
-              ? '重命名发言人、合并重复标签或将特定发言人排除在 AI 摘要外'
-              : 'Rename speakers, merge duplicates, or exclude a speaker from AI analysis',
+          subtitle: zh ? '重命名发言人、合并重复标签或将特定发言人排除在 AI 摘要外' : 'Rename speakers, merge duplicates, or exclude a speaker from AI analysis',
           icon: Icons.people_outline_rounded,
           body: SingleChildScrollView(
             child: Column(
@@ -786,16 +800,19 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                                   onPressed: () async {
                                     final nextName = _nameFor(sp).text.trim();
                                     if (nextName.isEmpty) return;
-                                    await widget.state.renameSpeakerInSession(
-                                      sessionId: widget.sessionId,
-                                      speakerId: sp.id,
-                                      newName: nextName,
-                                      newRole: _roleFor(sp).text.trim(),
-                                    );
+                                    await widget.state.meetings
+                                        .renameSpeakerInSession(
+                                          sessionId: widget.sessionId,
+                                          speakerId: sp.id,
+                                          newName: nextName,
+                                          newRole: _roleFor(sp).text.trim(),
+                                        );
                                     if (!context.mounted) return;
                                     VbToast.show(
                                       context,
-                                      zh ? '已更新发言人 "$nextName"' : 'Renamed to "$nextName"',
+                                      zh
+                                          ? '已更新发言人 "$nextName"'
+                                          : 'Renamed to "$nextName"',
                                       tone: VbTone.success,
                                     );
                                   },
@@ -807,9 +824,7 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    zh
-                                        ? '从 AI 摘要与提问中排除该发言人'
-                                        : 'Exclude this speaker from AI summaries & Q&A',
+                                    zh ? '从 AI 摘要与提问中排除该发言人' : 'Exclude this speaker from AI summaries & Q&A',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: colors.inkSecondary,
@@ -818,12 +833,12 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                                 ),
                                 VbSwitch(
                                   value: sp.isExcluded,
-                                  onChanged: (excluded) =>
-                                      widget.state.setSpeakerExcludedFromAi(
-                                    widget.sessionId,
-                                    sp.id,
-                                    excluded,
-                                  ),
+                                  onChanged: (excluded) => widget.state.meetings
+                                      .setSpeakerExcludedFromAi(
+                                        widget.sessionId,
+                                        sp.id,
+                                        excluded,
+                                      ),
                                 ),
                               ],
                             ),
@@ -858,8 +873,9 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                               VbSelectOption(
                                 value: sp.id,
                                 label: sp.name,
-                                dotColor:
-                                    VbColorToken.resolveColor(sp.colorHex),
+                                dotColor: VbColorToken.resolveColor(
+                                  sp.colorHex,
+                                ),
                               ),
                           ],
                           onChanged: (v) => setState(() => _mergeSourceId = v),
@@ -878,8 +894,9 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                               VbSelectOption(
                                 value: sp.id,
                                 label: sp.name,
-                                dotColor:
-                                    VbColorToken.resolveColor(sp.colorHex),
+                                dotColor: VbColorToken.resolveColor(
+                                  sp.colorHex,
+                                ),
                               ),
                           ],
                           onChanged: (v) => setState(() => _mergeTargetId = v),
@@ -888,15 +905,17 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                           label: zh ? '合并' : 'Merge',
                           variant: VbButtonVariant.primary,
                           size: VbButtonSize.xs,
-                          onPressed: (_mergeSourceId != null &&
+                          onPressed:
+                              (_mergeSourceId != null &&
                                   _mergeTargetId != null &&
                                   _mergeSourceId != _mergeTargetId)
                               ? () async {
-                                  await widget.state.mergeSpeakersInSession(
-                                    sessionId: widget.sessionId,
-                                    sourceSpeakerId: _mergeSourceId!,
-                                    targetSpeakerId: _mergeTargetId!,
-                                  );
+                                  await widget.state.meetings
+                                      .mergeSpeakersInSession(
+                                        sessionId: widget.sessionId,
+                                        sourceSpeakerId: _mergeSourceId!,
+                                        targetSpeakerId: _mergeTargetId!,
+                                      );
                                   setState(() {
                                     _mergeSourceId = null;
                                     _mergeTargetId = null;
@@ -935,19 +954,13 @@ class WorkspaceExportShareModal {
     return VbModal.show<void>(
       context,
       maxWidth: 560,
-      builder: (_) => _ExportShareBody(
-        state: state,
-        sessionId: session.id,
-      ),
+      builder: (_) => _ExportShareBody(state: state, sessionId: session.id),
     );
   }
 }
 
 class _ExportShareBody extends StatefulWidget {
-  const _ExportShareBody({
-    required this.state,
-    required this.sessionId,
-  });
+  const _ExportShareBody({required this.state, required this.sessionId});
 
   final AppState state;
   final String sessionId;
@@ -965,8 +978,8 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
     final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
     final content = ExportService.exportSession(
       session: session,
-      turns: widget.state.turnsForSession(session.id),
-      actionItems: widget.state.actionItemsForSession(session.id),
+      turns: widget.state.meetings.turnsForSession(session.id),
+      actionItems: widget.state.tasks.actionItemsForSession(session.id),
       format: _format,
       anonymize: _anonymize,
     );
@@ -974,7 +987,9 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
     if (!mounted) return;
     VbToast.show(
       context,
-      zh ? '已复制 ${_format.name.toUpperCase()} 内容到剪贴板' : 'Copied ${_format.name.toUpperCase()} to clipboard',
+      zh
+          ? '已复制 ${_format.name.toUpperCase()} 内容到剪贴板'
+          : 'Copied ${_format.name.toUpperCase()} to clipboard',
       tone: VbTone.success,
     );
   }
@@ -982,7 +997,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
   Future<void> _saveExportFile(SessionRecord session) async {
     setState(() => _busy = true);
     try {
-      final path = await widget.state.saveSessionExportFile(
+      final path = await widget.state.meetings.saveSessionExportFile(
         sessionId: session.id,
         format: _format,
         anonymize: _anonymize,
@@ -1004,7 +1019,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
   Future<void> _publishBrandedShare(SessionRecord session) async {
     setState(() => _busy = true);
     try {
-      final link = await widget.state.publishBrandedShareForSession(
+      final link = await widget.state.automation.publishBrandedShareForSession(
         sessionId: session.id,
         format: _format == ExportFormat.html ? 'html' : 'markdown',
         anonymizeOverride: _anonymize,
@@ -1032,9 +1047,9 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
       listenable: widget.state,
       builder: (context, _) {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-        final session = widget.state.getSessionById(widget.sessionId);
+        final session = widget.state.meetings.getSessionById(widget.sessionId);
         if (session == null) return const SizedBox.shrink();
-        final shares = widget.state.shareLinks
+        final shares = widget.state.automation.shareLinks
             .where((s) => s.entityId == session.id && !s.revoked)
             .toList();
 
@@ -1061,31 +1076,31 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                   options: [
                     VbSelectOption(
                       value: ExportFormat.markdown,
-                      label: 'Markdown (.md)',
+                      label: tx('Markdown (.md)'),
                     ),
                     VbSelectOption(
                       value: ExportFormat.html,
-                      label: 'Branded HTML (.html)',
+                      label: tx('Branded HTML (.html)'),
                     ),
                     VbSelectOption(
                       value: ExportFormat.plainText,
-                      label: 'Plain Text (.txt)',
+                      label: tx('Plain Text (.txt)'),
                     ),
                     VbSelectOption(
                       value: ExportFormat.json,
-                      label: 'Structured JSON (.json)',
+                      label: tx('Structured JSON (.json)'),
                     ),
                     VbSelectOption(
                       value: ExportFormat.srt,
-                      label: 'Subtitles SRT (.srt)',
+                      label: tx('Subtitles SRT (.srt)'),
                     ),
                     VbSelectOption(
                       value: ExportFormat.vtt,
-                      label: 'WebVTT (.vtt)',
+                      label: tx('WebVTT (.vtt)'),
                     ),
                     VbSelectOption(
                       value: ExportFormat.mermaidMindmap,
-                      label: 'Mermaid Mindmap (.mmd)',
+                      label: tx('Mermaid Mindmap (.mmd)'),
                     ),
                   ],
                   onChanged: (v) => setState(() => _format = v),
@@ -1093,9 +1108,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                 const SizedBox(height: 12),
                 VbSwitchTile(
                   title: zh ? '匿名化发言人姓名' : 'Anonymize speaker names',
-                  subtitle: zh
-                      ? '导出时以 Speaker A/B 替代真实姓名'
-                      : 'Replace real names with Speaker A/B in exported output',
+                  subtitle: zh ? '导出时以 Speaker A/B 替代真实姓名' : 'Replace real names with Speaker A/B in exported output',
                   value: _anonymize,
                   onChanged: (v) => setState(() => _anonymize = v),
                 ),
@@ -1125,8 +1138,9 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                       variant: VbButtonVariant.outline,
                       size: VbButtonSize.sm,
                       loading: _busy,
-                      onPressed:
-                          _busy ? null : () => _publishBrandedShare(session),
+                      onPressed: _busy
+                          ? null
+                          : () => _publishBrandedShare(session),
                     ),
                   ],
                 ),
@@ -1172,8 +1186,8 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                               label: zh ? '撤销' : 'Revoke',
                               variant: VbButtonVariant.danger,
                               size: VbButtonSize.xs,
-                              onPressed: () =>
-                                  widget.state.revokeShareLink(share.id),
+                              onPressed: () => widget.state.automation
+                                  .revokeShareLink(share.id),
                             ),
                           ],
                         ),

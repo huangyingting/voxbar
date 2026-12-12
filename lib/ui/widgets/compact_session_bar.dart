@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
+import '../../services/live_transcription_service.dart';
+import '../../l10n/ui_text.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 
@@ -29,8 +31,9 @@ class CompactSessionBar extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isNarrow = screenWidth < 460;
     final maxWidth = math.min(540.0, math.max(200.0, screenWidth - 24));
-    final micPct = (state.liveMicLevel.clamp(0.0, 1.0) * 100).round();
-    final sysPct = (state.liveSystemLevel.clamp(0.0, 1.0) * 100).round();
+    final statusLabel = isRecording
+        ? strings.compactRecording
+        : strings.compactPaused;
     final expandCallback = onExpand ?? state.openLiveSessionView;
     final btnConstraints = isNarrow
         ? const BoxConstraints(minWidth: 32, minHeight: 32)
@@ -40,157 +43,198 @@ class CompactSessionBar extends StatelessWidget {
     return Semantics(
       container: true,
       liveRegion: true,
-      label:
-          '${session.title}, ${isRecording ? strings.compactRecording : strings.compactPaused}, ${session.durationLabel}',
+      label: '${session.title}, $statusLabel',
       child: Material(
-      elevation: 10,
-      borderRadius: BorderRadius.circular(20),
-      color: c.ink,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        padding: EdgeInsets.symmetric(
-          horizontal: isNarrow ? 10 : 14,
-          vertical: isNarrow ? 8 : 10,
-        ),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: c.accent.withAlpha(110)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: isRecording ? c.liveRed : c.accent,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: InkWell(
-                    onTap: expandCallback,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          session.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: c.surface,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                          ),
-                        ),
-                        Text(
-                          isNarrow
-                              ? '${isRecording ? strings.compactRecording : strings.compactPaused} · ${session.durationLabel}'
-                              : '${isRecording ? strings.compactRecording : strings.compactPaused} · ${session.durationLabel} · Mic $micPct% / Sys $sysPct%',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: c.surface.withAlpha(185),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+        elevation: 10,
+        borderRadius: BorderRadius.circular(20),
+        color: c.ink,
+        child: Container(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          padding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 10 : 14,
+            vertical: isNarrow ? 8 : 10,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: c.accent.withAlpha(110)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: isRecording ? c.liveRed : c.accent,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                ),
-                SizedBox(width: isNarrow ? 4 : 10),
-                IconButton(
-                  tooltip: state.isMicMuted
-                      ? (strings.isChinese ? '取消静音' : 'Unmute Mic')
-                      : (strings.isChinese ? '静音麦克风' : 'Mute Mic'),
-                  visualDensity: VisualDensity.compact,
-                  padding: btnPadding,
-                  constraints: btnConstraints,
-                  onPressed: state.toggleMicMute,
-                  icon: Icon(
-                    state.isMicMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                    size: 18,
-                    color: state.isMicMuted ? c.liveRed : c.surface,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: InkWell(
+                      onTap: expandCallback,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            session.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: c.surface,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          // Elapsed time and meters tick several times a
+                          // second; rebuild only this line, never the app.
+                          ListenableBuilder(
+                            listenable: Listenable.merge([
+                              state.live.elapsedSeconds,
+                              state.live.levels,
+                            ]),
+                            builder: (context, _) {
+                              final elapsed = SessionRecord.formatDurationLabel(
+                                state.live.elapsedSeconds.value,
+                              );
+                              final levels = state.live.levels.value;
+                              final micPct = (levels.mic.clamp(0.0, 1.0) * 100)
+                                  .round();
+                              final sysPct =
+                                  (levels.system.clamp(0.0, 1.0) * 100).round();
+                              return Text(
+                                isNarrow
+                                    ? '$statusLabel · $elapsed'
+                                    : '$statusLabel · $elapsed · ${txf('Mic {0}% / Sys {1}%', [micPct, sysPct])}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: c.surface.withAlpha(185),
+                                  fontSize: 11,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: strings.compactMark,
-                  visualDensity: VisualDensity.compact,
-                  padding: btnPadding,
-                  constraints: btnConstraints,
-                  onPressed: () => state.addSessionMarker(
-                    session.id,
-                    label: strings.isChinese
-                        ? '重点标记 ${session.durationLabel}'
-                        : 'Key moment at ${session.durationLabel}',
-                  ),
-                  icon: Icon(Icons.flag_outlined, size: 18, color: c.accent),
-                ),
-                IconButton(
-                  tooltip:
-                      isRecording ? strings.pocketPause : strings.pocketResume,
-                  visualDensity: VisualDensity.compact,
-                  padding: btnPadding,
-                  constraints: btnConstraints,
-                  onPressed: state.pauseOrResumeLiveSession,
-                  icon: Icon(
-                    isRecording
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    size: 19,
-                    color: c.surface,
-                  ),
-                ),
-                IconButton(
-                  tooltip: strings.compactStop,
-                  visualDensity: VisualDensity.compact,
-                  padding: btnPadding,
-                  constraints: btnConstraints,
-                  onPressed: state.stopLiveSession,
-                  icon: Icon(Icons.stop_circle_outlined,
-                      size: 19, color: c.liveRed),
-                ),
-                if (!isNarrow)
+                  SizedBox(width: isNarrow ? 4 : 10),
                   IconButton(
-                    tooltip: strings.compactExpand,
+                    tooltip: state.live.isMicMuted
+                        ? (strings.isChinese ? '取消静音' : 'Unmute Mic')
+                        : (strings.isChinese ? '静音麦克风' : 'Mute Mic'),
                     visualDensity: VisualDensity.compact,
-                    onPressed: expandCallback,
-                    icon: Icon(Icons.open_in_full_rounded,
-                        size: 16, color: c.surface.withAlpha(200)),
+                    padding: btnPadding,
+                    constraints: btnConstraints,
+                    onPressed: state.recording.toggleMicMute,
+                    icon: Icon(
+                      state.live.isMicMuted
+                          ? Icons.mic_off_rounded
+                          : Icons.mic_rounded,
+                      size: 18,
+                      color: state.live.isMicMuted ? c.liveRed : c.surface,
+                    ),
                   ),
-              ],
-            ),
-            if (state.livePartialText.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: c.surface.withAlpha(24),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '${state.livePartialSpeaker.isNotEmpty ? "${state.livePartialSpeaker}: " : ""}${state.livePartialText}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: c.surface.withAlpha(235),
-                    fontSize: 12,
-                    fontStyle: FontStyle.italic,
+                  IconButton(
+                    tooltip: strings.compactMark,
+                    visualDensity: VisualDensity.compact,
+                    padding: btnPadding,
+                    constraints: btnConstraints,
+                    onPressed: () {
+                      final at = SessionRecord.formatDurationLabel(
+                        state.live.elapsedSeconds.value,
+                      );
+                      state.recording.addSessionMarker(
+                        session.id,
+                        label: strings.isChinese
+                            ? '重点标记 $at'
+                            : 'Key moment at $at',
+                      );
+                    },
+                    icon: Icon(Icons.flag_outlined, size: 18, color: c.accent),
                   ),
-                ),
+                  IconButton(
+                    tooltip: isRecording
+                        ? strings.pocketPause
+                        : strings.pocketResume,
+                    visualDensity: VisualDensity.compact,
+                    padding: btnPadding,
+                    constraints: btnConstraints,
+                    onPressed: state.recording.pauseOrResumeLiveSession,
+                    icon: Icon(
+                      isRecording
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      size: 19,
+                      color: c.surface,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: strings.compactStop,
+                    visualDensity: VisualDensity.compact,
+                    padding: btnPadding,
+                    constraints: btnConstraints,
+                    onPressed: state.recording.stopLiveSession,
+                    icon: Icon(
+                      Icons.stop_circle_outlined,
+                      size: 19,
+                      color: c.liveRed,
+                    ),
+                  ),
+                  if (!isNarrow)
+                    IconButton(
+                      tooltip: strings.compactExpand,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: expandCallback,
+                      icon: Icon(
+                        Icons.open_in_full_rounded,
+                        size: 16,
+                        color: c.surface.withAlpha(200),
+                      ),
+                    ),
+                ],
+              ),
+              ValueListenableBuilder<LivePartialTranscript?>(
+                valueListenable: state.live.partial,
+                builder: (context, partial, _) {
+                  if (partial == null || partial.text.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surface.withAlpha(24),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${partial.speakerLabel.isNotEmpty ? "${partial.speakerLabel}: " : ""}${partial.text}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.surface.withAlpha(235),
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
-          ],
+          ),
         ),
       ),
-    ),
     );
   }
 }

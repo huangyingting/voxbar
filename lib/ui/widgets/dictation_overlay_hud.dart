@@ -17,8 +17,10 @@ class DictationOverlayHud extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.voxColors;
     final strings = VoxStrings.of(state.settings.uiLocale);
-    final recording = state.isDictating;
-    final latest = state.dictations.isNotEmpty ? state.dictations.first : null;
+    final recording = state.dictation.isDictating;
+    final latest = state.dictation.dictations.isNotEmpty
+        ? state.dictation.dictations.first
+        : null;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final maxWidth = math.min(480.0, math.max(220.0, screenWidth - 24));
 
@@ -56,9 +58,9 @@ class DictationOverlayHud extends StatelessWidget {
                     ? null
                     : () {
                         if (recording) {
-                          state.stopAndSaveDictation();
+                          state.dictation.stopAndSaveDictation();
                         } else {
-                          state.startDictation();
+                          state.dictation.startDictation();
                         }
                       },
               ),
@@ -72,15 +74,15 @@ class DictationOverlayHud extends StatelessWidget {
               Flexible(
                 child: Text(
                   recording
-                      ? (state.activeDictationRaw.isEmpty
-                          ? (strings.isChinese
-                              ? '正在聆听…（${state.activeDictationStyle.name}）'
-                              : 'Listening… (${state.activeDictationStyle.name} polish)')
-                          : state.activeDictationRaw)
+                      ? (state.dictation.activeDictationRaw.isEmpty
+                            ? (strings.isChinese
+                                  ? '正在聆听…（${state.dictation.activeDictationStyle.name}）'
+                                  : 'Listening… (${state.dictation.activeDictationStyle.name} polish)')
+                            : state.dictation.activeDictationRaw)
                       : (latest?.polishedText ??
-                          (strings.isChinese
-                              ? '点击“听写”开始，或打开语音听写页自定义风格。'
-                              : 'Press Dictate or open Dictation for custom polish.')),
+                            (strings.isChinese
+                                ? '点击“听写”开始，或打开语音听写页自定义风格。'
+                                : 'Press Dictate or open Dictation for custom polish.')),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12.5, color: c.ink),
@@ -111,7 +113,7 @@ class DictationOverlayHud extends StatelessWidget {
                 tooltip: strings.isChinese ? '关闭听写浮窗' : 'Close Dictation HUD',
                 size: 30,
                 iconSize: 15,
-                onPressed: () => state.toggleDictationOverlay(false),
+                onPressed: () => state.shell.toggleDictationOverlay(false),
               ),
             ],
           ),

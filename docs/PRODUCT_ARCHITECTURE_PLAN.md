@@ -15,7 +15,7 @@
 | **Auto Meeting Detection** | Background process/audio monitor detects **Microsoft Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex** and displays `VbMeetingDetectorBanner` for 1-click recording. | `MeetingDetectorService`, `AppStateLiveCoach`, `VbMeetingDetectorBanner` |
 | **Smart Model Setup & Hardware Advisor** | Automatic system benchmark (RAM, CPU cores, float32 GFLOPS, FFI engine probe) recommending **Full Local** vs **Hybrid (Local ASR + Cloud LLM)**; supports all local Whisper/CrispASR/Sherpa/Llama GGUF models plus OpenAI, Azure STT, Azure OpenAI, Claude, Gemini, DeepSeek. | `DeviceBenchmarkService`, `ModelSetupSheet`, `AppStateModelReadiness` |
 
-### Tier 2 — Workspace Productivity Modules (Folded in `VbWorkspaceRailSwitcher`)
+### Tier 2 — Workspace Productivity Modules (navigation rail / phone "More" sheet)
 | Module | Purpose | Entry Point |
 |---|---|---|
 | **Calendar & Prep** | Sync upcoming meetings, pre-meeting briefs, 1-click "Start Note" from event. | `CalendarScreen`, `SessionPrepScreen` |
@@ -33,18 +33,20 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  Presentation Layer (React.js-Style Container / Presentational Split)   │
 │  • Pure Atoms/Molecules: lib/ui/components/ (Vb*, Props-Down/CB-Up)    │
-│  • Primary Shell: lib/ui/workspace/ (WorkspaceShell, Home, Notepad)     │
+│  • Shell & nav: lib/ui/shell/, notes list: lib/ui/notes/,              │
+│    settings: lib/ui/settings/, wizard: lib/ui/onboarding/,             │
+│    note canvas: lib/ui/workspace/ (WorkspaceShell, Notepad)            │
 │  • Workspace Modules: lib/ui/screens/ (Calendar, Tasks, Dictation, ...) │
 ├─────────────────────────────────────────────────────────────────────────┤
-│  Application State Layer (Unified Modular ChangeNotifier)               │
-│  • AppState core + extensions:                                          │
-│    - app_state_notepad.dart         (Note lifecycle, live draft/enhance)│
-│    - app_state_workspace.dart       (Folders, speakers, summaries)      │
-│    - app_state_integrations.dart    (Contacts, connectors, audio ingest)│
-│    - app_state_sync_recovery.dart   (Diarization, FFI, offline queue)   │
-│    - app_state_live_coach.dart      (Meeting auto-detection & coaching) │
-│    - app_state_model_readiness.dart (Benchmark, activateLocalModel,     │
-│                                      hybrid recommendation & readiness) │
+│  Application State Layer (AppState = composition root + controllers)    │
+│  • ShellController     (destination, open note, overlays, wizard, msgs) │
+│  • SettingsController  (preferences, AI providers, first-run hints)     │
+│  • ModelController     (catalog, downloads, readiness, benchmark, FFI)  │
+│  • LiveCaptureStore    (meters, captions, clock, playback notifiers)    │
+│  • Domain controllers  (lib/state/controllers/, one per domain):        │
+│      meetings · recording · tasks · knowledge · docs · chat ·           │
+│      calendar · dictation · automation · security · system             │
+│    each extends WorkspaceDomain(app): load() / start() / dispose()      │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Domain Services Layer (Platform-Uniform Dart Logic)                    │
 │  • DeviceBenchmarkService   (RAM/CPU/GFLOPS microbenchmark + fit tiers) │
@@ -64,6 +66,14 @@
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+### State Lifecycle
+1. `AppState.initialize()` opens services, then `reloadWorkspaceFromDb()` runs `settingsController.load()` and every `domain.load()` (bulk SQLite queries — one query per table, grouped in memory, not one per session).
+2. `models.load()` restores the local model catalog and readiness.
+3. Each `domain.start()` begins background work: calendar auto-prep timer, security auto-lock timer, recording stream bindings, tray/hotkey subscriptions.
+4. Restores and imports call `reloadWorkspaceFromDb()` again; `dispose()` cancels each domain's own timers and subscriptions.
+
+Controllers reach services and sibling domains through `WorkspaceDomain` getters (`db`, `aiRouter`, `meetings`, `tasks`, …). Widgets select only the slice they render (`StateSelector`, `ValueListenableBuilder`) and call the owning controller directly (`state.system.clearSampleData()`); `AppState` has no per-domain delegation layer.
+
 ### Key Architectural Invariants
 1. **Single Cross-Platform Local Model Logic**: Every platform (Windows, Linux, macOS, Android, iOS) invokes the exact same `AppState.activateLocalModel(modelId)` → `NativeFfiEngineService` → `voxbar_whisper` / `voxbar_llm` / `voxbar_sherpa` / `voxbar_crispasr` C ABI pipeline. Zero external `.exe` sidecars.
 2. **Independent ASR & LLM Placement (Never Hard-Locked Remote)**:
@@ -76,9 +86,9 @@
 ## 3. UI Architecture Summary
 
 See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` component props contracts.
-- **Default Landing**: Calm 2-column Workspace Notes shell on desktop (`>= 820px`), clean single-column mobile feed on phone (`< 820px`).
+- **Default Landing**: rail + notes list + note on desktop (`>= 1100px`), rail + list/note on tablets, bottom navigation with full-screen notes on phones (`< 640px`).
 - **Contextual Awareness**: `VbMeetingDetectorBanner` only appears when Teams/Zoom/etc. is detected, offering 1-tap `Take Notes` or `Dismiss`.
-- **Folded Modules**: `VbWorkspaceRailSwitcher` starts collapsed on Notes and expands cleanly into Calendar, Tasks, Dictation, Knowledge, Workflows, and Full Settings.
+- **Visible Modules**: every module is a labelled destination in the navigation rail (desktop/tablet) or bottom bar + More sheet (phone); first visits show a dismissible hint, first launch runs the setup wizard.
 - **Transparent Model UX**: `VbModelStatusPill` shows live state (`Setup Model` / `On-Device Ready` / `Hybrid: Local STT + Cloud AI` / `Cloud Ready`) and opens `ModelSetupSheet` with `VbDeviceBenchmarkCard` + per-model `VbModelFitBadge` rows.
 
 ---
@@ -90,7 +100,9 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 - [x] `DeviceBenchmarkService` hardware probe + off-UI-thread float32 benchmark + independent ASR/LLM Hybrid Mode advisor (no permanent remote lock).
 - [x] Unified `AppState.activateLocalModel()` & off-UI-thread FFI warmup for all local ASR/LLM models.
 - [x] React.js-style `Vb*` presentational component library (`lib/ui/components/`) + `docs/UI_DESIGN_SPEC.md`.
-- [x] Re-integration of Meeting Auto-Detection (`VbMeetingDetectorBanner`) and folded Workspace Modules (`VbWorkspaceRailSwitcher`) into `WorkspaceShell`, `WorkspaceHomeView`, `ModelSetupSheet`, and `WorkspaceSettingsSheet`.
+- [x] Responsive shell (`AppNavigationRail` / bottom navigation), `NotesListPane`, categorized `SettingsPage`, `SetupWizard`, and per-page `HintCard`s; AppState split into Shell/Settings/Model controllers + LiveCaptureStore.
+- [x] Workspace content moved out of `AppState` into 11 domain controllers with an explicit lifecycle (bulk `load()` on startup/restore, `start()` for timers and subscriptions, `dispose()` per domain); the old ~1,800-line delegation facade was removed and every screen/test now calls controllers directly (`AppState` is ~500 lines).
+- [x] UI localization via `tx()` / `txf()` (`lib/l10n/ui_text.dart`), compact module pages (calendar event card with a single primary action + ⋯ menu, one AI menu in Docs), Markdown rendering for AI answers, removable sample content (setup wizard toggle + Settings › General), first-launch UI language from the OS locale, and a Chinese sample workspace on Chinese systems.
 
 ### Phase 2 — Real-Time Audio & Hardware Acceleration Hardening *(Next)*
 - [ ] Windows WASAPI loopback + mic dual-stream echo-aware mixer (separate "Me" vs "Them" speaker tracks without virtual cable drivers).

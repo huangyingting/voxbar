@@ -24,101 +24,99 @@ class VoxBarMcpEngine {
   static const _uuid = Uuid();
 
   static List<McpToolDescriptor> get toolDescriptors => const [
-        McpToolDescriptor(
-          name: 'voxbar_find',
-          talkbarAlias: 'talkbar_find',
-          description:
-              'Search sessions, notes, tasks, memories, projects, topics, or calendar events in the local VoxBar SQLite database.',
-          inputSchema: {
-            'type': 'object',
-            'properties': {
-              'query': {
-                'type': 'string',
-                'description': 'Full-text or substring query (empty lists latest items).',
-              },
-              'kind': {
-                'type': 'string',
-                'enum': [
-                  'all',
-                  'sessions',
-                  'notes',
-                  'tasks',
-                  'memories',
-                  'projects',
-                  'topics',
-                  'calendar',
-                ],
-                'default': 'all',
-              },
-              'limit': {'type': 'integer', 'default': 15},
-            },
+    McpToolDescriptor(
+      name: 'voxbar_find',
+      talkbarAlias: 'talkbar_find',
+      description: 'Search sessions, notes, tasks, memories, projects, topics, or calendar events in the local VoxBar SQLite database.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'query': {
+            'type': 'string',
+            'description':
+                'Full-text or substring query (empty lists latest items).',
           },
-        ),
-        McpToolDescriptor(
-          name: 'voxbar_read',
-          talkbarAlias: 'talkbar_read',
-          description:
-              'Read the full details of a session (including transcript turns & summary), note, task, memory card, or brief by ID.',
-          inputSchema: {
-            'type': 'object',
-            'required': ['kind', 'id'],
-            'properties': {
-              'kind': {
-                'type': 'string',
-                'enum': ['session', 'note', 'task', 'memory', 'brief', 'project'],
-              },
-              'id': {'type': 'string'},
-            },
+          'kind': {
+            'type': 'string',
+            'enum': [
+              'all',
+              'sessions',
+              'notes',
+              'tasks',
+              'memories',
+              'projects',
+              'topics',
+              'calendar',
+            ],
+            'default': 'all',
           },
-        ),
-        McpToolDescriptor(
-          name: 'voxbar_change',
-          talkbarAlias: 'talkbar_change',
-          description:
-              'Create or update a local note, task, memory card, or topic in VoxBar.',
-          inputSchema: {
-            'type': 'object',
-            'required': ['kind'],
-            'properties': {
-              'kind': {
-                'type': 'string',
-                'enum': ['note', 'task', 'memory', 'topic'],
-              },
-              'id': {'type': 'string'},
-              'title': {'type': 'string'},
-              'content': {'type': 'string'},
-              'status': {'type': 'string'},
-              'owner': {'type': 'string'},
-              'priority': {'type': 'string'},
-              'category': {'type': 'string'},
-            },
+          'limit': {'type': 'integer', 'default': 15},
+        },
+      },
+    ),
+    McpToolDescriptor(
+      name: 'voxbar_read',
+      talkbarAlias: 'talkbar_read',
+      description: 'Read the full details of a session (including transcript turns & summary), note, task, memory card, or brief by ID.',
+      inputSchema: {
+        'type': 'object',
+        'required': ['kind', 'id'],
+        'properties': {
+          'kind': {
+            'type': 'string',
+            'enum': ['session', 'note', 'task', 'memory', 'brief', 'project'],
           },
-        ),
-        McpToolDescriptor(
-          name: 'voxbar_delete',
-          talkbarAlias: 'talkbar_delete',
-          description:
-              'Soft-delete or remove a local note, task, memory card, session, or topic by ID.',
-          inputSchema: {
-            'type': 'object',
-            'required': ['kind', 'id'],
-            'properties': {
-              'kind': {
-                'type': 'string',
-                'enum': ['note', 'task', 'memory', 'session', 'topic'],
-              },
-              'id': {'type': 'string'},
-            },
+          'id': {'type': 'string'},
+        },
+      },
+    ),
+    McpToolDescriptor(
+      name: 'voxbar_change',
+      talkbarAlias: 'talkbar_change',
+      description: 'Create or update a local note, task, memory card, or topic in VoxBar.',
+      inputSchema: {
+        'type': 'object',
+        'required': ['kind'],
+        'properties': {
+          'kind': {
+            'type': 'string',
+            'enum': ['note', 'task', 'memory', 'topic'],
           },
-        ),
-      ];
+          'id': {'type': 'string'},
+          'title': {'type': 'string'},
+          'content': {'type': 'string'},
+          'status': {'type': 'string'},
+          'owner': {'type': 'string'},
+          'priority': {'type': 'string'},
+          'category': {'type': 'string'},
+        },
+      },
+    ),
+    McpToolDescriptor(
+      name: 'voxbar_delete',
+      talkbarAlias: 'talkbar_delete',
+      description: 'Soft-delete or remove a local note, task, memory card, session, or topic by ID.',
+      inputSchema: {
+        'type': 'object',
+        'required': ['kind', 'id'],
+        'properties': {
+          'kind': {
+            'type': 'string',
+            'enum': ['note', 'task', 'memory', 'session', 'topic'],
+          },
+          'id': {'type': 'string'},
+        },
+      },
+    ),
+  ];
 
   Future<Map<String, dynamic>?> handleJsonRpc(
     Map<String, dynamic> request,
   ) async {
     final id = request['id'];
     final method = request['method'] as String?;
-    final params = (request['params'] as Map?)?.cast<String, dynamic>() ??
+    final params =
+        (request['params'] as Map?)?.cast<String, dynamic>() ??
         const <String, dynamic>{};
 
     if (method == null) {
@@ -137,10 +135,7 @@ class VoxBarMcpEngine {
           'capabilities': {
             'tools': {'listChanged': false},
           },
-          'serverInfo': {
-            'name': 'voxbar-mcp',
-            'version': '6.0.0',
-          },
+          'serverInfo': {'name': 'voxbar-mcp', 'version': '6.0.0'},
         });
       case 'ping':
         return _ok(id, {});
@@ -161,7 +156,8 @@ class VoxBarMcpEngine {
         return _ok(id, {'tools': tools});
       case 'tools/call':
         final toolName = (params['name'] as String?) ?? '';
-        final args = (params['arguments'] as Map?)?.cast<String, dynamic>() ??
+        final args =
+            (params['arguments'] as Map?)?.cast<String, dynamic>() ??
             const <String, dynamic>{};
         try {
           final payload = await _callTool(toolName, args);
@@ -170,7 +166,7 @@ class VoxBarMcpEngine {
               {
                 'type': 'text',
                 'text': const JsonEncoder.withIndent('  ').convert(payload),
-              }
+              },
             ],
             'isError': false,
           });
@@ -225,7 +221,12 @@ class VoxBarMcpEngine {
           'snippet': h.snippet,
         });
       }
-      return {'query': query, 'kind': kind, 'count': results.length, 'items': results};
+      return {
+        'query': query,
+        'kind': kind,
+        'count': results.length,
+        'items': results,
+      };
     }
 
     if (kind == 'all' || kind == 'sessions') {
@@ -365,12 +366,14 @@ class VoxBarMcpEngine {
           'liveNotes': s.liveNotes,
           'summary': s.summary?.toJson(),
           'turns': turns
-              .map((t) => {
-                    'id': t.id,
-                    'speaker': t.speakerName,
-                    'startSeconds': t.startSeconds,
-                    'text': t.text,
-                  })
+              .map(
+                (t) => {
+                  'id': t.id,
+                  'speaker': t.speakerName,
+                  'startSeconds': t.startSeconds,
+                  'text': t.text,
+                },
+              )
               .toList(),
         };
       case 'note':
@@ -445,9 +448,11 @@ class VoxBarMcpEngine {
     final now = DateTime.now();
     switch (kind) {
       case 'note':
-        final id = (args['id'] as String?) ?? 'note_mcp_${_uuid.v4().substring(0, 8)}';
-        final existing =
-            (await _db.listNotes()).where((n) => n.id == id).firstOrNull;
+        final id =
+            (args['id'] as String?) ?? 'note_mcp_${_uuid.v4().substring(0, 8)}';
+        final existing = (await _db.listNotes())
+            .where((n) => n.id == id)
+            .firstOrNull;
         final note = existing != null
             ? existing.copyWith(
                 title: (args['title'] as String?) ?? existing.title,
@@ -464,9 +469,11 @@ class VoxBarMcpEngine {
         await _db.upsertNote(note);
         return {'status': 'saved', 'kind': 'note', 'id': note.id};
       case 'task':
-        final id = (args['id'] as String?) ?? 'task_mcp_${_uuid.v4().substring(0, 8)}';
-        final existing =
-            (await _db.listActionItems()).where((t) => t.id == id).firstOrNull;
+        final id =
+            (args['id'] as String?) ?? 'task_mcp_${_uuid.v4().substring(0, 8)}';
+        final existing = (await _db.listActionItems())
+            .where((t) => t.id == id)
+            .firstOrNull;
         final statusName = args['status'] as String?;
         final prioName = args['priority'] as String?;
         final task = existing != null
@@ -510,7 +517,8 @@ class VoxBarMcpEngine {
         await _db.upsertActionItem(task);
         return {'status': 'saved', 'kind': 'task', 'id': task.id};
       case 'memory':
-        final id = (args['id'] as String?) ?? 'card_mcp_${_uuid.v4().substring(0, 8)}';
+        final id =
+            (args['id'] as String?) ?? 'card_mcp_${_uuid.v4().substring(0, 8)}';
         final catName = args['category'] as String?;
         final card = KnowledgeCard(
           id: id,
@@ -526,7 +534,9 @@ class VoxBarMcpEngine {
         await _db.upsertKnowledgeCard(card);
         return {'status': 'saved', 'kind': 'memory', 'id': card.id};
       case 'topic':
-        final id = (args['id'] as String?) ?? 'topic_mcp_${_uuid.v4().substring(0, 8)}';
+        final id =
+            (args['id'] as String?) ??
+            'topic_mcp_${_uuid.v4().substring(0, 8)}';
         final topic = TopicRecord(
           id: id,
           name: (args['title'] as String?) ?? 'New Topic',
@@ -571,16 +581,16 @@ class VoxBarMcpEngine {
   }
 
   Map<String, dynamic> _ok(Object? id, Map<String, dynamic> result) => {
-        'jsonrpc': '2.0',
-        'id': id,
-        'result': result,
-      };
+    'jsonrpc': '2.0',
+    'id': id,
+    'result': result,
+  };
 
   Map<String, dynamic> _error(Object? id, int code, String message) => {
-        'jsonrpc': '2.0',
-        'id': id,
-        'error': {'code': code, 'message': message},
-      };
+    'jsonrpc': '2.0',
+    'id': id,
+    'error': {'code': code, 'message': message},
+  };
 }
 
 /// Embedded loopback HTTP JSON-RPC 2.0 MCP server (`127.0.0.1:<port>/mcp`)
@@ -633,27 +643,34 @@ class McpServerService {
         }
 
         if (req.method == 'GET' && req.uri.path == '/health') {
-          req.response.write(jsonEncode({
-            'status': 'ok',
-            'server': 'voxbar-mcp',
-            'version': '6.0.0',
-            'authRequired': authToken != null && authToken!.isNotEmpty,
-            'tools': VoxBarMcpEngine.toolDescriptors.map((t) => t.name).toList(),
-          }));
+          req.response.write(
+            jsonEncode({
+              'status': 'ok',
+              'server': 'voxbar-mcp',
+              'version': '6.0.0',
+              'authRequired': authToken != null && authToken!.isNotEmpty,
+              'tools': VoxBarMcpEngine.toolDescriptors
+                  .map((t) => t.name)
+                  .toList(),
+            }),
+          );
           await req.response.close();
           return;
         }
 
         if (authToken != null && authToken!.isNotEmpty) {
-          final authHeader = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
+          final authHeader =
+              req.headers.value(HttpHeaders.authorizationHeader) ?? '';
           final expected = 'Bearer ${authToken!}';
           if (!_constantTimeEquals(authHeader, expected)) {
             req.response.statusCode = HttpStatus.unauthorized;
-            req.response.write(jsonEncode({
-              'jsonrpc': '2.0',
-              'id': null,
-              'error': {'code': -32001, 'message': 'Unauthorized'},
-            }));
+            req.response.write(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': null,
+                'error': {'code': -32001, 'message': 'Unauthorized'},
+              }),
+            );
             await req.response.close();
             return;
           }
@@ -678,11 +695,16 @@ class McpServerService {
         }
         if (tooLarge) {
           req.response.statusCode = HttpStatus.requestEntityTooLarge;
-          req.response.write(jsonEncode({
-            'jsonrpc': '2.0',
-            'id': null,
-            'error': {'code': -32600, 'message': 'Request body exceeds 4 MiB limit'},
-          }));
+          req.response.write(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': null,
+              'error': {
+                'code': -32600,
+                'message': 'Request body exceeds 4 MiB limit',
+              },
+            }),
+          );
           await req.response.close();
           return;
         }
@@ -692,11 +714,13 @@ class McpServerService {
           decoded = jsonDecode(utf8.decode(builder.takeBytes()));
         } on FormatException catch (e) {
           req.response.statusCode = HttpStatus.badRequest;
-          req.response.write(jsonEncode({
-            'jsonrpc': '2.0',
-            'id': null,
-            'error': {'code': -32700, 'message': 'Parse error: ${e.message}'},
-          }));
+          req.response.write(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': null,
+              'error': {'code': -32700, 'message': 'Parse error: ${e.message}'},
+            }),
+          );
           await req.response.close();
           return;
         }
@@ -704,11 +728,13 @@ class McpServerService {
         if (decoded is List) {
           if (decoded.isEmpty) {
             req.response.statusCode = HttpStatus.badRequest;
-            req.response.write(jsonEncode({
-              'jsonrpc': '2.0',
-              'id': null,
-              'error': {'code': -32600, 'message': 'Empty batch request'},
-            }));
+            req.response.write(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': null,
+                'error': {'code': -32600, 'message': 'Empty batch request'},
+              }),
+            );
             await req.response.close();
             return;
           }
@@ -740,11 +766,13 @@ class McpServerService {
 
         if (decoded is! Map<String, dynamic>) {
           req.response.statusCode = HttpStatus.badRequest;
-          req.response.write(jsonEncode({
-            'jsonrpc': '2.0',
-            'id': null,
-            'error': {'code': -32600, 'message': 'Expected JSON object'},
-          }));
+          req.response.write(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': null,
+              'error': {'code': -32600, 'message': 'Expected JSON object'},
+            }),
+          );
           await req.response.close();
           return;
         }
@@ -763,11 +791,13 @@ class McpServerService {
         await req.response.close();
       } catch (e) {
         req.response.statusCode = HttpStatus.internalServerError;
-        req.response.write(jsonEncode({
-          'jsonrpc': '2.0',
-          'id': null,
-          'error': {'code': -32603, 'message': '$e'},
-        }));
+        req.response.write(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': null,
+            'error': {'code': -32603, 'message': '$e'},
+          }),
+        );
         await req.response.close();
       }
     });
@@ -804,9 +834,7 @@ class McpServerService {
   String buildCursorSnippet() {
     return const JsonEncoder.withIndent('  ').convert({
       'mcpServers': {
-        'voxbar-http': {
-          'url': endpointUrl,
-        },
+        'voxbar-http': {'url': endpointUrl},
       },
     });
   }

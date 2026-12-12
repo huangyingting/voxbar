@@ -48,7 +48,9 @@ void main() {
     test('NativeFfiEngineService probes cleanly and degrades safely when libs absent', () async {
       final tmpDir = await Directory.systemTemp.createTemp('voxbar_ffi_test_');
       try {
-        final service = NativeFfiEngineService(additionalSearchPaths: [tmpDir.path]);
+        final service = NativeFfiEngineService(
+          additionalSearchPaths: [tmpDir.path],
+        );
         final snap = service.probeAllEngines(modelsDirectory: tmpDir.path);
         expect(snap.all.length, 8);
         expect(snap.llama.engineName, contains('llama'));
@@ -60,7 +62,11 @@ void main() {
 
         // Calling execution APIs when no shared library is loaded returns null
         // cleanly instead of throwing so LiveTranscription/AiRouter can fall back.
-        final pcm = _makeTonePcm16(frequencyHz: 440, amplitude: 0.4, durationMs: 200);
+        final pcm = _makeTonePcm16(
+          frequencyHz: 440,
+          amplitude: 0.4,
+          durationMs: 200,
+        );
         final pcmSamples = Int16List.sublistView(pcm);
         final sttOut = await service.transcribeWhisperPcm16(
           modelPath: p.join(tmpDir.path, 'missing.bin'),
@@ -98,243 +104,275 @@ void main() {
       )..maxDiarizedSpeakers = 6;
 
       final silence = _makeSilencePcm16(durationMs: 400);
-      final lowVoice = _makeTonePcm16(frequencyHz: 180, amplitude: 0.25, durationMs: 400);
-      final highVoice = _makeTonePcm16(frequencyHz: 1450, amplitude: 0.70, durationMs: 400);
+      final lowVoice = _makeTonePcm16(
+        frequencyHz: 180,
+        amplitude: 0.25,
+        durationMs: 400,
+      );
+      final highVoice = _makeTonePcm16(
+        frequencyHz: 1450,
+        amplitude: 0.70,
+        durationMs: 400,
+      );
 
-      final seg1Speech = vad.ingestFrame(AudioPcmFrame(
-        channel: AudioChannel.system,
-        pcm16: lowVoice,
-        sampleRate: 16000,
-        timestampMs: 0,
-        rms: 0.20,
-      ));
+      final seg1Speech = vad.ingestFrame(
+        AudioPcmFrame(
+          channel: AudioChannel.system,
+          pcm16: lowVoice,
+          sampleRate: 16000,
+          timestampMs: 0,
+          rms: 0.20,
+        ),
+      );
       expect(seg1Speech, isNull);
-      final seg1Done = vad.ingestFrame(AudioPcmFrame(
-        channel: AudioChannel.system,
-        pcm16: silence,
-        sampleRate: 16000,
-        timestampMs: 400,
-        rms: 0.0,
-      ));
+      final seg1Done = vad.ingestFrame(
+        AudioPcmFrame(
+          channel: AudioChannel.system,
+          pcm16: silence,
+          sampleRate: 16000,
+          timestampMs: 400,
+          rms: 0.0,
+        ),
+      );
       expect(seg1Done, isNotNull);
       expect(seg1Done!.diarizedSpeakerHint, isNotNull);
 
-      vad.ingestFrame(AudioPcmFrame(
-        channel: AudioChannel.system,
-        pcm16: highVoice,
-        sampleRate: 16000,
-        timestampMs: 1000,
-        rms: 0.55,
-      ));
-      final seg2Done = vad.ingestFrame(AudioPcmFrame(
-        channel: AudioChannel.system,
-        pcm16: silence,
-        sampleRate: 16000,
-        timestampMs: 1400,
-        rms: 0.0,
-      ));
+      vad.ingestFrame(
+        AudioPcmFrame(
+          channel: AudioChannel.system,
+          pcm16: highVoice,
+          sampleRate: 16000,
+          timestampMs: 1000,
+          rms: 0.55,
+        ),
+      );
+      final seg2Done = vad.ingestFrame(
+        AudioPcmFrame(
+          channel: AudioChannel.system,
+          pcm16: silence,
+          sampleRate: 16000,
+          timestampMs: 1400,
+          rms: 0.0,
+        ),
+      );
       expect(seg2Done, isNotNull);
       expect(seg2Done!.diarizedSpeakerHint, isNotNull);
-      expect(seg2Done.diarizedSpeakerHint, isNot(equals(seg1Done.diarizedSpeakerHint)));
+      expect(
+        seg2Done.diarizedSpeakerHint,
+        isNot(equals(seg1Done.diarizedSpeakerHint)),
+      );
     });
   });
 
-  group('Workstream 3: Schema v6, Attachments, Crash Recovery, Telegram & AI Tools', () {
-    test('LocalDatabase v6 persists NoteAttachment, RecoverableSessionCheckpoint, and SyncPeerConfig', () async {
-      final tmpDir = await Directory.systemTemp.createTemp('voxbar_db_v6_');
-      final db = await LocalDatabase.open(
-        customPath: p.join(tmpDir.path, 'v6.db'),
-        seedIfEmpty: false,
-      );
-      try {
-        final now = DateTime.now();
-        final note = NoteRecord(
-          id: 'note_att_1',
-          title: 'Architecture Review',
-          content: 'Attached whiteboard photo',
-          createdAt: now,
-          updatedAt: now,
-          attachments: [
-            NoteAttachment(
-              id: 'att_1',
-              fileName: 'whiteboard.png',
-              filePath: '/tmp/whiteboard.png',
-              mimeType: 'image/png',
-              sizeBytes: 4096,
-              createdAt: now,
-            ),
-          ],
+  group(
+    'Workstream 3: Schema v6, Attachments, Crash Recovery, Telegram & AI Tools',
+    () {
+      test('LocalDatabase v6 persists NoteAttachment, RecoverableSessionCheckpoint, and SyncPeerConfig', () async {
+        final tmpDir = await Directory.systemTemp.createTemp('voxbar_db_v6_');
+        final db = await LocalDatabase.open(
+          customPath: p.join(tmpDir.path, 'v6.db'),
+          seedIfEmpty: false,
         );
-        await db.upsertNote(note);
-        final loadedNotes = await db.listNotes();
-        expect(loadedNotes.length, 1);
-        expect(loadedNotes.first.attachments.length, 1);
-        expect(loadedNotes.first.attachments.first.fileName, 'whiteboard.png');
-        expect(loadedNotes.first.attachments.first.sizeBytes, 4096);
-
-        final checkpoint = RecoverableSessionCheckpoint(
-          sessionId: 'sess_crash_1',
-          title: 'Interrupted Standup',
-          audioPath: '/tmp/standup.wav',
-          durationSeconds: 300,
-          turnCount: 14,
-          savedAt: now,
-        );
-        await db.upsertRecoverableSession(checkpoint);
-        final pending = await db.listRecoverableSessions();
-        expect(pending.length, 1);
-        expect(pending.first.sessionId, 'sess_crash_1');
-        expect(pending.first.turnCount, 14);
-
-        await db.deleteRecoverableSession('sess_crash_1');
-        expect(await db.listRecoverableSessions(), isEmpty);
-
-        const syncCfg = SyncPeerConfig(
-          webdavEnabled: true,
-          webdavUrl: 'https://dav.jianguoyun.com/dav/voxbar',
-          webdavUsername: 'alice@example.com',
-          webdavRemotePath: 'voxbar-sync.voxvault',
-          lanServerPort: 43125,
-          lanPairingCode: '654321',
-          lastSyncStatus: 'OK',
-        );
-        await db.saveSyncPeerConfig(syncCfg);
-        final reloadedSync = await db.loadSyncPeerConfig();
-        expect(reloadedSync.webdavEnabled, isTrue);
-        expect(reloadedSync.webdavUrl, syncCfg.webdavUrl);
-        expect(reloadedSync.webdavUsername, 'alice@example.com');
-        expect(reloadedSync.lanServerPort, 43125);
-        expect(reloadedSync.lanPairingCode, '654321');
-      } finally {
-        await db.close();
-        await tmpDir.delete(recursive: true);
-      }
-    });
-
-    test('InstalledAiToolsDetector inspects local directories with zero network', () async {
-      final fakeHome = await Directory.systemTemp.createTemp('voxbar_aitools_');
-      try {
-        await Directory(p.join(fakeHome.path, '.cursor')).create(recursive: true);
-        await Directory(p.join(fakeHome.path, '.config', 'Claude'))
-            .create(recursive: true);
-        final detected = InstalledAiToolsDetector.detect(
-          homeOverride: fakeHome.path,
-          envOverride: {'HOME': fakeHome.path, 'PATH': ''},
-        );
-        expect(detected, isNotEmpty);
-        final cursor = detected.firstWhere((t) => t.id == 'cursor');
-        final claudeDesktop =
-            detected.firstWhere((t) => t.id == 'claude_desktop');
-        expect(cursor.installed, isTrue);
-        expect(claudeDesktop.installed, isTrue);
-      } finally {
-        await fakeHome.delete(recursive: true);
-      }
-    });
-
-    test('ExternalConnectorsService Telegram probe, chat discovery, and publish work and honor Private AI Mode', () async {
-      final capturedRequests = <http.Request>[];
-      final mockClient = MockClient((req) async {
-        capturedRequests.add(req);
-        if (req.url.path.endsWith('/getMe')) {
-          return http.Response(
-            jsonEncode({
-              'ok': true,
-              'result': {'username': 'voxbar_bot', 'first_name': 'VoxBar'},
-            }),
-            200,
+        try {
+          final now = DateTime.now();
+          final note = NoteRecord(
+            id: 'note_att_1',
+            title: 'Architecture Review',
+            content: 'Attached whiteboard photo',
+            createdAt: now,
+            updatedAt: now,
+            attachments: [
+              NoteAttachment(
+                id: 'att_1',
+                fileName: 'whiteboard.png',
+                filePath: '/tmp/whiteboard.png',
+                mimeType: 'image/png',
+                sizeBytes: 4096,
+                createdAt: now,
+              ),
+            ],
           );
-        }
-        if (req.url.path.endsWith('/getUpdates')) {
-          return http.Response(
-            jsonEncode({
-              'ok': true,
-              'result': [
-                {
-                  'message': {
-                    'chat': {
-                      'id': 987654321,
-                      'type': 'private',
-                      'first_name': 'Alice',
-                      'username': 'alice_dev',
-                    },
-                  },
-                },
-              ],
-            }),
-            200,
+          await db.upsertNote(note);
+          final loadedNotes = await db.listNotes();
+          expect(loadedNotes.length, 1);
+          expect(loadedNotes.first.attachments.length, 1);
+          expect(
+            loadedNotes.first.attachments.first.fileName,
+            'whiteboard.png',
           );
+          expect(loadedNotes.first.attachments.first.sizeBytes, 4096);
+
+          final checkpoint = RecoverableSessionCheckpoint(
+            sessionId: 'sess_crash_1',
+            title: 'Interrupted Standup',
+            audioPath: '/tmp/standup.wav',
+            durationSeconds: 300,
+            turnCount: 14,
+            savedAt: now,
+          );
+          await db.upsertRecoverableSession(checkpoint);
+          final pending = await db.listRecoverableSessions();
+          expect(pending.length, 1);
+          expect(pending.first.sessionId, 'sess_crash_1');
+          expect(pending.first.turnCount, 14);
+
+          await db.deleteRecoverableSession('sess_crash_1');
+          expect(await db.listRecoverableSessions(), isEmpty);
+
+          const syncCfg = SyncPeerConfig(
+            webdavEnabled: true,
+            webdavUrl: 'https://dav.jianguoyun.com/dav/voxbar',
+            webdavUsername: 'alice@example.com',
+            webdavRemotePath: 'voxbar-sync.voxvault',
+            lanServerPort: 43125,
+            lanPairingCode: '654321',
+            lastSyncStatus: 'OK',
+          );
+          await db.saveSyncPeerConfig(syncCfg);
+          final reloadedSync = await db.loadSyncPeerConfig();
+          expect(reloadedSync.webdavEnabled, isTrue);
+          expect(reloadedSync.webdavUrl, syncCfg.webdavUrl);
+          expect(reloadedSync.webdavUsername, 'alice@example.com');
+          expect(reloadedSync.lanServerPort, 43125);
+          expect(reloadedSync.lanPairingCode, '654321');
+        } finally {
+          await db.close();
+          await tmpDir.delete(recursive: true);
         }
-        if (req.url.path.endsWith('/sendMessage')) {
-          return http.Response(jsonEncode({'ok': true}), 200);
-        }
-        return http.Response('Not found', 404);
       });
 
-      final service = ExternalConnectorsService(httpClient: mockClient);
-      const privateSettings = WorkspaceSettings(privateAiMode: true);
-      const openSettings = WorkspaceSettings(privateAiMode: false);
+      test(
+        'InstalledAiToolsDetector inspects local directories with zero network',
+        () async {
+          final fakeHome = await Directory.systemTemp.createTemp(
+            'voxbar_aitools_',
+          );
+          try {
+            await Directory(p.join(fakeHome.path, '.cursor'))
+                .create(recursive: true);
+            await Directory(p.join(fakeHome.path, '.config', 'Claude'))
+                .create(recursive: true);
+            final detected = InstalledAiToolsDetector.detect(
+              homeOverride: fakeHome.path,
+              envOverride: {'HOME': fakeHome.path, 'PATH': ''},
+            );
+            expect(detected, isNotEmpty);
+            final cursor = detected.firstWhere((t) => t.id == 'cursor');
+            final claudeDesktop = detected.firstWhere(
+              (t) => t.id == 'claude_desktop',
+            );
+            expect(cursor.installed, isTrue);
+            expect(claudeDesktop.installed, isTrue);
+          } finally {
+            await fakeHome.delete(recursive: true);
+          }
+        },
+      );
 
-      expect(
-        () => service.probeTelegramBot(
+      test('ExternalConnectorsService Telegram probe, chat discovery, and publish work and honor Private AI Mode', () async {
+        final capturedRequests = <http.Request>[];
+        final mockClient = MockClient((req) async {
+          capturedRequests.add(req);
+          if (req.url.path.endsWith('/getMe')) {
+            return http.Response(
+              jsonEncode({
+                'ok': true,
+                'result': {'username': 'voxbar_bot', 'first_name': 'VoxBar'},
+              }),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/getUpdates')) {
+            return http.Response(
+              jsonEncode({
+                'ok': true,
+                'result': [
+                  {
+                    'message': {
+                      'chat': {
+                        'id': 987654321,
+                        'type': 'private',
+                        'first_name': 'Alice',
+                        'username': 'alice_dev',
+                      },
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/sendMessage')) {
+            return http.Response(jsonEncode({'ok': true}), 200);
+          }
+          return http.Response('Not found', 404);
+        });
+
+        final service = ExternalConnectorsService(httpClient: mockClient);
+        const privateSettings = WorkspaceSettings(privateAiMode: true);
+        const openSettings = WorkspaceSettings(privateAiMode: false);
+
+        expect(
+          () => service.probeTelegramBot(
+            botToken: '123:ABC',
+            settings: privateSettings,
+          ),
+          throwsA(isA<PrivateAiBlockedException>()),
+        );
+
+        final identity = await service.probeTelegramBot(
           botToken: '123:ABC',
-          settings: privateSettings,
-        ),
-        throwsA(isA<PrivateAiBlockedException>()),
-      );
+          settings: openSettings,
+        );
+        expect(identity, contains('@voxbar_bot'));
 
-      final identity = await service.probeTelegramBot(
-        botToken: '123:ABC',
-        settings: openSettings,
-      );
-      expect(identity, contains('@voxbar_bot'));
+        final chats = await service.detectTelegramChats(
+          botToken: '123:ABC',
+          settings: openSettings,
+        );
+        expect(chats.length, 1);
+        expect(chats.first.chatId, '987654321');
 
-      final chats = await service.detectTelegramChats(
-        botToken: '123:ABC',
-        settings: openSettings,
-      );
-      expect(chats.length, 1);
-      expect(chats.first.chatId, '987654321');
-
-      final now = DateTime.now();
-      final connector = ExternalConnectorRecord(
-        id: 'conn_tg_1',
-        kind: ExternalConnectorKind.telegram,
-        name: 'My Telegram',
-        apiToken: '123:ABC',
-        channelOrFolder: '987654321',
-        createdAt: now,
-      );
-      final session = SessionRecord(
-        id: 'sess_tg_1',
-        title: 'Weekly Sync',
-        templateId: 'tpl_general',
-        status: SessionStatus.completed,
-        audioMode: AudioSourceMode.microphone,
-        createdAt: now,
-        durationSeconds: 120,
-        summary: SessionSummary(
-          overview: 'Shipped v6 features.',
-          takeaways: const ['Mobile FFI ready'],
-          decisions: const ['Ship v6'],
-          topics: const ['Release'],
-          templateName: 'General',
-          generatedBy: 'test',
-          updatedAt: now,
-        ),
-      );
-      final result = await service.publishSession(
-        connector: connector,
-        session: session,
-        turns: const [],
-        actionItems: const [],
-        contacts: const [],
-        settings: openSettings,
-      );
-      expect(result.success, isTrue);
-      expect(result.destinationRef, 'telegram:987654321');
-    });
-  });
+        final now = DateTime.now();
+        final connector = ExternalConnectorRecord(
+          id: 'conn_tg_1',
+          kind: ExternalConnectorKind.telegram,
+          name: 'My Telegram',
+          apiToken: '123:ABC',
+          channelOrFolder: '987654321',
+          createdAt: now,
+        );
+        final session = SessionRecord(
+          id: 'sess_tg_1',
+          title: 'Weekly Sync',
+          templateId: 'tpl_general',
+          status: SessionStatus.completed,
+          audioMode: AudioSourceMode.microphone,
+          createdAt: now,
+          durationSeconds: 120,
+          summary: SessionSummary(
+            overview: 'Shipped v6 features.',
+            takeaways: const ['Mobile FFI ready'],
+            decisions: const ['Ship v6'],
+            topics: const ['Release'],
+            templateName: 'General',
+            generatedBy: 'test',
+            updatedAt: now,
+          ),
+        );
+        final result = await service.publishSession(
+          connector: connector,
+          session: session,
+          turns: const [],
+          actionItems: const [],
+          contacts: const [],
+          settings: openSettings,
+        );
+        expect(result.success, isTrue);
+        expect(result.destinationRef, 'telegram:987654321');
+      });
+    },
+  );
 
   group('Workstream 4: OS Keystore Vault Sealing & Zero-Knowledge Sync', () {
     test('VaultSecurityService seals and unseals SQLite database file with OS keystore master key', () async {
@@ -342,7 +380,9 @@ void main() {
       final prevHome = Platform.environment['HOME'];
       try {
         final dbPath = p.join(tmpDir.path, 'voxbar.sqlite');
-        final fakeDbBytes = Uint8List.fromList(utf8.encode('SQLite format 3\x00voxbar-secret-meeting-data'));
+        final fakeDbBytes = Uint8List.fromList(
+          utf8.encode('SQLite format 3\x00voxbar-secret-meeting-data'),
+        );
         await File(dbPath).writeAsBytes(fakeDbBytes, flush: true);
 
         final bridge = NativePlatformBridge();
@@ -355,7 +395,10 @@ void main() {
         );
         expect(await File(summary.vaultPath).exists(), isTrue);
         final sealedBytes = await File(summary.vaultPath).readAsBytes();
-        expect(utf8.decode(sealedBytes, allowMalformed: true), isNot(contains('voxbar-secret-meeting-data')));
+        expect(
+          utf8.decode(sealedBytes, allowMalformed: true),
+          isNot(contains('voxbar-secret-meeting-data')),
+        );
 
         final restoredPath = p.join(tmpDir.path, 'restored.sqlite');
         final restored = await vault.unsealDatabaseFile(

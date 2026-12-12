@@ -50,7 +50,9 @@ class ZipBackupService {
   Future<File> _writeAtomically(String destinationPath, List<int> bytes) async {
     final outFile = File(destinationPath);
     await outFile.parent.create(recursive: true);
-    final tmp = File('$destinationPath.tmp.${DateTime.now().microsecondsSinceEpoch}');
+    final tmp = File(
+      '$destinationPath.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    );
     try {
       await tmp.writeAsBytes(bytes, flush: true);
       if (await outFile.exists()) {
@@ -89,58 +91,60 @@ class ZipBackupService {
 
     final createdAt = DateTime.now();
     final createdAtIso = createdAt.toIso8601String();
-    final built = await BackgroundCompute.run<({
-      Uint8List zipBytes,
-      String workspaceSha,
-      int mediaCount,
-    })>(
-      () {
-        final workspaceJson =
-            const JsonEncoder.withIndent('  ').convert(workspaceMap);
-        final workspaceBytes = utf8.encode(workspaceJson);
-        final workspaceSha = sha256.convert(workspaceBytes).toString();
+    final built =
+        await BackgroundCompute.run<
+          ({Uint8List zipBytes, String workspaceSha, int mediaCount})
+        >(() {
+          final workspaceJson = const JsonEncoder.withIndent('  ')
+              .convert(workspaceMap);
+          final workspaceBytes = utf8.encode(workspaceJson);
+          final workspaceSha = sha256.convert(workspaceBytes).toString();
 
-        final archive = Archive();
-        archive.addFile(
-          ArchiveFile('workspace.json', workspaceBytes.length, workspaceBytes),
-        );
+          final archive = Archive();
+          archive.addFile(
+            ArchiveFile(
+              'workspace.json',
+              workspaceBytes.length,
+              workspaceBytes,
+            ),
+          );
 
-        final mediaChecksums = <String, String>{};
-        var mediaCount = 0;
-        for (final filePath in pathsToPack) {
-          final f = File(filePath);
-          if (!f.existsSync()) continue;
-          final bytes = f.readAsBytesSync();
-          final safeBase =
-              p.basename(filePath).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-          final entryName = 'media/${mediaCount}_$safeBase';
-          archive.addFile(ArchiveFile(entryName, bytes.length, bytes));
-          mediaChecksums[entryName] = sha256.convert(bytes).toString();
-          mediaCount++;
-        }
+          final mediaChecksums = <String, String>{};
+          var mediaCount = 0;
+          for (final filePath in pathsToPack) {
+            final f = File(filePath);
+            if (!f.existsSync()) continue;
+            final bytes = f.readAsBytesSync();
+            final safeBase = p
+                .basename(filePath)
+                .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+            final entryName = 'media/${mediaCount}_$safeBase';
+            archive.addFile(ArchiveFile(entryName, bytes.length, bytes));
+            mediaChecksums[entryName] = sha256.convert(bytes).toString();
+            mediaCount++;
+          }
 
-        final manifest = {
-          'format': 'voxbar-zip-backup',
-          'schemaVersion': currentSchemaVersion,
-          'createdAt': createdAtIso,
-          'workspaceSha256': workspaceSha,
-          'mediaChecksums': mediaChecksums,
-        };
-        final manifestBytes =
-            utf8.encode(const JsonEncoder.withIndent('  ').convert(manifest));
-        archive.addFile(
-          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
-        );
+          final manifest = {
+            'format': 'voxbar-zip-backup',
+            'schemaVersion': currentSchemaVersion,
+            'createdAt': createdAtIso,
+            'workspaceSha256': workspaceSha,
+            'mediaChecksums': mediaChecksums,
+          };
+          final manifestBytes = utf8.encode(
+            const JsonEncoder.withIndent('  ').convert(manifest),
+          );
+          archive.addFile(
+            ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+          );
 
-        final encoded = ZipEncoder().encode(archive);
-        return (
-          zipBytes: Uint8List.fromList(encoded),
-          workspaceSha: workspaceSha,
-          mediaCount: mediaCount,
-        );
-      },
-      debugLabel: 'zip_backup_export',
-    );
+          final encoded = ZipEncoder().encode(archive);
+          return (
+            zipBytes: Uint8List.fromList(encoded),
+            workspaceSha: workspaceSha,
+            mediaCount: mediaCount,
+          );
+        }, debugLabel: 'zip_backup_export');
 
     final outFile = await _writeAtomically(destinationZipPath, built.zipBytes);
 
@@ -163,112 +167,114 @@ class ZipBackupService {
       throw StateError('Backup archive not found: $archivePath');
     }
 
-    final unpacked = await BackgroundCompute.run<({
-      Map<String, dynamic> workspaceMap,
-      bool verifiedChecksum,
-      int restoredMedia,
-      int schemaVersion,
-    })>(
-      () {
-        final bytes = File(archivePath).readAsBytesSync();
-        final archive = ZipDecoder().decodeBytes(bytes);
+    final unpacked =
+        await BackgroundCompute.run<
+          ({
+            Map<String, dynamic> workspaceMap,
+            bool verifiedChecksum,
+            int restoredMedia,
+            int schemaVersion,
+          })
+        >(() {
+          final bytes = File(archivePath).readAsBytesSync();
+          final archive = ZipDecoder().decodeBytes(bytes);
 
-        ArchiveFile? workspaceEntry;
-        ArchiveFile? manifestEntry;
-        final mediaEntries = <ArchiveFile>[];
-        var totalUncompressed = 0;
+          ArchiveFile? workspaceEntry;
+          ArchiveFile? manifestEntry;
+          final mediaEntries = <ArchiveFile>[];
+          var totalUncompressed = 0;
 
-        for (final entry in archive.files) {
-          if (!entry.isFile) continue;
-          if (entry.name.contains('\\') || entry.name.contains('\x00')) {
-            throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
-          }
-          final segments = entry.name.split('/');
-          if (segments.any((s) => s == '..')) {
-            throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
-          }
-          final norm = p.posix.normalize(entry.name);
-          if (norm.startsWith('..') || norm.startsWith('/')) {
-            throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
-          }
-          totalUncompressed += entry.size;
-          if (totalUncompressed > maxUncompressedBytes) {
-            throw StateError(
-              'ZIP backup exceeds maximum safe uncompressed size (256 MiB).',
-            );
-          }
-          if (norm == 'workspace.json') {
-            workspaceEntry = entry;
-          } else if (norm == 'manifest.json') {
-            manifestEntry = entry;
-          } else if (norm.startsWith('media/')) {
-            mediaEntries.add(entry);
-          }
-        }
-
-        if (workspaceEntry == null) {
-          throw StateError('ZIP backup is missing workspace.json');
-        }
-
-        final workspaceBytes = workspaceEntry.content as List<int>;
-        var verifiedChecksum = false;
-        var schemaVersion = 3;
-        Map<String, dynamic>? mediaChecksums;
-
-        if (manifestEntry != null) {
-          final manifest = jsonDecode(
-            utf8.decode(manifestEntry.content as List<int>),
-          ) as Map<String, dynamic>;
-          schemaVersion = (manifest['schemaVersion'] as int?) ?? 3;
-          final expectedSha = manifest['workspaceSha256'] as String?;
-          final actualSha = sha256.convert(workspaceBytes).toString();
-          if (expectedSha != null && expectedSha.isNotEmpty) {
-            if (expectedSha != actualSha) {
+          for (final entry in archive.files) {
+            if (!entry.isFile) continue;
+            if (entry.name.contains('\\') || entry.name.contains('\x00')) {
+              throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
+            }
+            final segments = entry.name.split('/');
+            if (segments.any((s) => s == '..')) {
+              throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
+            }
+            final norm = p.posix.normalize(entry.name);
+            if (norm.startsWith('..') || norm.startsWith('/')) {
+              throw StateError('Unsafe path inside ZIP backup: ${entry.name}');
+            }
+            totalUncompressed += entry.size;
+            if (totalUncompressed > maxUncompressedBytes) {
               throw StateError(
-                'ZIP backup integrity check failed: workspace.json SHA-256 mismatch',
+                'ZIP backup exceeds maximum safe uncompressed size (256 MiB).',
               );
             }
-            verifiedChecksum = true;
-          }
-          mediaChecksums = manifest['mediaChecksums'] as Map<String, dynamic>?;
-        }
-
-        var restoredMedia = 0;
-        if (mediaEntries.isNotEmpty) {
-          final mediaDir = Directory(mediaRestoreDirPath);
-          mediaDir.createSync(recursive: true);
-          final usedNames = <String>{};
-          for (final m in mediaEntries) {
-            final data = m.content as List<int>;
-            final expected = mediaChecksums?[m.name] as String?;
-            if (expected != null &&
-                sha256.convert(data).toString() != expected) {
-              throw StateError(
-                'ZIP backup integrity check failed for ${m.name}',
-              );
+            if (norm == 'workspace.json') {
+              workspaceEntry = entry;
+            } else if (norm == 'manifest.json') {
+              manifestEntry = entry;
+            } else if (norm.startsWith('media/')) {
+              mediaEntries.add(entry);
             }
-            var safeName = p.basename(m.name);
-            if (usedNames.contains(safeName)) {
-              safeName = '${restoredMedia}_$safeName';
-            }
-            usedNames.add(safeName);
-            final out = File(p.join(mediaDir.path, safeName));
-            out.writeAsBytesSync(data, flush: true);
-            restoredMedia++;
           }
-        }
 
-        final workspaceJson = utf8.decode(workspaceBytes);
-        final workspaceMap = jsonDecode(workspaceJson) as Map<String, dynamic>;
-        return (
-          workspaceMap: workspaceMap,
-          verifiedChecksum: verifiedChecksum,
-          restoredMedia: restoredMedia,
-          schemaVersion: schemaVersion,
-        );
-      },
-      debugLabel: 'zip_backup_import',
-    );
+          if (workspaceEntry == null) {
+            throw StateError('ZIP backup is missing workspace.json');
+          }
+
+          final workspaceBytes = workspaceEntry.content as List<int>;
+          var verifiedChecksum = false;
+          var schemaVersion = 3;
+          Map<String, dynamic>? mediaChecksums;
+
+          if (manifestEntry != null) {
+            final manifest = jsonDecode(
+              utf8.decode(manifestEntry.content as List<int>),
+            ) as Map<String, dynamic>;
+            schemaVersion = (manifest['schemaVersion'] as int?) ?? 3;
+            final expectedSha = manifest['workspaceSha256'] as String?;
+            final actualSha = sha256.convert(workspaceBytes).toString();
+            if (expectedSha != null && expectedSha.isNotEmpty) {
+              if (expectedSha != actualSha) {
+                throw StateError(
+                  'ZIP backup integrity check failed: workspace.json SHA-256 mismatch',
+                );
+              }
+              verifiedChecksum = true;
+            }
+            mediaChecksums =
+                manifest['mediaChecksums'] as Map<String, dynamic>?;
+          }
+
+          var restoredMedia = 0;
+          if (mediaEntries.isNotEmpty) {
+            final mediaDir = Directory(mediaRestoreDirPath);
+            mediaDir.createSync(recursive: true);
+            final usedNames = <String>{};
+            for (final m in mediaEntries) {
+              final data = m.content as List<int>;
+              final expected = mediaChecksums?[m.name] as String?;
+              if (expected != null &&
+                  sha256.convert(data).toString() != expected) {
+                throw StateError(
+                  'ZIP backup integrity check failed for ${m.name}',
+                );
+              }
+              var safeName = p.basename(m.name);
+              if (usedNames.contains(safeName)) {
+                safeName = '${restoredMedia}_$safeName';
+              }
+              usedNames.add(safeName);
+              final out = File(p.join(mediaDir.path, safeName));
+              out.writeAsBytesSync(data, flush: true);
+              restoredMedia++;
+            }
+          }
+
+          final workspaceJson = utf8.decode(workspaceBytes);
+          final workspaceMap =
+              jsonDecode(workspaceJson) as Map<String, dynamic>;
+          return (
+            workspaceMap: workspaceMap,
+            verifiedChecksum: verifiedChecksum,
+            restoredMedia: restoredMedia,
+            schemaVersion: schemaVersion,
+          );
+        }, debugLabel: 'zip_backup_import');
 
     await db.importWorkspaceJson(unpacked.workspaceMap);
 

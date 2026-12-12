@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/voxbar_theme.dart';
 import 'vb_controls.dart';
 import 'vb_primitives.dart';
+import '../../l10n/ui_text.dart';
 
 /// Responsive React-style page header that gracefully wraps title + actions on
 /// compact desktop split panes and mobile viewports so header buttons never
@@ -25,6 +26,28 @@ class VbPageHeader extends StatelessWidget {
   final String? subtitle;
   final IconData? icon;
   final Widget? badge;
+
+  /// Whether [button] fits next to the title (leaving ~140px for the title
+  /// itself); otherwise the header shows it as an icon-only button.
+  static bool _fitsBesideTitle(
+    BuildContext context,
+    VbButton button,
+    double width,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: button.label,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final buttonWidth = painter.width + (button.icon != null ? 22 : 0) + 28;
+    painter.dispose();
+    return buttonWidth + 8 + 140 <= width;
+  }
+
   final List<Widget> actions;
   final EdgeInsetsGeometry padding;
   final bool showDivider;
@@ -74,10 +97,7 @@ class VbPageHeader extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (badge != null) ...[
-                        const SizedBox(width: 8),
-                        badge!,
-                      ],
+                      if (badge != null) ...[const SizedBox(width: 8), badge!],
                     ],
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
@@ -106,12 +126,76 @@ class VbPageHeader extends StatelessWidget {
               );
 
               if (narrow) {
+                // Phones: keep the primary action beside the title and fold
+                // secondary buttons into one labelled overflow menu so the
+                // header never wraps into several rows of buttons.
+                final buttons = actions.whereType<VbButton>().toList();
+                final primary = buttons
+                    .where((b) => b.variant == VbButtonVariant.primary)
+                    .firstOrNull;
+                final secondary = [
+                  for (final b in buttons)
+                    if (!identical(b, primary)) b,
+                ];
+                final others = actions.where((a) => a is! VbButton).toList();
                 return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    titleBlock,
-                    const SizedBox(height: 12),
-                    actionBar,
+                    Row(
+                      children: [
+                        Expanded(child: titleBlock),
+                        if (primary != null) ...[
+                          const SizedBox(width: 8),
+                          if (_fitsBesideTitle(
+                                context,
+                                primary,
+                                constraints.maxWidth -
+                                    (secondary.isEmpty ? 0 : 34),
+                              ) ||
+                              primary.icon == null)
+                            VbButton(
+                              label: primary.label,
+                              icon: primary.icon,
+                              variant: VbButtonVariant.primary,
+                              size: VbButtonSize.sm,
+                              loading: primary.loading,
+                              tooltip: primary.tooltip,
+                              onPressed: primary.onPressed,
+                            )
+                          else
+                            VbIconButton(
+                              icon: primary.icon!,
+                              tooltip: primary.label,
+                              active: true,
+                              onPressed: primary.onPressed,
+                            ),
+                        ],
+                        if (secondary.isNotEmpty)
+                          VbMenuButton<int>(
+                            tooltip: MaterialLocalizations.of(context)
+                                .moreButtonTooltip,
+                            icon: Icons.more_vert_rounded,
+                            onSelected: (i) => secondary[i].onPressed?.call(),
+                            items: [
+                              for (var i = 0; i < secondary.length; i++)
+                                VbMenuItem<int>(
+                                  value: i,
+                                  label: secondary[i].label,
+                                  icon: secondary[i].icon,
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                    if (others.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: others,
+                      ),
+                    ],
                   ],
                 );
               }
@@ -176,6 +260,15 @@ class VbCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.voxColors;
     final hasHeader = title != null || trailing != null;
+    // A header-only card (body is `SizedBox.shrink()`) skips the empty body
+    // and its divider instead of rendering a blank strip.
+    final body = child;
+    final emptyBody =
+        hasHeader &&
+        body is SizedBox &&
+        body.child == null &&
+        body.width == 0 &&
+        body.height == 0;
 
     return VbSurface(
       padding: EdgeInsets.zero,
@@ -188,7 +281,7 @@ class VbCard extends StatelessWidget {
         children: [
           if (hasHeader) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              padding: EdgeInsets.fromLTRB(16, 14, 16, emptyBody ? 14 : 10),
               child: LayoutBuilder(
                 builder: (ctx, box) {
                   final stack = box.maxWidth < 360 && trailing != null;
@@ -255,9 +348,9 @@ class VbCard extends StatelessWidget {
                 },
               ),
             ),
-            Divider(height: 1, color: c.border),
+            if (!emptyBody) Divider(height: 1, color: c.border),
           ],
-          Padding(padding: padding, child: child),
+          if (!emptyBody) Padding(padding: padding, child: child),
           if (footer != null) ...[
             Divider(height: 1, color: c.border),
             Container(
@@ -414,8 +507,7 @@ class VbToast {
     if (messenger == null) return;
     final c = context.voxColors;
     final hasAction = actionLabel != null && onAction != null;
-    final effectiveDuration =
-        duration ?? Duration(seconds: hasAction ? 5 : 3);
+    final effectiveDuration = duration ?? Duration(seconds: hasAction ? 5 : 3);
     final viewportWidth = MediaQuery.maybeSizeOf(context)?.width ?? 0;
     final compactDesktop = viewportWidth >= 600;
     final double? toastWidth = compactDesktop
@@ -473,7 +565,7 @@ class VbToast {
               ),
               const SizedBox(width: 6),
               Tooltip(
-                message: 'Dismiss',
+                message: tx('Dismiss'),
                 child: InkWell(
                   onTap: () => messenger.hideCurrentSnackBar(),
                   borderRadius: BorderRadius.circular(6),

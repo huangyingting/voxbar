@@ -61,6 +61,7 @@ class LivePartialTranscript {
   final double rms;
   final int durationMs;
   final bool isActive;
+
   /// `true` when [text] contains real interim ASR speech words decoded while
   /// the user is still speaking; `false` when it is only an acoustic/status
   /// placeholder (e.g., "Listening...").
@@ -190,7 +191,9 @@ class WavCodec {
 
     var offset = 12;
     while (offset + 8 <= wavBytes.length) {
-      final chunkId = String.fromCharCodes(wavBytes.sublist(offset, offset + 4));
+      final chunkId = String.fromCharCodes(
+        wavBytes.sublist(offset, offset + 4),
+      );
       final chunkSize = bd.getUint32(offset + 4, Endian.little);
       final chunkStart = offset + 8;
       final chunkEnd = math.min(wavBytes.length, chunkStart + chunkSize);
@@ -213,7 +216,8 @@ class WavCodec {
     if (dataBytes == null || dataBytes.isEmpty) {
       throw const FormatException('WAV file missing PCM data chunk.');
     }
-    final isPcm = audioFormat == 1 &&
+    final isPcm =
+        audioFormat == 1 &&
         (bitsPerSample == 8 || bitsPerSample == 16 || bitsPerSample == 24);
     final isIeeeFloat = audioFormat == 3 && bitsPerSample == 32;
     if (!isPcm && !isIeeeFloat) {
@@ -260,7 +264,11 @@ class WavCodec {
     if (sampleRate == targetSampleRate) {
       final outBd = ByteData(frameCount * 2);
       for (var i = 0; i < frameCount; i++) {
-        outBd.setInt16(i * 2, monoSamples[i].round().clamp(-32768, 32767), Endian.little);
+        outBd.setInt16(
+          i * 2,
+          monoSamples[i].round().clamp(-32768, 32767),
+          Endian.little,
+        );
       }
       outPcm = outBd.buffer.asUint8List();
     } else {
@@ -272,8 +280,13 @@ class WavCodec {
         final idx0 = srcPos.floor().clamp(0, frameCount - 1);
         final idx1 = math.min(idx0 + 1, frameCount - 1);
         final frac = srcPos - idx0;
-        final sample = monoSamples[idx0] * (1.0 - frac) + monoSamples[idx1] * frac;
-        outBd.setInt16(i * 2, sample.round().clamp(-32768, 32767), Endian.little);
+        final sample =
+            monoSamples[idx0] * (1.0 - frac) + monoSamples[idx1] * frac;
+        outBd.setInt16(
+          i * 2,
+          sample.round().clamp(-32768, 32767),
+          Endian.little,
+        );
       }
       outPcm = outBd.buffer.asUint8List();
     }
@@ -328,7 +341,8 @@ class ChannelVadBuffer {
   final List<int> _speakerCounts = [];
 
   bool get isSpeaking => _inSpeech;
-  int get activeDurationMs => _inSpeech ? math.max(0, _currentEndMs - _segmentStartMs) : 0;
+  int get activeDurationMs =>
+      _inSpeech ? math.max(0, _currentEndMs - _segmentStartMs) : 0;
   double get estimatedNoiseFloorRms => _noiseFloorRms;
 
   void resetSpeakerClusters() {
@@ -355,7 +369,10 @@ class ChannelVadBuffer {
     if (!_inSpeech) {
       if (isSpeechFrame) {
         _inSpeech = true;
-        _segmentStartMs = math.max(0, frame.timestampMs - (_preRoll.length * frameMs));
+        _segmentStartMs = math.max(
+          0,
+          frame.timestampMs - (_preRoll.length * frameMs),
+        );
         _lastSpeechMs = endMs;
         _currentEndMs = endMs;
         _peakRms = rms;
@@ -523,8 +540,10 @@ class ChannelVadBuffer {
     final avgDelta = count > 0 ? (deltaSum / count).clamp(0.0, 1.0) : 0.1;
     final totalBand = lowEnergy + highEnergy + 1e-9;
     final lowRatio = (lowEnergy / totalBand).clamp(0.0, 1.0);
-    final energyLog =
-        (math.log(1.0 + peakRms * 15.0) / math.log(16.0)).clamp(0.0, 1.0);
+    final energyLog = (math.log(1.0 + peakRms * 15.0) / math.log(16.0)).clamp(
+      0.0,
+      1.0,
+    );
     return [
       energyLog,
       (avgZcr * 2.5).clamp(0.0, 1.0),
@@ -609,10 +628,7 @@ typedef LiveTranslationFn = Future<String?> Function(
 
 /// Dual-channel live transcription engine replicating TalkBar's VAD -> ASR ->
 class _QueuedSegment {
-  const _QueuedSegment({
-    required this.segment,
-    required this.sessionId,
-  });
+  const _QueuedSegment({required this.segment, required this.sessionId});
 
   final VadSegment segment;
   final String sessionId;
@@ -629,8 +645,8 @@ class LiveTranscriptionService {
     int maxPendingSegments = 8,
     this.partialUpdateIntervalMs = 1400,
     this.minPartialSpeechMs = 900,
-  })  : _client = httpClient ?? http.Client(),
-        maxPendingSegments = maxPendingSegments < 1 ? 1 : maxPendingSegments;
+  }) : _client = httpClient ?? http.Client(),
+       maxPendingSegments = maxPendingSegments < 1 ? 1 : maxPendingSegments;
 
   final AudioCaptureService audioCapture;
   final http.Client _client;
@@ -638,8 +654,10 @@ class LiveTranscriptionService {
   final String? Function(String modelId)? activeAsrModelPathResolver;
   final DiagnosticsService? diagnostics;
   final int maxPendingSegments;
+
   /// Minimum interval between rolling interim ASR passes per audio channel.
   final int partialUpdateIntervalMs;
+
   /// Minimum active speech duration before dispatching the first interim pass.
   final int minPartialSpeechMs;
   final _uuid = const Uuid();
@@ -661,7 +679,9 @@ class LiveTranscriptionService {
   /// Active endpoints currently in unreachable cooldown (origin strings).
   List<String> get backedOffEndpoints {
     final now = DateTime.now();
-    _unreachableHttpBackoffUntil.removeWhere((_, until) => !now.isBefore(until));
+    _unreachableHttpBackoffUntil.removeWhere(
+      (_, until) => !now.isBefore(until),
+    );
     return _unreachableHttpBackoffUntil.keys.toList(growable: false);
   }
 
@@ -703,11 +723,7 @@ class LiveTranscriptionService {
     diagnostics?.warn(
       'stt',
       'Endpoint unreachable; backing off for ${unreachableEndpointCooldown.inSeconds}s',
-      data: {
-        'origin': key,
-        'path': uri.path,
-        'error': error.toString(),
-      },
+      data: {'origin': key, 'path': uri.path, 'error': error.toString()},
     );
   }
 
@@ -743,6 +759,35 @@ class LiveTranscriptionService {
   final Map<AudioChannel, String> _latestInterimText = {};
   final Map<AudioChannel, DateTime> _fallbackBackoffUntil = {};
 
+  /// Interim captions re-decode the whole growing speech buffer on every
+  /// pass, so they are only worth running when the engine decodes much faster
+  /// than real time. Above this real-time factor they are suspended so final
+  /// segments get the CPU (and the UI keeps its cores).
+  static const double maxInterimRealtimeFactor = 0.5;
+
+  /// Exponential moving average of decode latency / audio duration for the
+  /// current session's backend; `null` until the first successful decode.
+  double? _measuredRealtimeFactor;
+
+  /// whisper.cpp pads every call to a 30 s window, so short interim passes
+  /// cost as much as a full window; wait for a real measurement first.
+  bool _interimRequiresMeasurement = false;
+
+  double? get measuredRealtimeFactor => _measuredRealtimeFactor;
+
+  bool get interimCaptionsEnabled {
+    final rtf = _measuredRealtimeFactor;
+    if (rtf != null) return rtf <= maxInterimRealtimeFactor;
+    return !_interimRequiresMeasurement;
+  }
+
+  void _recordDecodeSpeed(int latencyMs, int audioMs) {
+    if (audioMs <= 0 || latencyMs <= 0) return;
+    final rtf = latencyMs / audioMs;
+    final prev = _measuredRealtimeFactor;
+    _measuredRealtimeFactor = prev == null ? rtf : prev * 0.6 + rtf * 0.4;
+  }
+
   String? _activeSessionId;
   WorkspaceSettings _settings = const WorkspaceSettings();
   List<AiProviderProfile> _providers = const [];
@@ -763,7 +808,8 @@ class LiveTranscriptionService {
       StreamController<InactivityAlert>.broadcast();
 
   Stream<TranscriptTurn> get finalTurns => _finalTurnsController.stream;
-  Stream<LivePartialTranscript> get partialTranscripts => _partialsController.stream;
+  Stream<LivePartialTranscript> get partialTranscripts =>
+      _partialsController.stream;
   Stream<InactivityAlert> get inactivityAlerts => _inactivityController.stream;
 
   bool get isRunning => _running;
@@ -814,12 +860,18 @@ class LiveTranscriptionService {
     _lastFallbackReason = null;
     _unreachableHttpBackoffUntil.clear();
     _resetInterimState();
+    _measuredRealtimeFactor = null;
+    _interimRequiresMeasurement =
+        AppCatalogs.modelById(settings.activeAsrModelId)?.runtimeEngine ==
+            'whisper.cpp' &&
+        (ffiEngine?.isWhisperFfiReady ?? false);
 
     _activeSessionId = sessionId;
     var effectiveSettings = settings;
     if (language != null && language.isNotEmpty) {
-      effectiveSettings =
-          effectiveSettings.copyWith(transcriptionLanguage: language);
+      effectiveSettings = effectiveSettings.copyWith(
+        transcriptionLanguage: language,
+      );
     }
     if (sessionPrivateOnly == true && !effectiveSettings.privateAiMode) {
       effectiveSettings = effectiveSettings.copyWith(privateAiMode: true);
@@ -831,8 +883,9 @@ class LiveTranscriptionService {
     _paused = false;
     _lastSpeechAt = DateTime.now();
 
-    final resolvedModelPath =
-        activeAsrModelPathResolver?.call(effectiveSettings.activeAsrModelId);
+    final resolvedModelPath = activeAsrModelPathResolver?.call(
+      effectiveSettings.activeAsrModelId,
+    );
     diagnostics?.info(
       'stt',
       'Live transcription started',
@@ -876,14 +929,17 @@ class LiveTranscriptionService {
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
       diarizationEnabled: effectiveSettings.activeDiarizerModelId.isNotEmpty,
     );
-    _systemVad = ChannelVadBuffer(
-      channel: AudioChannel.system,
-      speechThreshold: effectiveSettings.vadSpeechThreshold,
-      silenceTailMs: effectiveSettings.vadSilenceTailMs,
-      maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
-      diarizationEnabled: effectiveSettings.activeDiarizerModelId.isNotEmpty,
-    )..maxDiarizedSpeakers =
-        effectiveSettings.activeDiarizerModelId.contains('8spk') ? 8 : 4;
+    _systemVad =
+        ChannelVadBuffer(
+            channel: AudioChannel.system,
+            speechThreshold: effectiveSettings.vadSpeechThreshold,
+            silenceTailMs: effectiveSettings.vadSilenceTailMs,
+            maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
+            diarizationEnabled:
+                effectiveSettings.activeDiarizerModelId.isNotEmpty,
+          )
+          ..maxDiarizedSpeakers =
+              effectiveSettings.activeDiarizerModelId.contains('8spk') ? 8 : 4;
 
     _pcmSub = audioCapture.pcmFrames.listen(_handlePcmFrame);
     _inactivityTimer = Timer.periodic(
@@ -921,10 +977,7 @@ class LiveTranscriptionService {
     _lastSpeechAt = DateTime.now();
   }
 
-  Future<void> stop({
-    bool flush = true,
-    bool releaseModelsAsync = true,
-  }) async {
+  Future<void> stop({bool flush = true, bool releaseModelsAsync = true}) async {
     final sw = Stopwatch()..start();
     await _pcmSub?.cancel();
     _pcmSub = null;
@@ -960,15 +1013,15 @@ class LiveTranscriptionService {
               .releaseCachedModels()
               .timeout(const Duration(seconds: 3))
               .catchError((Object e) {
-            diagnostics?.warn('ffi', 'Async releaseCachedModels error: $e');
-            return false;
-          }),
+                diagnostics?.warn('ffi', 'Async releaseCachedModels error: $e');
+                return false;
+              }),
         );
       } else {
         try {
-          await ffiEngine!
-              .releaseCachedModels()
-              .timeout(const Duration(seconds: 3));
+          await ffiEngine!.releaseCachedModels().timeout(
+            const Duration(seconds: 3),
+          );
         } catch (e) {
           diagnostics?.warn('ffi', 'releaseCachedModels error: $e');
         }
@@ -1105,28 +1158,33 @@ class LiveTranscriptionService {
       _lastSpeechAt = now;
       final interim = _latestInterimText[frame.channel];
       final hasInterim = interim != null && interim.isNotEmpty;
-      _safeEmitPartial(LivePartialTranscript(
-        channel: frame.channel,
-        speakerLabel: frame.channel == AudioChannel.mic ? 'You' : 'Others',
-        text: hasInterim
-            ? interim
-            : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'} (${(vad.activeDurationMs / 1000).toStringAsFixed(1)}s)...',
-        rms: frame.rms,
-        durationMs: vad.activeDurationMs,
-        isActive: true,
-        isInterimResult: hasInterim,
-      ));
+      _safeEmitPartial(
+        LivePartialTranscript(
+          channel: frame.channel,
+          speakerLabel: frame.channel == AudioChannel.mic ? 'You' : 'Others',
+          text: hasInterim
+              ? interim
+              : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'} (${(vad.activeDurationMs / 1000).toStringAsFixed(1)}s)...',
+          rms: frame.rms,
+          durationMs: vad.activeDurationMs,
+          isActive: true,
+          isInterimResult: hasInterim,
+        ),
+      );
 
       final backoffUntil = _fallbackBackoffUntil[frame.channel];
       final inBackoff = backoffUntil != null && now.isBefore(backoffUntil);
       final lastDispatched = _lastPartialDispatchedAt[frame.channel];
-      final intervalReady = lastDispatched == null ||
+      final intervalReady =
+          lastDispatched == null ||
           now.difference(lastDispatched).inMilliseconds >=
               partialUpdateIntervalMs;
       if (!inBackoff &&
           intervalReady &&
+          interimCaptionsEnabled &&
           _inFlightTranscriptions == 0 &&
           _pendingSegments.isEmpty &&
+          !(ffiEngine?.isAsrBusy ?? false) &&
           vad.activeDurationMs >= minPartialSpeechMs &&
           !(_partialInFlight[frame.channel] ?? false)) {
         final snap = vad.snapshotActiveSegment();
@@ -1135,28 +1193,33 @@ class LiveTranscriptionService {
           final epoch = _channelEpoch[frame.channel] ?? 0;
           _lastPartialDispatchedAt[frame.channel] = now;
           _partialInFlight[frame.channel] = true;
-          unawaited(_runPartialTranscription(
-            channel: frame.channel,
-            segment: snap,
-            epoch: epoch,
-            sessionId: sessionId,
-          ));
+          unawaited(
+            _runPartialTranscription(
+              channel: frame.channel,
+              segment: snap,
+              epoch: epoch,
+              sessionId: sessionId,
+            ),
+          );
         }
       }
     }
 
     if (completed != null) {
       _resetInterimState(channel: frame.channel);
-      _safeEmitPartial(LivePartialTranscript(
-        channel: frame.channel,
-        speakerLabel: completed.diarizedSpeakerHint ??
-            (frame.channel == AudioChannel.mic ? 'You' : 'Others'),
-        text: '',
-        rms: 0,
-        durationMs: 0,
-        isActive: false,
-        isInterimResult: false,
-      ));
+      _safeEmitPartial(
+        LivePartialTranscript(
+          channel: frame.channel,
+          speakerLabel:
+              completed.diarizedSpeakerHint ??
+              (frame.channel == AudioChannel.mic ? 'You' : 'Others'),
+          text: '',
+          rms: 0,
+          durationMs: 0,
+          isActive: false,
+          isInterimResult: false,
+        ),
+      );
       _enqueueSegment(completed);
     }
   }
@@ -1168,11 +1231,16 @@ class LiveTranscriptionService {
     required String sessionId,
   }) async {
     try {
+      final sw = Stopwatch()..start();
       final result = await transcribeSegment(
         segment: segment,
         settings: _settings,
         providers: _providers,
+        interim: true,
       );
+      if (result.backend != 'offline-vad-fallback') {
+        _recordDecodeSpeed(sw.elapsedMilliseconds, segment.durationMs);
+      }
       if (!_running ||
           _paused ||
           _activeSessionId != sessionId ||
@@ -1184,32 +1252,35 @@ class LiveTranscriptionService {
         _lastFallbackReason = result.blockedByPrivateAi
             ? 'private-ai-blocked'
             : 'no-asr-engine';
-        _fallbackBackoffUntil[channel] =
-            DateTime.now().add(const Duration(seconds: 6));
+        _fallbackBackoffUntil[channel] = DateTime.now().add(
+          const Duration(seconds: 6),
+        );
         return;
       }
       _activeBackendLabel = result.backend;
       final normalized = GlossaryService.applyReplacements(
-        applyCustomVocabulary(
-          result.text.trim(),
-          _settings.customVocabulary,
-        ),
+        applyCustomVocabulary(result.text.trim(), _settings.customVocabulary),
         _settings.glossaryReplacements,
       );
       if (normalized.isEmpty) return;
       _latestInterimText[channel] = normalized;
       final vad = channel == AudioChannel.mic ? _micVad : _systemVad;
-      _safeEmitPartial(LivePartialTranscript(
-        channel: channel,
-        speakerLabel: channel == AudioChannel.mic ? 'You' : 'Others',
-        text: normalized,
-        rms: segment.peakRms,
-        durationMs: vad.isSpeaking ? vad.activeDurationMs : segment.durationMs,
-        isActive: true,
-        isInterimResult: true,
-      ));
+      _safeEmitPartial(
+        LivePartialTranscript(
+          channel: channel,
+          speakerLabel: channel == AudioChannel.mic ? 'You' : 'Others',
+          text: normalized,
+          rms: segment.peakRms,
+          durationMs: vad.isSpeaking
+              ? vad.activeDurationMs
+              : segment.durationMs,
+          isActive: true,
+          isInterimResult: true,
+        ),
+      );
     } catch (_) {
-      // Interim ASR failures are non-fatal; final turn will still be decoded.
+      // Interim ASR failures (including EngineBusyException when a final
+      // segment claimed the engine) are non-fatal; the final turn is decoded.
     } finally {
       _partialInFlight[channel] = false;
     }
@@ -1246,6 +1317,7 @@ class LiveTranscriptionService {
       } else {
         _usedFallbackInSession = false;
         _lastFallbackReason = null;
+        _recordDecodeSpeed(sw.elapsedMilliseconds, segment.durationMs);
       }
       final trimmedOut = result.text.trim();
       final isFallback = result.backend == 'offline-vad-fallback';
@@ -1254,8 +1326,9 @@ class LiveTranscriptionService {
           sttActiveBackend: result.backend,
           lastSttEngine: result.backend,
           lastSttLatencyMs: sw.elapsedMilliseconds,
-          sttFallbackCount:
-              isFallback ? cur.sttFallbackCount + 1 : cur.sttFallbackCount,
+          sttFallbackCount: isFallback
+              ? cur.sttFallbackCount + 1
+              : cur.sttFallbackCount,
           sttSegmentsSucceeded: !isFallback && trimmedOut.isNotEmpty
               ? cur.sttSegmentsSucceeded + 1
               : cur.sttSegmentsSucceeded,
@@ -1281,10 +1354,7 @@ class LiveTranscriptionService {
         },
       );
       final normalizedText = GlossaryService.applyReplacements(
-        applyCustomVocabulary(
-          result.text.trim(),
-          _settings.customVocabulary,
-        ),
+        applyCustomVocabulary(result.text.trim(), _settings.customVocabulary),
         _settings.glossaryReplacements,
       );
       if (normalizedText.isEmpty) return;
@@ -1312,7 +1382,8 @@ class LiveTranscriptionService {
         );
       }
 
-      final speakerName = onnxSpeaker ??
+      final speakerName =
+          onnxSpeaker ??
           segment.diarizedSpeakerHint ??
           (segment.channel == AudioChannel.mic ? 'You' : 'Others');
       final speakerId = segment.channel == AudioChannel.mic
@@ -1336,6 +1407,23 @@ class LiveTranscriptionService {
       );
       if (_activeSessionId != sessionId) return;
       _safeEmitTurn(turn);
+    } catch (e) {
+      // One failing segment must never break the drain loop (or surface as an
+      // unhandled async error); record it and continue with the next one.
+      diagnostics?.error(
+        'stt',
+        'Segment transcription failed: $e',
+        data: {
+          'channel': segment.channel.name,
+          'durationMs': segment.durationMs,
+        },
+      );
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(
+          sttSegmentsFailed: cur.sttSegmentsFailed + 1,
+          lastSttError: e.toString(),
+        ),
+      );
     } finally {
       _inFlightTranscriptions = math.max(0, _inFlightTranscriptions - 1);
       diagnostics?.updateTelemetry(
@@ -1354,23 +1442,30 @@ class LiveTranscriptionService {
     final stopThresholdSec = _settings.inactivityAutoStopSec;
     if ((pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec) ||
         (stopThresholdSec > 0 && silentSeconds >= stopThresholdSec)) {
-      _safeEmitInactivity(InactivityAlert(
-        silentSeconds: silentSeconds,
-        shouldAutoPause:
-            pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec,
-        shouldAutoStop:
-            stopThresholdSec > 0 && silentSeconds >= stopThresholdSec,
-      ));
+      _safeEmitInactivity(
+        InactivityAlert(
+          silentSeconds: silentSeconds,
+          shouldAutoPause:
+              pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec,
+          shouldAutoStop:
+              stopThresholdSec > 0 && silentSeconds >= stopThresholdSec,
+        ),
+      );
     }
   }
 
   /// Transcribes one PCM16 [VadSegment] across TalkBar's priority chain while
   /// strictly respecting Private AI Mode & Trusted Local Hosts.
+  ///
+  /// With [interim] the in-process engine runs the segment as low-priority
+  /// background work and throws [EngineBusyException] instead of queueing
+  /// behind (or delaying) final segments.
   Future<TranscriptionResult> transcribeSegment({
     required VadSegment segment,
     required WorkspaceSettings settings,
     required List<AiProviderProfile> providers,
     String? languageOverride,
+    bool interim = false,
   }) async {
     final wavBytes = WavCodec.encodePcm16ToWav(
       segment.pcm16,
@@ -1398,86 +1493,105 @@ class LiveTranscriptionService {
       }
     }
 
-    // -1. In-process Native FFI (sherpa-onnx, CrispASR, or whisper.cpp)
+    // -1. In-process Native FFI (sherpa-onnx, CrispASR, or whisper.cpp) on the
+    // background ASR worker isolate.
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     final attemptNotes = <String>[];
-    if (ffiEngine != null && segment.pcm16.length >= 2) {
-      if (ffiEngine!.lastSnapshot == null) {
-        await ffiEngine!.probeAllEnginesAsync();
+    final ffi = ffiEngine;
+    if (ffi != null && segment.pcm16.length >= 2) {
+      if (ffi.lastSnapshot == null) {
+        await ffi.probeAllEnginesAsync();
       }
-      final modelPath =
-          activeAsrModelPathResolver?.call(settings.activeAsrModelId);
+      final modelPath = activeAsrModelPathResolver?.call(
+        settings.activeAsrModelId,
+      );
       if (modelPath == null || modelPath.isEmpty) {
         attemptNotes.add('ffi:no-local-model(${settings.activeAsrModelId})');
       } else {
-        final samples = Int16List.sublistView(segment.pcm16);
+        final samples = pcm16SamplesView(segment.pcm16);
         final engine = activeAsrSpec?.runtimeEngine ?? 'whisper.cpp';
+        final priority = interim
+            ? EngineJobPriority.background
+            : EngineJobPriority.normal;
+        final snapshot = ffi.lastSnapshot;
+        FfiTranscriptionOutput? ffiOut;
+        String? unavailable;
+        var attempted = false;
+        String errorKey = 'whisper';
         if (engine == 'onnx-asr') {
-          if (ffiEngine!.isSherpaFfiReady) {
-            final ffiOut = await ffiEngine!.transcribeSherpaOnnxPcm16(
+          errorKey = 'sherpa';
+          if (ffi.isSherpaFfiReady) {
+            attempted = true;
+            ffiOut = await ffi.transcribeSherpaOnnxPcm16(
               modelDirOrFile: modelPath,
               pcm16: samples,
               sampleRate: segment.sampleRate,
               language: language,
+              priority: priority,
+              skipIfBusy: interim,
             );
-            if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
-              return TranscriptionResult(
-                text: ffiOut.text,
-                language: ffiOut.language,
-                confidence: 0.94,
-                backend: ffiOut.engine,
-              );
-            }
-            attemptNotes.add('ffi-sherpa:empty-result');
           } else {
-            attemptNotes.add(
-              'ffi-sherpa:unavailable(${ffiEngine!.lastSnapshot?.sherpaOnnx.lastError ?? ffiEngine!.lastSnapshot?.sherpaOnnx.message ?? 'not-loaded'})',
+            unavailable = _engineUnavailableReason(
+              snapshot?.voxbarSherpaShim ?? snapshot?.sherpaOnnx,
             );
           }
         } else if (engine == 'crispasr') {
-          if (ffiEngine!.isCrispAsrFfiReady) {
-            final ffiOut = await ffiEngine!.transcribeCrispAsrPcm16(
+          errorKey = 'crispasr';
+          if (ffi.isCrispAsrFfiReady) {
+            attempted = true;
+            ffiOut = await ffi.transcribeCrispAsrPcm16(
               modelPath: modelPath,
               pcm16: samples,
               sampleRate: segment.sampleRate,
               language: language,
+              priority: priority,
+              skipIfBusy: interim,
             );
-            if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
-              return TranscriptionResult(
-                text: ffiOut.text,
-                language: ffiOut.language,
-                confidence: 0.94,
-                backend: ffiOut.engine,
-              );
-            }
-            attemptNotes.add('ffi-crispasr:empty-result');
           } else {
-            attemptNotes.add(
-              'ffi-crispasr:unavailable(${ffiEngine!.lastSnapshot?.crispAsr.lastError ?? ffiEngine!.lastSnapshot?.crispAsr.message ?? 'not-loaded'})',
+            unavailable = _engineUnavailableReason(
+              snapshot?.voxbarCrispAsrShim ?? snapshot?.crispAsr,
             );
           }
         } else if (engine == 'whisper.cpp') {
-          if (ffiEngine!.isWhisperFfiReady) {
-            final ffiOut = await ffiEngine!.transcribeWhisperPcm16(
+          if (ffi.isWhisperFfiReady) {
+            attempted = true;
+            ffiOut = await ffi.transcribeWhisperPcm16(
               modelPath: modelPath,
               pcm16: samples,
               sampleRate: segment.sampleRate,
               language: language,
+              priority: priority,
+              skipIfBusy: interim,
             );
-            if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
-              return TranscriptionResult(
-                text: ffiOut.text,
-                language: ffiOut.language,
-                confidence: 0.93,
-                backend: ffiOut.engine,
-              );
-            }
-            attemptNotes.add('ffi-whisper:empty-result');
           } else {
-            attemptNotes.add(
-              'ffi-whisper:unavailable(${ffiEngine!.lastSnapshot?.whisper.lastError ?? ffiEngine!.lastSnapshot?.whisper.message ?? 'not-loaded'})',
-            );
+            unavailable = _engineUnavailableReason(snapshot?.voxbarWhisperShim);
           }
+        }
+        if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+          return TranscriptionResult(
+            text: ffiOut.text,
+            language: ffiOut.language,
+            confidence: engine == 'whisper.cpp' ? 0.93 : 0.94,
+            backend: ffiOut.engine,
+          );
+        }
+        final engineError = attempted ? ffi.lastEngineErrors[errorKey] : null;
+        attemptNotes.add(
+          unavailable != null
+              ? 'ffi-$errorKey:unavailable($unavailable)'
+              : engineError != null
+              ? 'ffi-$errorKey:error($engineError)'
+              : 'ffi-$errorKey:empty-result',
+        );
+        if (attempted && engineError == null) {
+          // The engine ran and heard no words (silence/noise): that is a
+          // valid result, not a reason to fall through to other backends.
+          return TranscriptionResult(
+            text: '',
+            language: language,
+            confidence: 0.0,
+            backend: 'ffi-$errorKey-no-speech',
+          );
         }
       }
     }
@@ -1503,10 +1617,12 @@ class LiveTranscriptionService {
     // 1. Local Whisper / CrispASR HTTP server (whisper.cpp server, crispasr --server, or local OpenAI ASR)
     final localUrl = settings.whisperServerUrl.trim();
     if (localUrl.isNotEmpty) {
-      final allowed = !settings.privateAiMode || settings.isUrlTrustedLocal(localUrl);
+      final allowed =
+          !settings.privateAiMode || settings.isUrlTrustedLocal(localUrl);
       if (allowed) {
         final parsedLocal = Uri.tryParse(localUrl);
-        final resolvedLocalUrl = (parsedLocal != null &&
+        final resolvedLocalUrl =
+            (parsedLocal != null &&
                 (parsedLocal.path.isEmpty || parsedLocal.path == '/'))
             ? '${localUrl.replaceAll(RegExp(r'/+$'), '')}/inference'
             : localUrl;
@@ -1542,7 +1658,10 @@ class LiveTranscriptionService {
     // 3. Cloud OpenAI-compatible & Cohere v2 Transcribe API (blocked if Private
     //    AI Mode is ON and provider host is not loopback or in Trusted Local Hosts)
     final cloudAsrProvider = providers.where(
-      (p) => p.enabled && p.type == AiProviderType.openAiCompatible && p.apiKey.trim().isNotEmpty,
+      (p) =>
+          p.enabled &&
+          p.type == AiProviderType.openAiCompatible &&
+          p.apiKey.trim().isNotEmpty,
     );
     var blockedByPrivateAi = cloudSttBlockedByPrivateAi;
     for (final provider in cloudAsrProvider) {
@@ -1573,8 +1692,9 @@ class LiveTranscriptionService {
     // 4. Deterministic offline VAD speech fallback when no external ASR server
     //    is running locally, preserving exact channel, duration, and privacy.
     final sec = (segment.durationMs / 1000).toStringAsFixed(1);
-    final channelLabel =
-        segment.channel == AudioChannel.mic ? 'microphone' : 'system audio';
+    final channelLabel = segment.channel == AudioChannel.mic
+        ? 'microphone'
+        : 'system audio';
     final reasonTag = segment.reason.name;
     final privacyNote = blockedByPrivateAi
         ? ' [Private AI blocked cloud STT]'
@@ -1599,6 +1719,23 @@ class LiveTranscriptionService {
       backend: 'offline-vad-fallback',
       blockedByPrivateAi: blockedByPrivateAi,
     );
+  }
+
+  /// Little-endian PCM16 bytes as an [Int16List]. Platform-channel byte
+  /// buffers can start at odd offsets, where a zero-copy view would throw, so
+  /// those are copied once.
+  static Int16List pcm16SamplesView(Uint8List bytes) {
+    final usable = bytes.lengthInBytes & ~1;
+    if (bytes.offsetInBytes.isEven) {
+      return bytes.buffer.asInt16List(bytes.offsetInBytes, usable ~/ 2);
+    }
+    final copy = Uint8List(usable)..setRange(0, usable, bytes);
+    return copy.buffer.asInt16List(0, usable ~/ 2);
+  }
+
+  static String _engineUnavailableReason(FfiEngineAvailability? status) {
+    if (status == null) return 'not-probed';
+    return status.lastError ?? status.message;
   }
 
   /// Maps short ASR language codes to BCP-47 locales for Azure AI Speech STT.
@@ -1670,15 +1807,12 @@ class LiveTranscriptionService {
     };
     final existing = Uri.parse(base);
     return existing.replace(
-      queryParameters: {
-        ...existing.queryParameters,
-        ...params,
-      },
+      queryParameters: {...existing.queryParameters, ...params},
     );
   }
 
   Future<({TranscriptionResult? result, bool blockedByPrivateAi})>
-      _tryDedicatedCloudStt({
+  _tryDedicatedCloudStt({
     required String mode,
     required Uint8List wavBytes,
     required String language,
@@ -1799,8 +1933,8 @@ class LiveTranscriptionService {
         final nbest = decoded['NBest'] as List;
         if (nbest.isNotEmpty && nbest.first is Map<String, dynamic>) {
           final first = nbest.first as Map<String, dynamic>;
-          text = ((first['Display'] ?? first['Lexical']) as String?)?.trim() ??
-              '';
+          text =
+              ((first['Display'] ?? first['Lexical']) as String?)?.trim() ?? '';
         }
       }
       if (text.isEmpty) return null;
@@ -1846,7 +1980,8 @@ class LiveTranscriptionService {
       final alt = alts.first as Map<String, dynamic>;
       final text = (alt['transcript'] as String?)?.trim() ?? '';
       if (text.isEmpty) return null;
-      final detectedLang = (ch['detected_language'] as String?) ??
+      final detectedLang =
+          (ch['detected_language'] as String?) ??
           (language == 'auto' ? 'en' : language);
       final conf = (alt['confidence'] as num?)?.toDouble() ?? 0.93;
       return TranscriptionResult(
@@ -1900,7 +2035,8 @@ class LiveTranscriptionService {
       if (text.isEmpty) return null;
       return TranscriptionResult(
         text: text,
-        language: (decoded['language'] as String?) ??
+        language:
+            (decoded['language'] as String?) ??
             (language == 'auto' ? 'en' : language),
         confidence: (decoded['confidence'] as num?)?.toDouble() ?? 0.90,
         backend: (decoded['backend'] as String?) ?? 'local-onnx-asr',
@@ -1973,7 +2109,8 @@ class LiveTranscriptionService {
     bool includeResponseFormat,
     bool alwaysSendLanguage,
     String backendName,
-  }) resolveCloudAsrRequest({
+  })
+  resolveCloudAsrRequest({
     required AiProviderProfile provider,
     required String language,
   }) {
@@ -1983,10 +2120,12 @@ class LiveTranscriptionService {
         : '$base/audio/transcriptions';
     final lowerBase = base.toLowerCase();
     final lowerModel = provider.modelId.trim().toLowerCase();
-    final isCohere = lowerBase.contains('cohere.com') ||
+    final isCohere =
+        lowerBase.contains('cohere.com') ||
         lowerModel.contains('cohere-transcribe');
-    final normalizedLang =
-        NativeFfiEngineService.normalizeAsrLanguageCode(language);
+    final normalizedLang = NativeFfiEngineService.normalizeAsrLanguageCode(
+      language,
+    );
 
     if (isCohere) {
       final modelId = lowerModel.contains('transcribe')
@@ -2002,8 +2141,8 @@ class LiveTranscriptionService {
       );
     }
 
-    final isExplicitAsrModel = lowerModel.contains('whisper') ||
-        lowerModel.contains('transcribe');
+    final isExplicitAsrModel =
+        lowerModel.contains('whisper') || lowerModel.contains('transcribe');
     final modelId = isExplicitAsrModel ? provider.modelId.trim() : 'whisper-1';
     return (
       endpointUrl: endpoint,
@@ -2042,19 +2181,17 @@ class LiveTranscriptionService {
       }
       req.fields['model'] = modelId;
       if (alwaysSendLanguage) {
-        req.fields['language'] =
-            language.trim().isEmpty ? 'auto' : language.trim();
+        req.fields['language'] = language.trim().isEmpty
+            ? 'auto'
+            : language.trim();
       } else if (language != 'auto' && language.isNotEmpty) {
         req.fields['language'] = language;
       }
-      req.files.add(http.MultipartFile.fromBytes(
-        'file',
-        wavBytes,
-        filename: 'segment.wav',
-      ));
+      req.files.add(
+        http.MultipartFile.fromBytes('file', wavBytes, filename: 'segment.wav'),
+      );
 
-      final streamed =
-          await _client.send(req).timeout(_httpTimeoutForUri(uri));
+      final streamed = await _client.send(req).timeout(_httpTimeoutForUri(uri));
       final body = await streamed.stream.bytesToString();
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         diagnostics?.warn(
@@ -2076,7 +2213,8 @@ class LiveTranscriptionService {
         if (text.isEmpty) return null;
         return TranscriptionResult(
           text: text,
-          language: (decoded['language'] as String?) ??
+          language:
+              (decoded['language'] as String?) ??
               (language == 'auto' ? 'en' : language),
           confidence: (decoded['confidence'] as num?)?.toDouble() ?? 0.92,
           backend: backendName,
@@ -2111,8 +2249,10 @@ class LiveTranscriptionService {
         '-nt',
         if (language != 'auto' && language.isNotEmpty) ...['-l', language],
       ];
-      final res = await Process.run(cliPath, args)
-          .timeout(const Duration(seconds: 25));
+      final res = await Process.run(
+        cliPath,
+        args,
+      ).timeout(const Duration(seconds: 25));
       if (res.exitCode != 0) return null;
       final out = (res.stdout as String).trim();
       if (out.isEmpty) return null;
@@ -2163,8 +2303,8 @@ class LiveTranscriptionService {
     resetHttpBackoff();
     final effectiveSettings =
         sessionPrivateOnly == true && !settings.privateAiMode
-            ? settings.copyWith(privateAiMode: true)
-            : settings;
+        ? settings.copyWith(privateAiMode: true)
+        : settings;
     final decoded = await BackgroundCompute.run(
       () => WavCodec.decodeWavTo16kMono(wavBytes),
       debugLabel: 'wav_decode_16k_mono',
@@ -2182,7 +2322,11 @@ class LiveTranscriptionService {
     var timestampMs = 0;
     var overallPeakRms = 0.0;
 
-    for (var offset = 0; offset < decoded.pcm16.length; offset += bytesPer100ms) {
+    for (
+      var offset = 0;
+      offset < decoded.pcm16.length;
+      offset += bytesPer100ms
+    ) {
       final end = math.min(decoded.pcm16.length, offset + bytesPer100ms);
       final slice = decoded.pcm16.sublist(offset, end);
       final rms = ChannelVadBuffer.computeRms(slice);
@@ -2213,16 +2357,18 @@ class LiveTranscriptionService {
         final end = math.min(decoded.pcm16.length, off + chunkBytes);
         final chunk = decoded.pcm16.sublist(off, end);
         final chunkMs = (chunk.length * 1000) ~/ (16000 * 2);
-        segments.add(VadSegment(
-          channel: channel,
-          pcm16: chunk,
-          sampleRate: decoded.sampleRate,
-          startMs: cursorMs,
-          endMs: cursorMs + math.max(100, chunkMs),
-          peakRms: ChannelVadBuffer.computeRms(chunk),
-          zeroCrossingRate: 0.0,
-          reason: VadTriggerReason.flush,
-        ));
+        segments.add(
+          VadSegment(
+            channel: channel,
+            pcm16: chunk,
+            sampleRate: decoded.sampleRate,
+            startMs: cursorMs,
+            endMs: cursorMs + math.max(100, chunkMs),
+            peakRms: ChannelVadBuffer.computeRms(chunk),
+            zeroCrossingRate: 0.0,
+            reason: VadTriggerReason.flush,
+          ),
+        );
         cursorMs += chunkMs;
       }
       diagnostics?.warn(
@@ -2251,25 +2397,28 @@ class LiveTranscriptionService {
         providers: providers,
       );
       if (res.text.trim().isEmpty) continue;
-      final speakerName = seg.diarizedSpeakerHint ??
+      final speakerName =
+          seg.diarizedSpeakerHint ??
           (channel == AudioChannel.mic ? 'You' : 'Speaker 1');
       final speakerId = channel == AudioChannel.mic
           ? 'sp_you'
           : 'sp_${speakerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
-      turns.add(TranscriptTurn(
-        id: 'turn_${_uuid.v4().substring(0, 8)}',
-        sessionId: sessionId,
-        speakerId: speakerId,
-        speakerName: speakerName,
-        startSeconds: seg.startMs ~/ 1000,
-        endSeconds: math.max(
-          (seg.startMs ~/ 1000) + 1,
-          (seg.endMs / 1000).ceil(),
+      turns.add(
+        TranscriptTurn(
+          id: 'turn_${_uuid.v4().substring(0, 8)}',
+          sessionId: sessionId,
+          speakerId: speakerId,
+          speakerName: speakerName,
+          startSeconds: seg.startMs ~/ 1000,
+          endSeconds: math.max(
+            (seg.startMs ~/ 1000) + 1,
+            (seg.endMs / 1000).ceil(),
+          ),
+          text: res.text.trim(),
+          channel: 'file',
+          confidence: res.confidence,
         ),
-        text: res.text.trim(),
-        channel: 'file',
-        confidence: res.confidence,
-      ));
+      );
     }
     return turns;
   }
@@ -2315,9 +2464,7 @@ class LiveTranscriptionService {
       r'\b(um+|uh+|like,|you know,|sort of|kind of)\b\s*',
       caseSensitive: false,
     );
-    final cjkFillerPattern = RegExp(
-      r'(?:嗯+|呃+|啊+|那个[，,]?|就是说[，,]?|然后呢[，,]?)',
-    );
+    final cjkFillerPattern = RegExp(r'(?:嗯+|呃+|啊+|那个[，,]?|就是说[，,]?|然后呢[，,]?)');
     final cjkCharPattern = RegExp(r'[\u4e00-\u9fff]');
     final enhancedTurns = <TranscriptTurn>[];
     final speakerDurations = <String, int>{};
@@ -2340,10 +2487,12 @@ class LiveTranscriptionService {
           cleaned = isCjk ? '$cleaned。' : '$cleaned.';
         }
       }
-      final suggestedName =
-          turn.speakerName == 'Others' ? 'Speaker 1' : turn.speakerName;
-      final suggestedId =
-          turn.speakerName == 'Others' ? 'sp_speaker_1' : turn.speakerId;
+      final suggestedName = turn.speakerName == 'Others'
+          ? 'Speaker 1'
+          : turn.speakerName;
+      final suggestedId = turn.speakerName == 'Others'
+          ? 'sp_speaker_1'
+          : turn.speakerId;
 
       if (cleaned != turn.text || suggestedName != turn.speakerName) {
         changedCount++;
@@ -2356,7 +2505,8 @@ class LiveTranscriptionService {
       );
       enhancedTurns.add(updated);
       speakerNames[suggestedId] = suggestedName;
-      speakerDurations[suggestedId] = (speakerDurations[suggestedId] ?? 0) +
+      speakerDurations[suggestedId] =
+          (speakerDurations[suggestedId] ?? 0) +
           math.max(1, updated.endSeconds - updated.startSeconds);
     }
 

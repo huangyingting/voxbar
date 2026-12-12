@@ -1,12 +1,16 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_catalogs.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/device_benchmark_service.dart';
+import '../../services/model_download_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import 'model_download_progress_view.dart';
+import '../../l10n/ui_text.dart';
 
 enum ModelSetupFocus { stt, llm, both }
 
@@ -89,8 +93,10 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
       _selectedSttMode = s.sttBackendMode;
     }
     _syncSttControllers();
-    final activeProvId = widget.state.activeLlmProviderId;
-    final currentProv = widget.state.providers.cast<AiProviderProfile?>().firstWhere(
+    final activeProvId = widget.state.models.activeLlmProviderId;
+    final currentProv = widget.state.providers
+        .cast<AiProviderProfile?>()
+        .firstWhere(
           (p) => p?.id == activeProvId && p?.isLocal == false,
           orElse: () => null,
         );
@@ -113,12 +119,14 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     super.dispose();
   }
 
-  CloudSttPreset get _currentSttPreset => AppCatalogs.cloudSttPresets.firstWhere(
+  CloudSttPreset get _currentSttPreset =>
+      AppCatalogs.cloudSttPresets.firstWhere(
         (p) => p.mode == _selectedSttMode,
         orElse: () => AppCatalogs.cloudSttPresets.first,
       );
 
-  CloudLlmPreset get _currentLlmPreset => AppCatalogs.cloudLlmPresets.firstWhere(
+  CloudLlmPreset get _currentLlmPreset =>
+      AppCatalogs.cloudLlmPresets.firstWhere(
         (p) => p.id == _selectedLlmPresetId,
         orElse: () => AppCatalogs.cloudLlmPresets.first,
       );
@@ -135,12 +143,12 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
       _sttModelCtrl.text = preset.defaultModel;
     } else {
       _sttKeyCtrl.text = s.cloudSttApiKey;
-      _sttModelCtrl.text = s.sttBackendMode == preset.mode &&
-              s.cloudSttModel.isNotEmpty
+      _sttModelCtrl.text =
+          s.sttBackendMode == preset.mode && s.cloudSttModel.isNotEmpty
           ? s.cloudSttModel
           : preset.defaultModel;
-      _sttEndpointCtrl.text = s.sttBackendMode == preset.mode &&
-              s.cloudSttEndpoint.isNotEmpty
+      _sttEndpointCtrl.text =
+          s.sttBackendMode == preset.mode && s.cloudSttEndpoint.isNotEmpty
           ? s.cloudSttEndpoint
           : preset.defaultEndpoint;
     }
@@ -148,10 +156,9 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
 
   void _syncLlmControllers() {
     final preset = _currentLlmPreset;
-    final existing = widget.state.providers.cast<AiProviderProfile?>().firstWhere(
-          (p) => p?.id == preset.id,
-          orElse: () => null,
-        );
+    final existing = widget.state.providers
+        .cast<AiProviderProfile?>()
+        .firstWhere((p) => p?.id == preset.id, orElse: () => null);
     _llmKeyCtrl.text = existing?.apiKey ?? '';
     _llmModelCtrl.text = (existing != null && existing.modelId.isNotEmpty)
         ? existing.modelId
@@ -172,7 +179,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {
-        final readiness = state.modelReadiness;
+        final readiness = state.models.modelReadiness;
         return Container(
           color: c.paper,
           child: Column(
@@ -249,7 +256,13 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                       ),
                       const SizedBox(height: 16),
                       if (_tab == 0)
-                        _buildOnDeviceTab(context, state, strings, readiness, zh)
+                        _buildOnDeviceTab(
+                          context,
+                          state,
+                          strings,
+                          readiness,
+                          zh,
+                        )
                       else
                         _buildCloudTab(context, state, strings, zh),
                       if (_statusMessage != null) ...[
@@ -289,7 +302,8 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                   children: [
                     if (widget.onContinueAnyway != null)
                       VbButton(
-                        label: widget.continueLabel ??
+                        label:
+                            widget.continueLabel ??
                             strings.continueWithoutModel,
                         variant: VbButtonVariant.ghost,
                         onPressed: widget.onContinueAnyway,
@@ -316,27 +330,27 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     ModelReadinessReport readiness,
     bool zh,
   ) {
-    final allAsr = state.localModels
+    final allAsr = state.models.localModels
         .where((m) => m.kind == LocalModelKind.asr)
         .toList();
-    final allLlm = state.localModels
+    final allLlm = state.models.localModels
         .where((m) => m.kind == LocalModelKind.llm)
         .toList();
 
     final primaryAsr =
-        state.liveLocalModelById(readiness.recommendedAsrModelId) ??
-            (allAsr.isNotEmpty
-                ? allAsr.first
-                : AppCatalogs.localModels.firstWhere(
-                    (m) => m.kind == LocalModelKind.asr,
-                  ));
+        state.models.liveLocalModelById(readiness.recommendedAsrModelId) ??
+        (allAsr.isNotEmpty
+            ? allAsr.first
+            : AppCatalogs.localModels.firstWhere(
+                (m) => m.kind == LocalModelKind.asr,
+              ));
     final primaryLlm =
-        state.liveLocalModelById(readiness.recommendedLlmModelId) ??
-            (allLlm.isNotEmpty
-                ? allLlm.first
-                : AppCatalogs.localModels.firstWhere(
-                    (m) => m.kind == LocalModelKind.llm,
-                  ));
+        state.models.liveLocalModelById(readiness.recommendedLlmModelId) ??
+        (allLlm.isNotEmpty
+            ? allLlm.first
+            : AppCatalogs.localModels.firstWhere(
+                (m) => m.kind == LocalModelKind.llm,
+              ));
 
     final extraAsr = allAsr.where((m) => m.id != primaryAsr.id).toList();
     final extraLlm = allLlm.where((m) => m.id != primaryLlm.id).toList();
@@ -345,15 +359,18 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     final showLlm = widget.focus != ModelSetupFocus.stt;
     final colors = context.voxColors;
 
+    // The download runs on a background worker isolate. This dialog can be
+    // closed at any time; the download keeps going (with progress in
+    // Settings → Models) unless the user taps Cancel.
     Future<void> handleDownload(LocalModelSpec spec) async {
-      await state.downloadLocalModel(spec);
-      final live = state.liveLocalModelById(spec.id) ?? spec;
-      if (live.isInstalled) {
-        await state.activateLocalModel(live.id, warmUp: true);
-      }
+      await state.models.downloadLocalModel(spec);
+      final live = state.models.liveLocalModelById(spec.id) ?? spec;
+      if (!live.isInstalled) return;
+      await state.models.activateLocalModel(live.id, warmUp: true);
       if (mounted) {
         setState(() {
-          _statusMessage = state.lastLocalModelActivationNote ??
+          _statusMessage =
+              state.models.lastLocalModelActivationNote ??
               (zh
                   ? '已下载并激活本地模型 ${spec.name}'
                   : 'Downloaded and activated ${spec.name}');
@@ -362,10 +379,11 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     }
 
     Future<void> handleActivate(LocalModelSpec spec) async {
-      await state.activateLocalModel(spec.id, warmUp: true);
+      await state.models.activateLocalModel(spec.id, warmUp: true);
       if (mounted) {
         setState(() {
-          _statusMessage = state.lastLocalModelActivationNote ??
+          _statusMessage =
+              state.models.lastLocalModelActivationNote ??
               (zh
                   ? '已启用本地模型 ${spec.name}'
                   : 'Active local model: ${spec.name}');
@@ -377,28 +395,32 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         VbDeviceBenchmarkCard(
-          report: state.deviceBenchmark,
-          isRunning: state.benchmarkRunning,
+          report: state.models.deviceBenchmark,
+          isRunning: state.models.benchmarkRunning,
           isChinese: zh,
-          onRerun: () => state.runDeviceBenchmark(),
+          onRerun: () => state.models.runDeviceBenchmark(),
           onApplyRecommended: () async {
-            await state.applyBenchmarkRecommendation();
+            await state.models.applyBenchmarkRecommendation();
             if (!mounted) return;
-            final bench = state.deviceBenchmark;
+            final bench = state.models.deviceBenchmark;
             setState(() {
               _statusMessage = bench != null && bench.isHybridRecommended
                   ? (zh
-                      ? '已应用混合建议：本地语音转写 + 云端 AI（你仍可随时手动切换本地 LLM）'
-                      : 'Applied Hybrid profile: Local ASR + Cloud AI (local LLM remains manually selectable anytime)')
+                        ? '已应用混合建议：本地语音转写 + 云端 AI（你仍可随时手动切换本地 LLM）'
+                        : 'Applied Hybrid profile: Local ASR + Cloud AI (local LLM remains manually selectable anytime)')
                   : (zh
-                      ? '已应用当前设备的推荐本地模型组合'
-                      : 'Applied benchmark-recommended local models');
+                        ? '已应用当前设备的推荐本地模型组合'
+                        : 'Applied benchmark-recommended local models');
             });
           },
           onSwitchToCloudLlmTab: () => setState(() => _tab = 1),
         ),
-        if ((showStt && !readiness.sttEngineReady && readiness.sttEngineHint.isNotEmpty) ||
-            (showLlm && !readiness.llmEngineReady && readiness.llmEngineHint.isNotEmpty)) ...[
+        if ((showStt &&
+                !readiness.sttEngineReady &&
+                readiness.sttEngineHint.isNotEmpty) ||
+            (showLlm &&
+                !readiness.llmEngineReady &&
+                readiness.llmEngineHint.isNotEmpty)) ...[
           const SizedBox(height: 10),
           VbSurface(
             tone: VbTone.warning,
@@ -415,9 +437,13 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                 Expanded(
                   child: Text(
                     [
-                      if (showStt && !readiness.sttEngineReady && readiness.sttEngineHint.isNotEmpty)
+                      if (showStt &&
+                          !readiness.sttEngineReady &&
+                          readiness.sttEngineHint.isNotEmpty)
                         readiness.sttEngineHint,
-                      if (showLlm && !readiness.llmEngineReady && readiness.llmEngineHint.isNotEmpty)
+                      if (showLlm &&
+                          !readiness.llmEngineReady &&
+                          readiness.llmEngineHint.isNotEmpty)
                         readiness.llmEngineHint,
                     ].join('\n'),
                     style: TextStyle(
@@ -437,20 +463,24 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             title: strings.speechModelLabel,
             spec: primaryAsr,
             zh: zh,
-            isActive: state.settings.sttBackendMode == 'local' &&
+            isActive:
+                state.settings.sttBackendMode == 'local' &&
                 state.settings.activeAsrModelId == primaryAsr.id,
-            isWarmingUp: state.warmingUpModelId == primaryAsr.id,
-            fit: state.modelFitFor(primaryAsr.id),
+            isWarmingUp: state.models.warmingUpModelId == primaryAsr.id,
+            fit: state.models.modelFitFor(primaryAsr.id),
+            progress: state.models.downloadProgressListenable(primaryAsr.id),
             onDownload: () => handleDownload(primaryAsr),
+            onCancelDownload: () =>
+                state.models.cancelModelDownload(primaryAsr.id),
             onSelectActive: () => handleActivate(primaryAsr),
           ),
           if (extraAsr.isNotEmpty) ...[
             const SizedBox(height: 8),
             VbCollapsibleSection(
-              title: zh ? '更多本地语音模型 (${extraAsr.length})' : 'More local speech models (${extraAsr.length})',
-              subtitle: zh
-                  ? 'Whisper / SenseVoice / 离线语音识别，所有平台统一引擎'
-                  : 'Whisper / SenseVoice on-device models (unified cross-platform FFI)',
+              title: zh
+                  ? '更多本地语音模型 (${extraAsr.length})'
+                  : 'More local speech models (${extraAsr.length})',
+              subtitle: zh ? 'Whisper / SenseVoice / 离线语音识别，所有平台统一引擎' : 'Whisper / SenseVoice on-device models (unified cross-platform FFI)',
               leadingIcon: Icons.graphic_eq_rounded,
               child: Column(
                 children: [
@@ -460,11 +490,18 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                       title: extraAsr[i].runtimeEngine,
                       spec: extraAsr[i],
                       zh: zh,
-                      isActive: state.settings.sttBackendMode == 'local' &&
+                      isActive:
+                          state.settings.sttBackendMode == 'local' &&
                           state.settings.activeAsrModelId == extraAsr[i].id,
-                      isWarmingUp: state.warmingUpModelId == extraAsr[i].id,
-                      fit: state.modelFitFor(extraAsr[i].id),
+                      isWarmingUp:
+                          state.models.warmingUpModelId == extraAsr[i].id,
+                      fit: state.models.modelFitFor(extraAsr[i].id),
+                      progress: state.models.downloadProgressListenable(
+                        extraAsr[i].id,
+                      ),
                       onDownload: () => handleDownload(extraAsr[i]),
+                      onCancelDownload: () =>
+                          state.models.cancelModelDownload(extraAsr[i].id),
                       onSelectActive: () => handleActivate(extraAsr[i]),
                     ),
                   ],
@@ -479,20 +516,24 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             title: strings.aiModelLabel,
             spec: primaryLlm,
             zh: zh,
-            isActive: state.activeLlmProviderId == 'builtin-local' &&
+            isActive:
+                state.models.activeLlmProviderId == 'builtin-local' &&
                 state.settings.activeLocalModelId == primaryLlm.id,
-            isWarmingUp: state.warmingUpModelId == primaryLlm.id,
-            fit: state.modelFitFor(primaryLlm.id),
+            isWarmingUp: state.models.warmingUpModelId == primaryLlm.id,
+            fit: state.models.modelFitFor(primaryLlm.id),
+            progress: state.models.downloadProgressListenable(primaryLlm.id),
             onDownload: () => handleDownload(primaryLlm),
+            onCancelDownload: () =>
+                state.models.cancelModelDownload(primaryLlm.id),
             onSelectActive: () => handleActivate(primaryLlm),
           ),
           if (extraLlm.isNotEmpty) ...[
             const SizedBox(height: 8),
             VbCollapsibleSection(
-              title: zh ? '更多本地 AI 模型 (${extraLlm.length})' : 'More local LLM models (${extraLlm.length})',
-              subtitle: zh
-                  ? '全尺寸 GGUF 模型均可手动下载和切换，绝不锁定远程'
-                  : 'All GGUF models remain manually downloadable & selectable anytime',
+              title: zh
+                  ? '更多本地 AI 模型 (${extraLlm.length})'
+                  : 'More local LLM models (${extraLlm.length})',
+              subtitle: zh ? '全尺寸 GGUF 模型均可手动下载和切换，绝不锁定远程' : 'All GGUF models remain manually downloadable & selectable anytime',
               leadingIcon: Icons.memory_rounded,
               child: Column(
                 children: [
@@ -502,11 +543,18 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                       title: extraLlm[i].runtimeEngine,
                       spec: extraLlm[i],
                       zh: zh,
-                      isActive: state.activeLlmProviderId == 'builtin-local' &&
+                      isActive:
+                          state.models.activeLlmProviderId == 'builtin-local' &&
                           state.settings.activeLocalModelId == extraLlm[i].id,
-                      isWarmingUp: state.warmingUpModelId == extraLlm[i].id,
-                      fit: state.modelFitFor(extraLlm[i].id),
+                      isWarmingUp:
+                          state.models.warmingUpModelId == extraLlm[i].id,
+                      fit: state.models.modelFitFor(extraLlm[i].id),
+                      progress: state.models.downloadProgressListenable(
+                        extraLlm[i].id,
+                      ),
                       onDownload: () => handleDownload(extraLlm[i]),
+                      onCancelDownload: () =>
+                          state.models.cancelModelDownload(extraLlm[i].id),
                       onSelectActive: () => handleActivate(extraLlm[i]),
                     ),
                   ],
@@ -523,7 +571,9 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
             variant: VbButtonVariant.outline,
             fullWidth: true,
             onPressed: () async {
-              await state.useOnDeviceDefaultModels(enablePrivateAi: true);
+              await state.models.useOnDeviceDefaultModels(
+                enablePrivateAi: true,
+              );
               if (mounted) {
                 setState(() {
                   _statusMessage = zh
@@ -603,8 +653,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                         : Icons.visibility_outlined,
                     size: 28,
                     iconSize: 16,
-                    onPressed: () =>
-                        setState(() => _showSttKey = !_showSttKey),
+                    onPressed: () => setState(() => _showSttKey = !_showSttKey),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -628,7 +677,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                   leadingIcon: Icons.link_rounded,
                   child: VbInput(
                     controller: _sttEndpointCtrl,
-                    label: 'Endpoint URL',
+                    label: tx('Endpoint URL'),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -651,7 +700,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                           }
                           setState(() => _savingCloud = true);
                           try {
-                            await state.configureCloudSttPreset(
+                            await state.models.configureCloudSttPreset(
                               mode: _selectedSttMode,
                               apiKey: _sttKeyCtrl.text,
                               model: _sttModelCtrl.text,
@@ -715,7 +764,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                 VbInput(
                   controller: _llmKeyCtrl,
                   obscureText: !_showLlmKey,
-                  label: 'API Key',
+                  label: tx('API Key'),
                   suffix: VbIconButton(
                     tooltip: _showLlmKey
                         ? (zh ? '隐藏密钥' : 'Hide key')
@@ -725,8 +774,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                         : Icons.visibility_outlined,
                     size: 28,
                     iconSize: 16,
-                    onPressed: () =>
-                        setState(() => _showLlmKey = !_showLlmKey),
+                    onPressed: () => setState(() => _showLlmKey = !_showLlmKey),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -740,7 +788,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                     _currentLlmPreset.endpointHint != null)
                   VbInput(
                     controller: _llmEndpointCtrl,
-                    label: 'Endpoint URL',
+                    label: tx('Endpoint URL'),
                     hint: _currentLlmPreset.endpointHint,
                   )
                 else
@@ -749,7 +797,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                     leadingIcon: Icons.link_rounded,
                     child: VbInput(
                       controller: _llmEndpointCtrl,
-                      label: 'Base URL',
+                      label: tx('Base URL'),
                     ),
                   ),
                 const SizedBox(height: 10),
@@ -764,15 +812,13 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
                       : () async {
                           if (_llmKeyCtrl.text.trim().isEmpty) {
                             setState(() {
-                              _statusMessage = zh
-                                  ? '请先输入有效的 AI 模型 API Key'
-                                  : 'Please enter a valid AI model API key first';
+                              _statusMessage = zh ? '请先输入有效的 AI 模型 API Key' : 'Please enter a valid AI model API key first';
                             });
                             return;
                           }
                           setState(() => _savingCloud = true);
                           try {
-                            await state.configureCloudLlmPreset(
+                            await state.models.configureCloudLlmPreset(
                               preset: _currentLlmPreset,
                               apiKey: _llmKeyCtrl.text,
                               baseUrl: _llmEndpointCtrl.text,
@@ -804,7 +850,9 @@ class _OnDeviceModelRow extends StatelessWidget {
     required this.title,
     required this.spec,
     required this.zh,
+    required this.progress,
     required this.onDownload,
+    required this.onCancelDownload,
     required this.onSelectActive,
     this.isActive = false,
     this.isWarmingUp = false,
@@ -814,7 +862,9 @@ class _OnDeviceModelRow extends StatelessWidget {
   final String title;
   final LocalModelSpec spec;
   final bool zh;
+  final ValueListenable<ModelDownloadProgress?> progress;
   final VoidCallback onDownload;
+  final VoidCallback onCancelDownload;
   final VoidCallback onSelectActive;
   final bool isActive;
   final bool isWarmingUp;
@@ -826,8 +876,7 @@ class _OnDeviceModelRow extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final colors = context.voxColors;
     final downloaded = spec.isInstalled;
-    final progress = spec.downloadProgress;
-    final downloading = progress != null && !downloaded;
+    final downloading = spec.downloadProgress != null && !downloaded;
 
     final Widget actionWidget;
     if (isWarmingUp) {
@@ -844,12 +893,10 @@ class _OnDeviceModelRow extends StatelessWidget {
         onPressed: onSelectActive,
       );
     } else if (downloading) {
-      actionWidget = Text(
-        '${(progress * 100).round()}%',
-        style: tt.labelLarge?.copyWith(
-          color: colors.olive,
-          fontWeight: FontWeight.w700,
-        ),
+      actionWidget = Icon(
+        Icons.downloading_rounded,
+        size: 20,
+        color: colors.olive,
       );
     } else {
       actionWidget = VbButton(
@@ -939,7 +986,11 @@ class _OnDeviceModelRow extends StatelessWidget {
               ],
               if (downloading) ...[
                 const SizedBox(height: 10),
-                VbProgressBar(value: progress > 0 ? progress : null),
+                ModelDownloadProgressView(
+                  progress: progress,
+                  isChinese: zh,
+                  onCancel: onCancelDownload,
+                ),
               ],
               if (spec.downloadError != null &&
                   spec.downloadError!.isNotEmpty) ...[

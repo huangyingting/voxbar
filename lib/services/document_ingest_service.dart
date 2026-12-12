@@ -86,7 +86,9 @@ class DocumentIngestService {
       fileName: p.basename(filePath),
       filePath: filePath,
       title: title,
-      fileType: ext.startsWith('.') ? ext.substring(1) : (ext.isEmpty ? 'txt' : ext),
+      fileType: ext.startsWith('.')
+          ? ext.substring(1)
+          : (ext.isEmpty ? 'txt' : ext),
       projectId: projectId,
       chunkSize: chunkSize,
       chunkOverlap: chunkOverlap,
@@ -103,51 +105,56 @@ class DocumentIngestService {
     int chunkSize = 1000,
     int chunkOverlap = 150,
   }) async {
-    final normalizedExt =
-        fileType.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
+    final normalizedExt = fileType.toLowerCase().replaceFirst(
+      RegExp(r'^\.'),
+      '',
+    );
     final byteCopy = Uint8List.fromList(bytes);
     final docId = _uuid.v4();
     final now = DateTime.now();
 
-    final parsed = await BackgroundCompute.run<({
-      String extractedText,
-      List<String> warnings,
-    })>(
-      () async {
-        final warnings = <String>[];
-        const service = DocumentIngestService();
-        String extractedText;
-        switch (normalizedExt) {
-          case 'docx':
-            extractedText = service.extractDocxText(byteCopy, warnings: warnings);
-          case 'pdf':
-            extractedText = await service.extractPdfText(
-              byteCopy,
-              filePath: filePath,
-              warnings: warnings,
-            );
-          case 'html':
-          case 'htm':
-          case 'xml':
-            extractedText =
-                _stripMarkup(utf8.decode(byteCopy, allowMalformed: true));
-          case 'rtf':
-            extractedText =
-                _stripRtf(utf8.decode(byteCopy, allowMalformed: true));
-          case 'json':
-            extractedText =
-                _prettyJsonOrRaw(utf8.decode(byteCopy, allowMalformed: true));
-          default:
-            extractedText = utf8.decode(byteCopy, allowMalformed: true);
-        }
-        extractedText = _normalizeWhitespace(extractedText);
-        if (extractedText.isEmpty) {
-          warnings.add('No readable text could be extracted from $fileName.');
-        }
-        return (extractedText: extractedText, warnings: warnings);
-      },
-      debugLabel: 'document_ingest_$normalizedExt',
-    );
+    final parsed =
+        await BackgroundCompute.run<
+          ({String extractedText, List<String> warnings})
+        >(() async {
+          final warnings = <String>[];
+          const service = DocumentIngestService();
+          String extractedText;
+          switch (normalizedExt) {
+            case 'docx':
+              extractedText = service.extractDocxText(
+                byteCopy,
+                warnings: warnings,
+              );
+            case 'pdf':
+              extractedText = await service.extractPdfText(
+                byteCopy,
+                filePath: filePath,
+                warnings: warnings,
+              );
+            case 'html':
+            case 'htm':
+            case 'xml':
+              extractedText = _stripMarkup(
+                utf8.decode(byteCopy, allowMalformed: true),
+              );
+            case 'rtf':
+              extractedText = _stripRtf(
+                utf8.decode(byteCopy, allowMalformed: true),
+              );
+            case 'json':
+              extractedText = _prettyJsonOrRaw(
+                utf8.decode(byteCopy, allowMalformed: true),
+              );
+            default:
+              extractedText = utf8.decode(byteCopy, allowMalformed: true);
+          }
+          extractedText = _normalizeWhitespace(extractedText);
+          if (extractedText.isEmpty) {
+            warnings.add('No readable text could be extracted from $fileName.');
+          }
+          return (extractedText: extractedText, warnings: warnings);
+        }, debugLabel: 'document_ingest_$normalizedExt');
 
     final extractedText = parsed.extractedText;
     final warnings = parsed.warnings;
@@ -188,11 +195,13 @@ class DocumentIngestService {
         'word/document.xml',
         ...archive.files
             .map((f) => f.name)
-            .where((n) =>
-                n.startsWith('word/header') ||
-                n.startsWith('word/footer') ||
-                n == 'word/footnotes.xml' ||
-                n == 'word/endnotes.xml'),
+            .where(
+              (n) =>
+                  n.startsWith('word/header') ||
+                  n.startsWith('word/footer') ||
+                  n == 'word/footnotes.xml' ||
+                  n == 'word/endnotes.xml',
+            ),
       ];
       final buffer = StringBuffer();
       var foundBody = false;
@@ -272,11 +281,10 @@ class DocumentIngestService {
     // Optional CLI fallback via pdftotext when available on host.
     if (filePath != null && await File(filePath).exists()) {
       try {
-        final result = await Process.run(
-          'pdftotext',
-          [filePath, '-'],
-          stdoutEncoding: utf8,
-        ).timeout(const Duration(seconds: 15));
+        final result = await Process.run('pdftotext', [
+          filePath,
+          '-',
+        ], stdoutEncoding: utf8).timeout(const Duration(seconds: 15));
         if (result.exitCode == 0) {
           final out = (result.stdout as String).trim();
           if (out.isNotEmpty) return out;
@@ -422,7 +430,9 @@ class DocumentIngestService {
       }
       return String.fromCharCodes(units);
     }
-    final ascii = bytes.where((b) => (b >= 32 && b <= 126) || b == 9 || b == 10);
+    final ascii = bytes.where(
+      (b) => (b >= 32 && b <= 126) || b == 9 || b == 10,
+    );
     return ascii.isEmpty ? '' : String.fromCharCodes(ascii);
   }
 
@@ -527,7 +537,9 @@ class DocumentIngestService {
           .split(RegExp(r'[^a-z0-9]+'))
           .where((w) => w.length >= 2),
     };
-    for (final m in RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]{2,}').allMatches(query)) {
+    for (final m in RegExp(
+      r'[\u4E00-\u9FFF\u3400-\u4DBF]{2,}',
+    ).allMatches(query)) {
       final run = m.group(0)!;
       terms.add(run);
       for (var i = 0; i + 2 <= run.length; i++) {
@@ -558,9 +570,26 @@ class DocumentIngestService {
 
   String _stripMarkup(String input) {
     final noScripts = input
-        .replaceAll(RegExp(r'<script[^>]*>.*?</script>', dotAll: true, caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'<style[^>]*>.*?</style>', dotAll: true, caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'</(p|div|li|h[1-6]|tr|br)>', caseSensitive: false), '\n');
+        .replaceAll(
+          RegExp(
+            r'<script[^>]*>.*?</script>',
+            dotAll: true,
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(
+            r'<style[^>]*>.*?</style>',
+            dotAll: true,
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(r'</(p|div|li|h[1-6]|tr|br)>', caseSensitive: false),
+          '\n',
+        );
     return _decodeXmlEntities(noScripts.replaceAll(RegExp(r'<[^>]+>'), ' '));
   }
 

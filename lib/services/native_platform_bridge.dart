@@ -81,14 +81,18 @@ class SharedInboxImportItem {
 ///   ReplayKit App Group audio inbox + Share Extension file importer, Face ID / Touch ID
 /// - Linux: `.desktop` XDG autostart, clipboard/xdotool fallback, graceful degradation
 class NativePlatformBridge {
-  static const MethodChannel _desktopChannel =
-      MethodChannel('com.voxbar.app/desktop_platform');
-  static const EventChannel _hotkeyEventChannel =
-      EventChannel('com.voxbar.app/hotkeys');
-  static const MethodChannel _securityChannel =
-      MethodChannel('com.voxbar.app/security');
-  static const MethodChannel _backgroundChannel =
-      MethodChannel('com.voxbar.app/background_capture');
+  static const MethodChannel _desktopChannel = MethodChannel(
+    'com.voxbar.app/desktop_platform',
+  );
+  static const EventChannel _hotkeyEventChannel = EventChannel(
+    'com.voxbar.app/hotkeys',
+  );
+  static const MethodChannel _securityChannel = MethodChannel(
+    'com.voxbar.app/security',
+  );
+  static const MethodChannel _backgroundChannel = MethodChannel(
+    'com.voxbar.app/background_capture',
+  );
 
   final StreamController<String> _hotkeyActionController =
       StreamController<String>.broadcast();
@@ -125,8 +129,7 @@ class NativePlatformBridge {
         supportsNativeShare: true,
         supportsSecureKeystore: true,
         supportsQuickLaunchTrigger: true,
-        summary:
-            'Windows native bridge: WASAPI dual-channel loopback, Win32 System Tray, RegisterHotKey global shortcuts, SendInput dictation paste, Win32 File Picker, DPAPI keystore, and Registry autostart.',
+        summary: 'Windows native bridge: WASAPI dual-channel loopback, Win32 System Tray, RegisterHotKey global shortcuts, SendInput dictation paste, Win32 File Picker, DPAPI keystore, and Registry autostart.',
       );
     }
     if (Platform.isAndroid) {
@@ -144,8 +147,7 @@ class NativePlatformBridge {
         supportsNativeShare: true,
         supportsSecureKeystore: true,
         supportsQuickLaunchTrigger: true,
-        summary:
-            'Android native bridge: Foreground Recording Service, Android 10+ MediaProjection AudioPlaybackCapture, Quick Settings Tile, Share Target, SAF File Picker, Android KeyStore, and BiometricPrompt.',
+        summary: 'Android native bridge: Foreground Recording Service, Android 10+ MediaProjection AudioPlaybackCapture, Quick Settings Tile, Share Target, SAF File Picker, Android KeyStore, and BiometricPrompt.',
       );
     }
     if (Platform.isIOS) {
@@ -163,8 +165,7 @@ class NativePlatformBridge {
         supportsNativeShare: true,
         supportsSecureKeystore: true,
         supportsQuickLaunchTrigger: true,
-        summary:
-            'iOS native bridge: AVAudioSession background + Bluetooth HFP, ReplayKit App Group Broadcast Handler, Share Extension, Action Button AppIntents, Document Picker, Share Sheet, Keychain, and Face ID / Touch ID.',
+        summary: 'iOS native bridge: AVAudioSession background + Bluetooth HFP, ReplayKit App Group Broadcast Handler, Share Extension, Action Button AppIntents, Document Picker, Share Sheet, Keychain, and Face ID / Touch ID.',
       );
     }
     return const NativePlatformCapabilities(
@@ -181,8 +182,7 @@ class NativePlatformBridge {
       supportsNativeShare: true,
       supportsSecureKeystore: true,
       supportsQuickLaunchTrigger: false,
-      summary:
-          'Linux desktop runtime: XDG autostart .desktop writer, zenity/kdialog file picker, 0600 user keystore, xdg-open share helper, and in-app hotkey/tray support.',
+      summary: 'Linux desktop runtime: XDG autostart .desktop writer, zenity/kdialog file picker, 0600 user keystore, xdg-open share helper, and in-app hotkey/tray support.',
     );
   }
 
@@ -216,30 +216,29 @@ class NativePlatformBridge {
       return;
     }
     try {
-      _hotkeySub = _hotkeyEventChannel.receiveBroadcastStream().listen(
-        (dynamic event) {
-          if (_disposed) return;
-          if (event is Map) {
-            final kind = event['kind']?.toString() ?? 'hotkey';
-            final action = event['action']?.toString().trim() ?? '';
-            if (action.isEmpty) return;
-            if (kind == 'tray') {
-              if (!_trayActionController.isClosed) {
-                _trayActionController.add(action);
-              }
-            } else {
-              if (!_hotkeyActionController.isClosed) {
-                _hotkeyActionController.add(action);
-              }
+      _hotkeySub = _hotkeyEventChannel.receiveBroadcastStream().listen((
+        dynamic event,
+      ) {
+        if (_disposed) return;
+        if (event is Map) {
+          final kind = event['kind']?.toString() ?? 'hotkey';
+          final action = event['action']?.toString().trim() ?? '';
+          if (action.isEmpty) return;
+          if (kind == 'tray') {
+            if (!_trayActionController.isClosed) {
+              _trayActionController.add(action);
             }
-          } else if (event is String && event.trim().isNotEmpty) {
+          } else {
             if (!_hotkeyActionController.isClosed) {
-              _hotkeyActionController.add(event.trim());
+              _hotkeyActionController.add(action);
             }
           }
-        },
-        onError: (_) {},
-      );
+        } else if (event is String && event.trim().isNotEmpty) {
+          if (!_hotkeyActionController.isClosed) {
+            _hotkeyActionController.add(event.trim());
+          }
+        }
+      }, onError: (_) {});
     } catch (_) {
       // Best effort.
     } finally {
@@ -348,7 +347,8 @@ class NativePlatformBridge {
     if (Platform.isLinux) {
       try {
         final home = Platform.environment['HOME'];
-        final dirPath = linuxAutostartDirOverride ??
+        final dirPath =
+            linuxAutostartDirOverride ??
             (home != null ? p.join(home, '.config', 'autostart') : null);
         if (dirPath == null) return false;
         final desktopFile = File(p.join(dirPath, 'voxbar.desktop'));
@@ -434,10 +434,7 @@ class NativePlatformBridge {
       try {
         final ok = await _backgroundChannel.invokeMethod<bool>(
           'startBackgroundRecording',
-          {
-            'title': sessionTitle,
-            'includeSystemAudio': includeSystemAudio,
-          },
+          {'title': sessionTitle, 'includeSystemAudio': includeSystemAudio},
         );
         return ok ?? true;
       } catch (_) {
@@ -498,7 +495,10 @@ class NativePlatformBridge {
   static List<String> sanitizeExtensions(List<String> extensions) {
     final cleaned = <String>[];
     for (final raw in extensions) {
-      final trimmed = raw.trim().replaceFirst(RegExp(r'^\.+'), '').toLowerCase();
+      final trimmed = raw
+          .trim()
+          .replaceFirst(RegExp(r'^\.+'), '')
+          .toLowerCase();
       if (trimmed.isNotEmpty && RegExp(r'^[a-z0-9]{1,16}$').hasMatch(trimmed)) {
         if (!cleaned.contains(trimmed)) cleaned.add(trimmed);
       }
@@ -518,10 +518,7 @@ class NativePlatformBridge {
       try {
         final path = await _backgroundChannel.invokeMethod<String>(
           'pickLocalFile',
-          {
-            'title': title,
-            'extensions': safeExts,
-          },
+          {'title': title, 'extensions': safeExts},
         );
         if (path != null && path.trim().isNotEmpty) return path.trim();
       } catch (_) {}
@@ -531,10 +528,7 @@ class NativePlatformBridge {
       try {
         final path = await _desktopChannel.invokeMethod<String>(
           'pickLocalFile',
-          {
-            'title': title,
-            'extensions': safeExts,
-          },
+          {'title': title, 'extensions': safeExts},
         );
         if (path != null && path.trim().isNotEmpty) return path.trim();
       } catch (_) {}
@@ -554,7 +548,10 @@ class NativePlatformBridge {
         }
       } catch (_) {}
       try {
-        final kArgs = <String>['--getopenfilename', Platform.environment['HOME'] ?? '.'];
+        final kArgs = <String>[
+          '--getopenfilename',
+          Platform.environment['HOME'] ?? '.',
+        ];
         if (safeExts.isNotEmpty) {
           kArgs.add(safeExts.map((e) => '*.$e').join(' '));
         }
@@ -580,25 +577,18 @@ class NativePlatformBridge {
       try {
         final ok = await _backgroundChannel.invokeMethod<bool>(
           'shareFileOrText',
-          {
-            'filePath': filePath ?? '',
-            'text': text ?? '',
-            'subject': subject,
-          },
+          {'filePath': filePath ?? '', 'text': text ?? '', 'subject': subject},
         );
         if (ok == true) return true;
       } catch (_) {}
     }
     if (Platform.isWindows) {
       try {
-        final ok = await _desktopChannel.invokeMethod<bool>(
-          'shareFileOrText',
-          {
-            'filePath': filePath ?? '',
-            'text': text ?? '',
-            'subject': subject,
-          },
-        );
+        final ok = await _desktopChannel.invokeMethod<bool>('shareFileOrText', {
+          'filePath': filePath ?? '',
+          'text': text ?? '',
+          'subject': subject,
+        });
         if (ok == true) return true;
       } catch (_) {}
     }
@@ -622,8 +612,9 @@ class NativePlatformBridge {
   Future<bool> requestAndroidSystemAudioPermission() async {
     if (!Platform.isAndroid) return false;
     try {
-      final ok = await _backgroundChannel
-          .invokeMethod<bool>('requestMediaProjection');
+      final ok = await _backgroundChannel.invokeMethod<bool>(
+        'requestMediaProjection',
+      );
       return ok ?? false;
     } catch (_) {
       return false;
@@ -635,8 +626,9 @@ class NativePlatformBridge {
   Future<Map<String, dynamic>?> consumePendingQuickAction() async {
     if (!Platform.isAndroid && !Platform.isIOS) return null;
     try {
-      final res = await _backgroundChannel
-          .invokeMapMethod<String, dynamic>('consumePendingQuickAction');
+      final res = await _backgroundChannel.invokeMapMethod<String, dynamic>(
+        'consumePendingQuickAction',
+      );
       return res;
     } catch (_) {
       return null;
@@ -686,10 +678,7 @@ class NativePlatformBridge {
     String? baseDirOverride,
   }) async {
     try {
-      final file = _localKeystoreFile(
-        key,
-        baseDirOverride: baseDirOverride,
-      );
+      final file = _localKeystoreFile(key, baseDirOverride: baseDirOverride);
       if (file == null) return false;
       await file.parent.create(recursive: true);
       if (!Platform.isWindows) {
@@ -717,10 +706,7 @@ class NativePlatformBridge {
     String? baseDirOverride,
   }) async {
     try {
-      final file = _localKeystoreFile(
-        key,
-        baseDirOverride: baseDirOverride,
-      );
+      final file = _localKeystoreFile(key, baseDirOverride: baseDirOverride);
       if (file == null || !await file.exists()) return null;
       return await file.readAsString();
     } catch (_) {
@@ -733,10 +719,7 @@ class NativePlatformBridge {
     String? baseDirOverride,
   }) async {
     try {
-      final file = _localKeystoreFile(
-        key,
-        baseDirOverride: baseDirOverride,
-      );
+      final file = _localKeystoreFile(key, baseDirOverride: baseDirOverride);
       if (file == null) return false;
       if (await file.exists()) {
         await file.delete();
@@ -767,10 +750,10 @@ class NativePlatformBridge {
       return false;
     }
     try {
-      final ok = await _securityChannel.invokeMethod<bool>(
-        'saveSecureSecret',
-        {'key': key, 'value': value},
-      );
+      final ok = await _securityChannel.invokeMethod<bool>('saveSecureSecret', {
+        'key': key,
+        'value': value,
+      });
       return ok ?? false;
     } on MissingPluginException {
       if (Platform.isWindows) {
@@ -899,7 +882,16 @@ class NativePlatformBridge {
     if (!await dir.exists()) return const [];
 
     final items = <SharedInboxImportItem>[];
-    const audioExts = {'.wav', '.m4a', '.mp3', '.aac', '.ogg', '.flac', '.mp4', '.caf'};
+    const audioExts = {
+      '.wav',
+      '.m4a',
+      '.mp3',
+      '.aac',
+      '.ogg',
+      '.flac',
+      '.mp4',
+      '.caf',
+    };
     const ignoredExts = {'.tmp', '.part', '.crdownload'};
     try {
       await for (final entity in dir.list(followLinks: false)) {

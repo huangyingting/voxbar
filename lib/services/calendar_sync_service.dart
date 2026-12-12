@@ -31,7 +31,7 @@ class CalendarSyncOutcome {
 /// blocked unless the endpoint targets localhost/127.0.0.1.
 class CalendarSyncService {
   CalendarSyncService({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+    : _http = httpClient ?? http.Client();
 
   final http.Client _http;
   static const _uuid = Uuid();
@@ -65,8 +65,11 @@ class CalendarSyncService {
     Object? lastError;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final resp = await _http.get(uri, headers: headers).timeout(_httpTimeout);
-        if (attempt == 0 && (resp.statusCode == 429 || resp.statusCode >= 500)) {
+        final resp = await _http
+            .get(uri, headers: headers)
+            .timeout(_httpTimeout);
+        if (attempt == 0 &&
+            (resp.statusCode == 429 || resp.statusCode >= 500)) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
           continue;
         }
@@ -199,8 +202,7 @@ class CalendarSyncService {
       final map = Map<String, dynamic>.from(raw);
       final startMap = map['start'] as Map?;
       final endMap = map['end'] as Map?;
-      final startStr =
-          (startMap?['dateTime'] ?? startMap?['date'])?.toString();
+      final startStr = (startMap?['dateTime'] ?? startMap?['date'])?.toString();
       final endStr = (endMap?['dateTime'] ?? endMap?['date'])?.toString();
       final start = startStr != null ? DateTime.tryParse(startStr) : null;
       final end = endStr != null ? DateTime.tryParse(endStr) : null;
@@ -294,7 +296,9 @@ class CalendarSyncService {
       final startStr = (map['start'] as Map?)?['dateTime']?.toString();
       final endStr = (map['end'] as Map?)?['dateTime']?.toString();
       final start = startStr != null
-          ? DateTime.tryParse(startStr.endsWith('Z') ? startStr : '${startStr}Z')
+          ? DateTime.tryParse(
+              startStr.endsWith('Z') ? startStr : '${startStr}Z',
+            )
           : null;
       final end = endStr != null
           ? DateTime.tryParse(endStr.endsWith('Z') ? endStr : '${endStr}Z')
@@ -345,7 +349,8 @@ class CalendarSyncService {
   }) async {
     final startUtc = _formatIcsUtc(timeMin);
     final endUtc = _formatIcsUtc(timeMax);
-    final reportBody = '''<?xml version="1.0" encoding="utf-8" ?>
+    final reportBody =
+        '''<?xml version="1.0" encoding="utf-8" ?>
 <C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <D:prop>
     <D:getetag/>
@@ -370,9 +375,7 @@ class CalendarSyncService {
       final secret = account.appPassword.isNotEmpty
           ? account.appPassword
           : account.accessToken;
-      final basic = base64Encode(
-        utf8.encode('${account.username}:$secret'),
-      );
+      final basic = base64Encode(utf8.encode('${account.username}:$secret'));
       req.headers['Authorization'] = 'Basic $basic';
     } else if (account.accessToken.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer ${account.accessToken}';
@@ -381,7 +384,9 @@ class CalendarSyncService {
     final streamed = await _http.send(req).timeout(_httpTimeout);
     final resp = await http.Response.fromStream(streamed).timeout(_httpTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw StateError('CalDAV REPORT failed (${resp.statusCode}): ${resp.body}');
+      throw StateError(
+        'CalDAV REPORT failed (${resp.statusCode}): ${resp.body}',
+      );
     }
 
     // Extract all <calendar-data> blocks (with optional namespace prefix and CDATA).
@@ -500,9 +505,14 @@ class CalendarSyncService {
           end = _parseIcsDate(value);
         } else if (keyPart.startsWith('ATTENDEE')) {
           final cnMatch = RegExp(r'CN=([^;:]+)').firstMatch(keyPart);
-          final cleanedMail = value.replaceFirst(RegExp(r'^mailto:', caseSensitive: false), '');
+          final cleanedMail = value.replaceFirst(
+            RegExp(r'^mailto:', caseSensitive: false),
+            '',
+          );
           final label = cnMatch?.group(1)?.replaceAll('"', '').trim();
-          attendees.add((label != null && label.isNotEmpty) ? label : cleanedMail);
+          attendees.add(
+            (label != null && label.isNotEmpty) ? label : cleanedMail,
+          );
         }
       }
 

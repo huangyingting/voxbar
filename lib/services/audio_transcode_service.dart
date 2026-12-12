@@ -69,8 +69,9 @@ class AudioTranscodeService {
       return _cachedHasFfmpeg!;
     }
     try {
-      final res = await Process.run('ffmpeg', ['-version'])
-          .timeout(const Duration(seconds: 5));
+      final res = await Process.run('ffmpeg', [
+        '-version',
+      ]).timeout(const Duration(seconds: 5));
       _cachedHasFfmpeg = res.exitCode == 0;
       return _cachedHasFfmpeg!;
     } catch (_) {
@@ -102,7 +103,10 @@ class AudioTranscodeService {
     final outDir = outputDirectoryPath != null
         ? Directory(outputDirectoryPath)
         : Directory(
-            p.join((await getApplicationSupportDirectory()).path, 'imported_audio'),
+            p.join(
+              (await getApplicationSupportDirectory()).path,
+              'imported_audio',
+            ),
           );
     await outDir.create(recursive: true);
 
@@ -123,22 +127,19 @@ class AudioTranscodeService {
     }
 
     if (await hasFfmpeg()) {
-      final proc = await Process.run(
-        'ffmpeg',
-        [
-          '-y',
-          '-i',
-          sourcePath,
-          '-vn',
-          '-ac',
-          '1',
-          '-ar',
-          '16000',
-          '-c:a',
-          'pcm_s16le',
-          destWav,
-        ],
-      ).timeout(ffmpegTimeout);
+      final proc = await Process.run('ffmpeg', [
+        '-y',
+        '-i',
+        sourcePath,
+        '-vn',
+        '-ac',
+        '1',
+        '-ar',
+        '16000',
+        '-c:a',
+        'pcm_s16le',
+        destWav,
+      ]).timeout(ffmpegTimeout);
       if (proc.exitCode == 0 && await File(destWav).exists()) {
         final duration = await _probeWavDurationMs(destWav);
         return AudioTranscodeResult(
@@ -170,10 +171,7 @@ class AudioTranscodeService {
 
   /// Peak-normalizes 16-bit signed PCM audio to [targetPeak] (0.1..0.98) for
   /// clearer ASR recognition on quiet voice memos and laptop microphones.
-  static Uint8List normalizePcm16(
-    Uint8List pcm16, {
-    double targetPeak = 0.85,
-  }) {
+  static Uint8List normalizePcm16(Uint8List pcm16, {double targetPeak = 0.85}) {
     final samples = pcm16.length ~/ 2;
     if (samples == 0) return Uint8List(0);
     final bd = ByteData.sublistView(pcm16);
@@ -193,9 +191,10 @@ class AudioTranscodeService {
     final out = Uint8List(samples * 2);
     final outBd = ByteData.sublistView(out);
     for (var i = 0; i < samples; i++) {
-      final scaled = (bd.getInt16(i * 2, Endian.little) * gain)
-          .round()
-          .clamp(-32768, 32767);
+      final scaled = (bd.getInt16(i * 2, Endian.little) * gain).round().clamp(
+        -32768,
+        32767,
+      );
       outBd.setInt16(i * 2, scaled, Endian.little);
     }
     return out;
@@ -203,10 +202,7 @@ class AudioTranscodeService {
 
   /// Computes [bars] normalized amplitude peaks (0.0..1.0) from PCM16 audio for
   /// rendering waveform scrubbers on voice memos and imported recordings.
-  static List<double> extractWaveformPeaks(
-    Uint8List pcm16, {
-    int bars = 48,
-  }) {
+  static List<double> extractWaveformPeaks(Uint8List pcm16, {int bars = 48}) {
     final count = bars.clamp(4, 512);
     final samples = pcm16.length ~/ 2;
     if (samples == 0) return List<double>.filled(count, 0.0);
@@ -235,7 +231,10 @@ class AudioTranscodeService {
     double frequencyHz = 440.0,
     double amplitude = 0.25,
   }) async {
-    final sampleCount = ((sampleRate * durationMs) / 1000).round().clamp(1, 960000);
+    final sampleCount = ((sampleRate * durationMs) / 1000).round().clamp(
+      1,
+      960000,
+    );
     final pcmBytes = Uint8List(sampleCount * 2);
     final bd = ByteData.sublistView(pcmBytes);
     for (var i = 0; i < sampleCount; i++) {
@@ -348,8 +347,10 @@ class AudioTranscodeService {
         offset = nextOffset;
       }
       if (byteRate <= 0) return 0;
-      final effectiveBytes =
-          (dataSize >= 0 ? dataSize : (len - 44)).clamp(0, len);
+      final effectiveBytes = (dataSize >= 0 ? dataSize : (len - 44)).clamp(
+        0,
+        len,
+      );
       return ((effectiveBytes * 1000) / byteRate).round();
     } finally {
       await raf.close();

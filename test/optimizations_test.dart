@@ -39,7 +39,11 @@ class _TrackingFfiEngine extends NativeFfiEngineService {
   }
 }
 
-Uint8List _tonePcm16(int durationMs, {int amplitude = 14000, int sampleRate = 16000}) {
+Uint8List _tonePcm16(
+  int durationMs, {
+  int amplitude = 14000,
+  int sampleRate = 16000,
+}) {
   final sampleCount = (sampleRate * durationMs) ~/ 1000;
   final bytes = Uint8List(sampleCount * 2);
   final bd = ByteData.sublistView(bytes);
@@ -83,175 +87,180 @@ void _emitSpeechBurst(
 
 void main() {
   group('P1.3 LiveTranscriptionService bounded FIFO queue & cancellation', () {
-    test('preserves strict FIFO turn order even when earlier segment is slower',
-        () async {
-      final capture = _FakeAudioCaptureService();
-      final ffi = _TrackingFfiEngine();
-      final firstGate = Completer<void>();
-      var requestIndex = 0;
+    test(
+      'preserves strict FIFO turn order even when earlier segment is slower',
+      () async {
+        final capture = _FakeAudioCaptureService();
+        final ffi = _TrackingFfiEngine();
+        final firstGate = Completer<void>();
+        var requestIndex = 0;
 
-      final mockClient = MockClient((request) async {
-        requestIndex += 1;
-        final idx = requestIndex;
-        if (idx == 1) {
-          await firstGate.future;
+        final mockClient = MockClient((request) async {
+          requestIndex += 1;
+          final idx = requestIndex;
+          if (idx == 1) {
+            await firstGate.future;
+          }
+          return http.Response(
+            jsonEncode({'text': 'segment-$idx'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final service = LiveTranscriptionService(
+          audioCapture: capture,
+          httpClient: mockClient,
+          ffiEngine: ffi,
+          maxPendingSegments: 8,
+        );
+
+        final turns = <TranscriptTurn>[];
+        final sub = service.finalTurns.listen(turns.add);
+
+        service.start(
+          sessionId: 'sess-fifo',
+          settings: const WorkspaceSettings(
+            whisperServerUrl: 'http://127.0.0.1:8082',
+          ),
+          providers: const [],
+        );
+
+        _emitSpeechBurst(capture, startMs: 0);
+        _emitSpeechBurst(capture, startMs: 2000);
+        _emitSpeechBurst(capture, startMs: 4000);
+
+        // Give the first request a tick to enter MockClient while segments 2 & 3 wait queued.
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(service.inFlightTranscriptions, 1);
+        expect(service.queuedSegments, 2);
+
+        firstGate.complete();
+        await service.stop(flush: true);
+
+        expect(turns.map((t) => t.text).toList(), [
+          'segment-1',
+          'segment-2',
+          'segment-3',
+        ]);
+        expect(service.droppedSegments, 0);
+        expect(ffi.releaseCallCount, 1);
+
+        await sub.cancel();
+        await service.dispose();
+        capture.dispose();
+      },
+    );
+
+    test(
+      'applies oldest-first backpressure when queue exceeds maxPendingSegments',
+      () async {
+        final capture = _FakeAudioCaptureService();
+        final firstGate = Completer<void>();
+        var requestIndex = 0;
+
+        final mockClient = MockClient((request) async {
+          requestIndex += 1;
+          final idx = requestIndex;
+          if (idx == 1) {
+            await firstGate.future;
+          }
+          return http.Response(
+            jsonEncode({'text': 'turn-$idx'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final service = LiveTranscriptionService(
+          audioCapture: capture,
+          httpClient: mockClient,
+          maxPendingSegments: 2,
+        );
+
+        final turns = <TranscriptTurn>[];
+        final sub = service.finalTurns.listen(turns.add);
+
+        service.start(
+          sessionId: 'sess-cap',
+          settings: const WorkspaceSettings(
+            whisperServerUrl: 'http://127.0.0.1:8082',
+          ),
+          providers: const [],
+        );
+
+        // Segment 1 starts executing immediately; segments 2..5 enter queue (cap = 2 -> 2 dropped).
+        for (var i = 0; i < 5; i++) {
+          _emitSpeechBurst(capture, startMs: i * 2000);
         }
-        return http.Response(
-          jsonEncode({'text': 'segment-$idx'}),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      });
 
-      final service = LiveTranscriptionService(
-        audioCapture: capture,
-        httpClient: mockClient,
-        ffiEngine: ffi,
-        maxPendingSegments: 8,
-      );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(service.queuedSegments, 2);
+        expect(service.droppedSegments, 2);
 
-      final turns = <TranscriptTurn>[];
-      final sub = service.finalTurns.listen(turns.add);
+        firstGate.complete();
+        await service.stop(flush: true);
 
-      service.start(
-        sessionId: 'sess-fifo',
-        settings: const WorkspaceSettings(
-          whisperServerUrl: 'http://127.0.0.1:8082',
-        ),
-        providers: const [],
-      );
+        expect(turns.length, 3);
 
-      _emitSpeechBurst(capture, startMs: 0);
-      _emitSpeechBurst(capture, startMs: 2000);
-      _emitSpeechBurst(capture, startMs: 4000);
+        await sub.cancel();
+        await service.dispose();
+        capture.dispose();
+      },
+    );
 
-      // Give the first request a tick to enter MockClient while segments 2 & 3 wait queued.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(service.inFlightTranscriptions, 1);
-      expect(service.queuedSegments, 2);
+    test(
+      'stop(flush: false) discards queued segments and suppresses late turns',
+      () async {
+        final capture = _FakeAudioCaptureService();
+        final firstGate = Completer<void>();
 
-      firstGate.complete();
-      await service.stop(flush: true);
-
-      expect(turns.map((t) => t.text).toList(), [
-        'segment-1',
-        'segment-2',
-        'segment-3',
-      ]);
-      expect(service.droppedSegments, 0);
-      expect(ffi.releaseCallCount, 1);
-
-      await sub.cancel();
-      await service.dispose();
-      capture.dispose();
-    });
-
-    test('applies oldest-first backpressure when queue exceeds maxPendingSegments',
-        () async {
-      final capture = _FakeAudioCaptureService();
-      final firstGate = Completer<void>();
-      var requestIndex = 0;
-
-      final mockClient = MockClient((request) async {
-        requestIndex += 1;
-        final idx = requestIndex;
-        if (idx == 1) {
+        final mockClient = MockClient((request) async {
           await firstGate.future;
-        }
-        return http.Response(
-          jsonEncode({'text': 'turn-$idx'}),
-          200,
-          headers: {'content-type': 'application/json'},
+          return http.Response(
+            jsonEncode({'text': 'late-turn'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final service = LiveTranscriptionService(
+          audioCapture: capture,
+          httpClient: mockClient,
         );
-      });
 
-      final service = LiveTranscriptionService(
-        audioCapture: capture,
-        httpClient: mockClient,
-        maxPendingSegments: 2,
-      );
+        final turns = <TranscriptTurn>[];
+        final sub = service.finalTurns.listen(turns.add);
 
-      final turns = <TranscriptTurn>[];
-      final sub = service.finalTurns.listen(turns.add);
-
-      service.start(
-        sessionId: 'sess-cap',
-        settings: const WorkspaceSettings(
-          whisperServerUrl: 'http://127.0.0.1:8082',
-        ),
-        providers: const [],
-      );
-
-      // Segment 1 starts executing immediately; segments 2..5 enter queue (cap = 2 -> 2 dropped).
-      for (var i = 0; i < 5; i++) {
-        _emitSpeechBurst(capture, startMs: i * 2000);
-      }
-
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(service.queuedSegments, 2);
-      expect(service.droppedSegments, 2);
-
-      firstGate.complete();
-      await service.stop(flush: true);
-
-      expect(turns.length, 3);
-
-      await sub.cancel();
-      await service.dispose();
-      capture.dispose();
-    });
-
-    test('stop(flush: false) discards queued segments and suppresses late turns',
-        () async {
-      final capture = _FakeAudioCaptureService();
-      final firstGate = Completer<void>();
-
-      final mockClient = MockClient((request) async {
-        await firstGate.future;
-        return http.Response(
-          jsonEncode({'text': 'late-turn'}),
-          200,
-          headers: {'content-type': 'application/json'},
+        service.start(
+          sessionId: 'sess-abort',
+          settings: const WorkspaceSettings(
+            whisperServerUrl: 'http://127.0.0.1:8082',
+          ),
+          providers: const [],
         );
-      });
 
-      final service = LiveTranscriptionService(
-        audioCapture: capture,
-        httpClient: mockClient,
-      );
+        _emitSpeechBurst(capture, startMs: 0);
+        _emitSpeechBurst(capture, startMs: 2000);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      final turns = <TranscriptTurn>[];
-      final sub = service.finalTurns.listen(turns.add);
+        await service.stop(flush: false);
+        expect(service.queuedSegments, 0);
 
-      service.start(
-        sessionId: 'sess-abort',
-        settings: const WorkspaceSettings(
-          whisperServerUrl: 'http://127.0.0.1:8082',
-        ),
-        providers: const [],
-      );
+        // Complete the in-flight request AFTER stop(flush: false); no turn should emit.
+        firstGate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(turns, isEmpty);
 
-      _emitSpeechBurst(capture, startMs: 0);
-      _emitSpeechBurst(capture, startMs: 2000);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      await service.stop(flush: false);
-      expect(service.queuedSegments, 0);
-
-      // Complete the in-flight request AFTER stop(flush: false); no turn should emit.
-      firstGate.complete();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(turns, isEmpty);
-
-      await sub.cancel();
-      await service.dispose();
-      capture.dispose();
-    });
+        await sub.cancel();
+        await service.dispose();
+        capture.dispose();
+      },
+    );
   });
 
   group('P2.4 Hugging Face mirror resolution & settings persistence', () {
-    test('rewrites huggingface.co URLs for hf_mirror and custom origins only',
-        () {
+    test('rewrites huggingface.co URLs for hf_mirror and custom origins only', () {
       const hfUrl =
           'https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/resolve/main/model.gguf?download=true';
       const ghUrl =
@@ -305,67 +314,68 @@ void main() {
     });
   });
 
-  group('P0.1/P2.5 NativeFfiEngine, LocalRuntime parallel status & HardwareAdvisor',
-      () {
-    test('NativeFfiEngineService.releaseCachedModels is a safe no-op when unloaded',
-        () async {
-      final engine = NativeFfiEngineService();
-      expect(await engine.releaseCachedModels(), isFalse);
-    });
-
-    test('LocalRuntimeService.inspectAllStatuses probes all 4 roles in parallel',
-        () async {
-      final requestedPaths = <String>[];
-      final client = MockClient((request) async {
-        requestedPaths.add(request.url.toString());
-        return http.Response('{"status":"ok"}', 200);
+  group(
+    'P0.1/P2.5 NativeFfiEngine, LocalRuntime parallel status & HardwareAdvisor',
+    () {
+      test('NativeFfiEngineService.releaseCachedModels is a safe no-op when unloaded', () async {
+        final engine = NativeFfiEngineService();
+        expect(await engine.releaseCachedModels(), isFalse);
       });
 
-      final runtime = LocalRuntimeService(httpClient: client);
-      final statuses = await runtime.inspectAllStatuses(
-        const WorkspaceSettings(),
-      );
-
-      expect(statuses.length, LocalRuntimeService.allRoles.length);
-      expect(
-        statuses.keys.toList(),
-        containsAll(LocalRuntimeService.allRoles),
-      );
-      expect(statuses.values.every((s) => s.running), isTrue);
-      expect(requestedPaths.length, 4);
-    });
-
-    test(
-        'HardwareAdvisorService recommends Cohere Transcribe 2.0 Nano on non-Chinese tiers and preserves SenseVoice for Chinese mobile',
+      test(
+        'LocalRuntimeService.inspectAllStatuses probes all 4 roles in parallel',
         () async {
-      final advisor = HardwareAdvisorService();
+          final requestedPaths = <String>[];
+          final client = MockClient((request) async {
+            requestedPaths.add(request.url.toString());
+            return http.Response('{"status":"ok"}', 200);
+          });
 
-      final flagshipEn = await advisor.runBenchmark(
-        benchmarkIterations: 1000,
-        preferredLanguage: 'en',
-        isMobileOverride: true,
-        ramGbOverride: 12,
-      );
-      expect(flagshipEn.recommendedAsrId, 'cohere-transcribe-2-nano-q5_k');
+          final runtime = LocalRuntimeService(httpClient: client);
+          final statuses = await runtime.inspectAllStatuses(
+            const WorkspaceSettings(),
+          );
 
-      final flagshipZh = await advisor.runBenchmark(
-        benchmarkIterations: 1000,
-        preferredLanguage: 'zh',
-        isMobileOverride: true,
-        ramGbOverride: 12,
+          expect(statuses.length, LocalRuntimeService.allRoles.length);
+          expect(
+            statuses.keys.toList(),
+            containsAll(LocalRuntimeService.allRoles),
+          );
+          expect(statuses.values.every((s) => s.running), isTrue);
+          expect(requestedPaths.length, 4);
+        },
       );
-      expect(flagshipZh.recommendedAsrId, 'sensevoice-small-int8');
 
-      final compactDesktopEn = await advisor.runBenchmark(
-        benchmarkIterations: 1000,
-        preferredLanguage: 'en',
-        isMobileOverride: false,
-        ramGbOverride: 8,
-      );
-      expect(
-        compactDesktopEn.recommendedAsrId,
-        'cohere-transcribe-2-nano-q5_k',
-      );
-    });
-  });
+      test('HardwareAdvisorService recommends Cohere Transcribe 2.0 Nano on non-Chinese tiers and preserves SenseVoice for Chinese mobile', () async {
+        final advisor = HardwareAdvisorService();
+
+        final flagshipEn = await advisor.runBenchmark(
+          benchmarkIterations: 1000,
+          preferredLanguage: 'en',
+          isMobileOverride: true,
+          ramGbOverride: 12,
+        );
+        expect(flagshipEn.recommendedAsrId, 'cohere-transcribe-2-nano-q5_k');
+
+        final flagshipZh = await advisor.runBenchmark(
+          benchmarkIterations: 1000,
+          preferredLanguage: 'zh',
+          isMobileOverride: true,
+          ramGbOverride: 12,
+        );
+        expect(flagshipZh.recommendedAsrId, 'sensevoice-small-int8');
+
+        final compactDesktopEn = await advisor.runBenchmark(
+          benchmarkIterations: 1000,
+          preferredLanguage: 'en',
+          isMobileOverride: false,
+          ramGbOverride: 8,
+        );
+        expect(
+          compactDesktopEn.recommendedAsrId,
+          'cohere-transcribe-2-nano-q5_k',
+        );
+      });
+    },
+  );
 }

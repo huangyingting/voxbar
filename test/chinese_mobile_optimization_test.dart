@@ -70,7 +70,10 @@ void main() {
       );
       expect(phone8Gb.recommendedLlmId, equals('qwen3-0.6b'));
       expect(phone8Gb.recommendedAsrId, equals('sensevoice-small-int8'));
-      expect(phone8Gb.recommendedDiarizerId, equals('wespeaker-voxceleb-resnet34-LM'));
+      expect(
+        phone8Gb.recommendedDiarizerId,
+        equals('wespeaker-voxceleb-resnet34-LM'),
+      );
       expect(phone8Gb.recommendedComputeMode, equals('low_power'));
 
       final phone12Gb = await advisor.runBenchmark(
@@ -99,13 +102,18 @@ void main() {
         estimatedRamGb: 12,
         tierLabel: 'Mobile Balanced',
       );
-      final recIosZh = ai.recommendModels(iosFlagshipHw, preferredLocale: 'zh-TW');
+      final recIosZh = ai.recommendModels(
+        iosFlagshipHw,
+        preferredLocale: 'zh-TW',
+      );
       expect(recIosZh.llmModelId, equals('qwen3.5-2b'));
       expect(recIosZh.asrModelId, equals('sensevoice-small-int8'));
     });
 
     test('LocalDatabase.searchWorkspace supports Chinese substrings alongside ASCII FTS5', () async {
-      final tempDir = await Directory.systemTemp.createTemp('voxbar_cjk_search_');
+      final tempDir = await Directory.systemTemp.createTemp(
+        'voxbar_cjk_search_',
+      );
       final db = await LocalDatabase.open(
         customPath: p.join(tempDir.path, 'cjk.db'),
         seedIfEmpty: true,
@@ -178,8 +186,7 @@ void main() {
       expect(hitEn, isNotEmpty);
     });
 
-    test('AiRouterService generates Chinese summaries, action items, and CJK bigram RAG answers',
-        () async {
+    test('AiRouterService generates Chinese summaries, action items, and CJK bigram RAG answers', () async {
       final ai = AiRouterService();
       final now = DateTime.now();
       final settings = const WorkspaceSettings().copyWith(
@@ -237,10 +244,15 @@ void main() {
         providers: providers,
       );
       expect(result.summary.overview, isNotEmpty);
-      expect(RegExp(r'[\u4E00-\u9FFF]').hasMatch(result.summary.overview), isTrue);
+      expect(
+        RegExp(r'[\u4E00-\u9FFF]').hasMatch(result.summary.overview),
+        isTrue,
+      );
       expect(result.extractedItems, isNotEmpty);
       expect(
-        result.extractedItems.any((item) => item.owner == '王芳' || item.title.contains('权限')),
+        result.extractedItems.any(
+          (item) => item.owner == '王芳' || item.title.contains('权限'),
+        ),
         isTrue,
       );
 
@@ -258,9 +270,10 @@ void main() {
       expect(answer.content, contains('王芳'));
     });
 
-    test('AppState pocket preset, preferences, and one-tap pocket recording work end-to-end',
-        () async {
-      final tempDir = await Directory.systemTemp.createTemp('voxbar_pocket_state_');
+    test('AppState pocket preset, preferences, and one-tap pocket recording work end-to-end', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'voxbar_pocket_state_',
+      );
       final db = await LocalDatabase.open(
         customPath: p.join(tempDir.path, 'pocket.db'),
         seedIfEmpty: true,
@@ -282,7 +295,7 @@ void main() {
       });
 
       await state.initialize();
-      await state.applyChineseMobilePocketPreset(localeCode: 'zh-CN');
+      await state.system.applyChineseMobilePocketPreset(localeCode: 'zh-CN');
 
       expect(state.settings.uiLocale, equals('zh-CN'));
       expect(state.settings.transcriptionLanguage, equals('zh'));
@@ -292,16 +305,18 @@ void main() {
       expect(state.settings.keepScreenAwakeWhileRecording, isTrue);
       expect(state.settings.computeMode, equals('low_power'));
 
-      await state.updatePocketPreferences(wifiOnlyModelDownloads: false);
+      await state.system.updatePocketPreferences(wifiOnlyModelDownloads: false);
       expect(state.settings.wifiOnlyModelDownloads, isFalse);
 
-      final recorded = await state.quickStartPocketRecording(title: '地铁灵感速记');
+      final recorded = await state.recording.quickStartPocketRecording(
+        title: '地铁灵感速记',
+      );
       expect(recorded.title, equals('地铁灵感速记'));
       expect(recorded.audioMode, equals(AudioSourceMode.microphone));
-      expect(state.activeLiveSession?.id, equals(recorded.id));
+      expect(state.recording.activeLiveSession?.id, equals(recorded.id));
 
-      await state.stopLiveSession();
-      expect(state.activeLiveSession, isNull);
+      await state.recording.stopLiveSession();
+      expect(state.recording.activeLiveSession, isNull);
     });
   });
 
@@ -325,7 +340,7 @@ void main() {
         ),
       );
       await state.initialize();
-      await state.applyChineseMobilePocketPreset(localeCode: 'zh-CN');
+      await state.system.applyChineseMobilePocketPreset(localeCode: 'zh-CN');
     });
 
     tearDown(() async {
@@ -336,39 +351,63 @@ void main() {
       }
     });
 
-    testWidgets('renders Chinese mobile Home, Settings pocket card, and live strip on 390x844 phone without overflow',
-        (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'renders Chinese mobile Home, Settings pocket card, and live strip on 390x844 phone without overflow',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(VoxBarApp(state: state));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(VoxBarApp(state: state));
+        await tester.pumpAndSettle();
 
-      // Minimalist Chinese workspace feed renders cleanly without bottom tab clutter.
-      expect(find.byType(NavigationBar), findsNothing);
-      expect(find.text('VoxBar'), findsOneWidget);
-      expect(find.text('新建笔记'), findsOneWidget);
+        // Phone layout: labelled bottom navigation + thumb-reachable New note.
+        expect(find.byType(NavigationBar), findsOneWidget);
+        for (final label in ['笔记', '待办', '问答', '知识库', '更多']) {
+          expect(
+            find.descendant(
+              of: find.byType(NavigationBar),
+              matching: find.text(label),
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(find.text('新建笔记'), findsOneWidget);
 
-      // Open folded Settings sheet and verify Pocket Mode control is accessible.
-      await tester.tap(find.byIcon(Icons.tune_rounded).first);
-      await tester.pumpAndSettle();
-      expect(find.text('口袋模式（现场会议）'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close_rounded).first);
-      await tester.pumpAndSettle();
+        // Settings live under More › Settings, grouped into categories; the
+        // pocket-mode switch is in General.
+        await tester.tap(find.text('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('设置').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('常规'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('手机随身模式（单手快捷交互）'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('手机随身模式（单手快捷交互）'), findsOneWidget);
+        await tester.tap(find.byTooltip('返回设置'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('笔记'));
+        await tester.pumpAndSettle();
 
-      // Start one-tap pocket recording and verify live banner + notepad live strip at 390px width.
-      await tester.runAsync(() => state.quickStartPocketRecording(title: '随身测试录音'));
-      await tester.pumpAndSettle();
-      expect(find.text('返回实时笔记'), findsOneWidget);
-      await tester.tap(find.text('返回实时笔记'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('正在聆听'), findsWidgets);
+        // Start one-tap pocket recording and verify live banner + notepad live strip at 390px width.
+        await tester.runAsync(
+          () => state.recording.quickStartPocketRecording(title: '随身测试录音'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('返回实时笔记'), findsOneWidget);
+        await tester.tap(find.text('返回实时笔记'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('正在聆听'), findsWidgets);
 
-      await tester.runAsync(() => state.stopLiveSession());
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    });
+        await tester.runAsync(() => state.recording.stopLiveSession());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

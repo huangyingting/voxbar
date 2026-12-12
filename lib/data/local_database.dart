@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../l10n/vox_strings.dart';
 import '../models/domain_models.dart';
 import 'app_catalogs.dart';
 
@@ -27,9 +28,14 @@ class LocalDatabase {
     _ffiInitialized = true;
   }
 
+  /// Opens (and migrates) the workspace database.
+  ///
+  /// [systemLocale] (e.g. `zh-CN`) picks the UI language on first launch and
+  /// the language of the sample workspace seeded when [seedIfEmpty] is set.
   static Future<LocalDatabase> open({
     String? customPath,
     bool seedIfEmpty = true,
+    String? systemLocale,
   }) async {
     ensureInitialized();
     final String path;
@@ -82,8 +88,12 @@ class LocalDatabase {
     );
 
     final instance = LocalDatabase._(db, path);
+    await instance._applySystemLocaleOnFirstLaunch(systemLocale);
     if (seedIfEmpty) {
-      await instance._seedDefaultWorkspaceIfNeeded();
+      final settings = await instance.loadSettings();
+      await instance._seedDefaultWorkspaceIfNeeded(
+        zh: settings.uiLocale.toLowerCase().startsWith('zh'),
+      );
       await instance._ensureBuiltInDefaults();
     }
     return instance;
@@ -104,38 +114,133 @@ class LocalDatabase {
 
   static Future<void> _upgradeToV2(Database db) async {
     // sessions v2 columns
-    await _addColumnIfMissing(db, 'sessions', 'agenda_json', "TEXT NOT NULL DEFAULT '[]'");
-    await _addColumnIfMissing(db, 'sessions', 'markers_json', "TEXT NOT NULL DEFAULT '[]'");
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'agenda_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'markers_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
     await _addColumnIfMissing(db, 'sessions', 'calendar_event_id', 'TEXT');
     await _addColumnIfMissing(db, 'sessions', 'series_id', 'TEXT');
-    await _addColumnIfMissing(db, 'sessions', 'language', "TEXT NOT NULL DEFAULT 'auto'");
-    await _addColumnIfMissing(db, 'sessions', 'translation_target', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'language',
+      "TEXT NOT NULL DEFAULT 'auto'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'translation_target',
+      "TEXT NOT NULL DEFAULT ''",
+    );
     await _addColumnIfMissing(db, 'sessions', 'enhancement_json', 'TEXT');
 
     // transcript_turns v2 columns
-    await _addColumnIfMissing(db, 'transcript_turns', 'channel', "TEXT NOT NULL DEFAULT 'mic'");
-    await _addColumnIfMissing(db, 'transcript_turns', 'translated_text', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'transcript_turns', 'is_edited', 'INTEGER NOT NULL DEFAULT 0');
-    await _addColumnIfMissing(db, 'transcript_turns', 'is_excluded', 'INTEGER NOT NULL DEFAULT 0');
-    await _addColumnIfMissing(db, 'transcript_turns', 'confidence', 'REAL NOT NULL DEFAULT 1.0');
+    await _addColumnIfMissing(
+      db,
+      'transcript_turns',
+      'channel',
+      "TEXT NOT NULL DEFAULT 'mic'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'transcript_turns',
+      'translated_text',
+      "TEXT NOT NULL DEFAULT ''",
+    );
+    await _addColumnIfMissing(
+      db,
+      'transcript_turns',
+      'is_edited',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'transcript_turns',
+      'is_excluded',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'transcript_turns',
+      'confidence',
+      'REAL NOT NULL DEFAULT 1.0',
+    );
 
     // action_items v2 columns
-    await _addColumnIfMissing(db, 'action_items', 'priority', "TEXT NOT NULL DEFAULT 'medium'");
-    await _addColumnIfMissing(db, 'action_items', 'board_column', "TEXT NOT NULL DEFAULT 'todo'");
-    await _addColumnIfMissing(db, 'action_items', 'label_ids_json', "TEXT NOT NULL DEFAULT '[]'");
-    await _addColumnIfMissing(db, 'action_items', 'assignee_contact_id', 'TEXT');
-    await _addColumnIfMissing(db, 'action_items', 'carried_over_from_session_id', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'action_items',
+      'priority',
+      "TEXT NOT NULL DEFAULT 'medium'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'action_items',
+      'board_column',
+      "TEXT NOT NULL DEFAULT 'todo'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'action_items',
+      'label_ids_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'action_items',
+      'assignee_contact_id',
+      'TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      'action_items',
+      'carried_over_from_session_id',
+      'TEXT',
+    );
 
     // notes v2 columns
-    await _addColumnIfMissing(db, 'notes', 'is_trashed', 'INTEGER NOT NULL DEFAULT 0');
+    await _addColumnIfMissing(
+      db,
+      'notes',
+      'is_trashed',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
     await _addColumnIfMissing(db, 'notes', 'voice_memo_path', 'TEXT');
-    await _addColumnIfMissing(db, 'notes', 'voice_memo_duration', 'INTEGER NOT NULL DEFAULT 0');
-    await _addColumnIfMissing(db, 'notes', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
+    await _addColumnIfMissing(
+      db,
+      'notes',
+      'voice_memo_duration',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'notes',
+      'tags_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
 
     // chat_threads & chat_messages v2 columns
-    await _addColumnIfMissing(db, 'chat_threads', 'model_override_provider_id', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'chat_threads',
+      'model_override_provider_id',
+      'TEXT',
+    );
     await _addColumnIfMissing(db, 'chat_threads', 'skill_id', 'TEXT');
-    await _addColumnIfMissing(db, 'chat_messages', 'proposals_json', "TEXT NOT NULL DEFAULT '[]'");
+    await _addColumnIfMissing(
+      db,
+      'chat_messages',
+      'proposals_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
 
     await _createV2Tables(db);
   }
@@ -233,33 +338,128 @@ class LocalDatabase {
 
   static Future<void> _upgradeToV3(Database db) async {
     // projects v3 columns
-    await _addColumnIfMissing(db, 'projects', 'workspace_id', "TEXT NOT NULL DEFAULT 'ws_default'");
-    await _addColumnIfMissing(db, 'projects', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
-    await _addColumnIfMissing(db, 'projects', 'is_trashed', 'INTEGER NOT NULL DEFAULT 0');
+    await _addColumnIfMissing(
+      db,
+      'projects',
+      'workspace_id',
+      "TEXT NOT NULL DEFAULT 'ws_default'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'projects',
+      'is_pinned',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'projects',
+      'is_trashed',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
 
     // sessions v3 columns
-    await _addColumnIfMissing(db, 'sessions', 'workspace_id', "TEXT NOT NULL DEFAULT 'ws_default'");
-    await _addColumnIfMissing(db, 'sessions', 'is_trashed', 'INTEGER NOT NULL DEFAULT 0');
-    await _addColumnIfMissing(db, 'sessions', 'summary_length', "TEXT NOT NULL DEFAULT 'balanced'");
-    await _addColumnIfMissing(db, 'sessions', 'summary_language', "TEXT NOT NULL DEFAULT 'auto'");
-    await _addColumnIfMissing(db, 'sessions', 'attached_note_ids_json', "TEXT NOT NULL DEFAULT '[]'");
-    await _addColumnIfMissing(db, 'sessions', 'attached_memory_ids_json', "TEXT NOT NULL DEFAULT '[]'");
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'workspace_id',
+      "TEXT NOT NULL DEFAULT 'ws_default'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'is_trashed',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'summary_length',
+      "TEXT NOT NULL DEFAULT 'balanced'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'summary_language',
+      "TEXT NOT NULL DEFAULT 'auto'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'attached_note_ids_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'attached_memory_ids_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
 
     // knowledge_cards v3 columns
-    await _addColumnIfMissing(db, 'knowledge_cards', 'lifecycle_status', "TEXT NOT NULL DEFAULT 'active'");
-    await _addColumnIfMissing(db, 'knowledge_cards', 'confidence', 'REAL NOT NULL DEFAULT 0.85');
-    await _addColumnIfMissing(db, 'knowledge_cards', 'scope', "TEXT NOT NULL DEFAULT 'workspace'");
-    await _addColumnIfMissing(db, 'knowledge_cards', 'custom_category_id', 'TEXT');
-    await _addColumnIfMissing(db, 'knowledge_cards', 'superseded_by_id', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'knowledge_cards',
+      'lifecycle_status',
+      "TEXT NOT NULL DEFAULT 'active'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'knowledge_cards',
+      'confidence',
+      'REAL NOT NULL DEFAULT 0.85',
+    );
+    await _addColumnIfMissing(
+      db,
+      'knowledge_cards',
+      'scope',
+      "TEXT NOT NULL DEFAULT 'workspace'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'knowledge_cards',
+      'custom_category_id',
+      'TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      'knowledge_cards',
+      'superseded_by_id',
+      'TEXT',
+    );
 
     // chat_threads v3 columns
-    await _addColumnIfMissing(db, 'chat_threads', 'attached_notes_json', "TEXT NOT NULL DEFAULT '[]'");
-    await _addColumnIfMissing(db, 'chat_threads', 'is_trashed', 'INTEGER NOT NULL DEFAULT 0');
-    await _addColumnIfMissing(db, 'chat_threads', 'workspace_id', "TEXT NOT NULL DEFAULT 'ws_default'");
+    await _addColumnIfMissing(
+      db,
+      'chat_threads',
+      'attached_notes_json',
+      "TEXT NOT NULL DEFAULT '[]'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'chat_threads',
+      'is_trashed',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'chat_threads',
+      'workspace_id',
+      "TEXT NOT NULL DEFAULT 'ws_default'",
+    );
 
     // calendar_events v3 columns
-    await _addColumnIfMissing(db, 'calendar_events', 'occurrence_status', "TEXT NOT NULL DEFAULT 'scheduled'");
-    await _addColumnIfMissing(db, 'calendar_events', 'snoozed_until', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      'calendar_events',
+      'occurrence_status',
+      "TEXT NOT NULL DEFAULT 'scheduled'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'calendar_events',
+      'snoozed_until',
+      'INTEGER',
+    );
 
     await _createV3Tables(db);
   }
@@ -895,8 +1095,18 @@ class LocalDatabase {
     await _createV4Tables(db);
     await _createV5Tables(db);
     await _createV6Tables(db);
-    await _addColumnIfMissing(db, 'calendar_events', 'occurrence_status', "TEXT NOT NULL DEFAULT 'scheduled'");
-    await _addColumnIfMissing(db, 'calendar_events', 'snoozed_until', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      'calendar_events',
+      'occurrence_status',
+      "TEXT NOT NULL DEFAULT 'scheduled'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'calendar_events',
+      'snoozed_until',
+      'INTEGER',
+    );
 
     // FTS5 full-text search virtual table across sessions, notes, docs, cards, dictations, events.
     await db.execute('''
@@ -961,7 +1171,9 @@ class LocalDatabase {
     try {
       final rows = await _db.rawQuery('PRAGMA quick_check');
       return rows.isNotEmpty &&
-          rows.every((r) => (r.values.first?.toString().toLowerCase() ?? '') == 'ok');
+          rows.every(
+            (r) => (r.values.first?.toString().toLowerCase() ?? '') == 'ok',
+          );
     } catch (_) {
       return false;
     }
@@ -1100,14 +1312,10 @@ class LocalDatabase {
   }
 
   Future<void> saveSettings(WorkspaceSettings settings) async {
-    await _db.insert(
-      'kv_settings',
-      {
-        'key': 'workspace_settings',
-        'value': jsonEncode(settings.toJson()),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _db.insert('kv_settings', {
+      'key': 'workspace_settings',
+      'value': jsonEncode(settings.toJson()),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<List<AiProviderProfile>> loadProviders() async {
@@ -1116,7 +1324,9 @@ class LocalDatabase {
       where: 'key = ?',
       whereArgs: ['ai_providers'],
     );
-    if (rows.isEmpty) return List<AiProviderProfile>.from(AppCatalogs.defaultProviders);
+    if (rows.isEmpty) {
+      return List<AiProviderProfile>.from(AppCatalogs.defaultProviders);
+    }
     try {
       final raw = rows.first['value'] as String?;
       if (raw == null || raw.isEmpty) {
@@ -1126,7 +1336,9 @@ class LocalDatabase {
       if (decoded is List) {
         final parsed = decoded
             .whereType<Map>()
-            .map((e) => AiProviderProfile.fromJson(Map<String, dynamic>.from(e)))
+            .map(
+              (e) => AiProviderProfile.fromJson(Map<String, dynamic>.from(e)),
+            )
             .toList();
         if (parsed.isNotEmpty) return parsed;
       }
@@ -1135,14 +1347,10 @@ class LocalDatabase {
   }
 
   Future<void> saveProviders(List<AiProviderProfile> providers) async {
-    await _db.insert(
-      'kv_settings',
-      {
-        'key': 'ai_providers',
-        'value': jsonEncode(providers.map((p) => p.toJson()).toList()),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _db.insert('kv_settings', {
+      'key': 'ai_providers',
+      'value': jsonEncode(providers.map((p) => p.toJson()).toList()),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // ---- Search Index ----
@@ -1248,10 +1456,8 @@ class LocalDatabase {
         .toList();
     if (terms.isEmpty) return const [];
 
-    String escapeLike(String s) => s
-        .replaceAll(r'\', r'\\')
-        .replaceAll('%', r'\%')
-        .replaceAll('_', r'\_');
+    String escapeLike(String s) =>
+        s.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
 
     final whereClauses = <String>[];
     final args = <Object?>[];
@@ -1269,15 +1475,12 @@ class LocalDatabase {
     }
     args.add(safeLimit);
 
-    final rows = await _db.rawQuery(
-      '''
+    final rows = await _db.rawQuery('''
       SELECT entity_type, entity_id, title, body
       FROM search_index
       WHERE ${whereClauses.join(' AND ')}
       LIMIT ?
-      ''',
-      args,
-    );
+      ''', args);
     for (final r in rows) {
       final entityType = (r['entity_type'] as String?) ?? '';
       final entityId = (r['entity_id'] as String?) ?? '';
@@ -1614,7 +1817,8 @@ class LocalDatabase {
       entityType: 'contact',
       entityId: contact.id,
       title: contact.name,
-      body: '${contact.role} ${contact.company} ${contact.email} ${contact.notes}',
+      body:
+          '${contact.role} ${contact.company} ${contact.email} ${contact.notes}',
     );
   }
 
@@ -1726,7 +1930,10 @@ class LocalDatabase {
   // ---- Dictation Entries ----
 
   Future<List<DictationEntry>> listDictations() async {
-    final rows = await _db.query('dictation_entries', orderBy: 'created_at DESC');
+    final rows = await _db.query(
+      'dictation_entries',
+      orderBy: 'created_at DESC',
+    );
     return rows.map(DictationEntry.fromMap).toList();
   }
 
@@ -1739,7 +1946,9 @@ class LocalDatabase {
     final preview = entry.polishedText.isNotEmpty
         ? entry.polishedText
         : entry.rawText;
-    final title = preview.length > 64 ? '${preview.substring(0, 64)}…' : preview;
+    final title = preview.length > 64
+        ? '${preview.substring(0, 64)}…'
+        : preview;
     await upsertSearchEntry(
       entityType: 'dictation',
       entityId: entry.id,
@@ -1787,7 +1996,8 @@ class LocalDatabase {
       entityType: 'calendar_event',
       entityId: event.id,
       title: event.title,
-      body: '${event.location} ${event.notes} ${event.prepBrief} ${event.attendees.join(" ")}',
+      body:
+          '${event.location} ${event.notes} ${event.prepBrief} ${event.attendees.join(" ")}',
     );
   }
 
@@ -1799,7 +2009,10 @@ class LocalDatabase {
   // ---- Skills & Workflows ----
 
   Future<List<SkillDefinition>> listSkills() async {
-    final rows = await _db.query('skills', orderBy: 'is_built_in DESC, name ASC');
+    final rows = await _db.query(
+      'skills',
+      orderBy: 'is_built_in DESC, name ASC',
+    );
     return rows.map(SkillDefinition.fromMap).toList();
   }
 
@@ -1880,7 +2093,10 @@ class LocalDatabase {
   // ---- Identity Profiles ----
 
   Future<List<IdentityProfile>> listIdentityProfiles() async {
-    final rows = await _db.query('identity_profiles', orderBy: 'is_default DESC, created_at ASC');
+    final rows = await _db.query(
+      'identity_profiles',
+      orderBy: 'is_default DESC, created_at ASC',
+    );
     return rows.map(IdentityProfile.fromMap).toList();
   }
 
@@ -1899,7 +2115,10 @@ class LocalDatabase {
   // ---- Custom Templates ----
 
   Future<List<CustomTemplate>> listCustomTemplates() async {
-    final rows = await _db.query('custom_templates', orderBy: 'is_pinned DESC, created_at DESC');
+    final rows = await _db.query(
+      'custom_templates',
+      orderBy: 'is_pinned DESC, created_at DESC',
+    );
     return rows.map(CustomTemplate.fromMap).toList();
   }
 
@@ -1918,7 +2137,10 @@ class LocalDatabase {
   // ---- Note AI Commands ----
 
   Future<List<NoteAiCommand>> listNoteAiCommands() async {
-    final rows = await _db.query('note_ai_commands', orderBy: 'is_pinned DESC, name ASC');
+    final rows = await _db.query(
+      'note_ai_commands',
+      orderBy: 'is_pinned DESC, name ASC',
+    );
     return rows.map(NoteAiCommand.fromMap).toList();
   }
 
@@ -1956,7 +2178,10 @@ class LocalDatabase {
   // ---- Knowledge Relations ----
 
   Future<List<KnowledgeRelation>> listKnowledgeRelations() async {
-    final rows = await _db.query('knowledge_relations', orderBy: 'created_at DESC');
+    final rows = await _db.query(
+      'knowledge_relations',
+      orderBy: 'created_at DESC',
+    );
     return rows.map(KnowledgeRelation.fromMap).toList();
   }
 
@@ -1974,7 +2199,9 @@ class LocalDatabase {
 
   // ---- Transcript Revisions ----
 
-  Future<List<TranscriptRevision>> listTranscriptRevisions([String? sessionId]) async {
+  Future<List<TranscriptRevision>> listTranscriptRevisions([
+    String? sessionId,
+  ]) async {
     final rows = sessionId == null
         ? await _db.query('transcript_revisions', orderBy: 'created_at DESC')
         : await _db.query(
@@ -2037,7 +2264,10 @@ class LocalDatabase {
   // ---- Live Layouts ----
 
   Future<List<LiveLayoutPreset>> listLiveLayouts() async {
-    final rows = await _db.query('live_layouts', orderBy: 'is_built_in DESC, name ASC');
+    final rows = await _db.query(
+      'live_layouts',
+      orderBy: 'is_built_in DESC, name ASC',
+    );
     return rows.map(LiveLayoutPreset.fromMap).toList();
   }
 
@@ -2056,7 +2286,10 @@ class LocalDatabase {
   // ---- Export Destinations, Rules, History & Share Links ----
 
   Future<List<ExportDestination>> listExportDestinations() async {
-    final rows = await _db.query('export_destinations', orderBy: 'created_at ASC');
+    final rows = await _db.query(
+      'export_destinations',
+      orderBy: 'created_at ASC',
+    );
     return rows.map(ExportDestination.fromMap).toList();
   }
 
@@ -2126,7 +2359,10 @@ class LocalDatabase {
   // ---- Notification Channels ----
 
   Future<List<NotificationChannel>> listNotificationChannels() async {
-    final rows = await _db.query('notification_channels', orderBy: 'created_at ASC');
+    final rows = await _db.query(
+      'notification_channels',
+      orderBy: 'created_at ASC',
+    );
     return rows.map(NotificationChannel.fromMap).toList();
   }
 
@@ -2204,7 +2440,9 @@ class LocalDatabase {
       'note_ai_commands': noteAiCommands.map((e) => e.toMap()).toList(),
       'memory_categories': memoryCategories.map((e) => e.toMap()).toList(),
       'knowledge_relations': knowledgeRelations.map((e) => e.toMap()).toList(),
-      'transcript_revisions': transcriptRevisions.map((e) => e.toMap()).toList(),
+      'transcript_revisions': transcriptRevisions
+          .map((e) => e.toMap())
+          .toList(),
       'saved_briefs': savedBriefs.map((e) => e.toMap()).toList(),
       'custom_brief_presets': customBriefPresets.map((e) => e.toMap()).toList(),
       'live_layouts': liveLayouts.map((e) => e.toMap()).toList(),
@@ -2212,7 +2450,9 @@ class LocalDatabase {
       'export_rules': exportRules.map((e) => e.toMap()).toList(),
       'export_history': exportHistory.map((e) => e.toMap()).toList(),
       'share_links': shareLinks.map((e) => e.toMap()).toList(),
-      'notification_channels': notificationChannels.map((e) => e.toMap()).toList(),
+      'notification_channels': notificationChannels
+          .map((e) => e.toMap())
+          .toList(),
       'projects': projects.map((e) => e.toMap()).toList(),
       'sessions': sessions.map((e) => e.toMap()).toList(),
       'transcript_turns': allTurns.map((e) => e.toMap()).toList(),
@@ -2231,8 +2471,9 @@ class LocalDatabase {
       'calendar_events': events.map((e) => e.toMap()).toList(),
       'skills': skills.map((e) => e.toMap()).toList(),
       'workflows': workflows.map((e) => e.toMap()).toList(),
-      'session_summary_variants':
-          summaryVariants.map((e) => e.toMap()).toList(),
+      'session_summary_variants': summaryVariants
+          .map((e) => e.toMap())
+          .toList(),
       'session_keywords': sessionKeywords.map((e) => e.toMap()).toList(),
       'meeting_preps': meetingPreps.map((e) => e.toMap()).toList(),
       'document_chunks': documentChunks.map((e) => e.toMap()).toList(),
@@ -2378,15 +2619,11 @@ class LocalDatabase {
   }
 
   Future<void> saveVaultSecurity(VaultSecurityConfig config) async {
-    await _db.insert(
-      'vault_security',
-      {
-        'id': 'default',
-        'config_json': jsonEncode(config.toJson()),
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _db.insert('vault_security', {
+      'id': 'default',
+      'config_json': jsonEncode(config.toJson()),
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // ---- v6 Crash Recovery Checkpoints & Sync Peer Config ----
@@ -2441,14 +2678,10 @@ class LocalDatabase {
   }
 
   Future<void> saveSyncPeerConfig(SyncPeerConfig config) async {
-    await _db.insert(
-      'kv_settings',
-      {
-        'key': 'sync_peer_config',
-        'value': jsonEncode(config.toJson()),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _db.insert('kv_settings', {
+      'key': 'sync_peer_config',
+      'value': jsonEncode(config.toJson()),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // ---- v4 Session Summary Variants & Session Keywords ----
@@ -2511,7 +2744,10 @@ class LocalDatabase {
 
   Future<void> importWorkspaceJson(Map<String, dynamic> backup) async {
     await _db.transaction((txn) async {
-      Future<void> upsertByIdTxn(String table, Map<String, Object?> values) async {
+      Future<void> upsertByIdTxn(
+        String table,
+        Map<String, Object?> values,
+      ) async {
         final id = values['id'];
         final updated = await txn.update(
           table,
@@ -2546,46 +2782,111 @@ class LocalDatabase {
         final settings = WorkspaceSettings.fromJson(
           Map<String, dynamic>.from(backup['settings'] as Map),
         );
-        await txn.insert(
-          'kv_settings',
-          {'key': 'workspace_settings', 'value': jsonEncode(settings.toJson())},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('kv_settings', {
+          'key': 'workspace_settings',
+          'value': jsonEncode(settings.toJson()),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       if (backup['providers'] is List) {
         final providers = (backup['providers'] as List)
             .whereType<Map>()
-            .map((e) => AiProviderProfile.fromJson(Map<String, dynamic>.from(e)))
+            .map(
+              (e) => AiProviderProfile.fromJson(Map<String, dynamic>.from(e)),
+            )
             .toList();
         if (providers.isNotEmpty) {
-          await txn.insert(
-            'kv_settings',
-            {
-              'key': 'ai_providers',
-              'value': jsonEncode(providers.map((p) => p.toJson()).toList()),
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          await txn.insert('kv_settings', {
+            'key': 'ai_providers',
+            'value': jsonEncode(providers.map((p) => p.toJson()).toList()),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
 
-      await replaceRows('workspaces', backup['workspaces'] as List?, (m) => WorkspaceRecord.fromMap(m).toMap());
-      await replaceRows('topics', backup['topics'] as List?, (m) => TopicRecord.fromMap(m).toMap());
-      await replaceRows('identity_profiles', backup['identity_profiles'] as List?, (m) => IdentityProfile.fromMap(m).toMap());
-      await replaceRows('custom_templates', backup['custom_templates'] as List?, (m) => CustomTemplate.fromMap(m).toMap());
-      await replaceRows('note_ai_commands', backup['note_ai_commands'] as List?, (m) => NoteAiCommand.fromMap(m).toMap());
-      await replaceRows('memory_categories', backup['memory_categories'] as List?, (m) => MemoryCategoryRecord.fromMap(m).toMap());
-      await replaceRows('knowledge_relations', backup['knowledge_relations'] as List?, (m) => KnowledgeRelation.fromMap(m).toMap());
-      await replaceRows('transcript_revisions', backup['transcript_revisions'] as List?, (m) => TranscriptRevision.fromMap(m).toMap());
-      await replaceRows('saved_briefs', backup['saved_briefs'] as List?, (m) => SavedBrief.fromMap(m).toMap());
-      await replaceRows('custom_brief_presets', backup['custom_brief_presets'] as List?, (m) => CustomBriefPreset.fromMap(m).toMap());
-      await replaceRows('live_layouts', backup['live_layouts'] as List?, (m) => LiveLayoutPreset.fromMap(m).toMap());
-      await replaceRows('export_destinations', backup['export_destinations'] as List?, (m) => ExportDestination.fromMap(m).toMap());
-      await replaceRows('export_rules', backup['export_rules'] as List?, (m) => ExportRule.fromMap(m).toMap());
-      await replaceRows('export_history', backup['export_history'] as List?, (m) => ExportHistoryEntry.fromMap(m).toMap());
-      await replaceRows('share_links', backup['share_links'] as List?, (m) => ShareLinkRecord.fromMap(m).toMap());
-      await replaceRows('notification_channels', backup['notification_channels'] as List?, (m) => NotificationChannel.fromMap(m).toMap());
-      await replaceRows('projects', backup['projects'] as List?, (m) => Project.fromMap(m).toMap());
+      await replaceRows(
+        'workspaces',
+        backup['workspaces'] as List?,
+        (m) => WorkspaceRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'topics',
+        backup['topics'] as List?,
+        (m) => TopicRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'identity_profiles',
+        backup['identity_profiles'] as List?,
+        (m) => IdentityProfile.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'custom_templates',
+        backup['custom_templates'] as List?,
+        (m) => CustomTemplate.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'note_ai_commands',
+        backup['note_ai_commands'] as List?,
+        (m) => NoteAiCommand.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'memory_categories',
+        backup['memory_categories'] as List?,
+        (m) => MemoryCategoryRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'knowledge_relations',
+        backup['knowledge_relations'] as List?,
+        (m) => KnowledgeRelation.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'transcript_revisions',
+        backup['transcript_revisions'] as List?,
+        (m) => TranscriptRevision.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'saved_briefs',
+        backup['saved_briefs'] as List?,
+        (m) => SavedBrief.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'custom_brief_presets',
+        backup['custom_brief_presets'] as List?,
+        (m) => CustomBriefPreset.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'live_layouts',
+        backup['live_layouts'] as List?,
+        (m) => LiveLayoutPreset.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'export_destinations',
+        backup['export_destinations'] as List?,
+        (m) => ExportDestination.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'export_rules',
+        backup['export_rules'] as List?,
+        (m) => ExportRule.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'export_history',
+        backup['export_history'] as List?,
+        (m) => ExportHistoryEntry.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'share_links',
+        backup['share_links'] as List?,
+        (m) => ShareLinkRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'notification_channels',
+        backup['notification_channels'] as List?,
+        (m) => NotificationChannel.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'projects',
+        backup['projects'] as List?,
+        (m) => Project.fromMap(m).toMap(),
+      );
 
       for (final item in (backup['sessions'] as List? ?? const [])) {
         if (item is! Map) continue;
@@ -2594,14 +2895,46 @@ class LocalDatabase {
           SessionRecord.fromMap(Map<String, Object?>.from(item)).toMap(),
         );
       }
-      await replaceRows('transcript_turns', backup['transcript_turns'] as List?, (m) => TranscriptTurn.fromMap(m).toMap());
-      await replaceRows('action_items', backup['action_items'] as List?, (m) => ActionItem.fromMap(m).toMap());
-      await replaceRows('notes', backup['notes'] as List?, (m) => NoteRecord.fromMap(m).toMap());
-      await replaceRows('documents', backup['documents'] as List?, (m) => DocumentRecord.fromMap(m).toMap());
-      await replaceRows('knowledge_cards', backup['knowledge_cards'] as List?, (m) => KnowledgeCard.fromMap(m).toMap());
-      await replaceRows('contacts', backup['contacts'] as List?, (m) => ContactRecord.fromMap(m).toMap());
-      await replaceRows('organizations', backup['organizations'] as List?, (m) => OrganizationRecord.fromMap(m).toMap());
-      await replaceRows('knowledge_suggestions', backup['knowledge_suggestions'] as List?, (m) => KnowledgeSuggestion.fromMap(m).toMap());
+      await replaceRows(
+        'transcript_turns',
+        backup['transcript_turns'] as List?,
+        (m) => TranscriptTurn.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'action_items',
+        backup['action_items'] as List?,
+        (m) => ActionItem.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'notes',
+        backup['notes'] as List?,
+        (m) => NoteRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'documents',
+        backup['documents'] as List?,
+        (m) => DocumentRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'knowledge_cards',
+        backup['knowledge_cards'] as List?,
+        (m) => KnowledgeCard.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'contacts',
+        backup['contacts'] as List?,
+        (m) => ContactRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'organizations',
+        backup['organizations'] as List?,
+        (m) => OrganizationRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'knowledge_suggestions',
+        backup['knowledge_suggestions'] as List?,
+        (m) => KnowledgeSuggestion.fromMap(m).toMap(),
+      );
 
       for (final item in (backup['chat_threads'] as List? ?? const [])) {
         if (item is! Map) continue;
@@ -2610,46 +2943,90 @@ class LocalDatabase {
           ChatThread.fromMap(Map<String, Object?>.from(item)).toMap(),
         );
       }
-      await replaceRows('chat_messages', backup['chat_messages'] as List?, (m) => ChatMessage.fromMap(m).toMap());
-      await replaceRows('task_labels', backup['task_labels'] as List?, (m) => TaskLabel.fromMap(m).toMap());
-      await replaceRows('dictation_entries', backup['dictation_entries'] as List?, (m) => DictationEntry.fromMap(m).toMap());
-      await replaceRows('calendar_series', backup['calendar_series'] as List?, (m) => CalendarSeries.fromMap(m).toMap());
-      await replaceRows('calendar_events', backup['calendar_events'] as List?, (m) => CalendarEventRecord.fromMap(m).toMap());
-      await replaceRows('skills', backup['skills'] as List?, (m) => SkillDefinition.fromMap(m).toMap());
-      await replaceRows('workflows', backup['workflows'] as List?, (m) => WorkflowRule.fromMap(m).toMap());
-      await replaceRows('session_summary_variants', backup['session_summary_variants'] as List?, (m) => SessionSummaryVariant.fromMap(m).toMap());
-      await replaceRows('session_keywords', backup['session_keywords'] as List?, (m) => SessionKeyword.fromMap(m).toMap());
-      await replaceRows('meeting_preps', backup['meeting_preps'] as List?, (m) => MeetingPrepRecord.fromMap(m).toMap());
-      await replaceRows('document_chunks', backup['document_chunks'] as List?, (m) => DocumentChunkRecord.fromMap(m).toMap());
-      await replaceRows('calendar_accounts', backup['calendar_accounts'] as List?, (m) => CalendarAccountRecord.fromMap(m).toMap());
-      await replaceRows('external_connectors', backup['external_connectors'] as List?, (m) => ExternalConnectorRecord.fromMap(m).toMap());
+      await replaceRows(
+        'chat_messages',
+        backup['chat_messages'] as List?,
+        (m) => ChatMessage.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'task_labels',
+        backup['task_labels'] as List?,
+        (m) => TaskLabel.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'dictation_entries',
+        backup['dictation_entries'] as List?,
+        (m) => DictationEntry.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'calendar_series',
+        backup['calendar_series'] as List?,
+        (m) => CalendarSeries.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'calendar_events',
+        backup['calendar_events'] as List?,
+        (m) => CalendarEventRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'skills',
+        backup['skills'] as List?,
+        (m) => SkillDefinition.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'workflows',
+        backup['workflows'] as List?,
+        (m) => WorkflowRule.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'session_summary_variants',
+        backup['session_summary_variants'] as List?,
+        (m) => SessionSummaryVariant.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'session_keywords',
+        backup['session_keywords'] as List?,
+        (m) => SessionKeyword.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'meeting_preps',
+        backup['meeting_preps'] as List?,
+        (m) => MeetingPrepRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'document_chunks',
+        backup['document_chunks'] as List?,
+        (m) => DocumentChunkRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'calendar_accounts',
+        backup['calendar_accounts'] as List?,
+        (m) => CalendarAccountRecord.fromMap(m).toMap(),
+      );
+      await replaceRows(
+        'external_connectors',
+        backup['external_connectors'] as List?,
+        (m) => ExternalConnectorRecord.fromMap(m).toMap(),
+      );
 
       if (backup['vault_security'] is Map) {
         final config = VaultSecurityConfig.fromJson(
           Map<String, dynamic>.from(backup['vault_security'] as Map),
         );
-        await txn.insert(
-          'vault_security',
-          {
-            'id': 'default',
-            'config_json': jsonEncode(config.toJson()),
-            'updated_at': DateTime.now().millisecondsSinceEpoch,
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('vault_security', {
+          'id': 'default',
+          'config_json': jsonEncode(config.toJson()),
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       if (backup['sync_peer_config'] is Map) {
         final syncConfig = SyncPeerConfig.fromJson(
           Map<String, dynamic>.from(backup['sync_peer_config'] as Map),
         );
-        await txn.insert(
-          'kv_settings',
-          {
-            'key': 'sync_peer_config',
-            'value': jsonEncode(syncConfig.toJson()),
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('kv_settings', {
+          'key': 'sync_peer_config',
+          'value': jsonEncode(syncConfig.toJson()),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
 
@@ -2715,75 +3092,213 @@ class LocalDatabase {
     }
   }
 
+  /// On a brand-new database, follow the OS language (mapped onto a
+  /// supported UI locale) instead of defaulting to English. The choice is
+  /// saved, so later launches keep whatever the user has picked since.
+  Future<void> _applySystemLocaleOnFirstLaunch(String? systemLocale) async {
+    if (systemLocale == null) return;
+    final saved = await _db.query(
+      'kv_settings',
+      where: 'key = ?',
+      whereArgs: ['workspace_settings'],
+      limit: 1,
+    );
+    if (saved.isNotEmpty) return;
+    await saveSettings(
+      WorkspaceSettings(uiLocale: VoxStrings.normalizeLocale(systemLocale)),
+    );
+  }
+
   // ---- Seed Demo Workspace ----
 
-  Future<void> _seedDefaultWorkspaceIfNeeded() async {
+  /// Records created by [_seedDefaultWorkspaceIfNeeded], by table. The sample
+  /// workspace uses fixed IDs so it can be removed without touching anything
+  /// the user created.
+  static const Map<String, List<String>> sampleRecordIds = {
+    'sessions': ['sess_q4_arch', 'sess_helios_review', 'sess_design_crit'],
+    'transcript_turns': ['turn_1', 'turn_2', 'turn_3', 'turn_4', 'turn_5'],
+    'action_items': ['ai_1', 'ai_2', 'ai_3', 'ai_4'],
+    'notes': ['note_priv_spec'],
+    'documents': ['doc_platform_matrix'],
+    'knowledge_cards': ['kc_private_mode', 'kc_wasapi', 'kc_qwen_sizing'],
+    'knowledge_suggestions': ['sug_ios_audio', 'sug_helios_partner'],
+    'contacts': ['ct_maya', 'ct_daniel', 'ct_sofia'],
+    'organizations': ['org_northstar', 'org_helios'],
+    'chat_messages': ['msg_1', 'msg_2'],
+    'chat_threads': ['chat_welcome'],
+    'calendar_events': ['cal_helios_pilot', 'cal_design_crit'],
+    'calendar_series': ['ser_weekly_arch', 'ser_enterprise_partners'],
+    'dictation_entries': ['dict_demo_1', 'dict_demo_2'],
+    'projects': ['proj_mobile', 'proj_enterprise'],
+  };
+
+  static const _sampleClearedKey = 'sample_data_cleared';
+
+  /// Whether any sample record is still present.
+  Future<bool> hasSampleData() async {
+    for (final entry in sampleRecordIds.entries) {
+      final ids = entry.value;
+      final rows = await _db.query(
+        entry.key,
+        columns: ['id'],
+        where: 'id IN (${List.filled(ids.length, '?').join(', ')})',
+        whereArgs: ids,
+        limit: 1,
+      );
+      if (rows.isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  /// Deletes the sample workspace (see [sampleRecordIds]) along with rows
+  /// that hang off sample sessions, and remembers the choice so the sample
+  /// data is not re-seeded on the next launch.
+  Future<void> clearSampleData() async {
+    final sessionIds = sampleRecordIds['sessions']!;
+    final sessionIn = List.filled(sessionIds.length, '?').join(', ');
+    await _db.transaction((txn) async {
+      for (final table in const [
+        'transcript_turns',
+        'session_summary_variants',
+        'session_keywords',
+        'transcript_revisions',
+        'recoverable_sessions',
+      ]) {
+        await txn.delete(
+          table,
+          where: 'session_id IN ($sessionIn)',
+          whereArgs: sessionIds,
+        );
+      }
+      await txn.delete(
+        'document_chunks',
+        where: 'document_id IN (?)',
+        whereArgs: sampleRecordIds['documents']!,
+      );
+      final allIds = <String>[];
+      for (final entry in sampleRecordIds.entries) {
+        final ids = entry.value;
+        allIds.addAll(ids);
+        await txn.delete(
+          entry.key,
+          where: 'id IN (${List.filled(ids.length, '?').join(', ')})',
+          whereArgs: ids,
+        );
+      }
+      await txn.delete(
+        'search_index',
+        where: 'entity_id IN (${List.filled(allIds.length, '?').join(', ')})',
+        whereArgs: allIds,
+      );
+      await txn.insert('kv_settings', {
+        'key': _sampleClearedKey,
+        'value': '1',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  Future<void> _seedDefaultWorkspaceIfNeeded({bool zh = false}) async {
+    String t(String en, String cn) => zh ? cn : en;
     final existing = await _db.query('sessions', limit: 1);
     if (existing.isNotEmpty) return;
+    final cleared = await _db.query(
+      'kv_settings',
+      where: 'key = ?',
+      whereArgs: [_sampleClearedKey],
+    );
+    if (cleared.isNotEmpty) return;
 
     final now = DateTime.now();
 
     final projMobile = Project(
       id: 'proj_mobile',
-      name: 'Cross-Platform Launch',
+      name: t('Cross-Platform Launch', '跨平台发布'),
       colorHex: '#D98A1C',
-      description: 'iOS, Android, and Windows local-first release milestones.',
+      description: t(
+        'iOS, Android, and Windows local-first release milestones.',
+        'iOS、Android 和 Windows 本地优先版本的发布里程碑。',
+      ),
       createdAt: now.subtract(const Duration(days: 14)),
     );
     final projEnterprise = Project(
       id: 'proj_enterprise',
-      name: 'Enterprise Privacy',
+      name: t('Enterprise Privacy', '企业隐私'),
       colorHex: '#2E7D4F',
-      description: 'On-device AI, SOC2 compliance, and air-gapped workflows.',
+      description: t(
+        'On-device AI, SOC2 compliance, and air-gapped workflows.',
+        '端侧 AI、SOC2 合规与离线隔离工作流。',
+      ),
       createdAt: now.subtract(const Duration(days: 10)),
     );
     await upsertProject(projMobile);
     await upsertProject(projEnterprise);
 
-    await upsertContact(ContactRecord(
-      id: 'ct_maya',
-      name: 'Maya Chen',
-      role: 'VP of Engineering',
-      company: 'Northstar Systems',
-      email: 'maya@northstar.example',
-      notes: 'Owns Windows WASAPI capture & local model inference budget.',
-      createdAt: now.subtract(const Duration(days: 9)),
-    ));
-    await upsertContact(ContactRecord(
-      id: 'ct_daniel',
-      name: 'Daniel Brooks',
-      role: 'Security Architect',
-      company: 'Helios Cloud',
-      email: 'daniel@helios.example',
-      notes: 'Evaluating Private AI Mode for air-gapped design reviews.',
-      createdAt: now.subtract(const Duration(days: 7)),
-    ));
-    await upsertContact(ContactRecord(
-      id: 'ct_sofia',
-      name: 'Sofia Ruiz',
-      role: 'Product Lead',
-      company: 'Northstar Systems',
-      email: 'sofia@northstar.example',
-      notes: 'Drives mobile iOS/Android UX and knowledge card cues.',
-      createdAt: now.subtract(const Duration(days: 6)),
-    ));
+    await upsertContact(
+      ContactRecord(
+        id: 'ct_maya',
+        name: t('Maya Chen', '陈美雅'),
+        role: t('VP of Engineering', '研发副总裁'),
+        company: t('Northstar Systems', '北辰科技'),
+        email: 'maya@northstar.example',
+        notes: t(
+          'Owns Windows WASAPI capture & local model inference budget.',
+          '负责 Windows WASAPI 录音和本地模型推理预算。',
+        ),
+        createdAt: now.subtract(const Duration(days: 9)),
+      ),
+    );
+    await upsertContact(
+      ContactRecord(
+        id: 'ct_daniel',
+        name: t('Daniel Brooks', '王大伟'),
+        role: t('Security Architect', '安全架构师'),
+        company: t('Helios Cloud', '曦和云'),
+        email: 'daniel@helios.example',
+        notes: t(
+          'Evaluating Private AI Mode for air-gapped design reviews.',
+          '正在评估在离线设计评审中使用隐私模式。',
+        ),
+        createdAt: now.subtract(const Duration(days: 7)),
+      ),
+    );
+    await upsertContact(
+      ContactRecord(
+        id: 'ct_sofia',
+        name: t('Sofia Ruiz', '刘思雨'),
+        role: t('Product Lead', '产品负责人'),
+        company: t('Northstar Systems', '北辰科技'),
+        email: 'sofia@northstar.example',
+        notes: t(
+          'Drives mobile iOS/Android UX and knowledge card cues.',
+          '负责 iOS/Android 移动端体验和知识卡片提示。',
+        ),
+        createdAt: now.subtract(const Duration(days: 6)),
+      ),
+    );
 
-    await upsertOrganization(OrganizationRecord(
-      id: 'org_northstar',
-      name: 'Northstar Systems',
-      industry: 'Developer Tools',
-      website: 'https://northstar.example',
-      notes: 'Primary product engineering team.',
-      createdAt: now.subtract(const Duration(days: 12)),
-    ));
-    await upsertOrganization(OrganizationRecord(
-      id: 'org_helios',
-      name: 'Helios Cloud',
-      industry: 'Enterprise Security',
-      website: 'https://helios.example',
-      notes: 'Design partner requiring zero cloud egress for recordings.',
-      createdAt: now.subtract(const Duration(days: 8)),
-    ));
+    await upsertOrganization(
+      OrganizationRecord(
+        id: 'org_northstar',
+        name: t('Northstar Systems', '北辰科技'),
+        industry: t('Developer Tools', '开发者工具'),
+        website: 'https://northstar.example',
+        notes: t('Primary product engineering team.', '主要的产品研发团队。'),
+        createdAt: now.subtract(const Duration(days: 12)),
+      ),
+    );
+    await upsertOrganization(
+      OrganizationRecord(
+        id: 'org_helios',
+        name: t('Helios Cloud', '曦和云'),
+        industry: t('Enterprise Security', '企业安全'),
+        website: 'https://helios.example',
+        notes: t(
+          'Design partner requiring zero cloud egress for recordings.',
+          '设计合作伙伴，要求录音数据完全不上云。',
+        ),
+        createdAt: now.subtract(const Duration(days: 8)),
+      ),
+    );
 
     final waveformSample = List<double>.generate(
       64,
@@ -2792,82 +3307,128 @@ class LocalDatabase {
 
     final completedSession = SessionRecord(
       id: 'sess_q4_arch',
-      title: 'Local AI & Cross-Platform Audio Architecture',
+      title: t(
+        'Local AI & Cross-Platform Audio Architecture',
+        '本地 AI 与跨平台录音架构评审',
+      ),
       templateId: 'meeting',
       status: SessionStatus.completed,
       audioMode: AudioSourceMode.micAndSystem,
       createdAt: now.subtract(const Duration(hours: 3)),
       durationSeconds: 1548,
       projectId: projMobile.id,
-      seriesName: 'Weekly Architecture Sync',
+      seriesName: t('Weekly Architecture Sync', '每周架构同步会'),
       isPinned: true,
       privateAiOnly: true,
-      topics: const ['Local LLM', 'WASAPI', 'Private Mode', 'Knowledge Cards'],
-      speakers: const [
+      topics: [
+        t('Local LLM', '本地大模型'),
+        'WASAPI',
+        t('Private Mode', '隐私模式'),
+        t('Knowledge Cards', '知识卡片'),
+      ],
+      speakers: [
         SessionSpeaker(
           id: 'sp_alex',
           name: 'Alex',
           colorHex: '#D98A1C',
-          role: 'Host',
+          role: t('Host', '主持人'),
           talkSeconds: 512,
         ),
         SessionSpeaker(
           id: 'sp_maya',
-          name: 'Maya Chen',
+          name: t('Maya Chen', '陈美雅'),
           colorHex: '#2563EB',
-          role: 'VP Engineering',
+          role: t('VP Engineering', '研发副总裁'),
           talkSeconds: 618,
           contactId: 'ct_maya',
         ),
         SessionSpeaker(
           id: 'sp_sofia',
-          name: 'Sofia Ruiz',
+          name: t('Sofia Ruiz', '刘思雨'),
           colorHex: '#7C3AED',
-          role: 'Product Lead',
+          role: t('Product Lead', '产品负责人'),
           talkSeconds: 418,
           contactId: 'ct_sofia',
         ),
       ],
-      prepNotes:
-          'Confirm Qwen3.5 4B memory footprint on 8GB Windows laptops and finalize iOS microphone-only UX disclosure.',
-      liveNotes:
-          '• Windows uses WASAPI loopback for full system+mic capture.\n• Android 10+ uses AudioPlaybackCapture where apps allow it.\n• iOS focuses on high-clarity microphone capture and audio file import.\n• Private AI Mode must hard-block cloud endpoints.',
+      prepNotes: t(
+        'Confirm Qwen3.5 4B memory footprint on 8GB Windows laptops and finalize iOS microphone-only UX disclosure.',
+        '确认 Qwen3.5 4B 在 8GB 内存 Windows 笔记本上的内存占用，并定稿 iOS 仅麦克风录音的提示文案。',
+      ),
+      liveNotes: t(
+        '• Windows uses WASAPI loopback for full system+mic capture.\n• Android 10+ uses AudioPlaybackCapture where apps allow it.\n• iOS focuses on high-clarity microphone capture and audio file import.\n• Private AI Mode must hard-block cloud endpoints.',
+        '• Windows 用 WASAPI 环回同时录制系统声音和麦克风。\n• Android 10+ 在应用允许时使用 AudioPlaybackCapture。\n• iOS 以高清麦克风录音和音频文件导入为主。\n• 隐私模式必须彻底拦截云端接口。',
+      ),
       summary: SessionSummary(
-        overview:
-            'The team finalized the cross-platform capture and local inference blueprint across Windows, Android, and iOS. Windows will combine microphone and WASAPI system loopback, Android 10+ will support AudioPlaybackCapture alongside mic input, and iOS will prioritize reliable microphone capture plus audio import. Private AI Mode will enforce strict local-only routing to Qwen3.5 4B or local Ollama.',
-        takeaways: const [
-          'Ship Qwen3.5 4B (Q4_K_M) as the recommended desktop local model and Qwen3.5 2B for mobile devices.',
-          'Private AI Mode acts as a hard router firewall, rejecting cloud API providers even if API keys exist.',
-          'Surface pinned Knowledge Cards automatically during live calls whenever trigger keywords appear in transcript turns.',
-          'Store all recordings, transcripts, notes, and FTS5 indexes inside one portable local SQLite database.',
+        overview: t(
+          'The team finalized the cross-platform capture and local inference blueprint across Windows, Android, and iOS. Windows will combine microphone and WASAPI system loopback, Android 10+ will support AudioPlaybackCapture alongside mic input, and iOS will prioritize reliable microphone capture plus audio import. Private AI Mode will enforce strict local-only routing to Qwen3.5 4B or local Ollama.',
+          '团队敲定了 Windows、Android、iOS 三端的录音与本地推理方案：Windows 同时录制麦克风和 WASAPI 系统环回；Android 10+ 在麦克风之外支持 AudioPlaybackCapture；iOS 优先保证麦克风录音质量并支持音频导入。隐私模式下只允许路由到本地的 Qwen3.5 4B 或本机 Ollama。',
+        ),
+        takeaways: [
+          t(
+            'Ship Qwen3.5 4B (Q4_K_M) as the recommended desktop local model and Qwen3.5 2B for mobile devices.',
+            '桌面端推荐本地模型为 Qwen3.5 4B (Q4_K_M)，移动端为 Qwen3.5 2B。',
+          ),
+          t(
+            'Private AI Mode acts as a hard router firewall, rejecting cloud API providers even if API keys exist.',
+            '隐私模式相当于路由防火墙：即使填了 API 密钥，也会拒绝云端服务。',
+          ),
+          t(
+            'Surface pinned Knowledge Cards automatically during live calls whenever trigger keywords appear in transcript turns.',
+            '通话中转写出现触发词时，自动弹出置顶的知识卡片。',
+          ),
+          t(
+            'Store all recordings, transcripts, notes, and FTS5 indexes inside one portable local SQLite database.',
+            '所有录音、转写、笔记和全文索引都存放在一个可迁移的本地 SQLite 数据库中。',
+          ),
         ],
-        decisions: const [
-          'Default every new workspace to Private AI Mode enabled.',
-          'Use staged Review Inbox approval so AI never mutates long-term memory silently.',
+        decisions: [
+          t(
+            'Default every new workspace to Private AI Mode enabled.',
+            '新建工作区默认开启隐私模式。',
+          ),
+          t(
+            'Use staged Review Inbox approval so AI never mutates long-term memory silently.',
+            'AI 提取的内容先进入「待审核」，确认后才写入长期记忆。',
+          ),
         ],
-        topics: const ['Local LLM', 'WASAPI', 'Private Mode', 'Mobile UX'],
+        topics: [
+          t('Local LLM', '本地大模型'),
+          'WASAPI',
+          t('Private Mode', '隐私模式'),
+          t('Mobile UX', '移动端体验'),
+        ],
         templateName: 'Meeting',
-        generatedBy: 'Built-in Local AI · Qwen3.5 4B',
+        generatedBy: t(
+          'Built-in Local AI · Qwen3.5 4B',
+          '内置本地 AI · Qwen3.5 4B',
+        ),
         updatedAt: now.subtract(const Duration(hours: 2, minutes: 30)),
       ),
-      timeline: const [
+      timeline: [
         TimelineBeat(
           id: 'tb_1',
           offsetSeconds: 95,
-          text:
-              'Maya confirmed WASAPI loopback + mic mixing runs under 3% CPU on Windows 11.',
+          text: t(
+            'Maya confirmed WASAPI loopback + mic mixing runs under 3% CPU on Windows 11.',
+            '美雅确认 Windows 11 上 WASAPI 环回加麦克风混音的 CPU 占用低于 3%。',
+          ),
         ),
         TimelineBeat(
           id: 'tb_2',
           offsetSeconds: 480,
-          text:
-              'Sofia outlined mobile platform UX differences for Android MediaProjection and iOS AVAudioSession.',
+          text: t(
+            'Sofia outlined mobile platform UX differences for Android MediaProjection and iOS AVAudioSession.',
+            '思雨梳理了 Android MediaProjection 和 iOS AVAudioSession 在体验上的差异。',
+          ),
         ),
         TimelineBeat(
           id: 'tb_3',
           offsetSeconds: 1020,
-          text:
-              'Team agreed Private AI Mode must hard-block external providers at the router layer.',
+          text: t(
+            'Team agreed Private AI Mode must hard-block external providers at the router layer.',
+            '团队一致同意：隐私模式必须在路由层彻底拦截外部服务。',
+          ),
         ),
       ],
       waveform: waveformSample,
@@ -2875,52 +3436,60 @@ class LocalDatabase {
 
     final upcomingSession = SessionRecord(
       id: 'sess_helios_review',
-      title: 'Helios Security & Air-Gapped Pilot Review',
+      title: t('Helios Security & Air-Gapped Pilot Review', '曦和云安全与离线试点评审'),
       templateId: 'call',
       status: SessionStatus.scheduled,
       audioMode: AudioSourceMode.micAndSystem,
       createdAt: now.subtract(const Duration(days: 1)),
       scheduledFor: now.add(const Duration(hours: 4)),
       projectId: projEnterprise.id,
-      seriesName: 'Enterprise Design Partners',
+      seriesName: t('Enterprise Design Partners', '企业设计合作伙伴'),
       isPinned: true,
       privateAiOnly: true,
-      topics: const ['Air-Gapped AI', 'SQLite Storage', 'Audit Export'],
-      speakers: const [
+      topics: [
+        t('Air-Gapped AI', '离线 AI'),
+        t('SQLite Storage', 'SQLite 存储'),
+        t('Audit Export', '审计导出'),
+      ],
+      speakers: [
         SessionSpeaker(id: 'sp_alex', name: 'Alex', colorHex: '#D98A1C'),
         SessionSpeaker(
           id: 'sp_daniel',
-          name: 'Daniel Brooks',
+          name: t('Daniel Brooks', '王大伟'),
           colorHex: '#0D9488',
-          role: 'Security Architect',
+          role: t('Security Architect', '安全架构师'),
           contactId: 'ct_daniel',
         ),
       ],
-      prepNotes:
-          'Walk Daniel through Private AI Mode enforcement, local SQLite storage location, and offline GGUF model verification.',
+      prepNotes: t(
+        'Walk Daniel through Private AI Mode enforcement, local SQLite storage location, and offline GGUF model verification.',
+        '向大伟演示隐私模式的拦截机制、本地 SQLite 存储位置和离线 GGUF 模型校验。',
+      ),
     );
 
     final secondUpcoming = SessionRecord(
       id: 'sess_design_crit',
-      title: 'Knowledge Card Cue Timing Critique',
+      title: t('Knowledge Card Cue Timing Critique', '知识卡片提示时机讨论'),
       templateId: 'one_on_one',
       status: SessionStatus.scheduled,
       audioMode: AudioSourceMode.micAndSystem,
       createdAt: now.subtract(const Duration(days: 2)),
       scheduledFor: now.add(const Duration(days: 1, hours: 2)),
       projectId: projMobile.id,
-      topics: const ['Knowledge Cards', 'Live UX'],
-      speakers: const [
+      topics: [t('Knowledge Cards', '知识卡片'), t('Live UX', '实时体验')],
+      speakers: [
         SessionSpeaker(id: 'sp_alex', name: 'Alex', colorHex: '#D98A1C'),
         SessionSpeaker(
           id: 'sp_sofia',
-          name: 'Sofia Ruiz',
+          name: t('Sofia Ruiz', '刘思雨'),
           colorHex: '#7C3AED',
           contactId: 'ct_sofia',
         ),
       ],
-      prepNotes:
-          'Review how many live cue cards should highlight per minute without distracting the speaker.',
+      prepNotes: t(
+        'Review how many live cue cards should highlight per minute without distracting the speaker.',
+        '讨论每分钟弹出多少张提示卡片才不会打扰发言人。',
+      ),
     );
 
     await upsertSession(completedSession);
@@ -2928,55 +3497,65 @@ class LocalDatabase {
     await upsertSession(secondUpcoming);
 
     final turns = [
-      const TranscriptTurn(
+      TranscriptTurn(
         id: 'turn_1',
         sessionId: 'sess_q4_arch',
         speakerId: 'sp_alex',
         speakerName: 'Alex',
         startSeconds: 12,
         endSeconds: 45,
-        text:
-            'Let us lock down the audio capture and local LLM plan for Windows, Android, and iOS so every platform feels native and honest about OS limits.',
+        text: t(
+          'Let us lock down the audio capture and local LLM plan for Windows, Android, and iOS so every platform feels native and honest about OS limits.',
+          '今天把 Windows、Android、iOS 的录音和本地大模型方案定下来，每个平台都要用起来自然，也要如实说明系统限制。',
+        ),
       ),
-      const TranscriptTurn(
+      TranscriptTurn(
         id: 'turn_2',
         sessionId: 'sess_q4_arch',
         speakerId: 'sp_maya',
-        speakerName: 'Maya Chen',
+        speakerName: t('Maya Chen', '陈美雅'),
         startSeconds: 48,
         endSeconds: 132,
-        text:
-            'On Windows, WASAPI loopback combined with the microphone channel gives clean two-sided audio without needing any meeting bot. CPU overhead stays under three percent.',
+        text: t(
+          'On Windows, WASAPI loopback combined with the microphone channel gives clean two-sided audio without needing any meeting bot. CPU overhead stays under three percent.',
+          'Windows 上用 WASAPI 环回加麦克风通道，不需要任何会议机器人就能干净地录到双方的声音，CPU 占用不到百分之三。',
+        ),
       ),
-      const TranscriptTurn(
+      TranscriptTurn(
         id: 'turn_3',
         sessionId: 'sess_q4_arch',
         speakerId: 'sp_sofia',
-        speakerName: 'Sofia Ruiz',
+        speakerName: t('Sofia Ruiz', '刘思雨'),
         startSeconds: 136,
         endSeconds: 224,
-        text:
-            'On Android 10 and newer we can offer AudioPlaybackCapture via MediaProjection for apps that opt in, plus microphone capture everywhere. On iOS, Apple blocks third-party call audio capture, so we make microphone recording and audio file import first-class.',
+        text: t(
+          'On Android 10 and newer we can offer AudioPlaybackCapture via MediaProjection for apps that opt in, plus microphone capture everywhere. On iOS, Apple blocks third-party call audio capture, so we make microphone recording and audio file import first-class.',
+          'Android 10 及以上可以通过 MediaProjection 对允许的应用使用 AudioPlaybackCapture，麦克风录音则全平台可用。iOS 不允许第三方录制通话音频，所以我们把麦克风录音和音频文件导入做成主要方式。',
+        ),
       ),
-      const TranscriptTurn(
+      TranscriptTurn(
         id: 'turn_4',
         sessionId: 'sess_q4_arch',
         speakerId: 'sp_maya',
-        speakerName: 'Maya Chen',
+        speakerName: t('Maya Chen', '陈美雅'),
         startSeconds: 230,
         endSeconds: 318,
-        text:
-            'For local inference, Qwen3.5 4B quantized to Q4_K_M fits comfortably in 8GB laptops and handles summaries, grounded citations, and knowledge scans offline. Mobile devices can default to Qwen3.5 2B or connect to local Ollama.',
+        text: t(
+          'For local inference, Qwen3.5 4B quantized to Q4_K_M fits comfortably in 8GB laptops and handles summaries, grounded citations, and knowledge scans offline. Mobile devices can default to Qwen3.5 2B or connect to local Ollama.',
+          '本地推理方面，Q4_K_M 量化的 Qwen3.5 4B 在 8GB 笔记本上运行宽裕，可以离线完成纪要、带引用的问答和知识扫描。手机默认用 Qwen3.5 2B，或者连接本地 Ollama。',
+        ),
       ),
-      const TranscriptTurn(
+      TranscriptTurn(
         id: 'turn_5',
         sessionId: 'sess_q4_arch',
         speakerId: 'sp_alex',
         speakerName: 'Alex',
         startSeconds: 325,
         endSeconds: 410,
-        text:
-            'And Private AI Mode should be a strict router gate: when turned on, any cloud provider like OpenAI or Anthropic is blocked immediately even if an API key was saved earlier.',
+        text: t(
+          'And Private AI Mode should be a strict router gate: when turned on, any cloud provider like OpenAI or Anthropic is blocked immediately even if an API key was saved earlier.',
+          '隐私模式要做成严格的路由开关：一旦打开，OpenAI、Anthropic 等云端服务立即被拦截，哪怕之前保存过 API 密钥。',
+        ),
         isBookmarked: true,
       ),
     ];
@@ -2992,10 +3571,16 @@ class LocalDatabase {
         sessionId: 'sess_q4_arch',
         projectId: projMobile.id,
         kind: ActionItemKind.task,
-        title: 'Benchmark Qwen3.5 4B Q4_K_M token throughput on 8GB Windows laptop',
-        owner: 'Maya Chen',
+        title: t(
+          'Benchmark Qwen3.5 4B Q4_K_M token throughput on 8GB Windows laptop',
+          '在 8GB 内存 Windows 笔记本上测试 Qwen3.5 4B Q4_K_M 的生成速度',
+        ),
+        owner: t('Maya Chen', '陈美雅'),
         dueDate: now.add(const Duration(days: 2)),
-        sourceQuote: 'Qwen3.5 4B quantized to Q4_K_M fits comfortably in 8GB laptops',
+        sourceQuote: t(
+          'Qwen3.5 4B quantized to Q4_K_M fits comfortably in 8GB laptops',
+          'Q4_K_M 量化的 Qwen3.5 4B 在 8GB 笔记本上运行宽裕',
+        ),
         fromSummary: true,
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
@@ -3004,10 +3589,16 @@ class LocalDatabase {
         sessionId: 'sess_q4_arch',
         projectId: projMobile.id,
         kind: ActionItemKind.followUp,
-        title: 'Verify Android 15 foreground service notification for MediaProjection',
-        owner: 'Sofia Ruiz',
+        title: t(
+          'Verify Android 15 foreground service notification for MediaProjection',
+          '确认 Android 15 上 MediaProjection 前台服务通知的表现',
+        ),
+        owner: t('Sofia Ruiz', '刘思雨'),
         dueDate: now.add(const Duration(days: 3)),
-        sourceQuote: 'Android 10 and newer we can offer AudioPlaybackCapture',
+        sourceQuote: t(
+          'Android 10 and newer we can offer AudioPlaybackCapture',
+          'Android 10 及以上可以使用 AudioPlaybackCapture',
+        ),
         fromSummary: true,
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
@@ -3016,8 +3607,11 @@ class LocalDatabase {
         sessionId: 'sess_helios_review',
         projectId: projEnterprise.id,
         kind: ActionItemKind.question,
-        title: 'Does Helios require signed SHA-256 verification before loading local GGUF models?',
-        owner: 'Daniel Brooks',
+        title: t(
+          'Does Helios require signed SHA-256 verification before loading local GGUF models?',
+          '曦和云是否要求加载本地 GGUF 模型前做签名 SHA-256 校验？',
+        ),
+        owner: t('Daniel Brooks', '王大伟'),
         dueDate: now.add(const Duration(hours: 4)),
         createdAt: now.subtract(const Duration(days: 1)),
       ),
@@ -3026,10 +3620,16 @@ class LocalDatabase {
         sessionId: 'sess_q4_arch',
         projectId: projMobile.id,
         kind: ActionItemKind.decision,
-        title: 'Default all new workspaces to Private AI Mode with local-only routing',
+        title: t(
+          'Default all new workspaces to Private AI Mode with local-only routing',
+          '所有新工作区默认开启隐私模式，只走本地',
+        ),
         owner: 'Alex',
         status: ActionItemStatus.done,
-        sourceQuote: 'Private AI Mode should be a strict router gate',
+        sourceQuote: t(
+          'Private AI Mode should be a strict router gate',
+          '隐私模式要做成严格的路由开关',
+        ),
         fromSummary: true,
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
@@ -3038,65 +3638,102 @@ class LocalDatabase {
       await upsertActionItem(item);
     }
 
-    await upsertNote(NoteRecord(
-      id: 'note_priv_spec',
-      title: 'Private AI Mode Security Guarantees',
-      templateName: 'Decision record',
-      projectId: projEnterprise.id,
-      isPinned: true,
-      content:
+    await upsertNote(
+      NoteRecord(
+        id: 'note_priv_spec',
+        title: t('Private AI Mode Security Guarantees', '隐私模式的安全承诺'),
+        templateName: 'Decision record',
+        projectId: projEnterprise.id,
+        isPinned: true,
+        content: t(
           '# Private AI Mode\n\n- Zero external network calls when Private AI Mode is enabled.\n- Only Built-in Local AI (llama.cpp) and localhost Ollama endpoints pass the router check.\n- Every workspace item is stored inside a single local SQLite database with FTS5 indexing.\n- Users can export full transcripts and summaries to Markdown, HTML, JSON, or SRT at any time.',
-      createdAt: now.subtract(const Duration(days: 2)),
-      updatedAt: now.subtract(const Duration(hours: 5)),
-    ));
+          '# 隐私模式\n\n- 开启隐私模式后不会发出任何外部网络请求。\n- 只有内置本地 AI (llama.cpp) 和本机 Ollama 能通过路由检查。\n- 工作区的所有内容都存放在一个带全文索引的本地 SQLite 数据库中。\n- 随时可以把完整转写和纪要导出为 Markdown、HTML、JSON 或 SRT。',
+        ),
+        createdAt: now.subtract(const Duration(days: 2)),
+        updatedAt: now.subtract(const Duration(hours: 5)),
+      ),
+    );
 
-    await upsertDocument(DocumentRecord(
-      id: 'doc_platform_matrix',
-      title: 'Cross-Platform Audio Capture Matrix.md',
-      fileType: 'md',
-      projectId: projMobile.id,
-      sessionId: 'sess_q4_arch',
-      content:
+    await upsertDocument(
+      DocumentRecord(
+        id: 'doc_platform_matrix',
+        title: t('Cross-Platform Audio Capture Matrix.md', '跨平台录音能力对照表.md'),
+        fileType: 'md',
+        projectId: projMobile.id,
+        sessionId: 'sess_q4_arch',
+        content: t(
           'Windows: Native WASAPI loopback captures system playback plus microphone with zero meeting bots.\nAndroid 10+: AudioPlaybackCapture API captures eligible app audio alongside AudioRecord microphone input.\niOS: AVAudioSession captures microphone input cleanly and supports importing existing recordings for local transcription.',
-      createdAt: now.subtract(const Duration(days: 3)),
-    ));
+          'Windows：原生 WASAPI 环回同时录制系统播放和麦克风，无需会议机器人。\nAndroid 10+：AudioPlaybackCapture 录制允许的应用音频，同时用 AudioRecord 录麦克风。\niOS：AVAudioSession 清晰录制麦克风，并支持导入已有录音在本地转写。',
+        ),
+        createdAt: now.subtract(const Duration(days: 3)),
+      ),
+    );
 
     final cards = [
       KnowledgeCard(
         id: 'kc_private_mode',
-        title: 'Private AI Mode hard-blocks cloud APIs',
-        body:
-            'When Private AI Mode is active, the AI router refuses OpenAI, Anthropic, or remote URLs even if credentials are configured—allowing only local llama.cpp or loopback Ollama.',
+        title: t('Private AI Mode hard-blocks cloud APIs', '隐私模式会彻底拦截云端接口'),
+        body: t(
+          'When Private AI Mode is active, the AI router refuses OpenAI, Anthropic, or remote URLs even if credentials are configured—allowing only local llama.cpp or loopback Ollama.',
+          '隐私模式开启时，即使配置了密钥，AI 路由也会拒绝 OpenAI、Anthropic 和任何远程地址，只允许本地 llama.cpp 或本机 Ollama。',
+        ),
         category: KnowledgeCategory.decision,
-        keywords: const ['private', 'cloud', 'openai', 'anthropic', 'router', 'offline'],
+        keywords: zh
+            ? const ['隐私', '云端', 'openai', 'anthropic', '路由', '离线']
+            : const [
+                'private',
+                'cloud',
+                'openai',
+                'anthropic',
+                'router',
+                'offline',
+              ],
         projectId: projEnterprise.id,
         sourceSessionId: 'sess_q4_arch',
-        sourceQuote:
-            'Private AI Mode should be a strict router gate: when turned on, any cloud provider is blocked immediately.',
+        sourceQuote: t(
+          'Private AI Mode should be a strict router gate: when turned on, any cloud provider is blocked immediately.',
+          '隐私模式要做成严格的路由开关：一旦打开，所有云端服务立即被拦截。',
+        ),
         isPinned: true,
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
       KnowledgeCard(
         id: 'kc_wasapi',
-        title: 'Windows WASAPI loopback overhead < 3% CPU',
-        body:
-            'Dual-channel microphone + WASAPI system loopback capture runs locally without bots and uses under 3% CPU on Windows 11.',
+        title: t(
+          'Windows WASAPI loopback overhead < 3% CPU',
+          'Windows WASAPI 环回的 CPU 占用低于 3%',
+        ),
+        body: t(
+          'Dual-channel microphone + WASAPI system loopback capture runs locally without bots and uses under 3% CPU on Windows 11.',
+          '在 Windows 11 上，麦克风加 WASAPI 系统环回的双通道录音完全本地运行，无需机器人，CPU 占用低于 3%。',
+        ),
         category: KnowledgeCategory.fact,
-        keywords: const ['wasapi', 'windows', 'loopback', 'audio', 'bot'],
+        keywords: zh
+            ? const ['wasapi', 'windows', '环回', '录音', '机器人']
+            : const ['wasapi', 'windows', 'loopback', 'audio', 'bot'],
         projectId: projMobile.id,
         sourceSessionId: 'sess_q4_arch',
-        sourceQuote:
-            'On Windows, WASAPI loopback combined with the microphone channel gives clean two-sided audio.',
+        sourceQuote: t(
+          'On Windows, WASAPI loopback combined with the microphone channel gives clean two-sided audio.',
+          'Windows 上用 WASAPI 环回加麦克风通道，能干净地录到双方的声音。',
+        ),
         isPinned: true,
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
       KnowledgeCard(
         id: 'kc_qwen_sizing',
-        title: 'Default local LLM sizing: Qwen3.5 4B desktop / 2B mobile',
-        body:
-            'Use Qwen3.5 4B Q4_K_M for 8GB+ desktop machines and Qwen3.5 2B for mobile iOS/Android devices.',
+        title: t(
+          'Default local LLM sizing: Qwen3.5 4B desktop / 2B mobile',
+          '本地大模型默认规格：桌面 Qwen3.5 4B / 手机 2B',
+        ),
+        body: t(
+          'Use Qwen3.5 4B Q4_K_M for 8GB+ desktop machines and Qwen3.5 2B for mobile iOS/Android devices.',
+          '8GB 以上内存的电脑用 Qwen3.5 4B Q4_K_M，iOS/Android 手机用 Qwen3.5 2B。',
+        ),
         category: KnowledgeCategory.preference,
-        keywords: const ['qwen', 'model', 'gguf', 'mobile', 'desktop', 'llm'],
+        keywords: zh
+            ? const ['qwen', '模型', 'gguf', '手机', '桌面', '大模型']
+            : const ['qwen', 'model', 'gguf', 'mobile', 'desktop', 'llm'],
         projectId: projMobile.id,
         sourceSessionId: 'sess_q4_arch',
         isPinned: true,
@@ -3112,15 +3749,27 @@ class LocalDatabase {
         id: 'sug_ios_audio',
         entityType: SuggestionEntityType.memory,
         category: KnowledgeCategory.fact,
-        title: 'iOS enforces microphone-only capture; audio import fills call gap',
-        detail:
-            'Because iOS sandboxes third-party app and phone call audio, the iOS experience prioritizes high-clarity microphone capture plus local audio file import.',
-        rationale:
-            'Important cross-platform product constraint mentioned during architecture review.',
-        sourceTitle: 'Local AI & Cross-Platform Audio Architecture',
+        title: t(
+          'iOS enforces microphone-only capture; audio import fills call gap',
+          'iOS 只能录麦克风，通话内容靠导入音频补充',
+        ),
+        detail: t(
+          'Because iOS sandboxes third-party app and phone call audio, the iOS experience prioritizes high-clarity microphone capture plus local audio file import.',
+          'iOS 会隔离第三方应用和电话的音频，所以 iOS 端以高清麦克风录音和本地音频导入为主。',
+        ),
+        rationale: t(
+          'Important cross-platform product constraint mentioned during architecture review.',
+          '架构评审中提到的重要跨平台产品限制。',
+        ),
+        sourceTitle: t(
+          'Local AI & Cross-Platform Audio Architecture',
+          '本地 AI 与跨平台录音架构评审',
+        ),
         sourceSessionId: 'sess_q4_arch',
-        sourceQuote:
-            'On iOS, Apple blocks third-party call audio capture, so we make microphone recording and audio file import first-class.',
+        sourceQuote: t(
+          'On iOS, Apple blocks third-party call audio capture, so we make microphone recording and audio file import first-class.',
+          'iOS 不允许第三方录制通话音频，所以我们把麦克风录音和音频文件导入做成主要方式。',
+        ),
         projectId: projMobile.id,
         dedupeKey: 'mem:ios-microphone-only-capture',
         createdAt: now.subtract(const Duration(hours: 2)),
@@ -3129,15 +3778,27 @@ class LocalDatabase {
         id: 'sug_helios_partner',
         entityType: SuggestionEntityType.company,
         category: KnowledgeCategory.keyMoment,
-        title: 'Helios Cloud evaluating air-gapped Private AI pilot',
-        detail:
-            'Security Architect Daniel Brooks is reviewing zero-egress local storage and GGUF checksum verification for Helios Cloud.',
-        rationale:
-            'Useful context ahead of the upcoming Helios Security pilot call.',
-        sourceTitle: 'Helios Security & Air-Gapped Pilot Review',
+        title: t(
+          'Helios Cloud evaluating air-gapped Private AI pilot',
+          '曦和云正在评估离线隐私 AI 试点',
+        ),
+        detail: t(
+          'Security Architect Daniel Brooks is reviewing zero-egress local storage and GGUF checksum verification for Helios Cloud.',
+          '安全架构师王大伟正在为曦和云评审零外传的本地存储和 GGUF 校验机制。',
+        ),
+        rationale: t(
+          'Useful context ahead of the upcoming Helios Security pilot call.',
+          '对即将召开的曦和云安全试点会议很有参考价值。',
+        ),
+        sourceTitle: t(
+          'Helios Security & Air-Gapped Pilot Review',
+          '曦和云安全与离线试点评审',
+        ),
         sourceSessionId: 'sess_helios_review',
-        sourceQuote:
-            'Walk Daniel through Private AI Mode enforcement and offline GGUF model verification.',
+        sourceQuote: t(
+          'Walk Daniel through Private AI Mode enforcement and offline GGUF model verification.',
+          '向大伟演示隐私模式的拦截机制和离线 GGUF 模型校验。',
+        ),
         projectId: projEnterprise.id,
         dedupeKey: 'org:helios-airgapped-pilot',
         createdAt: now.subtract(const Duration(hours: 1)),
@@ -3149,9 +3810,9 @@ class LocalDatabase {
 
     final thread = ChatThread(
       id: 'chat_welcome',
-      title: 'Cross-platform audio & privacy recap',
-      attachedSessionIds: const ['sess_q4_arch'],
-      attachedDocumentIds: const ['doc_platform_matrix'],
+      title: t('Cross-platform audio & privacy recap', '跨平台录音与隐私要点回顾'),
+      attachedSessionIds: ['sess_q4_arch'],
+      attachedDocumentIds: ['doc_platform_matrix'],
       includeAllKnowledge: true,
       isPinned: true,
       createdAt: now.subtract(const Duration(hours: 1)),
@@ -3159,146 +3820,209 @@ class LocalDatabase {
     );
     await upsertChatThread(thread);
 
-    await upsertChatMessage(ChatMessage(
-      id: 'msg_1',
-      threadId: thread.id,
-      role: 'user',
-      content: 'How does audio capture work across Windows, Android, and iOS?',
-      createdAt: now.subtract(const Duration(minutes: 46)),
-    ));
-    await upsertChatMessage(ChatMessage(
-      id: 'msg_2',
-      threadId: thread.id,
-      role: 'assistant',
-      content:
-          'Audio capture adapts cleanly to each operating system\'s capabilities:\n\n'
-          '• **Windows:** Uses native WASAPI loopback combined with microphone capture so both sides of a call are recorded locally with under 3% CPU overhead [#1].\n'
-          '• **Android (10+):** Uses `AudioPlaybackCapture` (via MediaProjection) for supported apps alongside microphone capture [#2].\n'
-          '• **iOS:** Prioritizes reliable `AVAudioSession` microphone capture plus audio file import, since iOS restricts third-party call audio capture [#2].\n\n'
-          'All transcripts and summaries remain in your local SQLite store, and Private AI Mode blocks cloud calls at the router layer [#3].',
-      citations: const [
-        Citation(
-          index: 1,
-          sourceType: 'session',
-          sourceId: 'sess_q4_arch',
-          sourceTitle: 'Local AI & Cross-Platform Audio Architecture',
-          speaker: 'Maya Chen',
-          excerpt:
+    await upsertChatMessage(
+      ChatMessage(
+        id: 'msg_1',
+        threadId: thread.id,
+        role: 'user',
+        content: t(
+          'How does audio capture work across Windows, Android, and iOS?',
+          'Windows、Android 和 iOS 上分别是怎么录音的？',
+        ),
+        createdAt: now.subtract(const Duration(minutes: 46)),
+      ),
+    );
+    await upsertChatMessage(
+      ChatMessage(
+        id: 'msg_2',
+        threadId: thread.id,
+        role: 'assistant',
+        content: zh
+            ? '不同系统的录音方式会根据系统能力自动适配：\n\n'
+                  '• **Windows：** 原生 WASAPI 环回加麦克风录音，通话双方都在本地录下，CPU 占用低于 3% [#1]。\n'
+                  '• **Android (10+)：** 对支持的应用使用 `AudioPlaybackCapture`（通过 MediaProjection），同时录麦克风 [#2]。\n'
+                  '• **iOS：** 以 `AVAudioSession` 麦克风录音和音频文件导入为主，因为 iOS 限制第三方录制通话音频 [#2]。\n\n'
+                  '所有转写和纪要都保存在本地 SQLite 中，隐私模式会在路由层拦截云端请求 [#3]。'
+            : 'Audio capture adapts cleanly to each operating system\'s capabilities:\n\n'
+                  '• **Windows:** Uses native WASAPI loopback combined with microphone capture so both sides of a call are recorded locally with under 3% CPU overhead [#1].\n'
+                  '• **Android (10+):** Uses `AudioPlaybackCapture` (via MediaProjection) for supported apps alongside microphone capture [#2].\n'
+                  '• **iOS:** Prioritizes reliable `AVAudioSession` microphone capture plus audio file import, since iOS restricts third-party call audio capture [#2].\n\n'
+                  'All transcripts and summaries remain in your local SQLite store, and Private AI Mode blocks cloud calls at the router layer [#3].',
+        citations: [
+          Citation(
+            index: 1,
+            sourceType: 'session',
+            sourceId: 'sess_q4_arch',
+            sourceTitle: t(
+              'Local AI & Cross-Platform Audio Architecture',
+              '本地 AI 与跨平台录音架构评审',
+            ),
+            speaker: t('Maya Chen', '陈美雅'),
+            excerpt: t(
               'On Windows, WASAPI loopback combined with the microphone channel gives clean two-sided audio without needing any meeting bot.',
-        ),
-        Citation(
-          index: 2,
-          sourceType: 'session',
-          sourceId: 'sess_q4_arch',
-          sourceTitle: 'Local AI & Cross-Platform Audio Architecture',
-          speaker: 'Sofia Ruiz',
-          excerpt:
+              'Windows 上用 WASAPI 环回加麦克风通道，不需要任何会议机器人就能干净地录到双方的声音。',
+            ),
+          ),
+          Citation(
+            index: 2,
+            sourceType: 'session',
+            sourceId: 'sess_q4_arch',
+            sourceTitle: t(
+              'Local AI & Cross-Platform Audio Architecture',
+              '本地 AI 与跨平台录音架构评审',
+            ),
+            speaker: t('Sofia Ruiz', '刘思雨'),
+            excerpt: t(
               'On Android 10 and newer we can offer AudioPlaybackCapture via MediaProjection... On iOS, we make microphone recording and audio file import first-class.',
-        ),
-        Citation(
-          index: 3,
-          sourceType: 'knowledge_card',
-          sourceId: 'kc_private_mode',
-          sourceTitle: 'Private AI Mode hard-blocks cloud APIs',
-          excerpt:
+              'Android 10 及以上可以通过 MediaProjection 使用 AudioPlaybackCapture……iOS 上我们把麦克风录音和音频文件导入做成主要方式。',
+            ),
+          ),
+          Citation(
+            index: 3,
+            sourceType: 'knowledge_card',
+            sourceId: 'kc_private_mode',
+            sourceTitle: t(
+              'Private AI Mode hard-blocks cloud APIs',
+              '隐私模式会彻底拦截云端接口',
+            ),
+            excerpt: t(
               'When Private AI Mode is active, the AI router refuses OpenAI, Anthropic, or remote URLs even if credentials are configured.',
-        ),
-      ],
-      modelLabel: 'Built-in Local AI · Qwen3.5 4B',
-      proposals: const [
-        ChatActionProposal(
-          id: 'prop_demo_1',
-          kind: 'create_task',
-          title: 'Add iOS WAV import onboarding tooltip',
-          detail: 'Guide iOS users to import voice memos or call recordings directly into VoxBar.',
-        ),
-      ],
-      createdAt: now.subtract(const Duration(minutes: 45)),
-    ));
+              '隐私模式开启时，即使配置了密钥，AI 路由也会拒绝 OpenAI、Anthropic 和任何远程地址。',
+            ),
+          ),
+        ],
+        modelLabel: t('Built-in Local AI · Qwen3.5 4B', '内置本地 AI · Qwen3.5 4B'),
+        proposals: [
+          ChatActionProposal(
+            id: 'prop_demo_1',
+            kind: 'create_task',
+            title: t(
+              'Add iOS WAV import onboarding tooltip',
+              '为 iOS 增加导入 WAV 的引导提示',
+            ),
+            detail: t(
+              'Guide iOS users to import voice memos or call recordings directly into VoxBar.',
+              '引导 iOS 用户把语音备忘录或通话录音直接导入 VoxBar。',
+            ),
+          ),
+        ],
+        createdAt: now.subtract(const Duration(minutes: 45)),
+      ),
+    );
 
     // Seed Calendar Series & Events
     final seriesWeekly = CalendarSeries(
       id: 'ser_weekly_arch',
-      name: 'Weekly Architecture Sync',
-      description: 'Core Windows/Android/iOS capture & local AI engineering sync.',
+      name: t('Weekly Architecture Sync', '每周架构同步会'),
+      description: t(
+        'Core Windows/Android/iOS capture & local AI engineering sync.',
+        'Windows/Android/iOS 录音与本地 AI 的核心研发同步。',
+      ),
       cadence: 'weekly',
       defaultTemplateId: 'meeting',
       defaultProjectId: projMobile.id,
-      participants: const ['Alex', 'Maya Chen', 'Sofia Ruiz'],
+      participants: ['Alex', t('Maya Chen', '陈美雅'), t('Sofia Ruiz', '刘思雨')],
       colorHex: '#D97706',
       createdAt: now.subtract(const Duration(days: 14)),
     );
     final seriesPartners = CalendarSeries(
       id: 'ser_enterprise_partners',
-      name: 'Enterprise Design Partners',
-      description: 'Air-gapped Private AI Mode and security compliance reviews.',
+      name: t('Enterprise Design Partners', '企业设计合作伙伴'),
+      description: t(
+        'Air-gapped Private AI Mode and security compliance reviews.',
+        '离线隐私模式与安全合规评审。',
+      ),
       cadence: 'biweekly',
       defaultTemplateId: 'call',
       defaultProjectId: projEnterprise.id,
-      participants: const ['Alex', 'Daniel Brooks'],
+      participants: ['Alex', t('Daniel Brooks', '王大伟')],
       colorHex: '#059669',
       createdAt: now.subtract(const Duration(days: 10)),
     );
     await upsertCalendarSeries(seriesWeekly);
     await upsertCalendarSeries(seriesPartners);
 
-    await upsertCalendarEvent(CalendarEventRecord(
-      id: 'cal_helios_pilot',
-      title: 'Helios Security & Air-Gapped Pilot Review',
-      startsAt: now.add(const Duration(hours: 4)),
-      endsAt: now.add(const Duration(hours: 5)),
-      location: 'Zoom / Local Capture',
-      meetingUrl: 'https://meet.example/helios-pilot',
-      notes: 'Review Private AI Mode firewall, Trusted Local Hosts, and local GGUF SHA-256 verification.',
-      attendees: const ['Alex', 'Daniel Brooks'],
-      seriesId: seriesPartners.id,
-      projectId: projEnterprise.id,
-      linkedSessionId: 'sess_helios_review',
-      prepBrief:
+    await upsertCalendarEvent(
+      CalendarEventRecord(
+        id: 'cal_helios_pilot',
+        title: t('Helios Security & Air-Gapped Pilot Review', '曦和云安全与离线试点评审'),
+        startsAt: now.add(const Duration(hours: 4)),
+        endsAt: now.add(const Duration(hours: 5)),
+        location: t('Zoom / Local Capture', 'Zoom / 本地录音'),
+        meetingUrl: 'https://meet.example/helios-pilot',
+        notes: t(
+          'Review Private AI Mode firewall, Trusted Local Hosts, and local GGUF SHA-256 verification.',
+          '评审隐私模式防火墙、受信任本地主机和本地 GGUF SHA-256 校验。',
+        ),
+        attendees: ['Alex', t('Daniel Brooks', '王大伟')],
+        seriesId: seriesPartners.id,
+        projectId: projEnterprise.id,
+        linkedSessionId: 'sess_helios_review',
+        prepBrief: t(
           'Focus on zero cloud egress guarantees, Trusted Local Hosts allowlist, and offline SQLite export.',
-      reminderMinutes: 10,
-      source: 'local',
-      createdAt: now.subtract(const Duration(days: 1)),
-    ));
-    await upsertCalendarEvent(CalendarEventRecord(
-      id: 'cal_design_crit',
-      title: 'Knowledge Card Cue Timing Critique',
-      startsAt: now.add(const Duration(days: 1, hours: 2)),
-      endsAt: now.add(const Duration(days: 1, hours: 3)),
-      location: 'Design Room B',
-      notes: 'Tune live cue surfacing density and compact floating session bar ergonomics.',
-      attendees: const ['Alex', 'Sofia Ruiz'],
-      seriesId: seriesWeekly.id,
-      projectId: projMobile.id,
-      linkedSessionId: 'sess_design_crit',
-      reminderMinutes: 5,
-      source: 'local',
-      createdAt: now.subtract(const Duration(days: 2)),
-    ));
+          '重点讲清数据不出本地的保证、受信任本地主机白名单和离线 SQLite 导出。',
+        ),
+        reminderMinutes: 10,
+        source: 'local',
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    );
+    await upsertCalendarEvent(
+      CalendarEventRecord(
+        id: 'cal_design_crit',
+        title: t('Knowledge Card Cue Timing Critique', '知识卡片提示时机讨论'),
+        startsAt: now.add(const Duration(days: 1, hours: 2)),
+        endsAt: now.add(const Duration(days: 1, hours: 3)),
+        location: t('Design Room B', '设计室 B'),
+        notes: t(
+          'Tune live cue surfacing density and compact floating session bar ergonomics.',
+          '调整实时提示的弹出频率和悬浮录音条的易用性。',
+        ),
+        attendees: ['Alex', t('Sofia Ruiz', '刘思雨')],
+        seriesId: seriesWeekly.id,
+        projectId: projMobile.id,
+        linkedSessionId: 'sess_design_crit',
+        reminderMinutes: 5,
+        source: 'local',
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+    );
 
     // Seed Dictation Entries
-    await upsertDictation(DictationEntry(
-      id: 'dict_demo_1',
-      rawText:
+    await upsertDictation(
+      DictationEntry(
+        id: 'dict_demo_1',
+        rawText: t(
           'uh hey team just a quick update on the dual channel wasapi pipeline we got mic and system loopback streaming at 16 kilohertz pcm into the vad engine with zero cloud calls',
-      polishedText:
+          '呃 大家好 简单同步一下 双通道 wasapi 那个流程 现在麦克风和系统环回都以 16 千赫兹 pcm 推到 vad 引擎了 全程没有调用云端',
+        ),
+        polishedText: t(
           'Quick update on the dual-channel WASAPI pipeline: microphone and system loopback are now streaming at 16 kHz PCM into the VAD engine with zero cloud calls.',
-      style: DictationStyle.clean,
-      language: 'en',
-      durationMs: 9400,
-      isStarred: true,
-      createdAt: now.subtract(const Duration(hours: 2)),
-    ));
-    await upsertDictation(DictationEntry(
-      id: 'dict_demo_2',
-      rawText:
+          '双通道 WASAPI 流程进展：麦克风和系统环回现已以 16 kHz PCM 推送到 VAD 引擎，全程不调用云端。',
+        ),
+        style: DictationStyle.clean,
+        language: zh ? 'zh' : 'en',
+        durationMs: 9400,
+        isStarred: true,
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+    );
+    await upsertDictation(
+      DictationEntry(
+        id: 'dict_demo_2',
+        rawText: t(
           'remind daniel before the helios review that private ai mode supports trusted local lan hosts for on prem ollama servers',
-      polishedText:
+          '提醒大伟 在曦和云评审之前 告诉他隐私模式支持受信任的局域网主机 可以连内网的 ollama 服务器',
+        ),
+        polishedText: t(
           'Hi Daniel,\n\nAhead of our Helios review, a quick note that Private AI Mode supports Trusted Local Hosts so your team can safely route to on-prem Ollama servers while keeping all public cloud providers blocked.\n\nBest,\nAlex',
-      style: DictationStyle.email,
-      language: 'en',
-      durationMs: 7200,
-      createdAt: now.subtract(const Duration(hours: 5)),
-    ));
+          '大伟你好：\n\n在曦和云评审之前提前说明一下：隐私模式支持「受信任本地主机」，你们团队可以安全地连接内网的 Ollama 服务器，同时所有公有云服务仍会被拦截。\n\nAlex',
+        ),
+        style: DictationStyle.email,
+        language: zh ? 'zh' : 'en',
+        durationMs: 7200,
+        createdAt: now.subtract(const Duration(hours: 5)),
+      ),
+    );
   }
 }

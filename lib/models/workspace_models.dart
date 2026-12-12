@@ -64,37 +64,46 @@ class SupportedLocaleInfo {
 
   static const List<SupportedLocaleInfo> all = [
     SupportedLocaleInfo(code: 'en', label: 'English', nativeName: 'English'),
-    SupportedLocaleInfo(code: 'zh-CN', label: 'Chinese (Simplified)', nativeName: '简体中文'),
-    SupportedLocaleInfo(code: 'zh-TW', label: 'Chinese (Traditional)', nativeName: '繁體中文'),
+    SupportedLocaleInfo(
+      code: 'zh-CN',
+      label: 'Chinese (Simplified)',
+      nativeName: '简体中文',
+    ),
+    SupportedLocaleInfo(
+      code: 'zh-TW',
+      label: 'Chinese (Traditional)',
+      nativeName: '繁體中文',
+    ),
     SupportedLocaleInfo(code: 'ja', label: 'Japanese', nativeName: '日本語'),
     SupportedLocaleInfo(code: 'ko', label: 'Korean', nativeName: '한국어'),
     SupportedLocaleInfo(code: 'es', label: 'Spanish', nativeName: 'Español'),
     SupportedLocaleInfo(code: 'fr', label: 'French', nativeName: 'Français'),
     SupportedLocaleInfo(code: 'de', label: 'German', nativeName: 'Deutsch'),
     SupportedLocaleInfo(code: 'it', label: 'Italian', nativeName: 'Italiano'),
-    SupportedLocaleInfo(code: 'pt-BR', label: 'Portuguese (Brazil)', nativeName: 'Português (Brasil)'),
-    SupportedLocaleInfo(code: 'pt-PT', label: 'Portuguese (Portugal)', nativeName: 'Português'),
+    SupportedLocaleInfo(
+      code: 'pt-BR',
+      label: 'Portuguese (Brazil)',
+      nativeName: 'Português (Brasil)',
+    ),
+    SupportedLocaleInfo(
+      code: 'pt-PT',
+      label: 'Portuguese (Portugal)',
+      nativeName: 'Português',
+    ),
     SupportedLocaleInfo(code: 'pl', label: 'Polish', nativeName: 'Polski'),
     SupportedLocaleInfo(code: 'ru', label: 'Russian', nativeName: 'Русский'),
-    SupportedLocaleInfo(code: 'uk', label: 'Ukrainian', nativeName: 'Українська'),
+    SupportedLocaleInfo(
+      code: 'uk',
+      label: 'Ukrainian',
+      nativeName: 'Українська',
+    ),
     SupportedLocaleInfo(code: 'tr', label: 'Turkish', nativeName: 'Türkçe'),
   ];
 }
 
-enum MemoryLifecycleStatus {
-  active,
-  confirmed,
-  outdated,
-  superseded,
-  archived,
-}
+enum MemoryLifecycleStatus { active, confirmed, outdated, superseded, archived }
 
-enum MemoryScope {
-  session,
-  project,
-  workspace,
-  global,
-}
+enum MemoryScope { session, project, workspace, global }
 
 enum ExportDestinationKind {
   localFolder,
@@ -103,17 +112,14 @@ enum ExportDestinationKind {
   notionWebhook,
 }
 
-enum NotificationChannelKind {
-  desktop,
-  webhook,
-  telegramBot,
-}
+enum NotificationChannelKind { desktop, webhook, telegramBot }
 
 class WorkspaceRecord {
   const WorkspaceRecord({
     required this.id,
     required this.name,
-    this.profile = 'general', // general | engineering | sales | consulting | personal
+    this.profile =
+        'general', // general | engineering | sales | consulting | personal
     this.icon = 'workspace',
     this.defaultTemplateId = 'meeting',
     this.defaultLanguage = 'auto',
@@ -140,44 +146,43 @@ class WorkspaceRecord {
     String? defaultLanguage,
     bool? isDefault,
     bool? isTrashed,
-  }) =>
-      WorkspaceRecord(
-        id: id,
-        name: name ?? this.name,
-        profile: profile ?? this.profile,
-        icon: icon ?? this.icon,
-        defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
-        defaultLanguage: defaultLanguage ?? this.defaultLanguage,
-        isDefault: isDefault ?? this.isDefault,
-        isTrashed: isTrashed ?? this.isTrashed,
-        createdAt: createdAt,
-      );
+  }) => WorkspaceRecord(
+    id: id,
+    name: name ?? this.name,
+    profile: profile ?? this.profile,
+    icon: icon ?? this.icon,
+    defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
+    defaultLanguage: defaultLanguage ?? this.defaultLanguage,
+    isDefault: isDefault ?? this.isDefault,
+    isTrashed: isTrashed ?? this.isTrashed,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'profile': profile,
-        'icon': icon,
-        'default_template_id': defaultTemplateId,
-        'default_language': defaultLanguage,
-        'is_default': isDefault ? 1 : 0,
-        'is_trashed': isTrashed ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'profile': profile,
+    'icon': icon,
+    'default_template_id': defaultTemplateId,
+    'default_language': defaultLanguage,
+    'is_default': isDefault ? 1 : 0,
+    'is_trashed': isTrashed ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static WorkspaceRecord fromMap(Map<String, Object?> map) => WorkspaceRecord(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? 'Workspace',
-        profile: (map['profile'] as String?) ?? 'general',
-        icon: (map['icon'] as String?) ?? 'workspace',
-        defaultTemplateId: (map['default_template_id'] as String?) ?? 'meeting',
-        defaultLanguage: (map['default_language'] as String?) ?? 'auto',
-        isDefault: ((map['is_default'] as int?) ?? 0) == 1,
-        isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? 'Workspace',
+    profile: (map['profile'] as String?) ?? 'general',
+    icon: (map['icon'] as String?) ?? 'workspace',
+    defaultTemplateId: (map['default_template_id'] as String?) ?? 'meeting',
+    defaultLanguage: (map['default_language'] as String?) ?? 'auto',
+    isDefault: ((map['is_default'] as int?) ?? 0) == 1,
+    isTrashed: ((map['is_trashed'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class TopicRecord {
@@ -210,41 +215,40 @@ class TopicRecord {
     String? colorHex,
     List<String>? sessionIds,
     List<String>? noteIds,
-  }) =>
-      TopicRecord(
-        id: id,
-        name: name ?? this.name,
-        workspaceId: workspaceId ?? this.workspaceId,
-        description: description ?? this.description,
-        colorHex: colorHex ?? this.colorHex,
-        sessionIds: sessionIds ?? this.sessionIds,
-        noteIds: noteIds ?? this.noteIds,
-        createdAt: createdAt,
-      );
+  }) => TopicRecord(
+    id: id,
+    name: name ?? this.name,
+    workspaceId: workspaceId ?? this.workspaceId,
+    description: description ?? this.description,
+    colorHex: colorHex ?? this.colorHex,
+    sessionIds: sessionIds ?? this.sessionIds,
+    noteIds: noteIds ?? this.noteIds,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'workspace_id': workspaceId,
-        'description': description,
-        'color_hex': colorHex,
-        'session_ids_json': jsonEncode(sessionIds),
-        'note_ids_json': jsonEncode(noteIds),
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'workspace_id': workspaceId,
+    'description': description,
+    'color_hex': colorHex,
+    'session_ids_json': jsonEncode(sessionIds),
+    'note_ids_json': jsonEncode(noteIds),
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static TopicRecord fromMap(Map<String, Object?> map) => TopicRecord(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? '',
-        workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
-        description: (map['description'] as String?) ?? '',
-        colorHex: (map['color_hex'] as String?) ?? '#D97706',
-        sessionIds: _safeWorkspaceStringList(map['session_ids_json'] as String?),
-        noteIds: _safeWorkspaceStringList(map['note_ids_json'] as String?),
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? '',
+    workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
+    description: (map['description'] as String?) ?? '',
+    colorHex: (map['color_hex'] as String?) ?? '#D97706',
+    sessionIds: _safeWorkspaceStringList(map['session_ids_json'] as String?),
+    noteIds: _safeWorkspaceStringList(map['note_ids_json'] as String?),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class IdentityProfile {
@@ -275,41 +279,40 @@ class IdentityProfile {
     String? organization,
     String? bio,
     bool? isDefault,
-  }) =>
-      IdentityProfile(
-        id: id,
-        name: name ?? this.name,
-        role: role ?? this.role,
-        email: email ?? this.email,
-        organization: organization ?? this.organization,
-        bio: bio ?? this.bio,
-        isDefault: isDefault ?? this.isDefault,
-        createdAt: createdAt,
-      );
+  }) => IdentityProfile(
+    id: id,
+    name: name ?? this.name,
+    role: role ?? this.role,
+    email: email ?? this.email,
+    organization: organization ?? this.organization,
+    bio: bio ?? this.bio,
+    isDefault: isDefault ?? this.isDefault,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'role': role,
-        'email': email,
-        'organization': organization,
-        'bio': bio,
-        'is_default': isDefault ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'role': role,
+    'email': email,
+    'organization': organization,
+    'bio': bio,
+    'is_default': isDefault ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static IdentityProfile fromMap(Map<String, Object?> map) => IdentityProfile(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? 'Me',
-        role: (map['role'] as String?) ?? '',
-        email: (map['email'] as String?) ?? '',
-        organization: (map['organization'] as String?) ?? '',
-        bio: (map['bio'] as String?) ?? '',
-        isDefault: ((map['is_default'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? 'Me',
+    role: (map['role'] as String?) ?? '',
+    email: (map['email'] as String?) ?? '',
+    organization: (map['organization'] as String?) ?? '',
+    bio: (map['bio'] as String?) ?? '',
+    isDefault: ((map['is_default'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class CustomTemplate {
@@ -342,55 +345,54 @@ class CustomTemplate {
     String? bodyTemplate,
     String? promptHint,
     bool? isPinned,
-  }) =>
-      CustomTemplate(
-        id: id,
-        kind: kind,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        sections: sections ?? this.sections,
-        bodyTemplate: bodyTemplate ?? this.bodyTemplate,
-        promptHint: promptHint ?? this.promptHint,
-        isPinned: isPinned ?? this.isPinned,
-        createdAt: createdAt,
-      );
+  }) => CustomTemplate(
+    id: id,
+    kind: kind,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    sections: sections ?? this.sections,
+    bodyTemplate: bodyTemplate ?? this.bodyTemplate,
+    promptHint: promptHint ?? this.promptHint,
+    isPinned: isPinned ?? this.isPinned,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'kind': kind,
-        'name': name,
-        'description': description,
-        'sections_json': jsonEncode(sections),
-        'body_template': bodyTemplate,
-        'prompt_hint': promptHint,
-        'is_pinned': isPinned ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'kind': kind,
+    'name': name,
+    'description': description,
+    'sections_json': jsonEncode(sections),
+    'body_template': bodyTemplate,
+    'prompt_hint': promptHint,
+    'is_pinned': isPinned ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   Map<String, dynamic> toExportJson() => {
-        'id': id,
-        'kind': kind,
-        'name': name,
-        'description': description,
-        'sections': sections,
-        'bodyTemplate': bodyTemplate,
-        'promptHint': promptHint,
-        'isPinned': isPinned,
-      };
+    'id': id,
+    'kind': kind,
+    'name': name,
+    'description': description,
+    'sections': sections,
+    'bodyTemplate': bodyTemplate,
+    'promptHint': promptHint,
+    'isPinned': isPinned,
+  };
 
   static CustomTemplate fromMap(Map<String, Object?> map) => CustomTemplate(
-        id: map['id']! as String,
-        kind: (map['kind'] as String?) ?? 'session',
-        name: (map['name'] as String?) ?? 'Custom Template',
-        description: (map['description'] as String?) ?? '',
-        sections: _safeWorkspaceStringList(map['sections_json'] as String?),
-        bodyTemplate: (map['body_template'] as String?) ?? '',
-        promptHint: (map['prompt_hint'] as String?) ?? '',
-        isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    kind: (map['kind'] as String?) ?? 'session',
+    name: (map['name'] as String?) ?? 'Custom Template',
+    description: (map['description'] as String?) ?? '',
+    sections: _safeWorkspaceStringList(map['sections_json'] as String?),
+    bodyTemplate: (map['body_template'] as String?) ?? '',
+    promptHint: (map['prompt_hint'] as String?) ?? '',
+    isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class NoteAiCommand {
@@ -408,11 +410,7 @@ class NoteAiCommand {
   final bool isPinned;
   final DateTime createdAt;
 
-  NoteAiCommand copyWith({
-    String? name,
-    String? instruction,
-    bool? isPinned,
-  }) =>
+  NoteAiCommand copyWith({String? name, String? instruction, bool? isPinned}) =>
       NoteAiCommand(
         id: id,
         name: name ?? this.name,
@@ -422,22 +420,22 @@ class NoteAiCommand {
       );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'instruction': instruction,
-        'is_pinned': isPinned ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'instruction': instruction,
+    'is_pinned': isPinned ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static NoteAiCommand fromMap(Map<String, Object?> map) => NoteAiCommand(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? '',
-        instruction: (map['instruction'] as String?) ?? '',
-        isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? '',
+    instruction: (map['instruction'] as String?) ?? '',
+    isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class MemoryCategoryRecord {
@@ -456,12 +454,12 @@ class MemoryCategoryRecord {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'color_hex': colorHex,
-        'description': description,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'color_hex': colorHex,
+    'description': description,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static MemoryCategoryRecord fromMap(Map<String, Object?> map) =>
       MemoryCategoryRecord(
@@ -501,17 +499,17 @@ class KnowledgeRelation {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'source_type': sourceType,
-        'source_id': sourceId,
-        'source_label': sourceLabel,
-        'relation_type': relationType,
-        'target_type': targetType,
-        'target_id': targetId,
-        'target_label': targetLabel,
-        'note': note,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'source_type': sourceType,
+    'source_id': sourceId,
+    'source_label': sourceLabel,
+    'relation_type': relationType,
+    'target_type': targetType,
+    'target_id': targetId,
+    'target_label': targetLabel,
+    'note': note,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static KnowledgeRelation fromMap(Map<String, Object?> map) =>
       KnowledgeRelation(
@@ -548,13 +546,13 @@ class TranscriptRevision {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'session_id': sessionId,
-        'label': label,
-        'turns_json': turnsJson,
-        'turn_count': turnCount,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'session_id': sessionId,
+    'label': label,
+    'turns_json': turnsJson,
+    'turn_count': turnCount,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static TranscriptRevision fromMap(Map<String, Object?> map) =>
       TranscriptRevision(
@@ -591,28 +589,28 @@ class SavedBrief {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'preset_id': presetId,
-        'title': title,
-        'scope': scope,
-        'content': content,
-        'workspace_id': workspaceId,
-        'project_id': projectId,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'preset_id': presetId,
+    'title': title,
+    'scope': scope,
+    'content': content,
+    'workspace_id': workspaceId,
+    'project_id': projectId,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static SavedBrief fromMap(Map<String, Object?> map) => SavedBrief(
-        id: map['id']! as String,
-        presetId: (map['preset_id'] as String?) ?? 'daily-brief',
-        title: (map['title'] as String?) ?? 'Brief',
-        scope: (map['scope'] as String?) ?? 'daily',
-        content: (map['content'] as String?) ?? '',
-        workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
-        projectId: map['project_id'] as String?,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    presetId: (map['preset_id'] as String?) ?? 'daily-brief',
+    title: (map['title'] as String?) ?? 'Brief',
+    scope: (map['scope'] as String?) ?? 'daily',
+    content: (map['content'] as String?) ?? '',
+    workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
+    projectId: map['project_id'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class CustomBriefPreset {
@@ -635,14 +633,14 @@ class CustomBriefPreset {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'description': description,
-        'scope': scope,
-        'prompt_template': promptTemplate,
-        'sections_json': jsonEncode(sections),
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'description': description,
+    'scope': scope,
+    'prompt_template': promptTemplate,
+    'sections_json': jsonEncode(sections),
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static CustomBriefPreset fromMap(Map<String, Object?> map) =>
       CustomBriefPreset(
@@ -721,26 +719,26 @@ class LiveLayoutPreset {
   ];
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'show_transcript': showTranscript ? 1 : 0,
-        'show_timeline': showTimeline ? 1 : 0,
-        'show_notes': showNotes ? 1 : 0,
-        'show_knowledge_cues': showKnowledgeCues ? 1 : 0,
-        'compact_header': compactHeader ? 1 : 0,
-        'is_built_in': isBuiltIn ? 1 : 0,
-      };
+    'id': id,
+    'name': name,
+    'show_transcript': showTranscript ? 1 : 0,
+    'show_timeline': showTimeline ? 1 : 0,
+    'show_notes': showNotes ? 1 : 0,
+    'show_knowledge_cues': showKnowledgeCues ? 1 : 0,
+    'compact_header': compactHeader ? 1 : 0,
+    'is_built_in': isBuiltIn ? 1 : 0,
+  };
 
   static LiveLayoutPreset fromMap(Map<String, Object?> map) => LiveLayoutPreset(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? 'Layout',
-        showTranscript: ((map['show_transcript'] as int?) ?? 1) == 1,
-        showTimeline: ((map['show_timeline'] as int?) ?? 1) == 1,
-        showNotes: ((map['show_notes'] as int?) ?? 1) == 1,
-        showKnowledgeCues: ((map['show_knowledge_cues'] as int?) ?? 1) == 1,
-        compactHeader: ((map['compact_header'] as int?) ?? 0) == 1,
-        isBuiltIn: ((map['is_built_in'] as int?) ?? 0) == 1,
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? 'Layout',
+    showTranscript: ((map['show_transcript'] as int?) ?? 1) == 1,
+    showTimeline: ((map['show_timeline'] as int?) ?? 1) == 1,
+    showNotes: ((map['show_notes'] as int?) ?? 1) == 1,
+    showKnowledgeCues: ((map['show_knowledge_cues'] as int?) ?? 1) == 1,
+    compactHeader: ((map['compact_header'] as int?) ?? 0) == 1,
+    isBuiltIn: ((map['is_built_in'] as int?) ?? 0) == 1,
+  );
 }
 
 class ExportDestination {
@@ -768,26 +766,25 @@ class ExportDestination {
     String? targetPathOrUrl,
     String? authHeader,
     bool? enabled,
-  }) =>
-      ExportDestination(
-        id: id,
-        name: name ?? this.name,
-        kind: kind ?? this.kind,
-        targetPathOrUrl: targetPathOrUrl ?? this.targetPathOrUrl,
-        authHeader: authHeader ?? this.authHeader,
-        enabled: enabled ?? this.enabled,
-        createdAt: createdAt,
-      );
+  }) => ExportDestination(
+    id: id,
+    name: name ?? this.name,
+    kind: kind ?? this.kind,
+    targetPathOrUrl: targetPathOrUrl ?? this.targetPathOrUrl,
+    authHeader: authHeader ?? this.authHeader,
+    enabled: enabled ?? this.enabled,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'kind': kind.name,
-        'target_path_or_url': targetPathOrUrl,
-        'auth_header': authHeader,
-        'enabled': enabled ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'kind': kind.name,
+    'target_path_or_url': targetPathOrUrl,
+    'auth_header': authHeader,
+    'enabled': enabled ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ExportDestination fromMap(Map<String, Object?> map) =>
       ExportDestination(
@@ -834,41 +831,40 @@ class ExportRule {
     bool? anonymize,
     bool? autoOnSessionEnd,
     bool? enabled,
-  }) =>
-      ExportRule(
-        id: id,
-        name: name ?? this.name,
-        destinationId: destinationId ?? this.destinationId,
-        format: format ?? this.format,
-        anonymize: anonymize ?? this.anonymize,
-        autoOnSessionEnd: autoOnSessionEnd ?? this.autoOnSessionEnd,
-        enabled: enabled ?? this.enabled,
-        createdAt: createdAt,
-      );
+  }) => ExportRule(
+    id: id,
+    name: name ?? this.name,
+    destinationId: destinationId ?? this.destinationId,
+    format: format ?? this.format,
+    anonymize: anonymize ?? this.anonymize,
+    autoOnSessionEnd: autoOnSessionEnd ?? this.autoOnSessionEnd,
+    enabled: enabled ?? this.enabled,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'destination_id': destinationId,
-        'format': format,
-        'anonymize': anonymize ? 1 : 0,
-        'auto_on_session_end': autoOnSessionEnd ? 1 : 0,
-        'enabled': enabled ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'destination_id': destinationId,
+    'format': format,
+    'anonymize': anonymize ? 1 : 0,
+    'auto_on_session_end': autoOnSessionEnd ? 1 : 0,
+    'enabled': enabled ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ExportRule fromMap(Map<String, Object?> map) => ExportRule(
-        id: map['id']! as String,
-        name: (map['name'] as String?) ?? '',
-        destinationId: (map['destination_id'] as String?) ?? '',
-        format: (map['format'] as String?) ?? 'markdown',
-        anonymize: ((map['anonymize'] as int?) ?? 0) == 1,
-        autoOnSessionEnd: ((map['auto_on_session_end'] as int?) ?? 1) == 1,
-        enabled: ((map['enabled'] as int?) ?? 1) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    name: (map['name'] as String?) ?? '',
+    destinationId: (map['destination_id'] as String?) ?? '',
+    format: (map['format'] as String?) ?? 'markdown',
+    anonymize: ((map['anonymize'] as int?) ?? 0) == 1,
+    autoOnSessionEnd: ((map['auto_on_session_end'] as int?) ?? 1) == 1,
+    enabled: ((map['enabled'] as int?) ?? 1) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class ExportHistoryEntry {
@@ -897,17 +893,17 @@ class ExportHistoryEntry {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'session_id': sessionId,
-        'session_title': sessionTitle,
-        'destination_id': destinationId,
-        'destination_name': destinationName,
-        'format': format,
-        'status': status,
-        'output_location': outputLocation,
-        'detail': detail,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'session_id': sessionId,
+    'session_title': sessionTitle,
+    'destination_id': destinationId,
+    'destination_name': destinationName,
+    'format': format,
+    'status': status,
+    'output_location': outputLocation,
+    'detail': detail,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ExportHistoryEntry fromMap(Map<String, Object?> map) =>
       ExportHistoryEntry(
@@ -947,22 +943,21 @@ class ShareBranding {
     String? accentHex,
     String? footerNote,
     bool? hideParticipantNames,
-  }) =>
-      ShareBranding(
-        brandName: brandName ?? this.brandName,
-        handle: handle ?? this.handle,
-        accentHex: accentHex ?? this.accentHex,
-        footerNote: footerNote ?? this.footerNote,
-        hideParticipantNames: hideParticipantNames ?? this.hideParticipantNames,
-      );
+  }) => ShareBranding(
+    brandName: brandName ?? this.brandName,
+    handle: handle ?? this.handle,
+    accentHex: accentHex ?? this.accentHex,
+    footerNote: footerNote ?? this.footerNote,
+    hideParticipantNames: hideParticipantNames ?? this.hideParticipantNames,
+  );
 
   Map<String, dynamic> toJson() => {
-        'brandName': brandName,
-        'handle': handle,
-        'accentHex': accentHex,
-        'footerNote': footerNote,
-        'hideParticipantNames': hideParticipantNames,
-      };
+    'brandName': brandName,
+    'handle': handle,
+    'accentHex': accentHex,
+    'footerNote': footerNote,
+    'hideParticipantNames': hideParticipantNames,
+  };
 
   static ShareBranding fromJson(Map<String, dynamic>? json) {
     if (json == null) return const ShareBranding();
@@ -1001,42 +996,42 @@ class ShareLinkRecord {
   final DateTime createdAt;
 
   ShareLinkRecord copyWith({bool? revoked}) => ShareLinkRecord(
-        id: id,
-        entityType: entityType,
-        entityId: entityId,
-        title: title,
-        format: format,
-        anonymized: anonymized,
-        filePath: filePath,
-        revoked: revoked ?? this.revoked,
-        createdAt: createdAt,
-      );
+    id: id,
+    entityType: entityType,
+    entityId: entityId,
+    title: title,
+    format: format,
+    anonymized: anonymized,
+    filePath: filePath,
+    revoked: revoked ?? this.revoked,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'entity_type': entityType,
-        'entity_id': entityId,
-        'title': title,
-        'format': format,
-        'anonymized': anonymized ? 1 : 0,
-        'file_path': filePath,
-        'revoked': revoked ? 1 : 0,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'entity_type': entityType,
+    'entity_id': entityId,
+    'title': title,
+    'format': format,
+    'anonymized': anonymized ? 1 : 0,
+    'file_path': filePath,
+    'revoked': revoked ? 1 : 0,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ShareLinkRecord fromMap(Map<String, Object?> map) => ShareLinkRecord(
-        id: map['id']! as String,
-        entityType: (map['entity_type'] as String?) ?? 'session',
-        entityId: (map['entity_id'] as String?) ?? '',
-        title: (map['title'] as String?) ?? '',
-        format: (map['format'] as String?) ?? 'html',
-        anonymized: ((map['anonymized'] as int?) ?? 0) == 1,
-        filePath: (map['file_path'] as String?) ?? '',
-        revoked: ((map['revoked'] as int?) ?? 0) == 1,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    entityType: (map['entity_type'] as String?) ?? 'session',
+    entityId: (map['entity_id'] as String?) ?? '',
+    title: (map['title'] as String?) ?? '',
+    format: (map['format'] as String?) ?? 'html',
+    anonymized: ((map['anonymized'] as int?) ?? 0) == 1,
+    filePath: (map['file_path'] as String?) ?? '',
+    revoked: ((map['revoked'] as int?) ?? 0) == 1,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
 
 class NotificationChannel {
@@ -1076,36 +1071,35 @@ class NotificationChannel {
     bool? notifyOnBrief,
     bool? notifyOnCalendarReminder,
     String? lastStatus,
-  }) =>
-      NotificationChannel(
-        id: id,
-        name: name ?? this.name,
-        kind: kind ?? this.kind,
-        endpointOrChatId: endpointOrChatId ?? this.endpointOrChatId,
-        secretToken: secretToken ?? this.secretToken,
-        enabled: enabled ?? this.enabled,
-        notifyOnSessionSummary:
-            notifyOnSessionSummary ?? this.notifyOnSessionSummary,
-        notifyOnBrief: notifyOnBrief ?? this.notifyOnBrief,
-        notifyOnCalendarReminder:
-            notifyOnCalendarReminder ?? this.notifyOnCalendarReminder,
-        lastStatus: lastStatus ?? this.lastStatus,
-        createdAt: createdAt,
-      );
+  }) => NotificationChannel(
+    id: id,
+    name: name ?? this.name,
+    kind: kind ?? this.kind,
+    endpointOrChatId: endpointOrChatId ?? this.endpointOrChatId,
+    secretToken: secretToken ?? this.secretToken,
+    enabled: enabled ?? this.enabled,
+    notifyOnSessionSummary:
+        notifyOnSessionSummary ?? this.notifyOnSessionSummary,
+    notifyOnBrief: notifyOnBrief ?? this.notifyOnBrief,
+    notifyOnCalendarReminder:
+        notifyOnCalendarReminder ?? this.notifyOnCalendarReminder,
+    lastStatus: lastStatus ?? this.lastStatus,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'kind': kind.name,
-        'endpoint_or_chat_id': endpointOrChatId,
-        'secret_token': secretToken,
-        'enabled': enabled ? 1 : 0,
-        'notify_on_summary': notifyOnSessionSummary ? 1 : 0,
-        'notify_on_brief': notifyOnBrief ? 1 : 0,
-        'notify_on_reminder': notifyOnCalendarReminder ? 1 : 0,
-        'last_status': lastStatus,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'kind': kind.name,
+    'endpoint_or_chat_id': endpointOrChatId,
+    'secret_token': secretToken,
+    'enabled': enabled ? 1 : 0,
+    'notify_on_summary': notifyOnSessionSummary ? 1 : 0,
+    'notify_on_brief': notifyOnBrief ? 1 : 0,
+    'notify_on_reminder': notifyOnCalendarReminder ? 1 : 0,
+    'last_status': lastStatus,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static NotificationChannel fromMap(Map<String, Object?> map) =>
       NotificationChannel(
@@ -1205,28 +1199,27 @@ class SessionSummaryVariant {
   SessionSummaryVariant copyWith({
     Map<String, dynamic>? summaryJson,
     DateTime? updatedAt,
-  }) =>
-      SessionSummaryVariant(
-        id: id,
-        sessionId: sessionId,
-        templateId: templateId,
-        summaryLength: summaryLength,
-        summaryLanguage: summaryLanguage,
-        summaryJson: summaryJson ?? this.summaryJson,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
+  }) => SessionSummaryVariant(
+    id: id,
+    sessionId: sessionId,
+    templateId: templateId,
+    summaryLength: summaryLength,
+    summaryLanguage: summaryLanguage,
+    summaryJson: summaryJson ?? this.summaryJson,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'session_id': sessionId,
-        'template_id': templateId,
-        'summary_length': summaryLength,
-        'summary_language': summaryLanguage,
-        'summary_json': jsonEncode(summaryJson),
-        'created_at': createdAt.millisecondsSinceEpoch,
-        'updated_at': updatedAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'session_id': sessionId,
+    'template_id': templateId,
+    'summary_length': summaryLength,
+    'summary_language': summaryLanguage,
+    'summary_json': jsonEncode(summaryJson),
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'updated_at': updatedAt.millisecondsSinceEpoch,
+  };
 
   static SessionSummaryVariant fromMap(Map<String, Object?> map) =>
       SessionSummaryVariant(
@@ -1266,11 +1259,7 @@ class SessionKeyword {
   final String? topicId;
   final DateTime createdAt;
 
-  SessionKeyword copyWith({
-    double? score,
-    bool? dismissed,
-    String? topicId,
-  }) =>
+  SessionKeyword copyWith({double? score, bool? dismissed, String? topicId}) =>
       SessionKeyword(
         id: id,
         sessionId: sessionId,
@@ -1282,25 +1271,24 @@ class SessionKeyword {
       );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'session_id': sessionId,
-        'keyword': keyword,
-        'score': score,
-        'dismissed': dismissed ? 1 : 0,
-        'topic_id': topicId,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'session_id': sessionId,
+    'keyword': keyword,
+    'score': score,
+    'dismissed': dismissed ? 1 : 0,
+    'topic_id': topicId,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static SessionKeyword fromMap(Map<String, Object?> map) => SessionKeyword(
-        id: map['id']! as String,
-        sessionId: (map['session_id'] as String?) ?? '',
-        keyword: (map['keyword'] as String?) ?? '',
-        score: ((map['score'] as num?) ?? 1.0).toDouble(),
-        dismissed: ((map['dismissed'] as int?) ?? 0) == 1,
-        topicId: map['topic_id'] as String?,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          (map['created_at'] as int?) ?? 0,
-        ),
-      );
+    id: map['id']! as String,
+    sessionId: (map['session_id'] as String?) ?? '',
+    keyword: (map['keyword'] as String?) ?? '',
+    score: ((map['score'] as num?) ?? 1.0).toDouble(),
+    dismissed: ((map['dismissed'] as int?) ?? 0) == 1,
+    topicId: map['topic_id'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
 }
-

@@ -110,8 +110,9 @@ class VaultSecurityService {
       keyLength: 32,
     );
     final saltHex = salt.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    final hashHex =
-        derived.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final hashHex = derived
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
     return current.copyWith(
       appLockEnabled: enableLock,
       pinSaltHex: saltHex,
@@ -251,11 +252,15 @@ class VaultSecurityService {
   }) {
     const minLen = 4 + 1 + 4 + 16 + 16 + 32;
     if (encrypted.length < minLen) {
-      throw const VaultDecryptionException('Encrypted vault is truncated or malformed.');
+      throw const VaultDecryptionException(
+        'Encrypted vault is truncated or malformed.',
+      );
     }
     for (var i = 0; i < 4; i++) {
       if (encrypted[i] != _magicBytes[i]) {
-        throw const VaultDecryptionException('Not a valid VoxBar .voxvault container.');
+        throw const VaultDecryptionException(
+          'Not a valid VoxBar .voxvault container.',
+        );
       }
     }
     final version = encrypted[4];
@@ -286,8 +291,9 @@ class VaultSecurityService {
       final encKey = Uint8List.sublistView(keyMaterial, 0, 32);
       final macKey = Uint8List.sublistView(keyMaterial, 32, 64);
 
-      final expectedMac =
-          Uint8List.fromList(Hmac(sha256, macKey).convert(body).bytes);
+      final expectedMac = Uint8List.fromList(
+        Hmac(sha256, macKey).convert(body).bytes,
+      );
       if (!_constantTimeEquals(providedMac, expectedMac)) {
         throw const VaultDecryptionException(
           'Incorrect passphrase or corrupted/tampered .voxvault archive.',
@@ -309,7 +315,9 @@ class VaultSecurityService {
   }) async {
     final outFile = File(destinationPath);
     await outFile.parent.create(recursive: true);
-    final tmpFile = File('$destinationPath.tmp.${DateTime.now().microsecondsSinceEpoch}');
+    final tmpFile = File(
+      '$destinationPath.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    );
     try {
       await tmpFile.writeAsBytes(bytes, flush: true);
       if (ownerOnlyPermissions && (Platform.isLinux || Platform.isMacOS)) {

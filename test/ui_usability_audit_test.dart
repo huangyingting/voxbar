@@ -14,7 +14,7 @@ import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/workspace/workspace_ask_sheet.dart';
 import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
-import 'package:voxbar/ui/workspace/workspace_settings_sheet.dart';
+import 'package:voxbar/ui/screens/settings_screen.dart';
 import 'package:voxbar/ui/workspace/workspace_transcript_sheet.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
 
@@ -90,7 +90,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.runAsync(() async {
-          await state.startNewMeetingNote(
+          await state.recording.startNewMeetingNote(
             title: 'Pause Resume Audit',
             startRecording: true,
           );
@@ -118,7 +118,7 @@ void main() {
 
         expect(find.text('Pause'), findsOneWidget);
 
-        await tester.runAsync(() => state.stopLiveSession());
+        await tester.runAsync(() => state.recording.stopLiveSession());
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
@@ -137,14 +137,14 @@ void main() {
 
         late SessionRecord note;
         await tester.runAsync(() async {
-          note = await state.startNewMeetingNote(
+          note = await state.recording.startNewMeetingNote(
             title: 'Recoverable Meeting',
             startRecording: false,
           );
         });
         await tester.pumpAndSettle();
 
-        expect(state.getSessionById(note.id), isNotNull);
+        expect(state.meetings.getSessionById(note.id), isNotNull);
 
         // Select the newly created note in the desktop rail so WorkspaceNotepadView opens it.
         await tester.tap(find.text('Recoverable Meeting').first);
@@ -156,15 +156,17 @@ void main() {
         await tester.tap(find.text('Move to trash'));
         await tester.runAsync(() async {
           for (var i = 0; i < 40; i++) {
-            if (state.getSessionById(note.id)?.isTrashed ?? false) break;
+            if (state.meetings.getSessionById(note.id)?.isTrashed ?? false) {
+              break;
+            }
             await Future<void>.delayed(const Duration(milliseconds: 50));
           }
         });
         await tester.pumpAndSettle();
 
-        expect(state.getSessionById(note.id)?.isTrashed, isTrue);
+        expect(state.meetings.getSessionById(note.id)?.isTrashed, isTrue);
         expect(
-          state.activeSessions.any((s) => s.id == note.id),
+          state.meetings.activeSessions.any((s) => s.id == note.id),
           isFalse,
         );
         expect(find.text('Undo'), findsOneWidget);
@@ -180,15 +182,17 @@ void main() {
         await tester.tap(find.text('Undo'));
         await tester.runAsync(() async {
           for (var i = 0; i < 40; i++) {
-            if (!(state.getSessionById(note.id)?.isTrashed ?? true)) break;
+            if (!(state.meetings.getSessionById(note.id)?.isTrashed ?? true)) {
+              break;
+            }
             await Future<void>.delayed(const Duration(milliseconds: 50));
           }
         });
         await tester.pumpAndSettle();
 
-        expect(state.getSessionById(note.id)?.isTrashed, isFalse);
+        expect(state.meetings.getSessionById(note.id)?.isTrashed, isFalse);
         expect(
-          state.activeSessions.any((s) => s.id == note.id),
+          state.meetings.activeSessions.any((s) => s.id == note.id),
           isTrue,
         );
         expect(find.byType(WorkspaceNotepadView), findsOneWidget);
@@ -231,9 +235,9 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         // Pick a seeded session with >3 transcript turns (so filter box is shown).
-        final session = state.sessions.firstWhere(
-          (s) => state.turnsForSession(s.id).length > 3,
-          orElse: () => state.sessions.first,
+        final session = state.meetings.sessions.firstWhere(
+          (s) => state.meetings.turnsForSession(s.id).length > 3,
+          orElse: () => state.meetings.sessions.first,
         );
         await tester.pumpWidget(
           MaterialApp(
@@ -276,17 +280,19 @@ void main() {
         await tester.pumpWidget(VoxBarApp(state: state));
         await tester.pumpAndSettle();
 
-        final session = state.sessions.first;
+        final session = state.meetings.sessions.first;
         await tester.runAsync(() async {
-          await state.regenerateSessionSummary(session.id);
+          await state.meetings.regenerateSessionSummary(session.id);
         });
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Enhanced'));
+        await tester.tap(find.text('AI notes'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Copy summary'), findsOneWidget);
-        expect(find.text('Template'), findsOneWidget);
+        // Secondary actions are compact icon buttons with descriptive tooltips.
+        expect(find.byTooltip('Copy notes (Markdown)'), findsOneWidget);
+        expect(find.byTooltip('Change notes template'), findsOneWidget);
+        expect(find.byTooltip('Export & share'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -299,15 +305,12 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        final session = state.sessions.first;
+        final session = state.meetings.sessions.first;
         await tester.pumpWidget(
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
             home: Scaffold(
-              body: WorkspaceAskSheet(
-                state: state,
-                sessionId: session.id,
-              ),
+              body: WorkspaceAskSheet(state: state, sessionId: session.id),
             ),
           ),
         );
@@ -336,7 +339,7 @@ void main() {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 10)),
           );
-          if (state.streamingChatMessageId == null &&
+          if (state.chat.streamingChatMessageId == null &&
               find.text('Copy').evaluate().isNotEmpty) {
             break;
           }
@@ -349,7 +352,7 @@ void main() {
     );
 
     testWidgets(
-      'Settings sheet renders stacked Theme picker cleanly at 390x844 and runs scan feedback',
+      'Settings categories render cleanly at 390x844 and run meeting scan feedback',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1.0;
@@ -360,14 +363,21 @@ void main() {
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
             home: Scaffold(
-              body: WorkspaceSettingsSheet(state: state),
+              body: SettingsScreen(
+                state: state,
+                category: SettingsCategory.recording,
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Scan'), findsOneWidget);
-        await tester.tap(find.text('Scan'));
+        await tester.scrollUntilVisible(
+          find.text('Scan Now'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Scan Now'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
@@ -376,14 +386,22 @@ void main() {
         // After scanning, feedback subtitle explains whether a meeting app was found.
         expect(find.textContaining('meeting'), findsWidgets);
 
-        // Scroll to Appearance & Language and confirm Theme picker renders without overflow.
-        await tester.scrollUntilVisible(
-          find.text('Theme'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        // Let the detector's process-listing timeout timer elapse.
+        await tester.pump(const Duration(seconds: 4));
+
+        // General category shows the theme picker without overflow.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: VoxbarTheme.build(Brightness.light),
+            home: Scaffold(
+              body: SettingsScreen(
+                state: state,
+                category: SettingsCategory.general,
+              ),
+            ),
+          ),
         );
         await tester.pumpAndSettle();
-
         expect(find.text('Theme'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -400,9 +418,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
-            home: Scaffold(
-              body: ModelSetupSheet(state: state),
-            ),
+            home: Scaffold(body: ModelSetupSheet(state: state)),
           ),
         );
         await tester.pumpAndSettle();
@@ -444,7 +460,7 @@ void main() {
         await tester.pumpWidget(VoxBarApp(state: state));
         await tester.pumpAndSettle();
 
-        final initialCount = state.sessions.length;
+        final initialCount = state.meetings.sessions.length;
 
         // Trigger Ctrl+N via LogicalKeyboardKey simulation.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -461,16 +477,16 @@ void main() {
         }
         await tester.runAsync(() async {
           final deadline = DateTime.now().add(const Duration(seconds: 2));
-          while (state.sessions.length < initialCount + 1 &&
+          while (state.meetings.sessions.length < initialCount + 1 &&
               DateTime.now().isBefore(deadline)) {
             await Future<void>.delayed(const Duration(milliseconds: 25));
           }
         });
         await tester.pump(const Duration(milliseconds: 120));
 
-        expect(state.sessions.length, equals(initialCount + 1));
+        expect(state.meetings.sessions.length, equals(initialCount + 1));
 
-        await tester.runAsync(() => state.stopLiveSession());
+        await tester.runAsync(() => state.recording.stopLiveSession());
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
@@ -489,10 +505,7 @@ void main() {
           theme.textTheme.labelMedium,
         ]) {
           expect(style?.fontFamily, equals(VoxbarTypography.sansFamily));
-          expect(
-            style?.fontFamilyFallback,
-            isNotNull,
-          );
+          expect(style?.fontFamilyFallback, isNotNull);
           expect(
             style!.fontFamilyFallback!.first,
             equals(VoxbarTypography.cjkFamily),
@@ -502,7 +515,10 @@ void main() {
 
       final mono = VoxbarTypography.mono();
       expect(mono.fontFamily, equals(VoxbarTypography.monoFamily));
-      expect(mono.fontFamilyFallback?.first, equals(VoxbarTypography.cjkFamily));
+      expect(
+        mono.fontFamilyFallback?.first,
+        equals(VoxbarTypography.cjkFamily),
+      );
       expect(mono.fontFeatures, contains(const FontFeature.tabularFigures()));
     });
 
@@ -523,8 +539,16 @@ void main() {
       ];
       for (final rel in expectedFiles) {
         final file = File(rel);
-        expect(file.existsSync(), isTrue, reason: 'Missing bundled font asset: $rel');
-        expect(file.lengthSync(), greaterThan(1000), reason: 'Empty asset: $rel');
+        expect(
+          file.existsSync(),
+          isTrue,
+          reason: 'Missing bundled font asset: $rel',
+        );
+        expect(
+          file.lengthSync(),
+          greaterThan(1000),
+          reason: 'Empty asset: $rel',
+        );
       }
     });
   });

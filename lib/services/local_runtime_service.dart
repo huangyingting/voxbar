@@ -47,10 +47,8 @@ class _ManagedRuntimeProcess {
 /// - `onnx`: `voxbar_onnx_worker.py` (Silero VAD, Sortformer/WeSpeaker/Nemotron,
 ///   Parakeet/Orukeet/GigaAM/Canary) on `settings.onnxWorkerUrl` (:8084)
 class LocalRuntimeService {
-  LocalRuntimeService({
-    http.Client? httpClient,
-    this.customRuntimesDir,
-  }) : _http = httpClient ?? http.Client();
+  LocalRuntimeService({http.Client? httpClient, this.customRuntimesDir})
+    : _http = httpClient ?? http.Client();
 
   final http.Client _http;
   final String? customRuntimesDir;
@@ -180,8 +178,9 @@ class LocalRuntimeService {
     }
     return findExecutable(
       configuredPath: '',
-      candidateNames:
-          Platform.isWindows ? const ['python', 'python3'] : const ['python3', 'python'],
+      candidateNames: Platform.isWindows
+          ? const ['python', 'python3']
+          : const ['python3', 'python'],
     );
   }
 
@@ -301,14 +300,7 @@ class LocalRuntimeService {
         '$port',
       ];
     }
-    return <String>[
-      '-m',
-      modelPath,
-      '--host',
-      host,
-      '--port',
-      '$port',
-    ];
+    return <String>['-m', modelPath, '--host', host, '--port', '$port'];
   }
 
   /// Discovers the local HTTP ASR executable for [runtimeEngine] (`crispasr`
@@ -321,11 +313,15 @@ class LocalRuntimeService {
     if (runtimeEngine == 'crispasr') {
       final configuredCrisp =
           configured.isNotEmpty && isCrispAsrBinary(configured)
-              ? configured
-              : '';
+          ? configured
+          : '';
       return findExecutable(
         configuredPath: configuredCrisp,
-        candidateNames: const ['crispasr', 'crispasr-server', 'crispasr_server'],
+        candidateNames: const [
+          'crispasr',
+          'crispasr-server',
+          'crispasr_server',
+        ],
       );
     }
     return findExecutable(
@@ -348,11 +344,12 @@ class LocalRuntimeService {
       case 'whisper':
         final activeEngine =
             AppCatalogs.modelById(settings.activeAsrModelId)?.runtimeEngine ??
-                'whisper.cpp';
+            'whisper.cpp';
         return discoverAsrBinary(
           settings: settings,
-          runtimeEngine:
-              activeEngine == 'crispasr' ? 'crispasr' : 'whisper.cpp',
+          runtimeEngine: activeEngine == 'crispasr'
+              ? 'crispasr'
+              : 'whisper.cpp',
         );
       case 'onnx':
         final script = await findOnnxWorkerScript(settings);
@@ -368,12 +365,9 @@ class LocalRuntimeService {
       return 'crispasr not found. Install CrispASR (https://github.com/CrispStrobe/CrispASR) on PATH or configure whisperServerPath to the crispasr binary for Cohere Transcribe 2.0 Nano GGUF.';
     }
     return switch (role) {
-      'llm' || 'embedding' =>
-        'llama-server not found. Run scripts/setup_local_runtimes or configure llamaServerPath.',
-      'whisper' =>
-        'whisper-server not found. Run scripts/setup_local_runtimes or configure whisperServerPath.',
-      'onnx' =>
-        'Python 3 / scripts/voxbar_onnx_worker.py not found. Run scripts/setup_local_runtimes.',
+      'llm' || 'embedding' => 'llama-server not found. Run scripts/setup_local_runtimes or configure llamaServerPath.',
+      'whisper' => 'whisper-server not found. Run scripts/setup_local_runtimes or configure whisperServerPath.',
+      'onnx' => 'Python 3 / scripts/voxbar_onnx_worker.py not found. Run scripts/setup_local_runtimes.',
       _ => 'Runtime binary not configured.',
     };
   }
@@ -383,188 +377,185 @@ class LocalRuntimeService {
     required WorkspaceSettings settings,
     required LocalModelSpec model,
     required String modelPath,
-  }) =>
-      _serializeRoleStart('llm', () async {
-        if (!supportsProcessManagement) {
-          return inspectRoleStatus('llm', settings);
-        }
-        if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
-          return LocalRuntimeStatus(
-            role: 'llm',
-            endpointUrl: settings.llamaServerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: model.id,
-            message: 'Model file not found on disk: $modelPath',
-          );
-        }
-        final binary = await _discoverBinaryForRole('llm', settings);
-        if (binary == null) {
-          return LocalRuntimeStatus(
-            role: 'llm',
-            endpointUrl: settings.llamaServerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: model.id,
-            message: _missingBinaryHint('llm'),
-          );
-        }
-        await stopRole('llm');
+  }) => _serializeRoleStart('llm', () async {
+    if (!supportsProcessManagement) {
+      return inspectRoleStatus('llm', settings);
+    }
+    if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+      return LocalRuntimeStatus(
+        role: 'llm',
+        endpointUrl: settings.llamaServerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: model.id,
+        message: 'Model file not found on disk: $modelPath',
+      );
+    }
+    final binary = await _discoverBinaryForRole('llm', settings);
+    if (binary == null) {
+      return LocalRuntimeStatus(
+        role: 'llm',
+        endpointUrl: settings.llamaServerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: model.id,
+        message: _missingBinaryHint('llm'),
+      );
+    }
+    await stopRole('llm');
 
-        final uri = Uri.parse(settings.llamaServerUrl);
-        final host = _resolveBindHost(uri, settings);
-        final port = _clampPort(uri, 8081);
-        final ctxSize = settings.localContextSize.clamp(512, 131072);
-        final gpuLayers = settings.localGpuLayers.clamp(0, 999);
-        final args = <String>[
-          '-m',
-          modelPath,
-          '--host',
-          host,
-          '--port',
-          '$port',
-          '-c',
-          '$ctxSize',
-          '-ngl',
-          '$gpuLayers',
-          '--alias',
-          model.id,
-        ];
+    final uri = Uri.parse(settings.llamaServerUrl);
+    final host = _resolveBindHost(uri, settings);
+    final port = _clampPort(uri, 8081);
+    final ctxSize = settings.localContextSize.clamp(512, 131072);
+    final gpuLayers = settings.localGpuLayers.clamp(0, 999);
+    final args = <String>[
+      '-m',
+      modelPath,
+      '--host',
+      host,
+      '--port',
+      '$port',
+      '-c',
+      '$ctxSize',
+      '-ngl',
+      '$gpuLayers',
+      '--alias',
+      model.id,
+    ];
 
-        return _spawnAndTrack(
-          role: 'llm',
-          binary: binary,
-          args: args,
-          endpointUrl: settings.llamaServerUrl,
-          modelId: model.id,
-          modelPath: modelPath,
-          settings: settings,
-        );
-      });
+    return _spawnAndTrack(
+      role: 'llm',
+      binary: binary,
+      args: args,
+      endpointUrl: settings.llamaServerUrl,
+      modelId: model.id,
+      modelPath: modelPath,
+      settings: settings,
+    );
+  });
 
   /// Starts `llama-server --embeddings` for BGE-M3 vector RAG on loopback.
   Future<LocalRuntimeStatus> startEmbeddingServer({
     required WorkspaceSettings settings,
     required LocalModelSpec model,
     required String modelPath,
-  }) =>
-      _serializeRoleStart('embedding', () async {
-        if (!supportsProcessManagement) {
-          return inspectRoleStatus('embedding', settings);
-        }
-        if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
-          return LocalRuntimeStatus(
-            role: 'embedding',
-            endpointUrl: settings.embeddingServerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: model.id,
-            message: 'Embedding model file not found on disk: $modelPath',
-          );
-        }
-        final binary = await _discoverBinaryForRole('embedding', settings);
-        if (binary == null) {
-          return LocalRuntimeStatus(
-            role: 'embedding',
-            endpointUrl: settings.embeddingServerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: model.id,
-            message: _missingBinaryHint('embedding'),
-          );
-        }
-        await stopRole('embedding');
+  }) => _serializeRoleStart('embedding', () async {
+    if (!supportsProcessManagement) {
+      return inspectRoleStatus('embedding', settings);
+    }
+    if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+      return LocalRuntimeStatus(
+        role: 'embedding',
+        endpointUrl: settings.embeddingServerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: model.id,
+        message: 'Embedding model file not found on disk: $modelPath',
+      );
+    }
+    final binary = await _discoverBinaryForRole('embedding', settings);
+    if (binary == null) {
+      return LocalRuntimeStatus(
+        role: 'embedding',
+        endpointUrl: settings.embeddingServerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: model.id,
+        message: _missingBinaryHint('embedding'),
+      );
+    }
+    await stopRole('embedding');
 
-        final uri = Uri.parse(settings.embeddingServerUrl);
-        final host = _resolveBindHost(uri, settings);
-        final port = _clampPort(uri, 8083);
-        final gpuLayers = settings.localGpuLayers.clamp(0, 999);
-        final args = <String>[
-          '-m',
-          modelPath,
-          '--embeddings',
-          '--pooling',
-          'mean',
-          '--host',
-          host,
-          '--port',
-          '$port',
-          '-ngl',
-          '$gpuLayers',
-          '--alias',
-          model.id,
-        ];
+    final uri = Uri.parse(settings.embeddingServerUrl);
+    final host = _resolveBindHost(uri, settings);
+    final port = _clampPort(uri, 8083);
+    final gpuLayers = settings.localGpuLayers.clamp(0, 999);
+    final args = <String>[
+      '-m',
+      modelPath,
+      '--embeddings',
+      '--pooling',
+      'mean',
+      '--host',
+      host,
+      '--port',
+      '$port',
+      '-ngl',
+      '$gpuLayers',
+      '--alias',
+      model.id,
+    ];
 
-        return _spawnAndTrack(
-          role: 'embedding',
-          binary: binary,
-          args: args,
-          endpointUrl: settings.embeddingServerUrl,
-          modelId: model.id,
-          modelPath: modelPath,
-          settings: settings,
-        );
-      });
+    return _spawnAndTrack(
+      role: 'embedding',
+      binary: binary,
+      args: args,
+      endpointUrl: settings.embeddingServerUrl,
+      modelId: model.id,
+      modelPath: modelPath,
+      settings: settings,
+    );
+  });
 
   /// Starts `whisper-server` for local GGML Whisper transcription on loopback.
   Future<LocalRuntimeStatus> startWhisperServer({
     required WorkspaceSettings settings,
     required LocalModelSpec model,
     required String modelPath,
-  }) =>
-      _serializeRoleStart('whisper', () async {
-        if (!supportsProcessManagement) {
-          return inspectRoleStatus('whisper', settings);
-        }
-        if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
-          return LocalRuntimeStatus(
-            role: 'whisper',
-            endpointUrl: settings.whisperServerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: model.id,
-            message: 'Whisper model file not found on disk: $modelPath',
-          );
-        }
-        final binary = await discoverAsrBinary(
-          settings: settings,
+  }) => _serializeRoleStart('whisper', () async {
+    if (!supportsProcessManagement) {
+      return inspectRoleStatus('whisper', settings);
+    }
+    if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) {
+      return LocalRuntimeStatus(
+        role: 'whisper',
+        endpointUrl: settings.whisperServerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: model.id,
+        message: 'Whisper model file not found on disk: $modelPath',
+      );
+    }
+    final binary = await discoverAsrBinary(
+      settings: settings,
+      runtimeEngine: model.runtimeEngine,
+    );
+    if (binary == null) {
+      return LocalRuntimeStatus(
+        role: 'whisper',
+        endpointUrl: settings.whisperServerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: model.id,
+        message: _missingBinaryHint(
+          'whisper',
           runtimeEngine: model.runtimeEngine,
-        );
-        if (binary == null) {
-          return LocalRuntimeStatus(
-            role: 'whisper',
-            endpointUrl: settings.whisperServerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: model.id,
-            message: _missingBinaryHint(
-              'whisper',
-              runtimeEngine: model.runtimeEngine,
-            ),
-          );
-        }
-        await stopRole('whisper');
+        ),
+      );
+    }
+    await stopRole('whisper');
 
-        final uri = Uri.parse(settings.whisperServerUrl);
-        final host = _resolveBindHost(uri, settings);
-        final port = _clampPort(uri, 8082);
-        final args = buildAsrServerArgs(
-          binaryPath: binary,
-          modelPath: modelPath,
-          host: host,
-          port: port,
-        );
+    final uri = Uri.parse(settings.whisperServerUrl);
+    final host = _resolveBindHost(uri, settings);
+    final port = _clampPort(uri, 8082);
+    final args = buildAsrServerArgs(
+      binaryPath: binary,
+      modelPath: modelPath,
+      host: host,
+      port: port,
+    );
 
-        return _spawnAndTrack(
-          role: 'whisper',
-          binary: binary,
-          args: args,
-          endpointUrl: settings.whisperServerUrl,
-          modelId: model.id,
-          modelPath: modelPath,
-          settings: settings,
-        );
-      });
+    return _spawnAndTrack(
+      role: 'whisper',
+      binary: binary,
+      args: args,
+      endpointUrl: settings.whisperServerUrl,
+      modelId: model.id,
+      modelPath: modelPath,
+      settings: settings,
+    );
+  });
 
   /// Starts `scripts/voxbar_onnx_worker.py` on loopback for Silero VAD,
   /// Sortformer/WeSpeaker/Nemotron diarization, and Parakeet/Orukeet/GigaAM/
@@ -575,64 +566,63 @@ class LocalRuntimeService {
     String? asrModelPath,
     String? vadModelPath,
     String? diarizerModelPath,
-  }) =>
-      _serializeRoleStart('onnx', () async {
-        if (!supportsProcessManagement) {
-          return inspectRoleStatus('onnx', settings);
-        }
-        final python = await findPythonExecutable();
-        final script = await findOnnxWorkerScript(settings);
-        if (python == null || script == null) {
-          return LocalRuntimeStatus(
-            role: 'onnx',
-            endpointUrl: settings.onnxWorkerUrl,
-            running: false,
-            managedByApp: false,
-            activeModelId: settings.activeAsrModelId,
-            message: _missingBinaryHint('onnx'),
-          );
-        }
-        await stopRole('onnx');
+  }) => _serializeRoleStart('onnx', () async {
+    if (!supportsProcessManagement) {
+      return inspectRoleStatus('onnx', settings);
+    }
+    final python = await findPythonExecutable();
+    final script = await findOnnxWorkerScript(settings);
+    if (python == null || script == null) {
+      return LocalRuntimeStatus(
+        role: 'onnx',
+        endpointUrl: settings.onnxWorkerUrl,
+        running: false,
+        managedByApp: false,
+        activeModelId: settings.activeAsrModelId,
+        message: _missingBinaryHint('onnx'),
+      );
+    }
+    await stopRole('onnx');
 
-        final uri = Uri.parse(settings.onnxWorkerUrl);
-        final host = _resolveBindHost(uri, settings);
-        final port = _clampPort(uri, 8084);
-        final args = <String>[
-          script,
-          '--host',
-          host,
-          '--port',
-          '$port',
-          '--models-dir',
-          modelsDir,
-          if (asrModelPath != null && asrModelPath.isNotEmpty) ...[
-            '--asr-model',
-            asrModelPath,
-            '--asr-id',
-            settings.activeAsrModelId,
-          ],
-          if (vadModelPath != null && vadModelPath.isNotEmpty) ...[
-            '--vad-model',
-            vadModelPath,
-          ],
-          if (diarizerModelPath != null && diarizerModelPath.isNotEmpty) ...[
-            '--diarizer-model',
-            diarizerModelPath,
-            '--diarizer-id',
-            settings.activeDiarizerModelId,
-          ],
-        ];
+    final uri = Uri.parse(settings.onnxWorkerUrl);
+    final host = _resolveBindHost(uri, settings);
+    final port = _clampPort(uri, 8084);
+    final args = <String>[
+      script,
+      '--host',
+      host,
+      '--port',
+      '$port',
+      '--models-dir',
+      modelsDir,
+      if (asrModelPath != null && asrModelPath.isNotEmpty) ...[
+        '--asr-model',
+        asrModelPath,
+        '--asr-id',
+        settings.activeAsrModelId,
+      ],
+      if (vadModelPath != null && vadModelPath.isNotEmpty) ...[
+        '--vad-model',
+        vadModelPath,
+      ],
+      if (diarizerModelPath != null && diarizerModelPath.isNotEmpty) ...[
+        '--diarizer-model',
+        diarizerModelPath,
+        '--diarizer-id',
+        settings.activeDiarizerModelId,
+      ],
+    ];
 
-        return _spawnAndTrack(
-          role: 'onnx',
-          binary: python,
-          args: args,
-          endpointUrl: settings.onnxWorkerUrl,
-          modelId: settings.activeAsrModelId,
-          modelPath: asrModelPath ?? modelsDir,
-          settings: settings,
-        );
-      });
+    return _spawnAndTrack(
+      role: 'onnx',
+      binary: python,
+      args: args,
+      endpointUrl: settings.onnxWorkerUrl,
+      modelId: settings.activeAsrModelId,
+      modelPath: asrModelPath ?? modelsDir,
+      settings: settings,
+    );
+  });
 
   Future<LocalRuntimeStatus> _serializeRoleStart(
     String role,
@@ -657,13 +647,25 @@ class LocalRuntimeService {
   }) async {
     await stopRole(role);
     if (role == 'llm' && model != null && modelPath != null) {
-      return startLlmServer(settings: settings, model: model, modelPath: modelPath);
+      return startLlmServer(
+        settings: settings,
+        model: model,
+        modelPath: modelPath,
+      );
     }
     if (role == 'embedding' && model != null && modelPath != null) {
-      return startEmbeddingServer(settings: settings, model: model, modelPath: modelPath);
+      return startEmbeddingServer(
+        settings: settings,
+        model: model,
+        modelPath: modelPath,
+      );
     }
     if (role == 'whisper' && model != null && modelPath != null) {
-      return startWhisperServer(settings: settings, model: model, modelPath: modelPath);
+      return startWhisperServer(
+        settings: settings,
+        model: model,
+        modelPath: modelPath,
+      );
     }
     if (role == 'onnx' && modelsDir != null) {
       return startOnnxWorker(settings: settings, modelsDir: modelsDir);
@@ -700,10 +702,12 @@ class LocalRuntimeService {
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .listen(managed.appendLog, onError: (_) {});
-      unawaited(proc.exitCode.then((code) {
-        managed.exited = true;
-        managed.exitCode = code;
-      }));
+      unawaited(
+        proc.exitCode.then((code) {
+          managed.exited = true;
+          managed.exitCode = code;
+        }),
+      );
 
       // Poll briefly for quick readiness (up to 3 seconds) so UI gets immediate
       // healthy feedback for fast workers while not blocking on large GGUF loads.

@@ -31,16 +31,15 @@ class BatchImportItem {
     String? sessionId,
     int? turnCount,
     String? error,
-  }) =>
-      BatchImportItem(
-        id: id,
-        filePath: filePath,
-        fileName: fileName,
-        status: status ?? this.status,
-        sessionId: sessionId ?? this.sessionId,
-        turnCount: turnCount ?? this.turnCount,
-        error: error ?? this.error,
-      );
+  }) => BatchImportItem(
+    id: id,
+    filePath: filePath,
+    fileName: fileName,
+    status: status ?? this.status,
+    sessionId: sessionId ?? this.sessionId,
+    turnCount: turnCount ?? this.turnCount,
+    error: error ?? this.error,
+  );
 }
 
 /// Detected active desktop conferencing application.
@@ -80,9 +79,7 @@ class MeetingAppSignature {
 /// hooks or accessibility permissions. Accepts an injectable [processLister]
 /// for deterministic unit testing.
 class MeetingDetectorService {
-  MeetingDetectorService({
-    this.processLister,
-  });
+  MeetingDetectorService({this.processLister});
 
   final Future<List<String>> Function()? processLister;
 
@@ -132,9 +129,7 @@ class MeetingDetectorService {
       Platform.isWindows;
 
   /// Scans currently running processes and returns detected meeting apps.
-  Future<List<DetectedMeetingApp>> detectActiveMeetings({
-    DateTime? now,
-  }) async {
+  Future<List<DetectedMeetingApp>> detectActiveMeetings({DateTime? now}) async {
     if (!isSupportedPlatform) return const [];
     final lines = await (processLister?.call() ?? _listOsProcesses());
     return matchProcessLines(lines, now: now);
@@ -183,11 +178,10 @@ class MeetingDetectorService {
         return const [];
       }
       if (Platform.isLinux || Platform.isMacOS) {
-        final res = await Process.run(
-          'ps',
-          const ['-eo', 'comm'],
-          runInShell: false,
-        ).timeout(const Duration(seconds: 3));
+        final res = await Process.run('ps', const [
+          '-eo',
+          'comm',
+        ], runInShell: false).timeout(const Duration(seconds: 3));
         if (res.exitCode != 0) return const [];
         return res.stdout
             .toString()
@@ -276,13 +270,19 @@ List<String> _listWindowsProcessesNative() {
   if (!Platform.isWindows) return const [];
   try {
     final kernel32 = ffi.DynamicLibrary.open('kernel32.dll');
-    final createSnapshot = kernel32.lookupFunction<
-        _CreateToolhelp32SnapshotNative,
-        _CreateToolhelp32SnapshotDart>('CreateToolhelp32Snapshot');
-    final firstW = kernel32.lookupFunction<_Process32FirstWNative,
-        _Process32FirstWDart>('Process32FirstW');
-    final nextW = kernel32.lookupFunction<_Process32NextWNative,
-        _Process32NextWDart>('Process32NextW');
+    final createSnapshot = kernel32
+        .lookupFunction<
+          _CreateToolhelp32SnapshotNative,
+          _CreateToolhelp32SnapshotDart
+        >('CreateToolhelp32Snapshot');
+    final firstW = kernel32
+        .lookupFunction<_Process32FirstWNative, _Process32FirstWDart>(
+          'Process32FirstW',
+        );
+    final nextW = kernel32
+        .lookupFunction<_Process32NextWNative, _Process32NextWDart>(
+          'Process32NextW',
+        );
     final closeHandle = kernel32
         .lookupFunction<_CloseHandleNative, _CloseHandleDart>('CloseHandle');
 

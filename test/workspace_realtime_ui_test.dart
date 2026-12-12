@@ -18,7 +18,7 @@ import 'package:voxbar/services/hardware_advisor_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
-import 'package:voxbar/ui/workspace/workspace_home_view.dart';
+import 'package:voxbar/ui/notes/notes_list_pane.dart';
 import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
 
 class _FakeAudioCaptureService extends AudioCaptureService {
@@ -52,78 +52,86 @@ Uint8List _generateSpeechPcm({required int durationMs, double freqHz = 440}) {
 
 void main() {
   group('Real-time rolling interim transcription', () {
-    test('emits live interim text while user is still speaking (before pause)', () async {
-      final capture = _FakeAudioCaptureService();
-      var transcribeCalls = 0;
-      final mockHttp = MockClient((request) async {
-        transcribeCalls += 1;
-        return http.Response(
-          jsonEncode({'text': 'Live words call $transcribeCalls'}),
-          200,
-          headers: {'content-type': 'application/json'},
+    test(
+      'emits live interim text while user is still speaking (before pause)',
+      () async {
+        final capture = _FakeAudioCaptureService();
+        var transcribeCalls = 0;
+        final mockHttp = MockClient((request) async {
+          transcribeCalls += 1;
+          return http.Response(
+            jsonEncode({'text': 'Live words call $transcribeCalls'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final service = LiveTranscriptionService(
+          audioCapture: capture,
+          httpClient: mockHttp,
+          partialUpdateIntervalMs: 120,
+          minPartialSpeechMs: 250,
         );
-      });
 
-      final service = LiveTranscriptionService(
-        audioCapture: capture,
-        httpClient: mockHttp,
-        partialUpdateIntervalMs: 120,
-        minPartialSpeechMs: 250,
-      );
+        final partials = <LivePartialTranscript>[];
+        final finals = <TranscriptTurn>[];
+        final subPartial = service.partialTranscripts.listen(partials.add);
+        final subTurns = service.finalTurns.listen(finals.add);
 
-      final partials = <LivePartialTranscript>[];
-      final finals = <TranscriptTurn>[];
-      final subPartial = service.partialTranscripts.listen(partials.add);
-      final subTurns = service.finalTurns.listen(finals.add);
-
-      service.start(
-        sessionId: 'sess_realtime_test',
-        settings: const WorkspaceSettings(
-          whisperServerUrl: 'http://127.0.0.1:8082',
-        ),
-        providers: const [],
-      );
-
-      // Feed continuous speech frames (no silence pause).
-      for (var i = 0; i < 4; i++) {
-        capture.emitFrame(
-          AudioPcmFrame(
-            channel: AudioChannel.mic,
-            sampleRate: 16000,
-            pcm16: _generateSpeechPcm(durationMs: 220),
-            rms: 0.42,
-            timestampMs: i * 220,
+        service.start(
+          sessionId: 'sess_realtime_test',
+          settings: const WorkspaceSettings(
+            whisperServerUrl: 'http://127.0.0.1:8082',
           ),
+          providers: const [],
         );
-        await Future<void>.delayed(const Duration(milliseconds: 140));
-      }
 
-      // Rolling interim ASR must have emitted real text BEFORE user stops speaking.
-      final interimResults = partials.where((e) => e.isInterimResult).toList();
-      expect(interimResults, isNotEmpty);
-      expect(interimResults.last.text, contains('Live words call'));
-      expect(finals, isEmpty);
+        // Feed continuous speech frames (no silence pause).
+        for (var i = 0; i < 4; i++) {
+          capture.emitFrame(
+            AudioPcmFrame(
+              channel: AudioChannel.mic,
+              sampleRate: 16000,
+              pcm16: _generateSpeechPcm(durationMs: 220),
+              rms: 0.42,
+              timestampMs: i * 220,
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 140));
+        }
 
-      // Stopping flushes the active speech into a finalized transcript turn.
-      await service.stop(flush: true);
-      await Future<void>.delayed(const Duration(milliseconds: 80));
-      expect(finals, hasLength(1));
-      expect(finals.single.text, contains('Live words call'));
+        // Rolling interim ASR must have emitted real text BEFORE user stops speaking.
+        final interimResults = partials
+            .where((e) => e.isInterimResult)
+            .toList();
+        expect(interimResults, isNotEmpty);
+        expect(interimResults.last.text, contains('Live words call'));
+        expect(finals, isEmpty);
 
-      await subPartial.cancel();
-      await subTurns.cancel();
-      await service.dispose();
-      capture.dispose();
-    });
+        // Stopping flushes the active speech into a finalized transcript turn.
+        await service.stop(flush: true);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(finals, hasLength(1));
+        expect(finals.single.text, contains('Live words call'));
 
-    test('runs HardwareAdvisorService CPU benchmark in worker isolate', () async {
-      final advisor = HardwareAdvisorService();
-      final result = await advisor.runBenchmark(benchmarkIterations: 40000);
-      expect(result.cpuCores, greaterThanOrEqualTo(1));
-      expect(result.cpuScoreOpsPerSec, greaterThan(0));
-      expect(result.recommendedAsrId, isNotEmpty);
-      expect(result.recommendedLlmId, isNotEmpty);
-    });
+        await subPartial.cancel();
+        await subTurns.cancel();
+        await service.dispose();
+        capture.dispose();
+      },
+    );
+
+    test(
+      'runs HardwareAdvisorService CPU benchmark in worker isolate',
+      () async {
+        final advisor = HardwareAdvisorService();
+        final result = await advisor.runBenchmark(benchmarkIterations: 40000);
+        expect(result.cpuCores, greaterThanOrEqualTo(1));
+        expect(result.cpuScoreOpsPerSec, greaterThan(0));
+        expect(result.recommendedAsrId, isNotEmpty);
+        expect(result.recommendedLlmId, isNotEmpty);
+      },
+    );
   });
 
   group('Workspace minimalist UI & live caption reactivity', () {
@@ -157,7 +165,7 @@ void main() {
     });
 
     testWidgets(
-      'livePartialNotifier renders spoken interim captions immediately in notepad',
+      'live.partial renders spoken interim captions immediately in notepad',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1280, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -170,7 +178,7 @@ void main() {
         // Start a fresh note and recording.
         late SessionRecord note;
         await tester.runAsync(() async {
-          note = await state.startNewMeetingNote(
+          note = await state.recording.startNewMeetingNote(
             title: 'Product Sync',
             startRecording: true,
           );
@@ -181,7 +189,7 @@ void main() {
         expect(find.text('Live transcript'), findsOneWidget);
 
         // Simulate a real-time rolling interim transcript update from ASR.
-        state.livePartialNotifier.value = const LivePartialTranscript(
+        state.live.partial.value = const LivePartialTranscript(
           channel: AudioChannel.mic,
           speakerLabel: 'You',
           text: 'We should ship the Windows fix today',
@@ -199,71 +207,73 @@ void main() {
 
         // Edit raw notes and enhance into a structured meeting summary.
         await tester.runAsync(() async {
-          await state.updateSessionLiveNotes(
+          await state.meetings.updateSessionLiveNotes(
             note.id,
             '- Ship Windows WASAPI fix\n- Verify real-time captions',
           );
-          await state.stopLiveSession();
-          await state.regenerateSessionSummary(note.id);
+          await state.recording.stopLiveSession();
+          await state.meetings.regenerateSessionSummary(note.id);
         });
         await tester.pumpAndSettle();
 
-        // Switch to Enhanced tab and verify structured summary exists cleanly.
-        await tester.tap(find.text('Enhanced'));
+        // Switch to the AI notes tab and verify structured summary exists cleanly.
+        await tester.tap(find.text('AI notes'));
         await tester.pumpAndSettle();
-        expect(state.getSessionById(note.id)?.summary, isNotNull);
+        expect(state.meetings.getSessionById(note.id)?.summary, isNotNull);
         expect(tester.takeException(), isNull);
       },
     );
 
-    testWidgets('mobile 390x844 navigates between feed and notepad without overflow',
-        (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'mobile 390x844 navigates between feed and notepad without overflow',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(VoxBarApp(state: state));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(WorkspaceHomeView), findsOneWidget);
-      expect(find.byType(WorkspaceNotepadView), findsNothing);
-
-      // Tap "New note" without a configured STT model -> opens ModelSetupSheet prompt.
-      await tester.tap(find.text('New note'));
-      await tester.pumpAndSettle();
-      expect(find.text('Start note anyway'), findsOneWidget);
-
-      // Continue anyway -> creates the note and navigates to the mobile notepad.
-      await tester.ensureVisible(find.text('Start note anyway'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Start note anyway'));
-      // Allow real SQLite + filesystem + MethodChannel hops to complete.
-      for (
-        var i = 0;
-        i < 8 && find.byType(WorkspaceNotepadView).evaluate().isEmpty;
-        i++
-      ) {
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
-      }
-      // Recording pulse animation repeats continuously, so pump instead of pumpAndSettle.
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.byType(WorkspaceNotepadView), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
-
-      // Stop live recording if started, then navigate back to feed.
-      if (state.activeLiveSessionId != null) {
-        await tester.runAsync(() => state.stopLiveSession());
+        await tester.pumpWidget(VoxBarApp(state: state));
         await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
-      await tester.pumpAndSettle();
-      expect(find.byType(WorkspaceHomeView), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+
+        expect(find.byType(NotesListPane), findsOneWidget);
+        expect(find.byType(WorkspaceNotepadView), findsNothing);
+
+        // Tap "New note" without a configured STT model -> opens ModelSetupSheet prompt.
+        await tester.tap(find.text('New note'));
+        await tester.pumpAndSettle();
+        expect(find.text('Start note anyway'), findsOneWidget);
+
+        // Continue anyway -> creates the note and navigates to the mobile notepad.
+        await tester.ensureVisible(find.text('Start note anyway'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start note anyway'));
+        // Allow real SQLite + filesystem + MethodChannel hops to complete.
+        for (
+          var i = 0;
+          i < 8 && find.byType(WorkspaceNotepadView).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+        }
+        // Recording pulse animation repeats continuously, so pump instead of pumpAndSettle.
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.byType(WorkspaceNotepadView), findsOneWidget);
+        expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
+
+        // Stop live recording if started, then navigate back to feed.
+        if (state.recording.activeLiveSessionId != null) {
+          await tester.runAsync(() => state.recording.stopLiveSession());
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+        await tester.pumpAndSettle();
+        expect(find.byType(NotesListPane), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

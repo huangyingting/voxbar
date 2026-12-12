@@ -377,7 +377,8 @@ class VoxStrings {
     'cancel': 'Cancel',
     'create': 'Create',
     'save': 'Save',
-    'home_greeting_sub': 'Local-first meeting notes, live transcript & pocket voice capture.',
+    'home_greeting_sub':
+        'Local-first meeting notes, live transcript & pocket voice capture.',
     'home_local_first': '100% On-Device Ready',
     'home_start_session': 'New Session',
     'home_start_pocket_mic': 'Pocket Record',
@@ -405,17 +406,17 @@ class VoxStrings {
     'settings_title': 'Settings',
     'settings_subtitle': 'Local AI models, mobile pocket mode, audio & privacy',
     'pocket_card_title': 'Mobile & Pocket Companion (Chinese Ready)',
-    'pocket_card_desc':
-        'Optimize VoxBar for phones: SenseVoice Small (228 MB, Mandarin/Cantonese/English) + Qwen3 0.6B, low-power mode, one-handed quick recording, and Wi-Fi-only model downloads.',
+    'pocket_card_desc': 'Optimize VoxBar for phones: SenseVoice Small (228 MB, Mandarin/Cantonese/English) + Qwen3 0.6B, low-power mode, one-handed quick recording, and Wi-Fi-only model downloads.',
     'pocket_preset_btn': 'One-Tap Chinese Mobile Preset',
     'pocket_preset_badge': 'Pocket Mode Active',
     'pocket_mode_toggle': 'Pocket Mode (One-Handed Mobile UX)',
-    'pocket_mode_sub':
-        'Show floating quick-record button, compact controls, and battery-friendly local inference',
+    'pocket_mode_sub': 'Show floating quick-record button, compact controls, and battery-friendly local inference',
     'wifi_only_toggle': 'Download AI Models on Wi-Fi Only',
-    'wifi_only_sub': 'Prevent cellular data usage when downloading GGUF / ONNX weights',
+    'wifi_only_sub':
+        'Prevent cellular data usage when downloading GGUF / ONNX weights',
     'keep_awake_toggle': 'Keep Screen Awake While Recording',
-    'keep_awake_sub': 'Avoid OS sleep interrupts during long in-person recordings',
+    'keep_awake_sub':
+        'Avoid OS sleep interrupts during long in-person recordings',
     'interface_language_label': 'Interface Language (16 Locales)',
     'language_and_region_title': 'Language & Localization',
     'transcription_language_label': 'Default Speech Recognition Language',
@@ -427,12 +428,14 @@ class VoxStrings {
     'compact_stop': 'Stop',
     'compact_expand': 'Expand',
     'chat_ask_hint': 'Ask across your sessions, notes & knowledge...',
-    'chat_empty_hint': 'Ask anything in English or Chinese — grounded in your local sessions.',
+    'chat_empty_hint':
+        'Ask anything in English or Chinese — grounded in your local sessions.',
     'chat_send': 'Send',
     'chat_clear': 'Clear',
     'more_modules_title': 'All Workspace Tools',
     'crash_recovery_title': 'Interrupted Recording Found',
-    'crash_recovery_subtitle': 'Recover saved local audio & transcript checkpoint',
+    'crash_recovery_subtitle':
+        'Recover saved local audio & transcript checkpoint',
     'recover_save': 'Recover & Save',
     'recover_resume': 'Resume Recording',
     'dismiss': 'Dismiss',
@@ -469,8 +472,7 @@ class VoxStrings {
     'vault_seal_db_now': 'Seal DB Now (.voxdb.enc)',
     'vault_keystore_active': 'OS Keystore Active',
     'sync_card_title': 'Encrypted Phone <-> PC Sync (Zero-Knowledge)',
-    'sync_card_desc':
-        'Sync end-to-end encrypted .voxvault snapshots between your phone and computer via self-hosted WebDAV (Nextcloud / Synology / Jianguoyun) or direct local Wi-Fi LAN.',
+    'sync_card_desc': 'Sync end-to-end encrypted .voxvault snapshots between your phone and computer via self-hosted WebDAV (Nextcloud / Synology / Jianguoyun) or direct local Wi-Fi LAN.',
     'sync_webdav_title': 'WebDAV Encrypted Cloud Sync',
     'sync_lan_title': 'Direct LAN Wi-Fi Peer Sync',
     'sync_push': 'Push Encrypted',
@@ -479,8 +481,7 @@ class VoxStrings {
     'sync_start_lan_server': 'Start LAN Sync Host',
     'sync_stop_lan_server': 'Stop LAN Host',
     'ai_tools_card_title': 'Installed AI Tools & MCP Auto-Config',
-    'ai_tools_card_desc':
-        'Auto-detects local AI tools (Claude Desktop, Cursor, Windsurf, VS Code, Codex, Ollama, LM Studio) so you can copy the ready-to-use local MCP server config.',
+    'ai_tools_card_desc': 'Auto-detects local AI tools (Claude Desktop, Cursor, Windsurf, VS Code, Codex, Ollama, LM Studio) so you can copy the ready-to-use local MCP server config.',
     'ai_tools_refresh': 'Rescan Tools',
     'ai_tools_copy_mcp': 'Copy MCP JSON',
     'telegram_probe_bot': 'Verify Bot Token',
@@ -495,7 +496,8 @@ class VoxStrings {
     'live_catch_up': '30s Catch-up',
     'live_coach': 'Live Coach',
     'live_coach_refresh': 'Refresh Cues',
-    'live_catch_up_hint': 'Generate an instant 3-bullet recap of the latest discussion',
+    'live_catch_up_hint':
+        'Generate an instant 3-bullet recap of the latest discussion',
     'stop_generation': 'Stop',
     'streaming_reply': 'Streaming answer…',
     'smart_glossary_title': 'Smart Glossary & Auto-Correction',
@@ -523,8 +525,7 @@ class VoxStrings {
     'new_item': 'New Item',
     'export_md': 'Export MD',
     'model_setup_title': 'Choose Your AI & Speech Model',
-    'model_setup_subtitle':
-        'On-device models run privately by default. Download a compact local model or connect a cloud model anytime.',
+    'model_setup_subtitle': 'On-device models run privately by default. Download a compact local model or connect a cloud model anytime.',
     'on_device_default': 'On-Device (Default)',
     'cloud_models': 'Cloud Models',
     'speech_model_label': 'Speech-to-Text (STT)',
@@ -559,11 +560,9 @@ class VoxStrings {
     'g_copy_markdown': 'Copy Markdown',
     'g_copied': 'Copied to clipboard',
     'g_untitled_note': 'Untitled meeting',
-    'g_my_notes_placeholder':
-        'Jot rough bullets during the meeting…\nVoxBar weaves your notes and the live transcript into clean enhanced notes.',
+    'g_my_notes_placeholder': 'Jot rough bullets during the meeting…\nVoxBar weaves your notes and the live transcript into clean enhanced notes.',
     'g_enhanced_empty_title': 'Ready to enhance',
-    'g_enhanced_empty_body':
-        'Write a few rough notes or record audio, then tap Enhance notes to synthesize takeaways, decisions, and action items.',
+    'g_enhanced_empty_body': 'Write a few rough notes or record audio, then tap Enhance notes to synthesize takeaways, decisions, and action items.',
     'g_listening': 'Listening',
     'g_paused': 'Paused',
     'g_stop_and_enhance': 'Stop & enhance',
@@ -588,8 +587,7 @@ class VoxStrings {
     'g_scope_folder': 'Folder',
     'g_tap_to_return_live': 'Return to live note',
     'g_delete_note': 'Move to trash',
-    'g_no_transcript_yet':
-        'No transcript turns yet. Start recording to capture live speech in the background.',
+    'g_no_transcript_yet': 'No transcript turns yet. Start recording to capture live speech in the background.',
     'g_private_note': 'On-device only',
   };
 
@@ -761,8 +759,7 @@ class VoxStrings {
       'settings_title': '设置',
       'settings_subtitle': '本地 AI 模型、手机随身模式、中文识别与隐私安全',
       'pocket_card_title': '手机随身模式与中文优化',
-      'pocket_card_desc':
-          '专为手机随身携带优化：自动切换为轻量中文引擎 SenseVoice Small (228 MB，支持普通话/粤语/中英混说) + Qwen3 0.6B，开启省电模式、单手快捷录音悬浮球与仅 Wi-Fi 下载模型。',
+      'pocket_card_desc': '专为手机随身携带优化：自动切换为轻量中文引擎 SenseVoice Small (228 MB，支持普通话/粤语/中英混说) + Qwen3 0.6B，开启省电模式、单手快捷录音悬浮球与仅 Wi-Fi 下载模型。',
       'pocket_preset_btn': '一键开启中文手机随身预设',
       'pocket_preset_badge': '随身模式已开启',
       'pocket_mode_toggle': '手机随身模式（单手快捷交互）',
@@ -824,8 +821,7 @@ class VoxStrings {
       'vault_seal_db_now': '立即加密封存数据库 (.voxdb.enc)',
       'vault_keystore_active': '密钥链保护已启用',
       'sync_card_title': '手机 ↔ 电脑端到端加密同步（零知识）',
-      'sync_card_desc':
-          '通过自建 WebDAV（坚果云 / Nextcloud / 群晖）或同一局域网 Wi-Fi 点对点直连，在手机与电脑之间安全同步加密的 .voxvault 数据包，服务端无法解密内容。',
+      'sync_card_desc': '通过自建 WebDAV（坚果云 / Nextcloud / 群晖）或同一局域网 Wi-Fi 点对点直连，在手机与电脑之间安全同步加密的 .voxvault 数据包，服务端无法解密内容。',
       'sync_webdav_title': 'WebDAV 加密云同步',
       'sync_lan_title': '局域网 Wi-Fi 直连同步',
       'sync_push': '加密推送',
@@ -834,8 +830,7 @@ class VoxStrings {
       'sync_start_lan_server': '启动局域网接收端',
       'sync_stop_lan_server': '停止局域网服务',
       'ai_tools_card_title': '本机 AI 工具检测与 MCP 一键配置',
-      'ai_tools_card_desc':
-          '自动检测电脑已安装的 AI 工具（Claude Desktop、Cursor、Windsurf、VS Code、Codex、Ollama、LM Studio），一键复制本地 MCP 配置接入你的会议记忆库。',
+      'ai_tools_card_desc': '自动检测电脑已安装的 AI 工具（Claude Desktop、Cursor、Windsurf、VS Code、Codex、Ollama、LM Studio），一键复制本地 MCP 配置接入你的会议记忆库。',
       'ai_tools_refresh': '重新扫描',
       'ai_tools_copy_mcp': '复制 MCP 配置',
       'telegram_probe_bot': '校验 Bot Token',
@@ -878,7 +873,8 @@ class VoxStrings {
       'new_item': '新建事项',
       'export_md': '导出 MD',
       'model_setup_title': '配置语音与 AI 模型',
-      'model_setup_subtitle': '默认优先使用端侧本地模型保护隐私。可一键下载内置轻量模型，或配置 OpenAI / Azure 等云端模型。',
+      'model_setup_subtitle':
+          '默认优先使用端侧本地模型保护隐私。可一键下载内置轻量模型，或配置 OpenAI / Azure 等云端模型。',
       'on_device_default': '端侧默认模型',
       'cloud_models': '云端大模型',
       'speech_model_label': '语音转写 (STT)',
@@ -916,8 +912,7 @@ class VoxStrings {
       'g_my_notes_placeholder':
           '随手记下关键要点…\n结束后点击「AI 增强笔记」，VoxBar 会将你的要点与实时转写自动融合成结构化纪要。',
       'g_enhanced_empty_title': '随时可生成增强笔记',
-      'g_enhanced_empty_body':
-          '记下几条要点或录制音频，点击「AI 增强笔记」即可自动提炼要点、结论与待办行动项。',
+      'g_enhanced_empty_body': '记下几条要点或录制音频，点击「AI 增强笔记」即可自动提炼要点、结论与待办行动项。',
       'g_listening': '正在聆听',
       'g_paused': '已暂停',
       'g_stop_and_enhance': '结束并增强',
@@ -1016,8 +1011,7 @@ class VoxStrings {
       'settings_title': '設定',
       'settings_subtitle': '本地 AI 模型、手機隨身模式、中文辨識與隱私安全',
       'pocket_card_title': '手機隨身模式與中文優化',
-      'pocket_card_desc':
-          '專為手機隨身攜帶優化：自動切換為輕量中文引擎 SenseVoice Small (228 MB，支援國語/粵語/中英混說) + Qwen3 0.6B，開啟省電模式、單手快捷錄音與僅 Wi-Fi 下載模型。',
+      'pocket_card_desc': '專為手機隨身攜帶優化：自動切換為輕量中文引擎 SenseVoice Small (228 MB，支援國語/粵語/中英混說) + Qwen3 0.6B，開啟省電模式、單手快捷錄音與僅 Wi-Fi 下載模型。',
       'pocket_preset_btn': '一鍵開啟中文手機隨身預設',
       'pocket_preset_badge': '隨身模式已開啟',
       'pocket_mode_toggle': '手機隨身模式（單手快捷互動）',
@@ -1079,8 +1073,7 @@ class VoxStrings {
       'vault_seal_db_now': '立即加密封存資料庫 (.voxdb.enc)',
       'vault_keystore_active': '金鑰圈保護已啟用',
       'sync_card_title': '手機 ↔ 電腦端對端加密同步（零知識）',
-      'sync_card_desc':
-          '透過自建 WebDAV（Nextcloud / Synology）或同一區域網路 Wi-Fi 點對點直連，在手機與電腦之間安全同步加密的 .voxvault 資料包。',
+      'sync_card_desc': '透過自建 WebDAV（Nextcloud / Synology）或同一區域網路 Wi-Fi 點對點直連，在手機與電腦之間安全同步加密的 .voxvault 資料包。',
       'sync_webdav_title': 'WebDAV 加密雲端同步',
       'sync_lan_title': '區域網路 Wi-Fi 直連同步',
       'sync_push': '加密推送',
@@ -1089,8 +1082,7 @@ class VoxStrings {
       'sync_start_lan_server': '啟動區域網路接收端',
       'sync_stop_lan_server': '停止區域網路服務',
       'ai_tools_card_title': '本機 AI 工具偵測與 MCP 一鍵設定',
-      'ai_tools_card_desc':
-          '自動偵測電腦已安裝的 AI 工具（Claude Desktop、Cursor、Windsurf、VS Code、Codex、Ollama、LM Studio），一鍵複製本地 MCP 設定。',
+      'ai_tools_card_desc': '自動偵測電腦已安裝的 AI 工具（Claude Desktop、Cursor、Windsurf、VS Code、Codex、Ollama、LM Studio），一鍵複製本地 MCP 設定。',
       'ai_tools_refresh': '重新掃描',
       'ai_tools_copy_mcp': '複製 MCP 設定',
       'telegram_probe_bot': '驗證 Bot Token',
@@ -1153,8 +1145,7 @@ class VoxStrings {
       'g_my_notes_placeholder':
           '隨手記下關鍵要點…\n結束後點擊「AI 增強筆記」，VoxBar 會將你的要點與即時轉寫自動融合成結構化紀要。',
       'g_enhanced_empty_title': '隨時可產生增強筆記',
-      'g_enhanced_empty_body':
-          '記下幾條要點或錄製音訊，點擊「AI 增強筆記」即可自動提煉要點、結論與待辦事項。',
+      'g_enhanced_empty_body': '記下幾條要點或錄製音訊，點擊「AI 增強筆記」即可自動提煉要點、結論與待辦事項。',
       'g_listening': '正在聆聽',
       'g_paused': '已暫停',
       'g_stop_and_enhance': '結束並增強',

@@ -81,11 +81,11 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
               child: Text(
                 isRunning
                     ? (isChinese
-                        ? '正在评估当前设备算力与内存…'
-                        : 'Benchmarking device RAM & compute…')
+                          ? '正在评估当前设备算力与内存…'
+                          : 'Benchmarking device RAM & compute…')
                     : (isChinese
-                        ? '运行设备基准测试，获取最适合的本地 / 混合模型建议'
-                        : 'Run hardware benchmark for tailored local/hybrid recommendations'),
+                          ? '运行设备基准测试，获取最适合的本地 / 混合模型建议'
+                          : 'Run hardware benchmark for tailored local/hybrid recommendations'),
                 style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
               ),
             ),
@@ -100,7 +100,7 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
     }
 
     final ramText = r.totalRamMb > 0
-        ? '${r.totalRamGb.toStringAsFixed(1)} GB RAM'
+        ? '${r.totalRamGb.toStringAsFixed(1)} GB ${isChinese ? '内存' : 'RAM'}'
         : (isChinese ? '内存未知' : 'RAM N/A');
     final coresText = '${r.cpuCores} ${isChinese ? "核" : "cores"}';
     final gflopsText = '${r.computeGflops.toStringAsFixed(1)} GFLOPS';

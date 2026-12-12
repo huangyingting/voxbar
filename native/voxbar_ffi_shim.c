@@ -95,6 +95,24 @@ static int voxbar_str_eq(const char* a, const char* b) {
 }
 #endif
 
+/* Per-thread description of the most recent failure so Dart can surface why a
+ * call returned NULL (model load failure vs. decode failure vs. bad input)
+ * instead of silently falling back. Read it via voxbar_last_error() from the
+ * same isolate turn that made the failing call. */
+#if defined(_MSC_VER)
+#define VOXBAR_THREAD_LOCAL __declspec(thread)
+#else
+#define VOXBAR_THREAD_LOCAL _Thread_local
+#endif
+static VOXBAR_THREAD_LOCAL char g_voxbar_last_error[512];
+
+static void voxbar_clear_error(void) { g_voxbar_last_error[0] = '\0'; }
+
+static void voxbar_set_error(const char* stage, const char* detail) {
+  snprintf(g_voxbar_last_error, sizeof(g_voxbar_last_error), "%s%s%s",
+           stage ? stage : "error", detail ? ": " : "", detail ? detail : "");
+}
+
 #if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_CRISPASR) || \
     defined(VOXBAR_WITH_SHERPA_ONNX)
 static const char* voxbar_normalize_lang_code(
@@ -195,11 +213,13 @@ static struct whisper_context* voxbar_whisper_load_locked(
 #endif
 
   if (!ctx) {
+    voxbar_set_error("whisper model load failed", model_path);
     return NULL;
   }
   char* path_copy = voxbar_strdup(model_path);
   if (!path_copy) {
     whisper_free(ctx);
+    voxbar_set_error("out of memory", "whisper model path");
     return NULL;
   }
   g_whisper_ctx = ctx;
@@ -708,9 +728,17 @@ VOXBAR_EXPORT void voxbar_free_string(char* ptr) {
   }
 }
 
+/* Returns the calling thread's last failure description ("" when none). The
+ * pointer stays owned by the shim; do not free it. */
+VOXBAR_EXPORT const char* voxbar_last_error(void) {
+  return g_voxbar_last_error;
+}
+
 VOXBAR_EXPORT int32_t voxbar_whisper_warmup(const char* model_path) {
+  voxbar_clear_error();
 #ifdef VOXBAR_WITH_WHISPER
   if (!model_path || !model_path[0]) {
+    voxbar_set_error("invalid argument", "empty model path");
     return 0;
   }
   voxbar_lock();
@@ -719,6 +747,7 @@ VOXBAR_EXPORT int32_t voxbar_whisper_warmup(const char* model_path) {
   return ctx != NULL ? 1 : 0;
 #else
   (void)model_path;
+  voxbar_set_error("whisper backend not compiled into this shim", NULL);
   return 0;
 #endif
 }
@@ -729,8 +758,10 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
     int32_t sample_count,
     const char* language,
     int32_t threads) {
+  voxbar_clear_error();
 #ifdef VOXBAR_WITH_WHISPER
   if (!model_path || !model_path[0] || !pcm_float || sample_count <= 0) {
+    voxbar_set_error("invalid argument", "empty model path or audio");
     return NULL;
   }
   voxbar_lock();
@@ -746,6 +777,10 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
   wparams.print_timestamps = false;
   wparams.print_special = false;
   wparams.no_timestamps = true;
+  /* Each VAD segment is independent; never condition on the previous call's
+   * text (the context is cached across calls and would leak/loop text). */
+  wparams.no_context = true;
+  wparams.suppress_blank = true;
 
   char lang_buf[16];
   wparams.language = voxbar_normalize_whisper_lang(
@@ -753,6 +788,9 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
 
   int rc = whisper_full(g_whisper_ctx, wparams, pcm_float, sample_count);
   if (rc != 0) {
+    char rc_buf[32];
+    snprintf(rc_buf, sizeof(rc_buf), "rc=%d", rc);
+    voxbar_set_error("whisper_full failed", rc_buf);
     voxbar_unlock();
     return NULL;
   }
@@ -777,6 +815,7 @@ VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
   (void)sample_count;
   (void)language;
   (void)threads;
+  voxbar_set_error("whisper backend not compiled into this shim", NULL);
   return NULL;
 #endif
 }
@@ -788,8 +827,10 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
     int32_t sample_rate,
     const char* language,
     int32_t threads) {
+  voxbar_clear_error();
 #ifdef VOXBAR_WITH_CRISPASR
   if (!model_path || !model_path[0] || !pcm_float || sample_count <= 0) {
+    voxbar_set_error("invalid argument", "empty model path or audio");
     return NULL;
   }
   if (sample_rate <= 0 || sample_rate > 192000) {
@@ -829,6 +870,7 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
 
     crispasr_session* session = crispasr_session_open(model_path, n_threads);
     if (!session) {
+      voxbar_set_error("crispasr model load failed", model_path);
       voxbar_unlock();
       free(resampled);
       return NULL;
@@ -853,6 +895,7 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
   }
   free(resampled);
   if (!res) {
+    voxbar_set_error("crispasr transcription failed", NULL);
     voxbar_unlock();
     return NULL;
   }
@@ -888,6 +931,7 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
   (void)sample_rate;
   (void)language;
   (void)threads;
+  voxbar_set_error("crispasr backend not compiled into this shim", NULL);
   return NULL;
 #endif
 }
@@ -898,8 +942,10 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     int32_t sample_count,
     int32_t sample_rate,
     const char* language) {
+  voxbar_clear_error();
 #ifdef VOXBAR_WITH_SHERPA_ONNX
   if (!model_dir || !model_dir[0] || !pcm_float || sample_count <= 0) {
+    voxbar_set_error("invalid argument", "empty model path or audio");
     return NULL;
   }
   if (sample_rate <= 0 || sample_rate > 192000) {
@@ -924,6 +970,7 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
 
     voxbar_sherpa_files files;
     if (!voxbar_sherpa_discover(model_dir, &files)) {
+      voxbar_set_error("sherpa model files not found (need *.onnx + tokens.txt)", model_dir);
       voxbar_unlock();
       return NULL;
     }
@@ -990,12 +1037,14 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     }
 
     if (!configured) {
+      voxbar_set_error("unsupported sherpa model layout", files.resolved_dir);
       voxbar_unlock();
       return NULL;
     }
 
     const SherpaOnnxOfflineRecognizer* rec = SherpaOnnxCreateOfflineRecognizer(&cfg);
     if (!rec) {
+      voxbar_set_error("sherpa recognizer creation failed", files.resolved_dir);
       voxbar_unlock();
       return NULL;
     }
@@ -1035,6 +1084,7 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
   (void)sample_count;
   (void)sample_rate;
   (void)language;
+  voxbar_set_error("sherpa-onnx backend not compiled into this shim", NULL);
   return NULL;
 #endif
 }
@@ -1045,8 +1095,10 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
     const char* user_prompt,
     int32_t max_tokens,
     int32_t threads) {
+  voxbar_clear_error();
 #ifdef VOXBAR_WITH_LLAMA
   if (!model_path || !model_path[0] || !user_prompt || !user_prompt[0]) {
+    voxbar_set_error("invalid argument", "empty model path or prompt");
     return NULL;
   }
   int32_t clamped_max = max_tokens;
@@ -1069,6 +1121,7 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
     struct llama_model_params mparams = llama_model_default_params();
     struct llama_model* model = llama_model_load_from_file(model_path, mparams);
     if (!model) {
+      voxbar_set_error("llama model load failed", model_path);
       voxbar_unlock();
       return NULL;
     }
@@ -1089,6 +1142,7 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
   struct llama_context* ctx = llama_init_from_model(g_llama_model, cparams);
   if (!ctx || !vocab) {
     if (ctx) llama_free(ctx);
+    voxbar_set_error("llama context creation failed", NULL);
     voxbar_unlock();
     return NULL;
   }
@@ -1115,6 +1169,7 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
   int32_t n_prompt = -llama_tokenize(
       vocab, prompt.data, (int32_t)prompt.len, NULL, 0, true, true);
   if (n_prompt <= 0 || n_prompt > (int32_t)cparams.n_ctx - 32) {
+    voxbar_set_error("prompt exceeds llama context window", NULL);
     free(prompt.data);
     llama_free(ctx);
     voxbar_unlock();
@@ -1178,6 +1233,7 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
   (void)user_prompt;
   (void)max_tokens;
   (void)threads;
+  voxbar_set_error("llama.cpp backend not compiled into this shim", NULL);
   return NULL;
 #endif
 }
@@ -1186,8 +1242,10 @@ VOXBAR_EXPORT char* voxbar_llama_generate(
  * generations skip disk I/O and weight initialization. Returns 1 on success,
  * 0 if llama.cpp is not compiled in or the model file cannot be loaded. */
 VOXBAR_EXPORT int32_t voxbar_llama_warmup(const char* model_path) {
+  voxbar_clear_error();
 #ifdef VOXBAR_WITH_LLAMA
   if (!model_path || !model_path[0]) {
+    voxbar_set_error("invalid argument", "empty model path");
     return 0;
   }
   voxbar_lock();
@@ -1206,6 +1264,7 @@ VOXBAR_EXPORT int32_t voxbar_llama_warmup(const char* model_path) {
     struct llama_model_params mparams = llama_model_default_params();
     struct llama_model* model = llama_model_load_from_file(model_path, mparams);
     if (!model) {
+      voxbar_set_error("llama model load failed", model_path);
       voxbar_unlock();
       return 0;
     }
@@ -1222,6 +1281,7 @@ VOXBAR_EXPORT int32_t voxbar_llama_warmup(const char* model_path) {
   return 1;
 #else
   (void)model_path;
+  voxbar_set_error("llama.cpp backend not compiled into this shim", NULL);
   return 0;
 #endif
 }

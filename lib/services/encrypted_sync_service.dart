@@ -25,8 +25,8 @@ class EncryptedSyncService {
   EncryptedSyncService({
     http.Client? httpClient,
     VaultSecurityService? vaultSecurity,
-  })  : _http = httpClient ?? http.Client(),
-        _vault = vaultSecurity ?? const VaultSecurityService();
+  }) : _http = httpClient ?? http.Client(),
+       _vault = vaultSecurity ?? const VaultSecurityService();
 
   final http.Client _http;
   final VaultSecurityService _vault;
@@ -62,7 +62,9 @@ class EncryptedSyncService {
   }
 
   static String hashPairingCode(String code) {
-    return sha256.convert(utf8.encode('voxbar-lan-v1:${code.trim()}')).toString();
+    return sha256
+        .convert(utf8.encode('voxbar-lan-v1:${code.trim()}'))
+        .toString();
   }
 
   /// Discovers non-loopback IPv4 addresses on this device so the companion
@@ -325,7 +327,9 @@ class EncryptedSyncService {
     required int peerPort,
   }) async {
     try {
-      final uri = Uri.parse('http://${peerHost.trim()}:$peerPort/voxbar/sync/ping');
+      final uri = Uri.parse(
+        'http://${peerHost.trim()}:$peerPort/voxbar/sync/ping',
+      );
       final resp = await _http.get(uri).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return null;
       final decoded = jsonDecode(resp.body);
@@ -343,11 +347,13 @@ class EncryptedSyncService {
   /// - `GET /voxbar/sync/ping` — returns device info without auth
   /// - `GET /voxbar/sync/vault` — returns encrypted `.voxvault` snapshot (requires `X-VoxBar-Auth`)
   /// - `POST /voxbar/sync/vault` — accepts encrypted `.voxvault` snapshot (requires `X-VoxBar-Auth`)
-  Future<({int port, String pairingCode, List<String> addresses})> startLanServer({
+  Future<({int port, String pairingCode, List<String> addresses})>
+  startLanServer({
     int port = 43120,
     String? pairingCode,
     required Future<Uint8List> Function() exportEncryptedVault,
-    required Future<void> Function(Uint8List encryptedVault) importEncryptedVault,
+    required Future<void> Function(Uint8List encryptedVault)
+    importEncryptedVault,
     InternetAddress? bindAddress,
   }) async {
     await stopLanServer();
@@ -366,12 +372,14 @@ class EncryptedSyncService {
     _activePort = server.port;
     _authAttempts.clear();
 
-    unawaited(_serveLoop(
-      server: server,
-      expectedHash: expectedHash,
-      exportEncryptedVault: exportEncryptedVault,
-      importEncryptedVault: importEncryptedVault,
-    ));
+    unawaited(
+      _serveLoop(
+        server: server,
+        expectedHash: expectedHash,
+        exportEncryptedVault: exportEncryptedVault,
+        importEncryptedVault: importEncryptedVault,
+      ),
+    );
 
     final addrs = await discoverLocalLanAddresses();
     return (port: server.port, pairingCode: code, addresses: addrs);
@@ -381,7 +389,8 @@ class EncryptedSyncService {
     required HttpServer server,
     required String expectedHash,
     required Future<Uint8List> Function() exportEncryptedVault,
-    required Future<void> Function(Uint8List encryptedVault) importEncryptedVault,
+    required Future<void> Function(Uint8List encryptedVault)
+    importEncryptedVault,
   }) async {
     await for (final req in server) {
       try {
@@ -390,18 +399,19 @@ class EncryptedSyncService {
           req.response
             ..statusCode = HttpStatus.ok
             ..headers.contentType = ContentType.json
-            ..write(jsonEncode({
-              'app': 'VoxBar',
-              'protocol': 'voxbar-lan-sync-v1',
-              'platform': Platform.operatingSystem,
-              'port': server.port,
-            }));
+            ..write(
+              jsonEncode({
+                'app': 'VoxBar',
+                'protocol': 'voxbar-lan-sync-v1',
+                'platform': Platform.operatingSystem,
+                'port': server.port,
+              }),
+            );
           await req.response.close();
           continue;
         }
 
-        final clientIp =
-            req.connectionInfo?.remoteAddress.address ?? 'unknown';
+        final clientIp = req.connectionInfo?.remoteAddress.address ?? 'unknown';
         final now = DateTime.now();
         final state = _authAttempts[clientIp];
         if (state?.lockedUntil != null && now.isBefore(state!.lockedUntil!)) {
@@ -515,7 +525,9 @@ class EncryptedSyncService {
       passphrase: passphrase,
       iterations: kdfIterations,
     );
-    final uri = Uri.parse('http://${peerHost.trim()}:$peerPort/voxbar/sync/vault');
+    final uri = Uri.parse(
+      'http://${peerHost.trim()}:$peerPort/voxbar/sync/vault',
+    );
     try {
       final resp = await _http
           .post(
@@ -575,15 +587,12 @@ class EncryptedSyncService {
         null,
       );
     }
-    final uri = Uri.parse('http://${peerHost.trim()}:$peerPort/voxbar/sync/vault');
+    final uri = Uri.parse(
+      'http://${peerHost.trim()}:$peerPort/voxbar/sync/vault',
+    );
     try {
       final resp = await _http
-          .get(
-            uri,
-            headers: {
-              'X-VoxBar-Auth': hashPairingCode(pairingCode),
-            },
-          )
+          .get(uri, headers: {'X-VoxBar-Auth': hashPairingCode(pairingCode)})
           .timeout(const Duration(seconds: 20));
       if (resp.statusCode != 200) {
         return (

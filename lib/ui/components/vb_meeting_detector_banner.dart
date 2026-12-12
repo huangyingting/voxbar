@@ -52,9 +52,7 @@ class VbMeetingDetectorBanner extends StatelessWidget {
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  isChinese
-                      ? '检测到正在进行 $appName'
-                      : '$appName meeting detected',
+                  isChinese ? '检测到正在进行 $appName' : '$appName meeting detected',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -84,10 +82,7 @@ class VbMeetingDetectorBanner extends StatelessWidget {
                       : 'Start silent transcription & live notes',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: colors.inkSecondary,
-                  ),
+                  style: TextStyle(fontSize: 11.5, color: colors.inkSecondary),
                 ),
               ),
               const SizedBox(width: 8),

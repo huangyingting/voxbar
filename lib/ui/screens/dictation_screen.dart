@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/export_service.dart';
@@ -30,11 +32,11 @@ class _DictationScreenState extends State<DictationScreen> {
   Future<void> _saveAndPolish() async {
     final raw = _draftController.text.trim().isNotEmpty
         ? _draftController.text.trim()
-        : widget.state.activeDictationRaw;
+        : widget.state.dictation.activeDictationRaw;
     if (raw.isEmpty) return;
-    final saved = await widget.state.stopAndSaveDictation(
+    final saved = await widget.state.dictation.stopAndSaveDictation(
       rawOverride: raw,
-      style: widget.state.activeDictationStyle,
+      style: widget.state.dictation.activeDictationStyle,
     );
     if (saved != null) {
       _draftController.clear();
@@ -46,24 +48,24 @@ class _DictationScreenState extends State<DictationScreen> {
     final c = context.vox;
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
-    const languageLockOptions = <VbSelectOption<String>>[
-      VbSelectOption(value: 'auto', label: 'Auto'),
-      VbSelectOption(value: 'en', label: 'English'),
-      VbSelectOption(value: 'zh', label: 'Chinese'),
-      VbSelectOption(value: 'ja', label: 'Japanese'),
-      VbSelectOption(value: 'ko', label: 'Korean'),
-      VbSelectOption(value: 'es', label: 'Spanish'),
-      VbSelectOption(value: 'fr', label: 'French'),
-      VbSelectOption(value: 'de', label: 'German'),
+    final languageLockOptions = <VbSelectOption<String>>[
+      VbSelectOption(value: 'auto', label: tx('Auto')),
+      VbSelectOption(value: 'en', label: tx('English')),
+      VbSelectOption(value: 'zh', label: tx('Chinese')),
+      VbSelectOption(value: 'ja', label: tx('Japanese')),
+      VbSelectOption(value: 'ko', label: tx('Korean')),
+      VbSelectOption(value: 'es', label: tx('Spanish')),
+      VbSelectOption(value: 'fr', label: tx('French')),
+      VbSelectOption(value: 'de', label: tx('German')),
     ];
     final validLangValues = languageLockOptions.map((o) => o.value).toSet();
     final selectedLanguageLock =
         validLangValues.contains(state.settings.dictationLanguageLock)
-            ? state.settings.dictationLanguageLock
-            : 'auto';
+        ? state.settings.dictationLanguageLock
+        : 'auto';
     final list = _onlyStarred
-        ? state.dictations.where((d) => d.isStarred).toList()
-        : state.dictations;
+        ? state.dictation.dictations.where((d) => d.isStarred).toList()
+        : state.dictation.dictations;
 
     return Align(
       alignment: Alignment.topCenter,
@@ -74,21 +76,23 @@ class _DictationScreenState extends State<DictationScreen> {
           children: [
             VbPageHeader(
               title: strings.dictationTitle,
-              subtitle:
-                  'Speak or draft raw thoughts and polish locally with Private AI styles.',
+              subtitle: tx(
+                'Speak or draft raw thoughts and polish locally with Private AI styles.',
+              ),
               icon: Icons.keyboard_voice_outlined,
               actions: [
                 VbChip(
-                  label: state.dictationOverlayVisible
-                      ? 'Hide Floating HUD'
-                      : 'Floating Dictation HUD',
+                  label: state.shell.dictationOverlayVisible
+                      ? tx('Hide Floating HUD')
+                      : tx('Floating Dictation HUD'),
                   icon: Icons.picture_in_picture_alt_outlined,
-                  selected: state.dictationOverlayVisible,
-                  onTap: () => state
-                      .toggleDictationOverlay(!state.dictationOverlayVisible),
+                  selected: state.shell.dictationOverlayVisible,
+                  onTap: () => state.shell.toggleDictationOverlay(
+                    !state.shell.dictationOverlayVisible,
+                  ),
                 ),
                 VbChip(
-                  label: 'Starred',
+                  label: tx('Starred'),
                   icon: _onlyStarred
                       ? Icons.star_rounded
                       : Icons.star_border_rounded,
@@ -96,20 +100,21 @@ class _DictationScreenState extends State<DictationScreen> {
                   onTap: () => setState(() => _onlyStarred = !_onlyStarred),
                 ),
                 VbButton(
-                  label: 'Copy Markdown',
+                  label: tx('Copy Markdown'),
                   icon: Icons.copy_all_outlined,
                   variant: VbButtonVariant.outline,
                   size: VbButtonSize.sm,
-                  onPressed: state.dictations.isEmpty
+                  onPressed: state.dictation.dictations.isEmpty
                       ? null
                       : () async {
-                          final md =
-                              ExportService.exportDictationsMarkdown(list);
+                          final md = ExportService.exportDictationsMarkdown(
+                            list,
+                          );
                           await Clipboard.setData(ClipboardData(text: md));
                           if (context.mounted) {
                             VbToast.show(
                               context,
-                              'Copied dictation history (Markdown).',
+                              tx('Copied dictation history (Markdown).'),
                             );
                           }
                         },
@@ -120,24 +125,26 @@ class _DictationScreenState extends State<DictationScreen> {
 
             // Live Dictation Composer Card
             VbCard(
-              title: state.isDictating
-                  ? 'Dictation Active (Local Mic Stream)'
-                  : 'Quick Voice Dictation & AI Polish',
-              leadingIcon: state.isDictating
+              title: state.dictation.isDictating
+                  ? tx('Dictation Active (Local Mic Stream)')
+                  : tx('Quick Voice Dictation & AI Polish'),
+              leadingIcon: state.dictation.isDictating
                   ? Icons.graphic_eq_rounded
                   : Icons.keyboard_voice_outlined,
-              tone: state.isDictating ? VbTone.danger : null,
-              trailing: state.isDictating
+              tone: state.dictation.isDictating ? VbTone.danger : null,
+              // Developer aid: injects a canned utterance (debug builds only).
+              trailing: state.dictation.isDictating && kDebugMode
                   ? VbButton(
-                      label: 'Simulate Voice',
+                      label: tx('Simulate Voice'),
                       icon: Icons.record_voice_over_outlined,
                       variant: VbButtonVariant.ghost,
                       size: VbButtonSize.sm,
                       onPressed: () {
                         const sample =
                             'um hey team let us ship the dual channel live transcript and private ai firewall before friday';
-                        state.appendDictationText(sample);
-                        _draftController.text = state.activeDictationRaw;
+                        state.dictation.appendDictationText(sample);
+                        _draftController.text =
+                            state.dictation.activeDictationRaw;
                       },
                     )
                   : null,
@@ -148,11 +155,13 @@ class _DictationScreenState extends State<DictationScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: DictationStyle.values.map((style) {
-                      final selected = state.activeDictationStyle == style;
+                      final selected =
+                          state.dictation.activeDictationStyle == style;
                       return VbChip(
-                        label: style.label,
+                        label: _styleLabel(style),
                         selected: selected,
-                        onTap: () => state.setActiveDictationStyle(style),
+                        onTap: () =>
+                            state.dictation.setActiveDictationStyle(style),
                       );
                     }).toList(),
                   ),
@@ -168,16 +177,19 @@ class _DictationScreenState extends State<DictationScreen> {
                           value: selectedLanguageLock,
                           options: languageLockOptions,
                           prefixIcon: Icons.translate_rounded,
-                          title: 'Language Lock',
+                          title: tx('Language Lock'),
                           onChanged: (v) {
-                            state.updateDictationPreferences(languageLock: v);
+                            state.dictation.updateDictationPreferences(
+                              languageLock: v,
+                            );
                           },
                         ),
                       ),
                       VbButton(
-                        label: state.settings.dictationCustomPolishPrompt.isEmpty
-                            ? 'Custom Polish Prompt'
-                            : 'Edit Polish Prompt',
+                        label:
+                            state.settings.dictationCustomPolishPrompt.isEmpty
+                            ? tx('Custom Polish Prompt')
+                            : tx('Edit Polish Prompt'),
                         icon: Icons.tune_rounded,
                         variant: VbButtonVariant.outline,
                         size: VbButtonSize.sm,
@@ -189,7 +201,7 @@ class _DictationScreenState extends State<DictationScreen> {
                             : 'Polish on Insert',
                         icon: Icons.auto_fix_high_rounded,
                         selected: state.settings.dictationPolishOnInsert,
-                        onTap: () => state.updateDictationPreferences(
+                        onTap: () => state.dictation.updateDictationPreferences(
                           polishOnInsert:
                               !state.settings.dictationPolishOnInsert,
                         ),
@@ -201,31 +213,34 @@ class _DictationScreenState extends State<DictationScreen> {
                     controller: _draftController,
                     minLines: 3,
                     maxLines: 6,
-                    hint:
-                        'Speak into your microphone or type/paste raw dictation (e.g., "um so we should follow up with Maya on the Qwen model...")',
+                    hint: tx(
+                      'Speak into your microphone or type/paste raw dictation (e.g., "um so we should follow up with Maya on the Qwen model...")',
+                    ),
                   ),
                   const SizedBox(height: 14),
                   Wrap(
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      if (!state.isDictating)
+                      if (!state.dictation.isDictating)
                         VbButton(
-                          label: 'Start Mic Dictation',
+                          label: tx('Start Mic Dictation'),
                           icon: Icons.mic_rounded,
                           variant: VbButtonVariant.outline,
-                          onPressed:
-                              state.isBusy ? null : state.startDictation,
+                          onPressed: state.isBusy
+                              ? null
+                              : state.dictation.startDictation,
                         )
                       else
                         VbButton(
-                          label: 'Stop & Polish',
+                          label: tx('Stop & Polish'),
                           icon: Icons.stop_rounded,
                           variant: VbButtonVariant.danger,
                           onPressed: state.isBusy ? null : _saveAndPolish,
                         ),
                       VbButton(
-                        label: 'Polish as ${state.activeDictationStyle.label}',
+                        label:
+                            '${tx('Polish as')} ${_styleLabel(state.dictation.activeDictationStyle)}',
                         icon: Icons.auto_fix_high_rounded,
                         variant: VbButtonVariant.primary,
                         onPressed: state.isBusy ? null : _saveAndPolish,
@@ -238,19 +253,18 @@ class _DictationScreenState extends State<DictationScreen> {
             const SizedBox(height: 22),
 
             Text(
-              'Recent Dictations (${list.length})',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: c.ink,
-                  ),
+              '${tx('Recent Dictations')} (${list.length})',
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700, color: c.ink),
             ),
             const SizedBox(height: 10),
             if (list.isEmpty)
-              const VbEmptyState(
+              VbEmptyState(
                 icon: Icons.mic_none_rounded,
-                title: 'No dictations yet',
-                subtitle:
-                    'Start speaking or type a rough thought above to polish it locally.',
+                title: tx('No dictations yet'),
+                subtitle: tx(
+                  'Start speaking or type a rough thought above to polish it locally.',
+                ),
               )
             else
               ...list.map(
@@ -272,15 +286,13 @@ class _DictationScreenState extends State<DictationScreen> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 VbStatusBadge(
-                                  label: entry.style.label,
+                                  label: _styleLabel(entry.style),
                                   tone: VbTone.accent,
                                   compact: true,
                                 ),
                                 Text(
                                   '${entry.durationSeconds}s · ${entry.targetApp}',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: c.inkMuted),
                                 ),
                               ],
@@ -291,7 +303,7 @@ class _DictationScreenState extends State<DictationScreen> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 VbIconButton(
-                                  tooltip: 'Copy Polished Text',
+                                  tooltip: tx('Copy Polished Text'),
                                   icon: Icons.copy_outlined,
                                   size: 30,
                                   iconSize: 16,
@@ -302,66 +314,72 @@ class _DictationScreenState extends State<DictationScreen> {
                                     if (context.mounted) {
                                       VbToast.show(
                                         context,
-                                        'Copied to clipboard.',
+                                        tx('Copied to clipboard.'),
                                       );
                                     }
                                   },
                                 ),
                                 VbIconButton(
-                                  tooltip: 'Save as Note',
+                                  tooltip: tx('Save as Note'),
                                   icon: Icons.note_add_outlined,
                                   size: 30,
                                   iconSize: 16,
                                   onPressed: state.isBusy
                                       ? null
                                       : () async {
-                                          await state
+                                          await state.dictation
                                               .sendDictationToNote(entry.id);
                                           if (context.mounted) {
                                             VbToast.show(
                                               context,
-                                              'Saved dictation as a Note.',
+                                              tx('Saved dictation as a Note.'),
                                             );
                                           }
                                         },
                                 ),
                                 VbIconButton(
-                                  tooltip: 'Star',
+                                  tooltip: tx('Star'),
                                   icon: entry.isStarred
                                       ? Icons.star_rounded
                                       : Icons.star_border_rounded,
                                   color: entry.isStarred ? c.accent : null,
                                   size: 30,
                                   iconSize: 17,
-                                  onPressed: () =>
-                                      state.toggleDictationStar(entry.id),
+                                  onPressed: () => state.dictation
+                                      .toggleDictationStar(entry.id),
                                 ),
                                 VbMenuButton<DictationStyle>(
-                                  tooltip: 'Re-polish in style',
+                                  tooltip: tx('Re-polish in style'),
                                   icon: Icons.auto_fix_normal,
                                   items: DictationStyle.values
                                       .map(
                                         (s) => VbMenuItem<DictationStyle>(
                                           value: s,
-                                          label: 'Re-polish: ${s.label}',
+                                          label:
+                                              '${tx('Re-polish:')} ${_styleLabel(s)}',
                                           icon: Icons.auto_fix_high_rounded,
                                         ),
                                       )
                                       .toList(),
                                   onSelected: (s) {
                                     if (!state.isBusy) {
-                                      state.repolishDictation(entry.id, s);
+                                      state.dictation.repolishDictation(
+                                        entry.id,
+                                        s,
+                                      );
                                     }
                                   },
                                 ),
                                 VbIconButton(
-                                  tooltip: 'Delete',
+                                  tooltip: tx('Delete'),
                                   icon: Icons.delete_outline,
                                   size: 30,
                                   iconSize: 16,
                                   onPressed: state.isBusy
                                       ? null
-                                      : () => state.deleteDictation(entry.id),
+                                      : () => state.dictation.deleteDictation(
+                                          entry.id,
+                                        ),
                                 ),
                               ],
                             ),
@@ -376,10 +394,8 @@ class _DictationScreenState extends State<DictationScreen> {
                             entry.polishedText != entry.rawText) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'Raw: ${entry.rawText}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            '${tx('Raw:')} ${entry.rawText}',
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                   fontStyle: FontStyle.italic,
                                   color: c.inkMuted,
@@ -406,31 +422,33 @@ class _DictationScreenState extends State<DictationScreen> {
         context,
         maxWidth: 480,
         builder: (ctx) => VbModalFrame(
-          title: 'Custom Dictation Polish Prompt',
-          subtitle:
-              'Guide how Private AI formats and cleans your spoken thoughts.',
+          title: tx('Custom Dictation Polish Prompt'),
+          subtitle: tx(
+            'Guide how Private AI formats and cleans your spoken thoughts.',
+          ),
           icon: Icons.tune_rounded,
           body: VbInput(
             controller: ctrl,
             minLines: 3,
             maxLines: 6,
-            hint:
-                'e.g. Keep technical terms verbatim, remove filler words, format bullet points cleanly.',
+            hint: tx(
+              'e.g. Keep technical terms verbatim, remove filler words, format bullet points cleanly.',
+            ),
           ),
           footer: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               VbButton(
-                label: 'Cancel',
+                label: tx('Cancel'),
                 variant: VbButtonVariant.ghost,
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
               const SizedBox(width: 8),
               VbButton(
-                label: 'Save',
+                label: tx('Save'),
                 variant: VbButtonVariant.primary,
                 onPressed: () async {
-                  await widget.state.updateDictationPreferences(
+                  await widget.state.dictation.updateDictationPreferences(
                     customPolishPrompt: ctrl.text,
                   );
                   if (ctx.mounted) Navigator.of(ctx).pop();
@@ -445,3 +463,8 @@ class _DictationScreenState extends State<DictationScreen> {
     }
   }
 }
+
+/// Dictation style names; "Email" here is the writing style (邮件), not an
+/// address field (邮箱), so it bypasses the shared translation.
+String _styleLabel(DictationStyle style) =>
+    UiText.isChinese && style == DictationStyle.email ? '邮件' : tx(style.label);

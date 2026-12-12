@@ -26,9 +26,9 @@ class WorkspaceSwitcherTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vox;
     final zh = VoxStrings.of(state.settings.uiLocale).isChinese;
-    final active = state.activeWorkspace;
+    final active = state.meetings.activeWorkspace;
     final activeName = active?.name ?? (zh ? '默认工作区' : 'Default');
-    final activeId = active?.id ?? state.activeWorkspaceId;
+    final activeId = active?.id ?? state.meetings.activeWorkspaceId;
 
     if (collapsed) {
       return Tooltip(
@@ -66,11 +66,11 @@ class WorkspaceSwitcherTile extends StatelessWidget {
           if (value == '__manage__') {
             WorkspaceManagerDialog.show(context, state);
           } else {
-            state.switchWorkspace(value);
+            state.meetings.switchWorkspace(value);
           }
         },
         items: [
-          for (final ws in state.activeWorkspaces)
+          for (final ws in state.meetings.activeWorkspaces)
             VbMenuItem<String>(
               value: ws.id,
               label: ws.name,
@@ -150,7 +150,7 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
     if (name.isEmpty) return;
     setState(() => _creating = true);
     try {
-      await widget.state.createWorkspace(
+      await widget.state.meetings.createWorkspace(
         name: name,
         profile: _selectedProfile,
       );
@@ -167,8 +167,8 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
       listenable: widget.state,
       builder: (context, _) {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
-        final activeList = widget.state.activeWorkspaces;
-        final trashed = widget.state.trashedWorkspaces;
+        final activeList = widget.state.meetings.activeWorkspaces;
+        final trashed = widget.state.meetings.trashedWorkspaces;
         final isNarrow = MediaQuery.sizeOf(context).width < 520;
         final createControls = [
           VbInput(
@@ -232,69 +232,69 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
               Expanded(
                 child: ListView(
                   children: [
-                        ...activeList.map((ws) => _workspaceRow(ws, c, zh)),
-                        if (trashed.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          Text(
-                            zh ? '回收站中的工作区' : 'Trashed Workspaces',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: c.inkMuted,
+                    ...activeList.map((ws) => _workspaceRow(ws, c, zh)),
+                    if (trashed.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        zh ? '回收站中的工作区' : 'Trashed Workspaces',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: c.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ...trashed.map(
+                        (ws) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: VbCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            radius: 10,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.delete_outline,
+                                  size: 17,
+                                  color: c.inkMuted,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    ws.name,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: c.ink,
+                                    ),
+                                  ),
+                                ),
+                                VbButton(
+                                  label: zh ? '恢复' : 'Restore',
+                                  variant: VbButtonVariant.secondary,
+                                  size: VbButtonSize.xs,
+                                  onPressed: () => widget.state.meetings
+                                      .restoreWorkspace(ws.id),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          ...trashed.map(
-                            (ws) => Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: VbCard(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                radius: 10,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.delete_outline,
-                                      size: 17,
-                                      color: c.inkMuted,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        ws.name,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: c.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    VbButton(
-                                      label: zh ? '恢复' : 'Restore',
-                                      variant: VbButtonVariant.secondary,
-                                      size: VbButtonSize.xs,
-                                      onPressed: () =>
-                                          widget.state.restoreWorkspace(ws.id),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
+            ],
+          ),
         );
       },
     );
   }
 
   Widget _workspaceRow(WorkspaceRecord ws, VoxbarColors c, bool zh) {
-    final isCurrent = widget.state.activeWorkspaceId == ws.id;
+    final isCurrent = widget.state.meetings.activeWorkspaceId == ws.id;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: VbCard(
@@ -336,7 +336,7 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                 label: zh ? '切换' : 'Switch',
                 variant: VbButtonVariant.secondary,
                 size: VbButtonSize.xs,
-                onPressed: () => widget.state.switchWorkspace(ws.id),
+                onPressed: () => widget.state.meetings.switchWorkspace(ws.id),
               )
             else
               VbStatusBadge(
@@ -344,7 +344,7 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                 tone: VbTone.accent,
                 compact: true,
               ),
-            if (widget.state.activeWorkspaces.length > 1 &&
+            if (widget.state.meetings.activeWorkspaces.length > 1 &&
                 ws.id != 'ws_default') ...[
               const SizedBox(width: 6),
               VbIconButton(
@@ -352,7 +352,7 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                 icon: Icons.delete_outline,
                 size: 30,
                 iconSize: 16,
-                onPressed: () => widget.state.trashWorkspace(ws.id),
+                onPressed: () => widget.state.meetings.trashWorkspace(ws.id),
               ),
             ],
           ],

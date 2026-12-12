@@ -90,9 +90,7 @@ class VbSurface extends StatelessWidget {
         side: BorderSide(color: border),
       ),
       clipBehavior: Clip.antiAlias,
-      child: onTap != null
-          ? InkWell(onTap: onTap, child: content)
-          : content,
+      child: onTap != null ? InkWell(onTap: onTap, child: content) : content,
     );
   }
 }
@@ -302,10 +300,7 @@ class _VbCollapsibleSectionState extends State<VbCollapsibleSection> {
           ),
           if (_expanded) ...[
             Divider(height: 1, color: colors.border),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: widget.child,
-            ),
+            Padding(padding: const EdgeInsets.all(14), child: widget.child),
           ],
         ],
       ),

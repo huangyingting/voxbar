@@ -5,34 +5,38 @@ import '../../l10n/vox_strings.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../foundation/breakpoints.dart';
+import '../foundation/state_selector.dart';
+import '../notes/notes_list_pane.dart';
+import '../onboarding/setup_wizard.dart';
 import '../screens/calendar_screen.dart';
 import '../screens/chats_screen.dart';
 import '../screens/dictation_screen.dart';
 import '../screens/knowledge_screen.dart';
 import '../screens/notes_screen.dart';
-import '../screens/settings_screen.dart';
 import '../screens/tasks_board_screen.dart';
 import '../screens/workflows_screen.dart';
+import '../settings/settings_page.dart';
+import '../shell/app_navigation.dart';
+import '../shell/destinations.dart';
+import '../shell/hint_card.dart';
 import '../widgets/compact_session_bar.dart';
 import '../widgets/dictation_overlay_hud.dart';
 import '../widgets/global_chat_drawer.dart';
 import '../widgets/model_setup_sheet.dart';
-import '../widgets/onboarding_tour_dialog.dart';
 import 'workspace_diagnostics_sheet.dart';
-import 'workspace_home_view.dart';
 import 'workspace_notepad_view.dart';
 
-/// Root responsive workspace shell for iOS, Android, Linux, macOS,
-/// and Windows.
+/// Responsive application shell.
 ///
-/// - Calm Notes workspace is always the default primary view.
-/// - Mature secondary modules (Standalone Docs, Ask AI Chats, Calendar & Prep,
-///   Tasks Board, Dictation, Knowledge Base, Workflows, Full Settings) live
-///   inside a collapsible [VbWorkspaceRailSwitcher] so the canvas stays
-///   uncluttered while keeping 100% of VoxBar's capabilities 1 tap away.
-/// - Floating HUDs ([CompactSessionBar], [DictationOverlayHud],
-///   [GlobalChatDrawerOverlay]) and the privacy Vault Lock screen overlay the
-///   unified workspace cleanly.
+/// - Phones (< 640 px): bottom navigation with four primary destinations and
+///   a "More" sheet; notes open full-screen with a back button.
+/// - Tablets / desktop: a navigation rail where every destination is visible
+///   with an icon and a label; notes show list and note side by side when
+///   there is room.
+/// - First visits to a page show a short "what is this / how to use it" hint;
+///   first launch shows the setup wizard; status messages appear as
+///   snackbars.
 class WorkspaceShell extends StatefulWidget {
   const WorkspaceShell({super.key, required this.state});
 
@@ -43,494 +47,566 @@ class WorkspaceShell extends StatefulWidget {
 }
 
 class _WorkspaceShellState extends State<WorkspaceShell> {
-  String? _openSessionId;
-  VbWorkspaceModule _activeModule = VbWorkspaceModule.notes;
   final FocusNode _searchFocusNode = FocusNode();
-  bool _onboardingModalOpen = false;
+  bool _wizardOpen = false;
+  int _shownBannerSerial = 0;
+
+  AppState get state => widget.state;
+  ShellController get shell => widget.state.shell;
+
+  @override
+  void initState() {
+    super.initState();
+    _shownBannerSerial = shell.statusBannerSerial;
+    shell.addListener(_handleShellEvents);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleShellEvents());
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkspaceShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.state, widget.state)) {
+      oldWidget.state.shell.removeListener(_handleShellEvents);
+      shell.addListener(_handleShellEvents);
+    }
+  }
 
   @override
   void dispose() {
+    shell.removeListener(_handleShellEvents);
     _searchFocusNode.dispose();
     super.dispose();
   }
 
-  void _maybePresentOnboarding(AppState state) {
-    if (!state.onboardingDialogVisible || _onboardingModalOpen) return;
-    _onboardingModalOpen = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) {
-        _onboardingModalOpen = false;
-        return;
-      }
-      await OnboardingTourDialog.show(context, state);
-      _onboardingModalOpen = false;
-    });
+  /// One-shot UI side effects requested through [ShellController].
+  void _handleShellEvents() {
+    if (!mounted) return;
+    if (shell.setupWizardVisible &&
+        !_wizardOpen &&
+        !state.security.isVaultLocked) {
+      _wizardOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          _wizardOpen = false;
+          return;
+        }
+        await SetupWizard.show(context, state);
+        shell.setSetupWizardVisible(false);
+        _wizardOpen = false;
+      });
+      // The request can arrive while idle; make sure a frame runs the callback.
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+    final message = shell.statusBanner;
+    if (message != null && shell.statusBannerSerial != _shownBannerSerial) {
+      _shownBannerSerial = shell.statusBannerSerial;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            behavior: SnackBarBehavior.floating,
+            width: MediaQuery.sizeOf(context).width >= Breakpoints.medium
+                ? 420
+                : null,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+    }
   }
 
+  bool get _zh => state.settings.uiLocale.startsWith('zh');
+
   void _focusSearch() {
-    if (_activeModule != VbWorkspaceModule.notes) {
-      setState(() => _activeModule = VbWorkspaceModule.notes);
-    }
+    shell.openNote(shell.openNoteId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _searchFocusNode.requestFocus();
     });
   }
 
-  void _restoreAndOpen(String id) {
-    widget.state.selectedSessionId = id;
-    if (!mounted) return;
-    setState(() {
-      _activeModule = VbWorkspaceModule.notes;
-      _openSessionId = id;
-    });
-  }
+  Future<void> _openModelSetup() => ModelSetupSheet.show(context, state);
 
   Future<void> _createNewNote() async {
-    final state = widget.state;
-    final readiness = state.modelReadiness;
-    bool startRecording = true;
-
-    if (!readiness.sttReady) {
+    var startRecording = true;
+    if (!state.models.modelReadiness.sttReady) {
       final proceed = await ModelSetupSheet.show(
         context,
         state,
         focus: ModelSetupFocus.stt,
         allowContinueAnyway: true,
-        continueLabel: state.settings.uiLocale.startsWith('zh')
-            ? '先新建笔记并录音'
-            : 'Start note anyway',
+        continueLabel: _zh ? '先新建笔记并录音' : 'Start note anyway',
       );
-      if (proceed != true) {
-        startRecording = false;
-      }
+      if (proceed != true) startRecording = false;
     }
-
     if (!mounted) return;
-    final created = await state.startNewMeetingNote(
+    final created = await state.recording.startNewMeetingNote(
       startRecording: startRecording,
     );
-    if (mounted) {
-      setState(() {
-        _activeModule = VbWorkspaceModule.notes;
-        _openSessionId = created.id;
-      });
-    }
+    shell.openNote(created.id);
   }
 
   Future<void> _startFromDetectedMeeting() async {
-    final state = widget.state;
-    final created = await state.startMeetingNoteForDetectedCall();
-    if (!mounted || created == null) return;
-    setState(() {
-      _activeModule = VbWorkspaceModule.notes;
-      _openSessionId = created.id;
-    });
+    final created = await state.recording.startMeetingNoteForDetectedCall();
+    if (created != null) shell.openNote(created.id);
   }
 
-  List<VbWorkspaceNavItem> _buildWorkspaceItems(AppState state) {
-    final openTasks = state.openTasksCount;
-    final upcomingCount = state.upcomingCalendarEvents.length;
-    final docCount = state.notes.length;
-    final chatCount = state.activeChatThreads.length;
+  void _handleEscape() {
+    if (shell.globalChatDrawerOpen) {
+      shell.toggleGlobalChatDrawer(false);
+    } else if (shell.dictationOverlayVisible) {
+      shell.toggleDictationOverlay(false);
+    } else if (shell.destination != AppDestination.notes) {
+      shell.goTo(AppDestination.notes);
+    }
+  }
+
+  Map<ShortcutActivator, VoidCallback> get _shortcuts {
+    final bindings = <ShortcutActivator, VoidCallback>{};
+    void both(
+      LogicalKeyboardKey key,
+      VoidCallback action, {
+      bool shift = false,
+    }) {
+      bindings[SingleActivator(key, control: true, shift: shift)] = action;
+      bindings[SingleActivator(key, meta: true, shift: shift)] = action;
+    }
+
+    both(LogicalKeyboardKey.keyN, _createNewNote);
+    both(LogicalKeyboardKey.keyK, _focusSearch);
+    both(LogicalKeyboardKey.keyJ, () => shell.toggleGlobalChatDrawer());
+    both(
+      LogicalKeyboardKey.keyB,
+      () => shell.setCompactBarVisible(!shell.compactBarVisible),
+      shift: true,
+    );
+    both(
+      LogicalKeyboardKey.keyV,
+      () => shell.toggleDictationOverlay(),
+      shift: true,
+    );
+    both(
+      LogicalKeyboardKey.keyD,
+      () => WorkspaceDiagnosticsSheet.show(
+        context,
+        state,
+        sessionId: shell.openNoteId ?? state.recording.activeLiveSessionId,
+      ),
+      shift: true,
+    );
+    bindings[const SingleActivator(LogicalKeyboardKey.escape)] = _handleEscape;
+    return bindings;
+  }
+
+  /// Everything the frame (navigation, layout choice, overlays) depends on.
+  /// Page contents subscribe on their own.
+  List<Object?> _selectFrame() {
+    final readiness = state.models.modelReadiness;
+    final live = state.recording.activeLiveSession;
     return [
-      const VbWorkspaceNavItem(
-        module: VbWorkspaceModule.notes,
-        icon: Icons.description_outlined,
-        labelEn: 'Meetings',
-        labelZh: '会议笔记',
-      ),
-      VbWorkspaceNavItem(
-        module: VbWorkspaceModule.standaloneNotes,
-        icon: Icons.sticky_note_2_outlined,
-        labelEn: 'Docs',
-        labelZh: '独立文档',
-        badgeCount: docCount,
-      ),
-      VbWorkspaceNavItem(
-        module: VbWorkspaceModule.chats,
-        icon: Icons.auto_awesome_outlined,
-        labelEn: 'Ask AI',
-        labelZh: 'AI 对话',
-        badgeCount: chatCount,
-      ),
-      VbWorkspaceNavItem(
-        module: VbWorkspaceModule.calendar,
-        icon: Icons.calendar_today_rounded,
-        labelEn: 'Calendar',
-        labelZh: '日历与准备',
-        badgeCount: upcomingCount,
-      ),
-      VbWorkspaceNavItem(
-        module: VbWorkspaceModule.tasks,
-        icon: Icons.check_circle_outline_rounded,
-        labelEn: 'Tasks',
-        labelZh: '待办任务',
-        badgeCount: openTasks,
-      ),
-      const VbWorkspaceNavItem(
-        module: VbWorkspaceModule.dictation,
-        icon: Icons.mic_none_rounded,
-        labelEn: 'Dictation',
-        labelZh: '语音听写',
-      ),
-      const VbWorkspaceNavItem(
-        module: VbWorkspaceModule.knowledge,
-        icon: Icons.auto_stories_outlined,
-        labelEn: 'Memory',
-        labelZh: '记忆库',
-      ),
-      const VbWorkspaceNavItem(
-        module: VbWorkspaceModule.workflows,
-        icon: Icons.account_tree_outlined,
-        labelEn: 'Workflows',
-        labelZh: '工作流',
-      ),
-      const VbWorkspaceNavItem(
-        module: VbWorkspaceModule.settings,
-        icon: Icons.settings_outlined,
-        labelEn: 'All Settings',
-        labelZh: '完整设置',
-      ),
+      state.security.isVaultLocked,
+      state.settings.uiLocale,
+      shell.destination,
+      shell.openNoteId,
+      shell.compactBarVisible,
+      shell.dictationOverlayVisible,
+      shell.globalChatDrawerOpen,
+      readiness.sttReady && readiness.llmReady,
+      readiness.sttReady,
+      state.tasks.openTasksCount,
+      live?.id,
+      live?.status,
+      live?.title,
+      state.meetings.sessions.isEmpty
+          ? null
+          : state.meetings.workspaceNotes().first.id,
+      state.meetings.getSessionById(shell.openNoteId) != null,
     ];
   }
 
-  Widget _buildSecondaryModulePane(
-    BuildContext context,
-    AppState state, {
-    required bool showBackToNotes,
-  }) {
-    final colors = context.voxColors;
-    final isZh = state.settings.uiLocale.startsWith('zh');
-    final items = _buildWorkspaceItems(state);
-    final activeItem = items.firstWhere(
-      (i) => i.module == _activeModule,
-      orElse: () => items.first,
-    );
-
-    final Widget screen = switch (_activeModule) {
-      VbWorkspaceModule.notes => const SizedBox.shrink(),
-      VbWorkspaceModule.standaloneNotes => NotesScreen(state: state),
-      VbWorkspaceModule.chats => ChatsScreen(state: state),
-      VbWorkspaceModule.calendar => CalendarScreen(state: state),
-      VbWorkspaceModule.tasks => TasksBoardScreen(state: state),
-      VbWorkspaceModule.dictation => DictationScreen(state: state),
-      VbWorkspaceModule.knowledge => KnowledgeScreen(state: state),
-      VbWorkspaceModule.workflows => WorkflowsScreen(state: state),
-      VbWorkspaceModule.settings => SettingsScreen(state: state),
-    };
-
-    return Container(
-      color: colors.canvas,
-      child: SafeArea(
-        left: !showBackToNotes,
-        child: Column(
-          children: [
-            Container(
-              height: 50,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: colors.paper,
-                border: Border(bottom: BorderSide(color: colors.border)),
-              ),
-              child: Row(
-                children: [
-                  VbButton(
-                    label: isZh ? '返回会议笔记' : 'Back to Notes',
-                    icon: Icons.arrow_back_rounded,
-                    variant: VbButtonVariant.ghost,
-                    size: VbButtonSize.sm,
-                    onPressed: () =>
-                        setState(() => _activeModule = VbWorkspaceModule.notes),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(activeItem.icon, size: 16, color: colors.inkSecondary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      activeItem.label(isChinese: isZh),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: colors.ink,
-                      ),
-                    ),
-                  ),
-                  VbIconButton(
-                    icon: Icons.auto_awesome_rounded,
-                    tooltip: isZh
-                        ? 'AI 助手抽屉 (Ctrl+J)'
-                        : 'AI Assistant Drawer (Ctrl+J)',
-                    active: state.globalChatDrawerOpen,
-                    size: 30,
-                    iconSize: 15,
-                    onPressed: () => state.toggleGlobalChatDrawer(),
-                  ),
-                  const SizedBox(width: 4),
-                  VbIconButton(
-                    icon: Icons.graphic_eq_rounded,
-                    tooltip: isZh
-                        ? '听写浮窗 (Ctrl+Shift+V)'
-                        : 'Dictation HUD (Ctrl+Shift+V)',
-                    active: state.dictationOverlayVisible,
-                    size: 30,
-                    iconSize: 15,
-                    onPressed: () => state.toggleDictationOverlay(),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(child: screen),
-          ],
+  @override
+  Widget build(BuildContext context) {
+    final c = context.voxColors;
+    return CallbackShortcuts(
+      bindings: _shortcuts,
+      child: Focus(
+        autofocus: true,
+        child: StateSelector<List<Object?>>(
+          listenable: state,
+          selector: _selectFrame,
+          builder: (context, _, _) {
+            if (state.security.isVaultLocked) {
+              return Scaffold(
+                backgroundColor: c.canvas,
+                body: _VaultLockView(state: state),
+              );
+            }
+            return LayoutBuilder(
+              builder: (context, constraints) =>
+                  _buildFrame(context, constraints.maxWidth),
+            );
+          },
         ),
       ),
     );
   }
 
+  Widget _buildFrame(BuildContext context, double width) {
+    final c = context.voxColors;
+    final size = Breakpoints.of(width);
+    final zh = _zh;
+    final destination = shell.destination;
+    final badges = {AppDestination.tasks: state.tasks.openTasksCount};
+    final readiness = state.models.modelReadiness;
+
+    // Drop a stale selection (e.g. the open note was deleted).
+    if (shell.openNoteId != null &&
+        state.meetings.getSessionById(shell.openNoteId) == null) {
+      shell.openNoteId = null;
+    }
+
+    final railWidth = size == WindowSize.compact ? 0.0 : 76.0;
+    final contentWidth = width - railWidth;
+    final phoneNoteOpen =
+        size == WindowSize.compact &&
+        destination == AppDestination.notes &&
+        shell.openNoteId != null;
+
+    final content = destination == AppDestination.notes
+        ? _buildNotes(context, contentWidth, size)
+        : destination == AppDestination.settings
+        ? SettingsPage(state: state)
+        : _buildModule(context, destination);
+
+    final body = Stack(
+      children: [
+        Positioned.fill(child: content),
+        ..._overlays(context, size),
+      ],
+    );
+
+    if (size == WindowSize.compact) {
+      return Scaffold(
+        backgroundColor: c.canvas,
+        body: SafeArea(bottom: false, child: body),
+        bottomNavigationBar: phoneNoteOpen
+            ? null
+            : AppBottomNavigation(
+                selected: destination,
+                isChinese: zh,
+                badges: badges,
+                onSelect: shell.goTo,
+              ),
+        floatingActionButton:
+            destination == AppDestination.notes && !phoneNoteOpen
+            ? FloatingActionButton.extended(
+                onPressed: _createNewNote,
+                backgroundColor: c.ink,
+                foregroundColor: c.paper,
+                icon: const Icon(Icons.mic_rounded),
+                label: Text(VoxStrings.of(state.settings.uiLocale).gNewNote),
+              )
+            : null,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: c.canvas,
+      body: Row(
+        children: [
+          AppNavigationRail(
+            selected: destination,
+            isChinese: zh,
+            badges: badges,
+            onSelect: shell.goTo,
+            modelsReady: readiness.sttReady && readiness.llmReady,
+            onModelStatus: _openModelSetup,
+          ),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotes(BuildContext context, double width, WindowSize size) {
+    final twoPane = width >= Breakpoints.twoPane;
+    final listWidth = size == WindowSize.expanded ? 340.0 : 300.0;
+    final selectedId =
+        shell.openNoteId ??
+        (twoPane
+            ? (state.recording.activeLiveSessionId ??
+                  (state.meetings.sessions.isEmpty
+                      ? null
+                      : state.meetings.workspaceNotes().firstOrNull?.id))
+            : null);
+
+    final list = NotesListPane(
+      state: state,
+      selectedSessionId: selectedId,
+      onSelectSession: shell.openNote,
+      onCreateNewNote: _createNewNote,
+      onOpenModelSetup: _openModelSetup,
+      onStartDetectedMeeting: _startFromDetectedMeeting,
+      searchFocusNode: _searchFocusNode,
+      showCreateButton: size != WindowSize.compact,
+    );
+
+    if (!twoPane) {
+      if (shell.openNoteId == null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            HintCard(
+              settings: state.settingsController,
+              hintId: Destinations.notes.hintId,
+              icon: Destinations.notes.icon,
+              title: Destinations.notes.description(_zh),
+              tips: Destinations.notes.tips(_zh),
+            ),
+            Expanded(child: list),
+          ],
+        );
+      }
+      return WorkspaceNotepadView(
+        key: ValueKey(shell.openNoteId),
+        state: state,
+        sessionId: shell.openNoteId!,
+        showBackButton: true,
+        onBack: () => shell.openNote(null),
+        onDeleted: () => shell.openNote(null),
+        onRestored: shell.openNote,
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: listWidth, child: list),
+        VerticalDivider(
+          width: 1,
+          thickness: 1,
+          color: context.voxColors.border,
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HintCard(
+                settings: state.settingsController,
+                hintId: Destinations.notes.hintId,
+                icon: Destinations.notes.icon,
+                title: Destinations.notes.description(_zh),
+                tips: Destinations.notes.tips(_zh),
+                margin: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+              ),
+              Expanded(
+                child: selectedId == null
+                    ? _EmptyNoteDetail(zh: _zh, onCreateNewNote: _createNewNote)
+                    : WorkspaceNotepadView(
+                        key: ValueKey(selectedId),
+                        state: state,
+                        sessionId: selectedId,
+                        onDeleted: () => shell.openNote(null),
+                        onRestored: shell.openNote,
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModule(BuildContext context, AppDestination destination) {
+    final info = Destinations.of(destination);
+    // Module screens read AppState directly; scope their rebuilds to the
+    // visible module instead of the whole shell.
+    final screen = ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => switch (destination) {
+        AppDestination.docs => NotesScreen(state: state),
+        AppDestination.ask => ChatsScreen(state: state),
+        AppDestination.calendar => CalendarScreen(state: state),
+        AppDestination.tasks => TasksBoardScreen(state: state),
+        AppDestination.dictation => DictationScreen(state: state),
+        AppDestination.memory => KnowledgeScreen(state: state),
+        AppDestination.workflows => WorkflowsScreen(state: state),
+        AppDestination.notes ||
+        AppDestination.settings => const SizedBox.shrink(),
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HintCard(
+          settings: state.settingsController,
+          hintId: info.hintId,
+          icon: info.icon,
+          title: info.description(_zh),
+          tips: info.tips(_zh),
+        ),
+        Expanded(child: screen),
+      ],
+    );
+  }
+
+  List<Widget> _overlays(BuildContext context, WindowSize size) {
+    final live = state.recording.activeLiveSession;
+    final viewingLive =
+        shell.destination == AppDestination.notes &&
+        live != null &&
+        (shell.openNoteId == live.id ||
+            (shell.openNoteId == null && size != WindowSize.compact));
+    final showCompactBar =
+        live != null && (shell.compactBarVisible || !viewingLive);
+    return [
+      if (showCompactBar)
+        Positioned(
+          right: 16,
+          bottom: shell.dictationOverlayVisible ? 78 : 16,
+          child: CompactSessionBar(
+            state: state,
+            session: live,
+            onExpand: () {
+              shell.setCompactBarVisible(false);
+              shell.openNote(live.id);
+            },
+          ),
+        ),
+      if (shell.dictationOverlayVisible)
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: DictationOverlayHud(state: state),
+        ),
+      if (shell.globalChatDrawerOpen)
+        Positioned(
+          top: 12,
+          right: 12,
+          bottom: 12,
+          child: GlobalChatDrawerOverlay(
+            state: state,
+            onOpenFullChats: () => shell.goTo(AppDestination.ask),
+          ),
+        ),
+    ];
+  }
+}
+
+class _EmptyNoteDetail extends StatelessWidget {
+  const _EmptyNoteDetail({required this.zh, required this.onCreateNewNote});
+
+  final bool zh;
+  final VoidCallback onCreateNewNote;
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true):
-            _createNewNote,
-        const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
-            _createNewNote,
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-            _focusSearch,
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-            _focusSearch,
-        const SingleActivator(LogicalKeyboardKey.keyJ, control: true): () =>
-            widget.state.toggleGlobalChatDrawer(),
-        const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): () =>
-            widget.state.toggleGlobalChatDrawer(),
-        const SingleActivator(
-          LogicalKeyboardKey.keyB,
-          control: true,
-          shift: true,
-        ): () => widget.state.setCompactBarVisible(
-            !widget.state.compactBarVisible,
-          ),
-        const SingleActivator(
-          LogicalKeyboardKey.keyB,
-          meta: true,
-          shift: true,
-        ): () => widget.state.setCompactBarVisible(
-            !widget.state.compactBarVisible,
-          ),
-        const SingleActivator(
-          LogicalKeyboardKey.keyV,
-          control: true,
-          shift: true,
-        ): () => widget.state.toggleDictationOverlay(),
-        const SingleActivator(
-          LogicalKeyboardKey.keyV,
-          meta: true,
-          shift: true,
-        ): () => widget.state.toggleDictationOverlay(),
-        const SingleActivator(
-          LogicalKeyboardKey.keyD,
-          control: true,
-          shift: true,
-        ): () => WorkspaceDiagnosticsSheet.show(
-              context,
-              widget.state,
-              sessionId: _openSessionId ?? widget.state.activeLiveSessionId,
+    final c = context.voxColors;
+    final steps = zh
+        ? const [
+            (Icons.mic_rounded, '新建笔记', '开始录音，实时看到转写'),
+            (Icons.edit_note_rounded, '随手记要点', '录音时写下关键词或想法'),
+            (Icons.auto_awesome_rounded, '生成纪要', '结束后 AI 整理要点和待办'),
+          ]
+        : const [
+            (
+              Icons.mic_rounded,
+              'New note',
+              'Start recording and watch the live transcript',
             ),
-        const SingleActivator(
-          LogicalKeyboardKey.keyD,
-          meta: true,
-          shift: true,
-        ): () => WorkspaceDiagnosticsSheet.show(
-              context,
-              widget.state,
-              sessionId: _openSessionId ?? widget.state.activeLiveSessionId,
+            (
+              Icons.edit_note_rounded,
+              'Jot notes',
+              'Write keywords or thoughts while recording',
             ),
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (widget.state.globalChatDrawerOpen) {
-            widget.state.toggleGlobalChatDrawer(false);
-          } else if (widget.state.dictationOverlayVisible) {
-            widget.state.toggleDictationOverlay(false);
-          } else if (_activeModule != VbWorkspaceModule.notes) {
-            setState(() => _activeModule = VbWorkspaceModule.notes);
-          }
-        },
-      },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          backgroundColor: colors.canvas,
-          body: ListenableBuilder(
-            listenable: widget.state,
-            builder: (context, _) {
-              final state = widget.state;
-
-              if (state.isVaultLocked) {
-                return _VaultLockView(state: state);
-              }
-
-              _maybePresentOnboarding(state);
-
-              final notes = state.workspaceNotes();
-              final workspaceItems = _buildWorkspaceItems(state);
-              final live = state.activeLiveSession;
-
-              // Keep _openSessionId valid if a note was deleted.
-              if (_openSessionId != null &&
-                  state.getSessionById(_openSessionId) == null) {
-                _openSessionId = null;
-              }
-
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 840;
-                  final activeDesktopId = _openSessionId ??
-                      state.activeLiveSessionId ??
-                      (notes.isNotEmpty ? notes.first.id : null);
-
-                  final Widget mainBody;
-                  if (!isWide) {
-                    if (_activeModule != VbWorkspaceModule.notes) {
-                      mainBody = _buildSecondaryModulePane(
-                        context,
-                        state,
-                        showBackToNotes: true,
-                      );
-                    } else if (_openSessionId != null) {
-                      mainBody = WorkspaceNotepadView(
-                        state: state,
-                        sessionId: _openSessionId!,
-                        showBackButton: true,
-                        onBack: () => setState(() => _openSessionId = null),
-                        onDeleted: () => setState(() => _openSessionId = null),
-                        onRestored: _restoreAndOpen,
-                      );
-                    } else {
-                      mainBody = WorkspaceHomeView(
-                        state: state,
-                        selectedSessionId: null,
-                        activeModule: _activeModule,
-                        workspaceItems: workspaceItems,
-                        searchFocusNode: _searchFocusNode,
-                        onSelectModule: (m) =>
-                            setState(() => _activeModule = m),
-                        onStartDetectedMeeting: _startFromDetectedMeeting,
-                        onSelectSession: (id) {
-                          state.selectedSessionId = id;
-                          setState(() {
-                            _activeModule = VbWorkspaceModule.notes;
-                            _openSessionId = id;
-                          });
-                        },
-                        onCreateNewNote: _createNewNote,
-                      );
-                    }
-                  } else {
-                    final railWidth =
-                        (constraints.maxWidth * 0.27).clamp(250.0, 296.0);
-                    mainBody = Row(
-                      children: [
-                        SizedBox(
-                          width: railWidth,
-                          child: WorkspaceHomeView(
-                            state: state,
-                            compactRail: true,
-                            selectedSessionId: activeDesktopId,
-                            activeModule: _activeModule,
-                            workspaceItems: workspaceItems,
-                            searchFocusNode: _searchFocusNode,
-                            onSelectModule: (m) =>
-                                setState(() => _activeModule = m),
-                            onStartDetectedMeeting: _startFromDetectedMeeting,
-                            onSelectSession: (id) {
-                              state.selectedSessionId = id;
-                              setState(() {
-                                _activeModule = VbWorkspaceModule.notes;
-                                _openSessionId = id;
-                              });
-                            },
-                            onCreateNewNote: _createNewNote,
-                          ),
-                        ),
-                        VerticalDivider(
-                            width: 1, thickness: 1, color: colors.border),
-                        Expanded(
-                          child: _activeModule != VbWorkspaceModule.notes
-                              ? _buildSecondaryModulePane(
-                                  context,
-                                  state,
-                                  showBackToNotes: false,
-                                )
-                              : activeDesktopId != null
-                                  ? WorkspaceNotepadView(
-                                      state: state,
-                                      sessionId: activeDesktopId,
-                                      onDeleted: () =>
-                                          setState(() => _openSessionId = null),
-                                      onRestored: _restoreAndOpen,
-                                    )
-                                  : _EmptyDesktopPaper(
-                                      state: state,
-                                      onCreateNewNote: _createNewNote,
-                                    ),
-                        ),
-                      ],
-                    );
-                  }
-
-                  final viewingLiveSession =
-                      _activeModule == VbWorkspaceModule.notes &&
-                          live != null &&
-                          (isWide
-                              ? activeDesktopId == live.id
-                              : _openSessionId == live.id);
-                  final showCompactBar = live != null &&
-                      (state.compactBarVisible || !viewingLiveSession);
-
-                  return Stack(
-                    children: [
-                      mainBody,
-                      if (showCompactBar)
-                        Positioned(
-                          right: 16,
-                          bottom: state.dictationOverlayVisible ? 78 : 16,
-                          child: CompactSessionBar(
-                            state: state,
-                            session: live,
-                            onExpand: () {
-                              state.selectedSessionId = live.id;
-                              state.setCompactBarVisible(false);
-                              setState(() {
-                                _activeModule = VbWorkspaceModule.notes;
-                                _openSessionId = live.id;
-                              });
-                            },
-                          ),
-                        ),
-                      if (state.dictationOverlayVisible)
-                        Positioned(
-                          right: 16,
-                          bottom: 16,
-                          child: DictationOverlayHud(state: state),
-                        ),
-                      if (state.globalChatDrawerOpen)
-                        Positioned(
-                          top: 12,
-                          right: 12,
-                          bottom: 12,
-                          child: GlobalChatDrawerOverlay(
-                            state: state,
-                            onOpenFullChats: () => setState(
-                              () => _activeModule = VbWorkspaceModule.chats,
+            (
+              Icons.auto_awesome_rounded,
+              'Get AI notes',
+              'AI summarises key points and tasks afterwards',
+            ),
+          ];
+    return Container(
+      color: c.paper,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  zh ? '记录你的第一场会议' : 'Capture your first meeting',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: c.ink,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < steps.length; i++)
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: c.oliveSoft,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(steps[i].$1, color: c.olive),
                             ),
-                          ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${i + 1}. ${steps[i].$2}',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: c.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              child: Text(
+                                steps[i].$3,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: c.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                    ],
-                  );
-                },
-              );
-            },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                VbButton(
+                  label: zh ? '新建笔记' : 'New note',
+                  icon: Icons.mic_rounded,
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.lg,
+                  onPressed: onCreateNewNote,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  zh
+                      ? 'Ctrl+N 新建 · Ctrl+K 搜索 · Ctrl+J AI 助手'
+                      : 'Ctrl+N new · Ctrl+K search · Ctrl+J AI assistant',
+                  style: TextStyle(fontSize: 12, color: c.inkMuted),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -558,7 +634,9 @@ class _VaultLockViewState extends State<_VaultLockView> {
   }
 
   void _unlock() {
-    final ok = widget.state.unlockVaultWithPassphrase(_passphrase.text);
+    final ok = widget.state.security.unlockVaultWithPassphrase(
+      _passphrase.text,
+    );
     setState(() => _failed = !ok);
     if (ok) _passphrase.clear();
   }
@@ -608,9 +686,7 @@ class _VaultLockViewState extends State<_VaultLockView> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            isZh
-                                ? '输入本地主口令以解密会议记录与记忆库。'
-                                : 'Enter your local passphrase to unlock notes and memory.',
+                            isZh ? '输入本地主口令以解密会议记录与记忆库。' : 'Enter your local passphrase to unlock notes and memory.',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: colors.inkSecondary,
@@ -651,91 +727,17 @@ class _VaultLockViewState extends State<_VaultLockView> {
                         onPressed: _unlock,
                       ),
                     ),
-                    if (widget.state.vaultConfig.biometricEnabled) ...[
+                    if (widget.state.security.vaultConfig.biometricEnabled) ...[
                       const SizedBox(width: 8),
                       VbButton(
                         label: isZh ? '生物识别' : 'Biometric',
                         icon: Icons.fingerprint_rounded,
                         variant: VbButtonVariant.secondary,
-                        onPressed: widget.state.unlockVaultWithBiometric,
+                        onPressed:
+                            widget.state.security.unlockVaultWithBiometric,
                       ),
                     ],
                   ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyDesktopPaper extends StatelessWidget {
-  const _EmptyDesktopPaper({
-    required this.state,
-    required this.onCreateNewNote,
-  });
-
-  final AppState state;
-  final VoidCallback onCreateNewNote;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    final strings = VoxStrings.of(state.settings.uiLocale);
-    return Container(
-      color: colors.paper,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.edit_note_rounded,
-                  size: 44,
-                  color: colors.olive.withAlpha(180),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  strings.gNoNotesYet,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                    color: colors.ink,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  strings.gNoNotesHint,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.55,
-                    color: colors.inkSecondary,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                VbButton(
-                  label: strings.gNewNote,
-                  icon: Icons.mic_none_rounded,
-                  variant: VbButtonVariant.primary,
-                  size: VbButtonSize.lg,
-                  onPressed: onCreateNewNote,
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  state.settings.uiLocale.startsWith('zh')
-                      ? '快捷键：Ctrl+N 新建 · Ctrl+K 搜索 · Ctrl+J AI 抽屉'
-                      : 'Shortcuts: Ctrl+N New · Ctrl+K Search · Ctrl+J Ask AI',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colors.inkMuted,
-                  ),
                 ),
               ],
             ),

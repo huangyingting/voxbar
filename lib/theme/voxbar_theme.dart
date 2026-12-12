@@ -73,8 +73,9 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
 
   bool get isDark => canvas.computeLuminance() < 0.2;
 
-  Color get cardShadow =>
-      isDark ? Colors.black.withAlpha(80) : const Color(0xFF1A1A17).withAlpha(10);
+  Color get cardShadow => isDark
+      ? Colors.black.withAlpha(80)
+      : const Color(0xFF1A1A17).withAlpha(10);
 
   Color get heroStart =>
       isDark ? Color.alphaBlend(accent.withAlpha(20), surface) : surface;
@@ -125,23 +126,22 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
     Color? questionBlue,
     Color? decisionGreen,
     Color? liveRed,
-  }) =>
-      VoxbarColors(
-        canvas: canvas ?? this.canvas,
-        surface: surface ?? this.surface,
-        elevated: elevated ?? this.elevated,
-        border: border ?? this.border,
-        accent: accent ?? this.accent,
-        accentSoft: accentSoft ?? this.accentSoft,
-        ink: ink ?? this.ink,
-        inkSecondary: inkSecondary ?? this.inkSecondary,
-        inkMuted: inkMuted ?? this.inkMuted,
-        taskRose: taskRose ?? this.taskRose,
-        followUpAmber: followUpAmber ?? this.followUpAmber,
-        questionBlue: questionBlue ?? this.questionBlue,
-        decisionGreen: decisionGreen ?? this.decisionGreen,
-        liveRed: liveRed ?? this.liveRed,
-      );
+  }) => VoxbarColors(
+    canvas: canvas ?? this.canvas,
+    surface: surface ?? this.surface,
+    elevated: elevated ?? this.elevated,
+    border: border ?? this.border,
+    accent: accent ?? this.accent,
+    accentSoft: accentSoft ?? this.accentSoft,
+    ink: ink ?? this.ink,
+    inkSecondary: inkSecondary ?? this.inkSecondary,
+    inkMuted: inkMuted ?? this.inkMuted,
+    taskRose: taskRose ?? this.taskRose,
+    followUpAmber: followUpAmber ?? this.followUpAmber,
+    questionBlue: questionBlue ?? this.questionBlue,
+    decisionGreen: decisionGreen ?? this.decisionGreen,
+    liveRed: liveRed ?? this.liveRed,
+  );
 
   @override
   VoxbarColors lerp(ThemeExtension<VoxbarColors>? other, double t) {
@@ -321,7 +321,10 @@ class VoxbarTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: c.elevated,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         hintStyle: _uiTextStyle(color: c.inkMuted, fontSize: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -343,7 +346,9 @@ class VoxbarTheme {
           elevation: 0,
           minimumSize: const Size(0, 42),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           textStyle: _uiTextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 13.5,
@@ -358,7 +363,9 @@ class VoxbarTheme {
           backgroundColor: c.surface,
           minimumSize: const Size(0, 42),
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           textStyle: _uiTextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 13.2,
@@ -369,7 +376,9 @@ class VoxbarTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: c.accent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           textStyle: _uiTextStyle(fontWeight: FontWeight.w600, fontSize: 13),
         ),
       ),
@@ -408,8 +417,10 @@ class VoxbarTheme {
         labelColor: c.ink,
         unselectedLabelColor: c.inkSecondary,
         labelStyle: _uiTextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-        unselectedLabelStyle:
-            _uiTextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+        unselectedLabelStyle: _uiTextStyle(
+          fontWeight: FontWeight.w500,
+          fontSize: 13.5,
+        ),
         indicatorColor: c.accent,
         indicatorSize: TabBarIndicatorSize.label,
         dividerColor: c.border,
@@ -589,4 +600,3 @@ Color parseHexColor(String hex, {Color fallback = const Color(0xFFD98A1C)}) {
   }
   return fallback;
 }
-

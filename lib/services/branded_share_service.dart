@@ -41,7 +41,8 @@ class ExportDispatchResult {
 /// (localFolder, obsidianVault, webhook, notionWebhook) while strictly
 /// enforcing TalkBar's Private AI Mode firewall.
 class BrandedShareService {
-  BrandedShareService({http.Client? client}) : _client = client ?? http.Client();
+  BrandedShareService({http.Client? client})
+    : _client = client ?? http.Client();
 
   final http.Client _client;
 
@@ -68,9 +69,11 @@ class BrandedShareService {
         actionItems: actionItems,
         format: ExportFormat.markdown,
       );
-      final handleLine =
-          branding.handle.trim().isNotEmpty ? ' · ${branding.handle.trim()}' : '';
-      raw = '''---
+      final handleLine = branding.handle.trim().isNotEmpty
+          ? ' · ${branding.handle.trim()}'
+          : '';
+      raw =
+          '''---
 brand: "${_escapeYaml(branding.brandName)}"
 date: "${_escapeYaml(fmtDate)}"
 anonymized: $anonymize
@@ -112,7 +115,8 @@ _${branding.footerNote}_
           )
           .join('\n');
 
-      raw = '''<!doctype html>
+      raw =
+          '''<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -227,7 +231,8 @@ _${branding.footerNote}_
     List<String> extraPeopleNames = const [],
     List<String> extraOrgNames = const [],
   }) async {
-    final isRemote = destination.kind == ExportDestinationKind.webhook ||
+    final isRemote =
+        destination.kind == ExportDestinationKind.webhook ||
         destination.kind == ExportDestinationKind.notionWebhook;
     if (isRemote) {
       final parsed = Uri.tryParse(destination.targetPathOrUrl.trim());
@@ -244,8 +249,7 @@ _${branding.footerNote}_
         return ExportDispatchResult(
           status: 'blocked',
           outputLocation: destination.targetPathOrUrl,
-          detail:
-              'Blocked by Private AI Mode firewall: remote export destinations are disabled while Private AI Mode is active.',
+          detail: 'Blocked by Private AI Mode firewall: remote export destinations are disabled while Private AI Mode is active.',
         );
       }
     }
@@ -289,10 +293,12 @@ _${branding.footerNote}_
             : ExportService.extensionFor(exportFormat);
         final slug = _safeSlug(session.title);
         final ts = DateFormat('yyyyMMdd-HHmmss').format(DateTime.now());
-        final outFile = File(p.join(
-          targetDir.path,
-          '${slug.isEmpty ? session.id : slug}_$ts.$ext',
-        ));
+        final outFile = File(
+          p.join(
+            targetDir.path,
+            '${slug.isEmpty ? session.id : slug}_$ts.$ext',
+          ),
+        );
         final payload = destination.kind == ExportDestinationKind.obsidianVault
             ? _wrapObsidianFrontmatter(session, content)
             : content;
@@ -390,7 +396,9 @@ $markdown
   }
 
   String _sanitizeHex(String hex) =>
-      RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(hex.trim()) ? hex.trim() : '#D97706';
+      RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(hex.trim())
+      ? hex.trim()
+      : '#D97706';
 
   String _esc(String s) => s
       .replaceAll('&', '&amp;')

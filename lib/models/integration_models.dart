@@ -44,41 +44,39 @@ class MeetingPrepRecord {
     List<String>? relevantMemoryIds,
     bool? editedByUser,
     DateTime? updatedAt,
-  }) =>
-      MeetingPrepRecord(
-        id: id,
-        calendarEventId: calendarEventId,
-        seriesId: seriesId,
-        workspaceId: workspaceId,
-        title: title ?? this.title,
-        summaryMarkdown: summaryMarkdown ?? this.summaryMarkdown,
-        talkingPoints: talkingPoints ?? this.talkingPoints,
-        openTasksSummary: openTasksSummary ?? this.openTasksSummary,
-        participantContactIds:
-            participantContactIds ?? this.participantContactIds,
-        sourceSessionIds: sourceSessionIds ?? this.sourceSessionIds,
-        relevantMemoryIds: relevantMemoryIds ?? this.relevantMemoryIds,
-        editedByUser: editedByUser ?? this.editedByUser,
-        generatedAt: generatedAt,
-        updatedAt: updatedAt ?? DateTime.now(),
-      );
+  }) => MeetingPrepRecord(
+    id: id,
+    calendarEventId: calendarEventId,
+    seriesId: seriesId,
+    workspaceId: workspaceId,
+    title: title ?? this.title,
+    summaryMarkdown: summaryMarkdown ?? this.summaryMarkdown,
+    talkingPoints: talkingPoints ?? this.talkingPoints,
+    openTasksSummary: openTasksSummary ?? this.openTasksSummary,
+    participantContactIds: participantContactIds ?? this.participantContactIds,
+    sourceSessionIds: sourceSessionIds ?? this.sourceSessionIds,
+    relevantMemoryIds: relevantMemoryIds ?? this.relevantMemoryIds,
+    editedByUser: editedByUser ?? this.editedByUser,
+    generatedAt: generatedAt,
+    updatedAt: updatedAt ?? DateTime.now(),
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'calendar_event_id': calendarEventId,
-        'series_id': seriesId,
-        'workspace_id': workspaceId,
-        'title': title,
-        'summary_markdown': summaryMarkdown,
-        'talking_points_json': jsonEncode(talkingPoints),
-        'open_tasks_json': jsonEncode(openTasksSummary),
-        'participant_contact_ids_json': jsonEncode(participantContactIds),
-        'source_session_ids_json': jsonEncode(sourceSessionIds),
-        'relevant_memory_ids_json': jsonEncode(relevantMemoryIds),
-        'edited_by_user': editedByUser ? 1 : 0,
-        'generated_at': generatedAt.millisecondsSinceEpoch,
-        'updated_at': updatedAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'calendar_event_id': calendarEventId,
+    'series_id': seriesId,
+    'workspace_id': workspaceId,
+    'title': title,
+    'summary_markdown': summaryMarkdown,
+    'talking_points_json': jsonEncode(talkingPoints),
+    'open_tasks_json': jsonEncode(openTasksSummary),
+    'participant_contact_ids_json': jsonEncode(participantContactIds),
+    'source_session_ids_json': jsonEncode(sourceSessionIds),
+    'relevant_memory_ids_json': jsonEncode(relevantMemoryIds),
+    'edited_by_user': editedByUser ? 1 : 0,
+    'generated_at': generatedAt.millisecondsSinceEpoch,
+    'updated_at': updatedAt.millisecondsSinceEpoch,
+  };
 
   static MeetingPrepRecord fromMap(Map<String, Object?> map) =>
       MeetingPrepRecord(
@@ -88,16 +86,17 @@ class MeetingPrepRecord {
         workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
         title: (map['title'] as String?) ?? 'Meeting Prep',
         summaryMarkdown: (map['summary_markdown'] as String?) ?? '',
-        talkingPoints:
-            _decodeStringList(map['talking_points_json'] as String?),
-        openTasksSummary:
-            _decodeStringList(map['open_tasks_json'] as String?),
-        participantContactIds:
-            _decodeStringList(map['participant_contact_ids_json'] as String?),
-        sourceSessionIds:
-            _decodeStringList(map['source_session_ids_json'] as String?),
-        relevantMemoryIds:
-            _decodeStringList(map['relevant_memory_ids_json'] as String?),
+        talkingPoints: _decodeStringList(map['talking_points_json'] as String?),
+        openTasksSummary: _decodeStringList(map['open_tasks_json'] as String?),
+        participantContactIds: _decodeStringList(
+          map['participant_contact_ids_json'] as String?,
+        ),
+        sourceSessionIds: _decodeStringList(
+          map['source_session_ids_json'] as String?,
+        ),
+        relevantMemoryIds: _decodeStringList(
+          map['relevant_memory_ids_json'] as String?,
+        ),
         editedByUser: ((map['edited_by_user'] as int?) ?? 0) == 1,
         generatedAt: DateTime.fromMillisecondsSinceEpoch(
           (map['generated_at'] as int?) ?? 0,
@@ -133,16 +132,16 @@ class DocumentChunkRecord {
   final DateTime createdAt;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'document_id': documentId,
-        'workspace_id': workspaceId,
-        'chunk_index': chunkIndex,
-        'content': content,
-        'heading': heading,
-        'token_estimate': tokenEstimate,
-        'embedding_json': jsonEncode(embedding),
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'document_id': documentId,
+    'workspace_id': workspaceId,
+    'chunk_index': chunkIndex,
+    'content': content,
+    'heading': heading,
+    'token_estimate': tokenEstimate,
+    'embedding_json': jsonEncode(embedding),
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static DocumentChunkRecord fromMap(Map<String, Object?> map) {
     final rawEmb = map['embedding_json'] as String?;
@@ -178,11 +177,11 @@ enum CalendarSyncProvider { google, outlook, caldav, icsUrl }
 
 extension CalendarSyncProviderX on CalendarSyncProvider {
   String get label => switch (this) {
-        CalendarSyncProvider.google => 'Google Calendar',
-        CalendarSyncProvider.outlook => 'Microsoft Outlook / Graph',
-        CalendarSyncProvider.caldav => 'CalDAV (iCloud / Nextcloud / Fastmail)',
-        CalendarSyncProvider.icsUrl => 'ICS Subscription URL',
-      };
+    CalendarSyncProvider.google => 'Google Calendar',
+    CalendarSyncProvider.outlook => 'Microsoft Outlook / Graph',
+    CalendarSyncProvider.caldav => 'CalDAV (iCloud / Nextcloud / Fastmail)',
+    CalendarSyncProvider.icsUrl => 'ICS Subscription URL',
+  };
 }
 
 /// Live calendar sync account credentials & sync state.
@@ -232,10 +231,10 @@ class CalendarAccountRecord {
 
   /// Returns a safe copy with secret tokens/passwords stripped for logs or UI export.
   CalendarAccountRecord redacted() => copyWith(
-        accessToken: accessToken.isEmpty ? '' : '***',
-        refreshToken: refreshToken.isEmpty ? '' : '***',
-        appPassword: appPassword.isEmpty ? '' : '***',
-      );
+    accessToken: accessToken.isEmpty ? '' : '***',
+    refreshToken: refreshToken.isEmpty ? '' : '***',
+    appPassword: appPassword.isEmpty ? '' : '***',
+  );
 
   CalendarAccountRecord copyWith({
     String? displayName,
@@ -252,47 +251,45 @@ class CalendarAccountRecord {
     bool? autoGeneratePrep,
     DateTime? lastSyncedAt,
     String? lastSyncStatus,
-  }) =>
-      CalendarAccountRecord(
-        id: id,
-        provider: provider,
-        displayName: displayName ?? this.displayName,
-        email: email ?? this.email,
-        serverUrl: serverUrl ?? this.serverUrl,
-        calendarPath: calendarPath ?? this.calendarPath,
-        accessToken: accessToken ?? this.accessToken,
-        refreshToken: refreshToken ?? this.refreshToken,
-        clientId: clientId ?? this.clientId,
-        username: username ?? this.username,
-        appPassword: appPassword ?? this.appPassword,
-        syncEnabled: syncEnabled ?? this.syncEnabled,
-        reminderMinutesBefore:
-            reminderMinutesBefore ?? this.reminderMinutesBefore,
-        autoGeneratePrep: autoGeneratePrep ?? this.autoGeneratePrep,
-        lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
-        lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
-        createdAt: createdAt,
-      );
+  }) => CalendarAccountRecord(
+    id: id,
+    provider: provider,
+    displayName: displayName ?? this.displayName,
+    email: email ?? this.email,
+    serverUrl: serverUrl ?? this.serverUrl,
+    calendarPath: calendarPath ?? this.calendarPath,
+    accessToken: accessToken ?? this.accessToken,
+    refreshToken: refreshToken ?? this.refreshToken,
+    clientId: clientId ?? this.clientId,
+    username: username ?? this.username,
+    appPassword: appPassword ?? this.appPassword,
+    syncEnabled: syncEnabled ?? this.syncEnabled,
+    reminderMinutesBefore: reminderMinutesBefore ?? this.reminderMinutesBefore,
+    autoGeneratePrep: autoGeneratePrep ?? this.autoGeneratePrep,
+    lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+    lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'provider': provider.name,
-        'display_name': displayName,
-        'email': email,
-        'server_url': serverUrl,
-        'calendar_path': calendarPath,
-        'access_token': accessToken,
-        'refresh_token': refreshToken,
-        'client_id': clientId,
-        'username': username,
-        'app_password': appPassword,
-        'sync_enabled': syncEnabled ? 1 : 0,
-        'reminder_minutes_before': reminderMinutesBefore,
-        'auto_generate_prep': autoGeneratePrep ? 1 : 0,
-        'last_synced_at': lastSyncedAt?.millisecondsSinceEpoch,
-        'last_sync_status': lastSyncStatus,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'provider': provider.name,
+    'display_name': displayName,
+    'email': email,
+    'server_url': serverUrl,
+    'calendar_path': calendarPath,
+    'access_token': accessToken,
+    'refresh_token': refreshToken,
+    'client_id': clientId,
+    'username': username,
+    'app_password': appPassword,
+    'sync_enabled': syncEnabled ? 1 : 0,
+    'reminder_minutes_before': reminderMinutesBefore,
+    'auto_generate_prep': autoGeneratePrep ? 1 : 0,
+    'last_synced_at': lastSyncedAt?.millisecondsSinceEpoch,
+    'last_sync_status': lastSyncStatus,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static CalendarAccountRecord fromMap(Map<String, Object?> map) =>
       CalendarAccountRecord(
@@ -329,13 +326,13 @@ enum ExternalConnectorKind { notion, obsidian, slack, teams, telegram, webhook }
 
 extension ExternalConnectorKindX on ExternalConnectorKind {
   String get label => switch (this) {
-        ExternalConnectorKind.notion => 'Notion API',
-        ExternalConnectorKind.obsidian => 'Obsidian Vault Folder',
-        ExternalConnectorKind.slack => 'Slack Incoming Webhook',
-        ExternalConnectorKind.teams => 'Microsoft Teams Webhook',
-        ExternalConnectorKind.telegram => 'Telegram Bot',
-        ExternalConnectorKind.webhook => 'Custom JSON Webhook',
-      };
+    ExternalConnectorKind.notion => 'Notion API',
+    ExternalConnectorKind.obsidian => 'Obsidian Vault Folder',
+    ExternalConnectorKind.slack => 'Slack Incoming Webhook',
+    ExternalConnectorKind.teams => 'Microsoft Teams Webhook',
+    ExternalConnectorKind.telegram => 'Telegram Bot',
+    ExternalConnectorKind.webhook => 'Custom JSON Webhook',
+  };
 
   bool get isLocalOnly => this == ExternalConnectorKind.obsidian;
 }
@@ -373,9 +370,8 @@ class ExternalConnectorRecord {
   bool get hasCredentials => apiToken.isNotEmpty;
 
   /// Returns a safe copy with API secrets stripped for diagnostics/display.
-  ExternalConnectorRecord redacted() => copyWith(
-        apiToken: apiToken.isEmpty ? '' : '***',
-      );
+  ExternalConnectorRecord redacted() =>
+      copyWith(apiToken: apiToken.isEmpty ? '' : '***');
 
   ExternalConnectorRecord copyWith({
     String? name,
@@ -387,36 +383,35 @@ class ExternalConnectorRecord {
     bool? autoExportOnStop,
     DateTime? lastExportAt,
     String? lastStatus,
-  }) =>
-      ExternalConnectorRecord(
-        id: id,
-        kind: kind,
-        name: name ?? this.name,
-        enabled: enabled ?? this.enabled,
-        endpointOrPath: endpointOrPath ?? this.endpointOrPath,
-        apiToken: apiToken ?? this.apiToken,
-        databaseOrParentId: databaseOrParentId ?? this.databaseOrParentId,
-        channelOrFolder: channelOrFolder ?? this.channelOrFolder,
-        autoExportOnStop: autoExportOnStop ?? this.autoExportOnStop,
-        lastExportAt: lastExportAt ?? this.lastExportAt,
-        lastStatus: lastStatus ?? this.lastStatus,
-        createdAt: createdAt,
-      );
+  }) => ExternalConnectorRecord(
+    id: id,
+    kind: kind,
+    name: name ?? this.name,
+    enabled: enabled ?? this.enabled,
+    endpointOrPath: endpointOrPath ?? this.endpointOrPath,
+    apiToken: apiToken ?? this.apiToken,
+    databaseOrParentId: databaseOrParentId ?? this.databaseOrParentId,
+    channelOrFolder: channelOrFolder ?? this.channelOrFolder,
+    autoExportOnStop: autoExportOnStop ?? this.autoExportOnStop,
+    lastExportAt: lastExportAt ?? this.lastExportAt,
+    lastStatus: lastStatus ?? this.lastStatus,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'kind': kind.name,
-        'name': name,
-        'enabled': enabled ? 1 : 0,
-        'endpoint_or_path': endpointOrPath,
-        'api_token': apiToken,
-        'database_or_parent_id': databaseOrParentId,
-        'channel_or_folder': channelOrFolder,
-        'auto_export_on_stop': autoExportOnStop ? 1 : 0,
-        'last_export_at': lastExportAt?.millisecondsSinceEpoch,
-        'last_status': lastStatus,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    'id': id,
+    'kind': kind.name,
+    'name': name,
+    'enabled': enabled ? 1 : 0,
+    'endpoint_or_path': endpointOrPath,
+    'api_token': apiToken,
+    'database_or_parent_id': databaseOrParentId,
+    'channel_or_folder': channelOrFolder,
+    'auto_export_on_stop': autoExportOnStop ? 1 : 0,
+    'last_export_at': lastExportAt?.millisecondsSinceEpoch,
+    'last_status': lastStatus,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static ExternalConnectorRecord fromMap(Map<String, Object?> map) =>
       ExternalConnectorRecord(
@@ -483,59 +478,54 @@ class VaultSecurityConfig {
     bool? keystoreSealed,
     DateTime? lastSealedAt,
     DateTime? lastUnlockedAt,
-  }) =>
-      VaultSecurityConfig(
-        appLockEnabled: appLockEnabled ?? this.appLockEnabled,
-        pinSaltHex: pinSaltHex ?? this.pinSaltHex,
-        pinHashHex: pinHashHex ?? this.pinHashHex,
-        biometricEnabled: biometricEnabled ?? this.biometricEnabled,
-        autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
-        sqlcipherKeyFingerprint:
-            sqlcipherKeyFingerprint ?? this.sqlcipherKeyFingerprint,
-        encryptedVaultEnabled:
-            encryptedVaultEnabled ?? this.encryptedVaultEnabled,
-        keystoreSealed: keystoreSealed ?? this.keystoreSealed,
-        lastSealedAt: lastSealedAt ?? this.lastSealedAt,
-        lastUnlockedAt: lastUnlockedAt ?? this.lastUnlockedAt,
-      );
+  }) => VaultSecurityConfig(
+    appLockEnabled: appLockEnabled ?? this.appLockEnabled,
+    pinSaltHex: pinSaltHex ?? this.pinSaltHex,
+    pinHashHex: pinHashHex ?? this.pinHashHex,
+    biometricEnabled: biometricEnabled ?? this.biometricEnabled,
+    autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
+    sqlcipherKeyFingerprint:
+        sqlcipherKeyFingerprint ?? this.sqlcipherKeyFingerprint,
+    encryptedVaultEnabled: encryptedVaultEnabled ?? this.encryptedVaultEnabled,
+    keystoreSealed: keystoreSealed ?? this.keystoreSealed,
+    lastSealedAt: lastSealedAt ?? this.lastSealedAt,
+    lastUnlockedAt: lastUnlockedAt ?? this.lastUnlockedAt,
+  );
 
   Map<String, dynamic> toJson() => {
-        'appLockEnabled': appLockEnabled,
-        'pinSaltHex': pinSaltHex,
-        'pinHashHex': pinHashHex,
-        'biometricEnabled': biometricEnabled,
-        'autoLockMinutes': autoLockMinutes,
-        'sqlcipherKeyFingerprint': sqlcipherKeyFingerprint,
-        'encryptedVaultEnabled': encryptedVaultEnabled,
-        'keystoreSealed': keystoreSealed,
-        'lastSealedAt': lastSealedAt?.millisecondsSinceEpoch,
-        'lastUnlockedAt': lastUnlockedAt?.millisecondsSinceEpoch,
-      };
+    'appLockEnabled': appLockEnabled,
+    'pinSaltHex': pinSaltHex,
+    'pinHashHex': pinHashHex,
+    'biometricEnabled': biometricEnabled,
+    'autoLockMinutes': autoLockMinutes,
+    'sqlcipherKeyFingerprint': sqlcipherKeyFingerprint,
+    'encryptedVaultEnabled': encryptedVaultEnabled,
+    'keystoreSealed': keystoreSealed,
+    'lastSealedAt': lastSealedAt?.millisecondsSinceEpoch,
+    'lastUnlockedAt': lastUnlockedAt?.millisecondsSinceEpoch,
+  };
 
-  static VaultSecurityConfig fromJson(Map<String, dynamic> json) =>
-      VaultSecurityConfig(
-        appLockEnabled: (json['appLockEnabled'] as bool?) ?? false,
-        pinSaltHex: (json['pinSaltHex'] as String?) ?? '',
-        pinHashHex: (json['pinHashHex'] as String?) ?? '',
-        biometricEnabled: (json['biometricEnabled'] as bool?) ?? false,
-        autoLockMinutes:
-            ((json['autoLockMinutes'] as num?)?.toInt() ?? 15).clamp(1, 1440),
-        sqlcipherKeyFingerprint:
-            (json['sqlcipherKeyFingerprint'] as String?) ?? '',
-        encryptedVaultEnabled:
-            (json['encryptedVaultEnabled'] as bool?) ?? false,
-        keystoreSealed: (json['keystoreSealed'] as bool?) ?? false,
-        lastSealedAt: json['lastSealedAt'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(
-                json['lastSealedAt']! as int,
-              ),
-        lastUnlockedAt: json['lastUnlockedAt'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(
-                json['lastUnlockedAt']! as int,
-              ),
-      );
+  static VaultSecurityConfig fromJson(
+    Map<String, dynamic> json,
+  ) => VaultSecurityConfig(
+    appLockEnabled: (json['appLockEnabled'] as bool?) ?? false,
+    pinSaltHex: (json['pinSaltHex'] as String?) ?? '',
+    pinHashHex: (json['pinHashHex'] as String?) ?? '',
+    biometricEnabled: (json['biometricEnabled'] as bool?) ?? false,
+    autoLockMinutes: ((json['autoLockMinutes'] as num?)?.toInt() ?? 15).clamp(
+      1,
+      1440,
+    ),
+    sqlcipherKeyFingerprint: (json['sqlcipherKeyFingerprint'] as String?) ?? '',
+    encryptedVaultEnabled: (json['encryptedVaultEnabled'] as bool?) ?? false,
+    keystoreSealed: (json['keystoreSealed'] as bool?) ?? false,
+    lastSealedAt: json['lastSealedAt'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(json['lastSealedAt']! as int),
+    lastUnlockedAt: json['lastUnlockedAt'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(json['lastUnlockedAt']! as int),
+  );
 }
 
 /// Persisted recording checkpoint for TalkBar-parity crash recovery
@@ -560,14 +550,14 @@ class RecoverableSessionCheckpoint {
   final DateTime savedAt;
 
   Map<String, Object?> toMap() => {
-        'session_id': sessionId,
-        'title': title,
-        'audio_path': audioPath,
-        'duration_seconds': durationSeconds,
-        'turn_count': turnCount,
-        'audio_mode': audioMode,
-        'saved_at': savedAt.millisecondsSinceEpoch,
-      };
+    'session_id': sessionId,
+    'title': title,
+    'audio_path': audioPath,
+    'duration_seconds': durationSeconds,
+    'turn_count': turnCount,
+    'audio_mode': audioMode,
+    'saved_at': savedAt.millisecondsSinceEpoch,
+  };
 
   static RecoverableSessionCheckpoint fromMap(Map<String, Object?> map) =>
       RecoverableSessionCheckpoint(
@@ -652,9 +642,9 @@ class SyncPeerConfig {
 
   /// Returns a safe copy with passwords and pairing codes redacted.
   SyncPeerConfig redacted() => copyWith(
-        webdavPassword: webdavPassword.isEmpty ? '' : '***',
-        lanPairingCode: lanPairingCode.isEmpty ? '' : '***',
-      );
+    webdavPassword: webdavPassword.isEmpty ? '' : '***',
+    lanPairingCode: lanPairingCode.isEmpty ? '' : '***',
+  );
 
   SyncPeerConfig copyWith({
     bool? webdavEnabled,
@@ -668,52 +658,51 @@ class SyncPeerConfig {
     String? deviceName,
     DateTime? lastSyncedAt,
     String? lastSyncStatus,
-  }) =>
-      SyncPeerConfig(
-        webdavEnabled: webdavEnabled ?? this.webdavEnabled,
-        webdavUrl: webdavUrl ?? this.webdavUrl,
-        webdavUsername: webdavUsername ?? this.webdavUsername,
-        webdavPassword: webdavPassword ?? this.webdavPassword,
-        webdavRemotePath: webdavRemotePath ?? this.webdavRemotePath,
-        lanServerPort: lanServerPort ?? this.lanServerPort,
-        lanPeerUrl: lanPeerUrl ?? this.lanPeerUrl,
-        lanPairingCode: lanPairingCode ?? this.lanPairingCode,
-        deviceName: deviceName ?? this.deviceName,
-        lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
-        lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
-      );
+  }) => SyncPeerConfig(
+    webdavEnabled: webdavEnabled ?? this.webdavEnabled,
+    webdavUrl: webdavUrl ?? this.webdavUrl,
+    webdavUsername: webdavUsername ?? this.webdavUsername,
+    webdavPassword: webdavPassword ?? this.webdavPassword,
+    webdavRemotePath: webdavRemotePath ?? this.webdavRemotePath,
+    lanServerPort: lanServerPort ?? this.lanServerPort,
+    lanPeerUrl: lanPeerUrl ?? this.lanPeerUrl,
+    lanPairingCode: lanPairingCode ?? this.lanPairingCode,
+    deviceName: deviceName ?? this.deviceName,
+    lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+    lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
+  );
 
   Map<String, dynamic> toJson() => {
-        'webdavEnabled': webdavEnabled,
-        'webdavUrl': webdavUrl,
-        'webdavUsername': webdavUsername,
-        'webdavRemotePath': webdavRemotePath,
-        'lanServerPort': lanServerPort,
-        'lanPeerUrl': lanPeerUrl,
-        'lanPairingCode': lanPairingCode,
-        'deviceName': deviceName,
-        'lastSyncedAt': lastSyncedAt?.millisecondsSinceEpoch,
-        'lastSyncStatus': lastSyncStatus,
-      };
+    'webdavEnabled': webdavEnabled,
+    'webdavUrl': webdavUrl,
+    'webdavUsername': webdavUsername,
+    'webdavRemotePath': webdavRemotePath,
+    'lanServerPort': lanServerPort,
+    'lanPeerUrl': lanPeerUrl,
+    'lanPairingCode': lanPairingCode,
+    'deviceName': deviceName,
+    'lastSyncedAt': lastSyncedAt?.millisecondsSinceEpoch,
+    'lastSyncStatus': lastSyncStatus,
+  };
 
   static SyncPeerConfig fromJson(Map<String, dynamic> json) => SyncPeerConfig(
-        webdavEnabled: (json['webdavEnabled'] as bool?) ?? false,
-        webdavUrl: (json['webdavUrl'] as String?) ?? '',
-        webdavUsername: (json['webdavUsername'] as String?) ?? '',
-        webdavRemotePath:
-            (json['webdavRemotePath'] as String?) ?? 'voxbar-sync.voxvault',
-        lanServerPort:
-            ((json['lanServerPort'] as num?)?.toInt() ?? 47892).clamp(1024, 65535),
-        lanPeerUrl: (json['lanPeerUrl'] as String?) ?? '',
-        lanPairingCode: (json['lanPairingCode'] as String?) ?? '',
-        deviceName: (json['deviceName'] as String?) ?? 'VoxBar Device',
-        lastSyncedAt: json['lastSyncedAt'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(
-                json['lastSyncedAt']! as int,
-              ),
-        lastSyncStatus: (json['lastSyncStatus'] as String?) ?? 'Not synced yet',
-      );
+    webdavEnabled: (json['webdavEnabled'] as bool?) ?? false,
+    webdavUrl: (json['webdavUrl'] as String?) ?? '',
+    webdavUsername: (json['webdavUsername'] as String?) ?? '',
+    webdavRemotePath:
+        (json['webdavRemotePath'] as String?) ?? 'voxbar-sync.voxvault',
+    lanServerPort: ((json['lanServerPort'] as num?)?.toInt() ?? 47892).clamp(
+      1024,
+      65535,
+    ),
+    lanPeerUrl: (json['lanPeerUrl'] as String?) ?? '',
+    lanPairingCode: (json['lanPairingCode'] as String?) ?? '',
+    deviceName: (json['deviceName'] as String?) ?? 'VoxBar Device',
+    lastSyncedAt: json['lastSyncedAt'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(json['lastSyncedAt']! as int),
+    lastSyncStatus: (json['lastSyncStatus'] as String?) ?? 'Not synced yet',
+  );
 }
 
 class SyncTransferResult {

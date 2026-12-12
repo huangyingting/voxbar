@@ -71,8 +71,9 @@ class HardwareAdvisorService {
             : 'Mobile Pocket / Ultra-Light';
         recommendedComputeMode = 'low_power';
         recommendedLlmId = 'qwen3-0.6b';
-        recommendedAsrId =
-            preferChinese ? 'sensevoice-small-int8' : 'whisperSmall';
+        recommendedAsrId = preferChinese
+            ? 'sensevoice-small-int8'
+            : 'whisperSmall';
         recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
       }
     } else if (totalRamGb >= 24 && (hasDedicatedGpu || cpuCores >= 10)) {
@@ -101,20 +102,21 @@ class HardwareAdvisorService {
       tierLabel = 'Ultra-Light / Low-RAM';
       recommendedComputeMode = 'low_power';
       recommendedLlmId = 'qwen3-0.6b';
-      recommendedAsrId =
-          preferChinese ? 'sensevoice-small-int8' : 'whisperSmall';
+      recommendedAsrId = preferChinese
+          ? 'sensevoice-small-int8'
+          : 'whisperSmall';
       recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
     }
 
     final summary = preferChinese
         ? '${Platform.operatingSystem}（$cpuCores 核，${totalRamGb}GB 内存，$gpu）'
-            '基准约 ${(opsPerSec / 1000).toStringAsFixed(0)}k ops/s → '
-            '$tierLabel。推荐组合：$recommendedLlmId + $recommendedAsrId + '
-            'bge-m3-q4-k-m + silero-vad + $recommendedDiarizerId（$recommendedComputeMode）。'
+              '基准约 ${(opsPerSec / 1000).toStringAsFixed(0)}k ops/s → '
+              '$tierLabel。推荐组合：$recommendedLlmId + $recommendedAsrId + '
+              'bge-m3-q4-k-m + silero-vad + $recommendedDiarizerId（$recommendedComputeMode）。'
         : '${Platform.operatingSystem} ($cpuCores cores, ${totalRamGb}GB RAM, $gpu) '
-            'scored ~${(opsPerSec / 1000).toStringAsFixed(0)}k ops/s → '
-            '$tierLabel tier. Recommended: $recommendedLlmId + $recommendedAsrId + '
-            'bge-m3-q4-k-m + silero-vad + $recommendedDiarizerId ($recommendedComputeMode).';
+              'scored ~${(opsPerSec / 1000).toStringAsFixed(0)}k ops/s → '
+              '$tierLabel tier. Recommended: $recommendedLlmId + $recommendedAsrId + '
+              'bge-m3-q4-k-m + silero-vad + $recommendedDiarizerId ($recommendedComputeMode).';
 
     return HardwareBenchmarkResult(
       platform: Platform.operatingSystem,
@@ -189,7 +191,8 @@ class HardwareAdvisorService {
     } catch (_) {
       // Fall back to safe default.
     }
-    final resolved = detected ?? ((Platform.isAndroid || Platform.isIOS) ? 6 : 16);
+    final resolved =
+        detected ?? ((Platform.isAndroid || Platform.isIOS) ? 6 : 16);
     _cachedRamGb = resolved;
     return resolved;
   }
@@ -205,22 +208,26 @@ class HardwareAdvisorService {
       } else if (Platform.isMacOS) {
         resolved = 'Apple Metal (Unified Memory)';
       } else {
-        final nvidia = await _runWithTimeout(
-          'nvidia-smi',
-          ['--query-gpu=name,memory.total', '--format=csv,noheader'],
-        );
+        final nvidia = await _runWithTimeout('nvidia-smi', [
+          '--query-gpu=name,memory.total',
+          '--format=csv,noheader',
+        ]);
         if (nvidia != null && nvidia.exitCode == 0) {
-          final first =
-              nvidia.stdout.toString().trim().split('\n').first.trim();
+          final first = nvidia.stdout
+              .toString()
+              .trim()
+              .split('\n')
+              .first
+              .trim();
           if (first.isNotEmpty) {
             resolved = 'CUDA / $first';
           }
         }
         if (resolved.startsWith('CPU only') && Platform.isLinux) {
-          final rocm = await _runWithTimeout(
-            'rocm-smi',
-            ['--showproductname', '--csv'],
-          );
+          final rocm = await _runWithTimeout('rocm-smi', [
+            '--showproductname',
+            '--csv',
+          ]);
           if (rocm != null && rocm.exitCode == 0) {
             final lines = rocm.stdout
                 .toString()

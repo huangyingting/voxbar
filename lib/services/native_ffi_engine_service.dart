@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -7,6 +8,9 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
 import 'diagnostics_service.dart';
+import 'native_engine_worker.dart';
+
+export 'native_engine_worker.dart' show EngineBusyException, EngineJobPriority;
 
 typedef _LlamaBackendInitNative = Void Function();
 typedef _LlamaBackendInitDart = void Function();
@@ -14,80 +18,8 @@ typedef _LlamaBackendInitDart = void Function();
 typedef _WhisperPrintSystemInfoNative = Pointer<Utf8> Function();
 typedef _WhisperPrintSystemInfoDart = Pointer<Utf8> Function();
 
-// ABI-stable VoxBar C shim entrypoints (built via native/voxbar_ffi_shim.c)
-typedef _VoxBarWhisperTranscribeNative = Pointer<Utf8> Function(
-  Pointer<Utf8> modelPath,
-  Pointer<Float> pcmFloat,
-  Int32 sampleCount,
-  Pointer<Utf8> language,
-  Int32 threads,
-);
-typedef _VoxBarWhisperTranscribeDart = Pointer<Utf8> Function(
-  Pointer<Utf8> modelPath,
-  Pointer<Float> pcmFloat,
-  int sampleCount,
-  Pointer<Utf8> language,
-  int threads,
-);
-
-typedef _VoxBarSherpaTranscribeNative = Pointer<Utf8> Function(
-  Pointer<Utf8> modelDir,
-  Pointer<Float> pcmFloat,
-  Int32 sampleCount,
-  Int32 sampleRate,
-  Pointer<Utf8> language,
-);
-typedef _VoxBarSherpaTranscribeDart = Pointer<Utf8> Function(
-  Pointer<Utf8> modelDir,
-  Pointer<Float> pcmFloat,
-  int sampleCount,
-  int sampleRate,
-  Pointer<Utf8> language,
-);
-
-typedef _VoxBarCrispAsrTranscribeNative = Pointer<Utf8> Function(
-  Pointer<Utf8> modelPath,
-  Pointer<Float> pcmFloat,
-  Int32 sampleCount,
-  Int32 sampleRate,
-  Pointer<Utf8> language,
-  Int32 threads,
-);
-typedef _VoxBarCrispAsrTranscribeDart = Pointer<Utf8> Function(
-  Pointer<Utf8> modelPath,
-  Pointer<Float> pcmFloat,
-  int sampleCount,
-  int sampleRate,
-  Pointer<Utf8> language,
-  int threads,
-);
-
-typedef _VoxBarLlamaGenerateNative = Pointer<Utf8> Function(
-  Pointer<Utf8> modelPath,
-  Pointer<Utf8> systemPrompt,
-  Pointer<Utf8> userPrompt,
-  Int32 maxTokens,
-  Int32 threads,
-);
-typedef _VoxBarLlamaGenerateDart = Pointer<Utf8> Function(
-  Pointer<Utf8> modelPath,
-  Pointer<Utf8> systemPrompt,
-  Pointer<Utf8> userPrompt,
-  int maxTokens,
-  int threads,
-);
-
-typedef _VoxBarFreeStringNative = Void Function(Pointer<Utf8> ptr);
-typedef _VoxBarFreeStringDart = void Function(Pointer<Utf8> ptr);
-
 typedef _VoxBarShimCapabilitiesNative = Int32 Function();
 typedef _VoxBarShimCapabilitiesDart = int Function();
-
-typedef _VoxBarReleaseCachedModelsNative = Void Function();
-typedef _VoxBarReleaseCachedModelsDart = void Function();
-
-typedef _VoxBarWarmupNative = Int32 Function(Pointer<Utf8> modelPath);
-typedef _VoxBarWarmupDart = int Function(Pointer<Utf8> modelPath);
 
 // Direct sherpa-onnx C-API opaque stream helpers
 typedef _SherpaCreateOfflineStreamNative = Pointer<Void> Function(
@@ -118,53 +50,6 @@ typedef _SherpaDecodeOfflineStreamDart = void Function(
 );
 typedef _SherpaDestroyOfflineStreamNative = Void Function(Pointer<Void> stream);
 typedef _SherpaDestroyOfflineStreamDart = void Function(Pointer<Void> stream);
-
-// Direct libcrispasr session C-API (crispasr_session.h) for Cohere Transcribe 2.0 Nano
-// and multi-backend GGUF ASR models without requiring the voxbar_crispasr wrapper.
-typedef _CrispAsrSessionOpenNative = Pointer<Void> Function(
-  Pointer<Utf8> modelPath,
-  Int32 nThreads,
-);
-typedef _CrispAsrSessionOpenDart = Pointer<Void> Function(
-  Pointer<Utf8> modelPath,
-  int nThreads,
-);
-typedef _CrispAsrSessionTranscribeNative = Pointer<Void> Function(
-  Pointer<Void> session,
-  Pointer<Float> pcm,
-  Int32 nSamples,
-);
-typedef _CrispAsrSessionTranscribeDart = Pointer<Void> Function(
-  Pointer<Void> session,
-  Pointer<Float> pcm,
-  int nSamples,
-);
-typedef _CrispAsrSessionTranscribeLangNative = Pointer<Void> Function(
-  Pointer<Void> session,
-  Pointer<Float> pcm,
-  Int32 nSamples,
-  Pointer<Utf8> language,
-);
-typedef _CrispAsrSessionTranscribeLangDart = Pointer<Void> Function(
-  Pointer<Void> session,
-  Pointer<Float> pcm,
-  int nSamples,
-  Pointer<Utf8> language,
-);
-typedef _CrispAsrResultNSegmentsNative = Int32 Function(Pointer<Void> result);
-typedef _CrispAsrResultNSegmentsDart = int Function(Pointer<Void> result);
-typedef _CrispAsrResultSegmentTextNative = Pointer<Utf8> Function(
-  Pointer<Void> result,
-  Int32 index,
-);
-typedef _CrispAsrResultSegmentTextDart = Pointer<Utf8> Function(
-  Pointer<Void> result,
-  int index,
-);
-typedef _CrispAsrResultFreeNative = Void Function(Pointer<Void> result);
-typedef _CrispAsrResultFreeDart = void Function(Pointer<Void> result);
-typedef _CrispAsrSessionCloseNative = Void Function(Pointer<Void> session);
-typedef _CrispAsrSessionCloseDart = void Function(Pointer<Void> session);
 
 class FfiTranscriptionOutput {
   const FfiTranscriptionOutput({
@@ -212,14 +97,14 @@ class FfiEngineAvailability {
   final String? lastError;
 
   Map<String, dynamic> toJson() => {
-        'engineName': engineName,
-        'libraryLoaded': libraryLoaded,
-        'libraryPath': libraryPath,
-        'verifiedSymbols': verifiedSymbols,
-        'platform': platform,
-        'message': message,
-        if (lastError != null) 'lastError': lastError,
-      };
+    'engineName': engineName,
+    'libraryLoaded': libraryLoaded,
+    'libraryPath': libraryPath,
+    'verifiedSymbols': verifiedSymbols,
+    'platform': platform,
+    'message': message,
+    if (lastError != null) 'lastError': lastError,
+  };
 }
 
 class NativeFfiStatusSnapshot {
@@ -262,15 +147,15 @@ class NativeFfiStatusSnapshot {
       isCrispAsrFfiReady;
 
   List<FfiEngineAvailability> get all => [
-        ?voxbarWhisperShim,
-        ?voxbarLlmShim,
-        ?voxbarSherpaShim,
-        ?voxbarCrispAsrShim,
-        llama,
-        whisper,
-        crispAsr,
-        sherpaOnnx,
-      ];
+    ?voxbarWhisperShim,
+    ?voxbarLlmShim,
+    ?voxbarSherpaShim,
+    ?voxbarCrispAsrShim,
+    llama,
+    whisper,
+    crispAsr,
+    sherpaOnnx,
+  ];
 }
 
 /// In-process Dart FFI binding, discovery, and execution layer for mobile
@@ -339,14 +224,18 @@ class NativeFfiEngineService {
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_transcribe') &&
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_n_segments') &&
           _hasSymbol(
-              crispAsrEngineKey, 'crispasr_session_result_segment_text') &&
+            crispAsrEngineKey,
+            'crispasr_session_result_segment_text',
+          ) &&
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_free') &&
           _hasSymbol(crispAsrEngineKey, 'crispasr_session_close'));
 
   bool get isSherpaFfiReady =>
       (_combinedShimCaps & capSherpa) != 0 ||
-      _hasSymbol('sherpa-onnx (In-Process Parakeet/ASR)',
-          'SherpaOnnxDecodeOfflineStream');
+      _hasSymbol(
+        'sherpa-onnx (In-Process Parakeet/ASR)',
+        'SherpaOnnxDecodeOfflineStream',
+      );
 
   bool get isLlamaFfiReady => (_combinedShimCaps & capLlama) != 0;
 
@@ -382,12 +271,14 @@ class NativeFfiEngineService {
   }
 
   static Future<
-      (
-        NativeFfiStatusSnapshot,
-        Map<String, String>,
-        Map<String, Set<String>>,
-        Map<String, int>,
-      )> _spawnProbeAllEngines(
+    (
+      NativeFfiStatusSnapshot,
+      Map<String, String>,
+      Map<String, Set<String>>,
+      Map<String, int>,
+    )
+  >
+  _spawnProbeAllEngines(
     List<String> additionalSearchPaths,
     String? modelsDirectory,
   ) {
@@ -408,26 +299,25 @@ class NativeFfiEngineService {
     final inflight = _probeInFlight;
     if (inflight != null) return inflight;
     final searchPathsCopy = List<String>.from(additionalSearchPaths);
-    final future = _spawnProbeAllEngines(
-      searchPathsCopy,
-      modelsDirectory,
-    ).then((result) {
-      _loadedLibs.clear();
-      _loadedLibPaths
-        ..clear()
-        ..addAll(result.$2);
-      _verifiedSymbols
-        ..clear()
-        ..addAll(result.$3);
-      _shimCapabilities
-        ..clear()
-        ..addAll(result.$4);
-      _lastSnapshot = result.$1;
-      _reportProbeDiagnostics(result.$1);
-      return result.$1;
-    }).whenComplete(() {
-      _probeInFlight = null;
-    });
+    final future = _spawnProbeAllEngines(searchPathsCopy, modelsDirectory)
+        .then((result) {
+          _loadedLibs.clear();
+          _loadedLibPaths
+            ..clear()
+            ..addAll(result.$2);
+          _verifiedSymbols
+            ..clear()
+            ..addAll(result.$3);
+          _shimCapabilities
+            ..clear()
+            ..addAll(result.$4);
+          _lastSnapshot = result.$1;
+          _reportProbeDiagnostics(result.$1);
+          return result.$1;
+        })
+        .whenComplete(() {
+          _probeInFlight = null;
+        });
     _probeInFlight = future;
     return future;
   }
@@ -451,10 +341,7 @@ class NativeFfiEngineService {
       }
     }
     diag.updateTelemetry(
-      (cur) => cur.copyWith(
-        ffiSummary: summary,
-        ffiErrors: errors,
-      ),
+      (cur) => cur.copyWith(ffiSummary: summary, ffiErrors: errors),
     );
     diag.info(
       'ffi',
@@ -521,8 +408,8 @@ class NativeFfiEngineService {
       message: !whisperShimRaw.libraryLoaded
           ? whisperShimRaw.message
           : whisperCaps == 0
-              ? 'Loaded ${whisperShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled Whisper backend).'
-              : 'In-process Whisper FFI ready (${whisperShimRaw.libraryPath}, capabilities=0x${whisperCaps.toRadixString(16)}).',
+          ? 'Loaded ${whisperShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled Whisper backend).'
+          : 'In-process Whisper FFI ready (${whisperShimRaw.libraryPath}, capabilities=0x${whisperCaps.toRadixString(16)}).',
     );
 
     final llmShimRaw = _probeLibrary(
@@ -550,8 +437,8 @@ class NativeFfiEngineService {
       message: !llmShimRaw.libraryLoaded
           ? llmShimRaw.message
           : llmCaps == 0
-              ? 'Loaded ${llmShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled llama.cpp backend).'
-              : 'In-process LLM FFI ready (${llmShimRaw.libraryPath}, capabilities=0x${llmCaps.toRadixString(16)}).',
+          ? 'Loaded ${llmShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled llama.cpp backend).'
+          : 'In-process LLM FFI ready (${llmShimRaw.libraryPath}, capabilities=0x${llmCaps.toRadixString(16)}).',
     );
 
     final sherpaShimRaw = _probeLibrary(
@@ -578,8 +465,8 @@ class NativeFfiEngineService {
       message: !sherpaShimRaw.libraryLoaded
           ? sherpaShimRaw.message
           : sherpaCaps == 0
-              ? 'Loaded ${sherpaShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled sherpa-onnx backend).'
-              : 'In-process Sherpa-ONNX ASR FFI ready (${sherpaShimRaw.libraryPath}, capabilities=0x${sherpaCaps.toRadixString(16)}).',
+          ? 'Loaded ${sherpaShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled sherpa-onnx backend).'
+          : 'In-process Sherpa-ONNX ASR FFI ready (${sherpaShimRaw.libraryPath}, capabilities=0x${sherpaCaps.toRadixString(16)}).',
     );
 
     final crispShimRaw = _probeLibrary(
@@ -606,15 +493,18 @@ class NativeFfiEngineService {
       message: !crispShimRaw.libraryLoaded
           ? crispShimRaw.message
           : crispCaps == 0
-              ? 'Loaded ${crispShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled CrispASR backend).'
-              : 'In-process CrispASR FFI ready (${crispShimRaw.libraryPath}, capabilities=0x${crispCaps.toRadixString(16)}).',
+          ? 'Loaded ${crispShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled CrispASR backend).'
+          : 'In-process CrispASR FFI ready (${crispShimRaw.libraryPath}, capabilities=0x${crispCaps.toRadixString(16)}).',
     );
 
     final llama = _probeLibrary(
       engineKey: 'llama.cpp (In-Process LLM)',
       engineName: 'llama.cpp (In-Process LLM)',
       candidateNames: _platformLibraryNames('llama'),
-      requiredSymbols: const ['llama_backend_init', 'llama_model_load_from_file'],
+      requiredSymbols: const [
+        'llama_backend_init',
+        'llama_model_load_from_file',
+      ],
       optionalSymbols: const ['llama_new_context_with_model', 'llama_decode'],
       searchDirs: searchDirs,
     );
@@ -623,7 +513,10 @@ class NativeFfiEngineService {
       engineKey: 'whisper.cpp (In-Process STT)',
       engineName: 'whisper.cpp (In-Process STT)',
       candidateNames: _platformLibraryNames('whisper'),
-      requiredSymbols: const ['whisper_init_from_file_with_params', 'whisper_full'],
+      requiredSymbols: const [
+        'whisper_init_from_file_with_params',
+        'whisper_full',
+      ],
       optionalSymbols: const [
         'whisper_init_from_file',
         'whisper_full_n_segments',
@@ -692,213 +585,227 @@ class NativeFfiEngineService {
     return snap;
   }
 
+  /// Background isolate for ASR shims (whisper / sherpa-onnx / CrispASR).
+  NativeEngineWorker get _asrWorker =>
+      _asrWorkerInstance ??= NativeEngineWorker('asr');
+  NativeEngineWorker? _asrWorkerInstance;
+
+  /// Background isolate for the llama.cpp shim. Kept separate from ASR so a
+  /// long local generation never stalls live transcription.
+  NativeEngineWorker get _llmWorker =>
+      _llmWorkerInstance ??= NativeEngineWorker('llm');
+  NativeEngineWorker? _llmWorkerInstance;
+
+  final Map<String, String> _lastEngineErrors = {};
+
+  /// Most recent native failure reason per engine (`whisper`, `sherpa`,
+  /// `crispasr`, `llama`), as reported by `voxbar_last_error()`.
+  Map<String, String> get lastEngineErrors =>
+      Map.unmodifiable(_lastEngineErrors);
+
+  /// True while the ASR worker is running or has queued jobs.
+  bool get isAsrBusy => _asrWorkerInstance?.isBusy ?? false;
+
+  /// Inference thread count that leaves headroom for the UI, raster, and
+  /// audio threads (whisper/llama otherwise saturate every core and the
+  /// window stops responding on 4-core laptops).
+  static int get recommendedThreads =>
+      (Platform.numberOfProcessors - 2).clamp(1, 8);
+
   /// Executes in-process Whisper speech-to-text over mono PCM16 audio samples
-  /// on a background Dart isolate so the UI thread never stutters.
-  /// Returns `null` if the native library or model file is unavailable.
+  /// on the dedicated ASR worker isolate. Returns `null` if the native library
+  /// or model file is unavailable or decoding failed (see [lastEngineErrors]).
+  ///
+  /// With [skipIfBusy] the call throws [EngineBusyException] instead of
+  /// queueing when the ASR worker already has work (used for interim captions).
   Future<FfiTranscriptionOutput?> transcribeWhisperPcm16({
     required String modelPath,
     required Int16List pcm16,
     int sampleRate = 16000,
     String language = 'auto',
-    int threads = 4,
+    int? threads,
+    EngineJobPriority priority = EngineJobPriority.normal,
+    bool skipIfBusy = false,
   }) async {
-    if (pcm16.isEmpty ||
-        pcm16.length > maxPcmSamplesPerCall ||
-        modelPath.trim().isEmpty ||
-        !File(modelPath).existsSync()) {
+    if (!await _validAsrInput('whisper', pcm16, modelPath, sampleRate)) {
       return null;
     }
-    final effectiveThreads = _normalizeThreads(threads);
     final shimPath = _resolveShimPathForCapability(
       capWhisper,
       'voxbar_whisper_transcribe_pcm16',
       preferredKeys: const [voxbarWhisperKey],
     );
-    if (shimPath != null) {
-      final transferable = _packPcm16(pcm16);
-      final sampleCount = pcm16.length;
-      final effectiveLang =
-          language.isEmpty || language == 'auto' ? 'auto' : language;
-      return _spawnWhisperShim(
-        libPath: shimPath,
-        modelPath: modelPath,
-        pcmTransfer: transferable,
-        sampleCount: sampleCount,
-        language: effectiveLang,
-        originalLanguage: language,
-        threads: effectiveThreads,
-      );
+    if (shimPath == null) {
+      _recordEngineError('whisper', 'voxbar_whisper shim not loaded');
+      return null;
     }
-    return null;
+    return _runAsr(
+      engine: 'whisper',
+      engineLabel: 'ffi-whisper-cpp',
+      op: 'whisper',
+      args: {
+        'lib': shimPath,
+        'model': modelPath,
+        'language': language.isEmpty || language == 'auto' ? 'auto' : language,
+        'threads': _normalizeThreads(threads ?? recommendedThreads),
+        'sampleRate': sampleRate,
+      },
+      pcm16: pcm16,
+      resultLanguage: language,
+      priority: priority,
+      skipIfBusy: skipIfBusy,
+    );
   }
 
-  /// Preloads a Whisper GGML model into the in-process native cache on a
-  /// background isolate so the first speech turn transcribes with low latency.
+  /// Preloads a Whisper GGML model into the in-process native cache on the
+  /// ASR worker so the first speech turn transcribes with low latency.
   Future<bool> warmupWhisperModel(String modelPath) async {
-    if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) return false;
     final shimPath = _resolveShimPathForCapability(
       capWhisper,
       'voxbar_whisper_warmup',
       preferredKeys: const [voxbarWhisperKey],
     );
     if (shimPath == null) return false;
-    try {
-      return await _spawnWarmup(
-        libPath: shimPath,
-        symbolName: 'voxbar_whisper_warmup',
-        modelPath: modelPath,
-      );
-    } catch (_) {
-      return false;
-    }
+    return _warmup(
+      _asrWorker,
+      'whisper',
+      shimPath,
+      'voxbar_whisper_warmup',
+      modelPath,
+    );
   }
 
-  /// Preloads a Llama GGUF model into the in-process native cache on a
-  /// background isolate so the first AI summary/chat responds promptly.
+  /// Preloads a Llama GGUF model into the in-process native cache on the LLM
+  /// worker so the first AI summary/chat responds promptly.
   Future<bool> warmupLlamaModel(String modelPath) async {
-    if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) return false;
     final shimPath = _resolveShimPathForCapability(
       capLlama,
       'voxbar_llama_warmup',
       preferredKeys: const [voxbarLlmKey],
     );
     if (shimPath == null) return false;
+    return _warmup(
+      _llmWorker,
+      'llama',
+      shimPath,
+      'voxbar_llama_warmup',
+      modelPath,
+    );
+  }
+
+  Future<bool> _warmup(
+    NativeEngineWorker worker,
+    String engine,
+    String shimPath,
+    String symbol,
+    String modelPath,
+  ) async {
+    if (modelPath.trim().isEmpty || !await File(modelPath).exists()) {
+      return false;
+    }
     try {
-      return await _spawnWarmup(
-        libPath: shimPath,
-        symbolName: 'voxbar_llama_warmup',
-        modelPath: modelPath,
+      final reply = EngineCallResult.fromMessage(
+        await worker.submit('warmup', {
+          'lib': shimPath,
+          'symbol': symbol,
+          'model': modelPath,
+        }),
       );
-    } catch (_) {
+      if (!reply.ok) _recordEngineError(engine, reply.error);
+      return reply.ok;
+    } catch (e) {
+      _recordEngineError(engine, '$e');
       return false;
     }
   }
 
-  static Future<FfiTranscriptionOutput?> _spawnWhisperShim({
-    required String libPath,
-    required String modelPath,
-    required TransferableTypedData pcmTransfer,
-    required int sampleCount,
-    required String language,
-    required String originalLanguage,
-    required int threads,
-  }) {
-    return Isolate.run(
-      () => _runWhisperShimInIsolate(
-        libPath: libPath,
-        modelPath: modelPath,
-        pcmTransfer: pcmTransfer,
-        sampleCount: sampleCount,
-        language: language,
-        originalLanguage: originalLanguage,
-        threads: threads,
-      ),
+  Future<bool> _validAsrInput(
+    String engine,
+    Int16List pcm16,
+    String modelPath,
+    int sampleRate,
+  ) async {
+    if (pcm16.isEmpty ||
+        pcm16.length > maxPcmSamplesPerCall ||
+        sampleRate <= 0 ||
+        sampleRate > 192000) {
+      return false;
+    }
+    if (modelPath.trim().isEmpty ||
+        await FileSystemEntity.type(modelPath) ==
+            FileSystemEntityType.notFound) {
+      _recordEngineError(engine, 'model not found: $modelPath');
+      return false;
+    }
+    return true;
+  }
+
+  Future<FfiTranscriptionOutput?> _runAsr({
+    required String engine,
+    required String engineLabel,
+    required String op,
+    required Map<String, Object?> args,
+    required Int16List pcm16,
+    required String resultLanguage,
+    required EngineJobPriority priority,
+    required bool skipIfBusy,
+  }) async {
+    final Object? raw;
+    try {
+      raw = await _asrWorker.submit(
+        op,
+        {...args, 'pcm': _packPcm16(pcm16), 'sampleCount': pcm16.length},
+        priority: priority,
+        skipIfBusy: skipIfBusy,
+      );
+    } on EngineBusyException {
+      rethrow;
+    } catch (e) {
+      _recordEngineError(engine, '$e');
+      return null;
+    }
+    final reply = EngineCallResult.fromMessage(raw);
+    if (!reply.ok) {
+      _recordEngineError(engine, reply.error);
+      return null;
+    }
+    _lastEngineErrors.remove(engine);
+    final text = stripNonSpeechAnnotations(reply.text ?? '');
+    if (text.isEmpty) return null;
+    return FfiTranscriptionOutput(
+      text: text,
+      engine: engineLabel,
+      latencyMs: reply.latencyMs,
+      language: resultLanguage,
     );
   }
 
-  static Future<bool> _spawnWarmup({
-    required String libPath,
-    required String symbolName,
-    required String modelPath,
-  }) {
-    return Isolate.run(
-      () => _runWarmupInIsolate(
-        libPath: libPath,
-        symbolName: symbolName,
-        modelPath: modelPath,
-      ),
-    );
+  void _recordEngineError(String engine, String? error) {
+    final message = (error == null || error.trim().isEmpty)
+        ? 'native call failed'
+        : error.trim();
+    final previous = _lastEngineErrors[engine];
+    _lastEngineErrors[engine] = message;
+    if (previous != message) {
+      diagnostics?.warn('ffi', '$engine inference failed: $message');
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(ffiErrors: {...cur.ffiErrors, engine: message}),
+      );
+    }
   }
 
-  static Future<bool> _spawnReleaseCachedModels(String shimPath) {
-    return Isolate.run(() => _runReleaseCachedModelsInIsolate(shimPath));
-  }
+  static final RegExp _nonSpeechTag = RegExp(
+    r'[\[\(（【]\s*(?:blank[_ ]audio|music|silence|noise|sound|inaudible|'
+    r'applause|laughter|音乐|静音|噪音|掌声|笑声)\s*[\]\)）】]',
+    caseSensitive: false,
+  );
 
-  static Future<FfiTranscriptionOutput?> _spawnCrispAsrShim({
-    required String libPath,
-    required String modelPath,
-    required TransferableTypedData pcmTransfer,
-    required int sampleCount,
-    required int sampleRate,
-    required String normLang,
-    required int threads,
-  }) {
-    return Isolate.run(
-      () => _runCrispAsrShimInIsolate(
-        libPath: libPath,
-        modelPath: modelPath,
-        pcmTransfer: pcmTransfer,
-        sampleCount: sampleCount,
-        sampleRate: sampleRate,
-        normLang: normLang,
-        threads: threads,
-      ),
-    );
-  }
-
-  static Future<FfiTranscriptionOutput?> _spawnCrispAsrDirect({
-    required String libPath,
-    required String modelPath,
-    required TransferableTypedData pcmTransfer,
-    required int sampleCount,
-    required int sampleRate,
-    required String normLang,
-    required int threads,
-  }) {
-    return Isolate.run(
-      () => _runCrispAsrDirectInIsolate(
-        libPath: libPath,
-        modelPath: modelPath,
-        pcmTransfer: pcmTransfer,
-        sampleCount: sampleCount,
-        sampleRate: sampleRate,
-        normLang: normLang,
-        threads: threads,
-      ),
-    );
-  }
-
-  static Future<FfiTranscriptionOutput?> _spawnSherpaShim({
-    required String libPath,
-    required String modelDirOrFile,
-    required TransferableTypedData pcmTransfer,
-    required int sampleCount,
-    required int sampleRate,
-    required String language,
-    required String originalLanguage,
-  }) {
-    return Isolate.run(
-      () => _runSherpaShimInIsolate(
-        libPath: libPath,
-        modelDirOrFile: modelDirOrFile,
-        pcmTransfer: pcmTransfer,
-        sampleCount: sampleCount,
-        sampleRate: sampleRate,
-        language: language,
-        originalLanguage: originalLanguage,
-      ),
-    );
-  }
-
-  static Future<FfiLlmGenerationOutput?> _spawnLlamaShim({
-    required String libPath,
-    required String modelPath,
-    required String systemPrompt,
-    required String userPrompt,
-    required int maxTokens,
-    required int threads,
-  }) {
-    return Isolate.run(
-      () => _runLlamaShimInIsolate(
-        libPath: libPath,
-        modelPath: modelPath,
-        systemPrompt: systemPrompt,
-        userPrompt: userPrompt,
-        maxTokens: maxTokens,
-        threads: threads,
-      ),
-    );
-  }
+  /// Removes whisper non-speech annotations such as `[BLANK_AUDIO]` or
+  /// `(music)` so silence never becomes transcript text.
+  static String stripNonSpeechAnnotations(String text) => text
+      .replaceAll(_nonSpeechTag, ' ')
+      .replaceAll(RegExp(r'\s{2,}'), ' ')
+      .trim();
 
   /// Maximum PCM16 samples accepted in one FFI call (~30 minutes at 16 kHz)
   /// to avoid OOM native heap allocations on mobile devices.
@@ -914,22 +821,60 @@ class NativeFfiEngineService {
   }
 
   /// Releases in-process cached Whisper, CrispASR, Sherpa-ONNX, and Llama.cpp
-  /// model contexts held inside `libvoxbar_whisper`, `libvoxbar_llm`,
-  /// `libvoxbar_sherpa`, and `libvoxbar_crispasr` on a background isolate.
+  /// model contexts. Runs on the owning worker ahead of any queued job; a
+  /// no-op for workers that were never started (nothing can be loaded there).
   Future<bool> releaseCachedModels() async {
+    final requests = <Future<Object?>>[];
+    final asrLibs = [
+      for (final key in const [
+        voxbarWhisperKey,
+        voxbarSherpaKey,
+        voxbarCrispAsrKey,
+      ])
+        ?_loadedLibPaths[key],
+    ];
+    final llmLibs = [?_loadedLibPaths[voxbarLlmKey]];
+    final asr = _asrWorkerInstance;
+    if (asr != null && asr.isSpawned && asrLibs.isNotEmpty) {
+      requests.add(
+        asr.submit('release', {
+          'libs': asrLibs,
+        }, priority: EngineJobPriority.urgent),
+      );
+    }
+    final llm = _llmWorkerInstance;
+    if (llm != null && llm.isSpawned && llmLibs.isNotEmpty) {
+      requests.add(
+        llm.submit('release', {
+          'libs': llmLibs,
+        }, priority: EngineJobPriority.urgent),
+      );
+    }
     var releasedAny = false;
-    for (final key in _allShimKeys) {
-      final shimPath = _loadedLibPaths[key];
-      if (shimPath == null ||
-          !_hasSymbol(key, 'voxbar_release_cached_models')) {
-        continue;
-      }
+    for (final request in requests) {
       try {
-        final ok = await _spawnReleaseCachedModels(shimPath);
-        if (ok) releasedAny = true;
+        final reply = await request;
+        if (reply is Map && reply['ok'] == true) releasedAny = true;
       } catch (_) {}
     }
     return releasedAny;
+  }
+
+  /// Frees cached native models (they live in the shim DLLs, not in the
+  /// isolates) and then stops the background engine isolates.
+  void dispose() {
+    final asr = _asrWorkerInstance;
+    final llm = _llmWorkerInstance;
+    if (asr == null && llm == null) return;
+    unawaited(
+      releaseCachedModels()
+          .timeout(const Duration(seconds: 3), onTimeout: () => false)
+          .catchError((Object _) => false)
+          .whenComplete(() {
+            asr?.dispose();
+            llm?.dispose();
+          }),
+    );
   }
 
   int _queryShimCapabilitiesForKey(String key) {
@@ -938,8 +883,11 @@ class NativeFfiEngineService {
       return 0;
     }
     try {
-      final fn = shim.lookupFunction<_VoxBarShimCapabilitiesNative,
-          _VoxBarShimCapabilitiesDart>('voxbar_shim_capabilities');
+      final fn = shim
+          .lookupFunction<
+            _VoxBarShimCapabilitiesNative,
+            _VoxBarShimCapabilitiesDart
+          >('voxbar_shim_capabilities');
       return fn();
     } catch (_) {
       return 0;
@@ -981,7 +929,7 @@ class NativeFfiEngineService {
 
   /// Executes in-process CrispASR (Cohere Transcribe 2.0 Nano GGUF and other
   /// CrispASR multi-backend GGUF ASR models) speech-to-text over mono PCM16
-  /// on a background Dart isolate.
+  /// on the ASR worker isolate.
   ///
   /// Uses `voxbar_crispasr_transcribe_pcm16` from `libvoxbar_crispasr` when present,
   /// otherwise invokes `libcrispasr`'s `crispasr_session_*` C ABI directly.
@@ -990,18 +938,16 @@ class NativeFfiEngineService {
     required Int16List pcm16,
     int sampleRate = 16000,
     String language = 'auto',
-    int threads = 4,
+    int? threads,
+    EngineJobPriority priority = EngineJobPriority.normal,
+    bool skipIfBusy = false,
   }) async {
-    if (pcm16.isEmpty ||
-        pcm16.length > maxPcmSamplesPerCall ||
-        sampleRate <= 0 ||
-        sampleRate > 192000 ||
-        modelPath.trim().isEmpty ||
-        !File(modelPath).existsSync()) {
+    if (!await _validAsrInput('crispasr', pcm16, modelPath, sampleRate)) {
       return null;
     }
     final normLang = normalizeAsrLanguageCode(language);
-    final effectiveThreads = _normalizeThreads(threads);
+    final resultLanguage = normLang.isEmpty ? 'auto' : normLang;
+    final effectiveThreads = _normalizeThreads(threads ?? recommendedThreads);
 
     final shimPath = _resolveShimPathForCapability(
       capCrispAsr,
@@ -1009,16 +955,21 @@ class NativeFfiEngineService {
       preferredKeys: const [voxbarCrispAsrKey],
     );
     if (shimPath != null) {
-      final transferable = _packPcm16(pcm16);
-      final sampleCount = pcm16.length;
-      return _spawnCrispAsrShim(
-        libPath: shimPath,
-        modelPath: modelPath,
-        pcmTransfer: transferable,
-        sampleCount: sampleCount,
-        sampleRate: sampleRate,
-        normLang: normLang,
-        threads: effectiveThreads,
+      return _runAsr(
+        engine: 'crispasr',
+        engineLabel: 'ffi-crispasr',
+        op: 'crispShim',
+        args: {
+          'lib': shimPath,
+          'model': modelPath,
+          'language': normLang,
+          'threads': effectiveThreads,
+          'sampleRate': sampleRate,
+        },
+        pcm16: pcm16,
+        resultLanguage: resultLanguage,
+        priority: priority,
+        skipIfBusy: skipIfBusy,
       );
     }
 
@@ -1031,39 +982,39 @@ class NativeFfiEngineService {
         _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_segment_text') &&
         _hasSymbol(crispAsrEngineKey, 'crispasr_session_result_free') &&
         _hasSymbol(crispAsrEngineKey, 'crispasr_session_close')) {
-      final transferable = _packPcm16(pcm16);
-      final sampleCount = pcm16.length;
-      return _spawnCrispAsrDirect(
-        libPath: crispPath,
-        modelPath: modelPath,
-        pcmTransfer: transferable,
-        sampleCount: sampleCount,
-        sampleRate: sampleRate,
-        normLang: normLang,
-        threads: effectiveThreads,
+      return _runAsr(
+        engine: 'crispasr',
+        engineLabel: 'ffi-libcrispasr-direct',
+        op: 'crispDirect',
+        args: {
+          'lib': crispPath,
+          'model': modelPath,
+          'language': normLang,
+          'threads': effectiveThreads,
+          'sampleRate': sampleRate,
+        },
+        pcm16: pcm16,
+        resultLanguage: resultLanguage,
+        priority: priority,
+        skipIfBusy: skipIfBusy,
       );
     }
+    _recordEngineError('crispasr', 'no CrispASR shim or libcrispasr loaded');
     return null;
   }
 
   /// Executes in-process Sherpa-ONNX (SenseVoice / Paraformer / Parakeet /
   /// Cohere Transcribe 2.0 Nano) speech-to-text over mono PCM16 audio samples
-  /// on a background Dart isolate.
+  /// on the ASR worker isolate.
   Future<FfiTranscriptionOutput?> transcribeSherpaOnnxPcm16({
     required String modelDirOrFile,
     required Int16List pcm16,
     int sampleRate = 16000,
     String language = 'auto',
+    EngineJobPriority priority = EngineJobPriority.normal,
+    bool skipIfBusy = false,
   }) async {
-    if (pcm16.isEmpty ||
-        pcm16.length > maxPcmSamplesPerCall ||
-        sampleRate <= 0 ||
-        sampleRate > 192000 ||
-        modelDirOrFile.trim().isEmpty) {
-      return null;
-    }
-    if (!File(modelDirOrFile).existsSync() &&
-        !Directory(modelDirOrFile).existsSync()) {
+    if (!await _validAsrInput('sherpa', pcm16, modelDirOrFile, sampleRate)) {
       return null;
     }
     final shimPath = _resolveShimPathForCapability(
@@ -1071,50 +1022,73 @@ class NativeFfiEngineService {
       'voxbar_sherpa_transcribe_pcm16',
       preferredKeys: const [voxbarSherpaKey],
     );
-    if (shimPath != null) {
-      final transferable = _packPcm16(pcm16);
-      final sampleCount = pcm16.length;
-      final effectiveLang =
-          language.isEmpty || language == 'auto' ? 'auto' : language;
-      return _spawnSherpaShim(
-        libPath: shimPath,
-        modelDirOrFile: modelDirOrFile,
-        pcmTransfer: transferable,
-        sampleCount: sampleCount,
-        sampleRate: sampleRate,
-        language: effectiveLang,
-        originalLanguage: language,
-      );
+    if (shimPath == null) {
+      _recordEngineError('sherpa', 'voxbar_sherpa shim not loaded');
+      return null;
     }
-    return null;
+    return _runAsr(
+      engine: 'sherpa',
+      engineLabel: 'ffi-sherpa-onnx',
+      op: 'sherpa',
+      args: {
+        'lib': shimPath,
+        'model': modelDirOrFile,
+        'language': language.isEmpty || language == 'auto' ? 'auto' : language,
+        'sampleRate': sampleRate,
+      },
+      pcm16: pcm16,
+      resultLanguage: language,
+      priority: priority,
+      skipIfBusy: skipIfBusy,
+    );
   }
 
   /// Executes in-process `llama.cpp` GGUF text generation via `voxbar_llm`
-  /// on a background Dart isolate for unified cross-platform offline
+  /// on the dedicated LLM worker isolate for unified cross-platform offline
   /// summarization & Q&A.
   Future<FfiLlmGenerationOutput?> generateLlamaCompletion({
     required String modelPath,
     required String systemPrompt,
     required String userPrompt,
     int maxTokens = 512,
-    int threads = 4,
+    int? threads,
   }) async {
-    if (modelPath.trim().isEmpty || !File(modelPath).existsSync()) return null;
+    if (modelPath.trim().isEmpty || !await File(modelPath).exists()) {
+      return null;
+    }
     final shimPath = _resolveShimPathForCapability(
       capLlama,
       'voxbar_llama_generate',
       preferredKeys: const [voxbarLlmKey],
     );
     if (shimPath == null) return null;
-    final effectiveTokens = maxTokens.clamp(32, 4096);
-    final effectiveThreads = _normalizeThreads(threads);
-    return _spawnLlamaShim(
-      libPath: shimPath,
-      modelPath: modelPath,
-      systemPrompt: systemPrompt,
-      userPrompt: userPrompt,
-      maxTokens: effectiveTokens,
-      threads: effectiveThreads,
+    final EngineCallResult reply;
+    try {
+      reply = EngineCallResult.fromMessage(
+        await _llmWorker.submit('llama', {
+          'lib': shimPath,
+          'model': modelPath,
+          'system': systemPrompt,
+          'user': userPrompt,
+          'maxTokens': maxTokens.clamp(32, 4096),
+          'threads': _normalizeThreads(threads ?? recommendedThreads),
+        }),
+      );
+    } catch (e) {
+      _recordEngineError('llama', '$e');
+      return null;
+    }
+    if (!reply.ok) {
+      _recordEngineError('llama', reply.error);
+      return null;
+    }
+    _lastEngineErrors.remove('llama');
+    final text = reply.text ?? '';
+    if (text.isEmpty) return null;
+    return FfiLlmGenerationOutput(
+      text: text,
+      engine: 'ffi-llama-cpp',
+      latencyMs: reply.latencyMs,
     );
   }
 
@@ -1134,14 +1108,25 @@ class NativeFfiEngineService {
         !lib.providesSymbol('SherpaOnnxDestroyOfflineStream')) {
       return false;
     }
-    final createStream = lib.lookupFunction<_SherpaCreateOfflineStreamNative,
-        _SherpaCreateOfflineStreamDart>('SherpaOnnxCreateOfflineStream');
-    final acceptWave = lib.lookupFunction<_SherpaAcceptWaveformNative,
-        _SherpaAcceptWaveformDart>('SherpaOnnxAcceptWaveformOffline');
-    final decode = lib.lookupFunction<_SherpaDecodeOfflineStreamNative,
-        _SherpaDecodeOfflineStreamDart>('SherpaOnnxDecodeOfflineStream');
-    final destroy = lib.lookupFunction<_SherpaDestroyOfflineStreamNative,
-        _SherpaDestroyOfflineStreamDart>('SherpaOnnxDestroyOfflineStream');
+    final createStream = lib
+        .lookupFunction<
+          _SherpaCreateOfflineStreamNative,
+          _SherpaCreateOfflineStreamDart
+        >('SherpaOnnxCreateOfflineStream');
+    final acceptWave = lib
+        .lookupFunction<_SherpaAcceptWaveformNative, _SherpaAcceptWaveformDart>(
+          'SherpaOnnxAcceptWaveformOffline',
+        );
+    final decode = lib
+        .lookupFunction<
+          _SherpaDecodeOfflineStreamNative,
+          _SherpaDecodeOfflineStreamDart
+        >('SherpaOnnxDecodeOfflineStream');
+    final destroy = lib
+        .lookupFunction<
+          _SherpaDestroyOfflineStreamNative,
+          _SherpaDestroyOfflineStreamDart
+        >('SherpaOnnxDestroyOfflineStream');
 
     final stream = createStream(recognizerHandle);
     if (stream == nullptr) return false;
@@ -1166,10 +1151,10 @@ class NativeFfiEngineService {
       return false;
     }
     try {
-      final initFn =
-          lib.lookupFunction<_LlamaBackendInitNative, _LlamaBackendInitDart>(
-        'llama_backend_init',
-      );
+      final initFn = lib
+          .lookupFunction<_LlamaBackendInitNative, _LlamaBackendInitDart>(
+            'llama_backend_init',
+          );
       initFn();
       return true;
     } catch (_) {
@@ -1184,8 +1169,11 @@ class NativeFfiEngineService {
       return null;
     }
     try {
-      final fn = lib.lookupFunction<_WhisperPrintSystemInfoNative,
-          _WhisperPrintSystemInfoDart>('whisper_print_system_info');
+      final fn = lib
+          .lookupFunction<
+            _WhisperPrintSystemInfoNative,
+            _WhisperPrintSystemInfoDart
+          >('whisper_print_system_info');
       final ptr = fn();
       if (ptr == nullptr) return null;
       return ptr.toDartString();
@@ -1272,8 +1260,8 @@ class NativeFfiEngineService {
         message: fileOpenError != null
             ? 'Found native library on disk but failed to load: $fileOpenError'
             : 'Native FFI library (${candidateNames.first}) not bundled yet. '
-                'Run scripts/build_native_runtimes.sh or place the compiled ${Platform.operatingSystem} library in runtimes/ or android/app/src/main/jniLibs/ to enable in-process execution; VoxBar automatically falls back to loopback daemon or built-in offline engine.'
-                '${errDetail != null ? ' ($errDetail)' : ''}',
+                  'Run scripts/build_native_runtimes.sh or place the compiled ${Platform.operatingSystem} library in runtimes/ or android/app/src/main/jniLibs/ to enable in-process execution; VoxBar automatically falls back to loopback daemon or built-in offline engine.'
+                  '${errDetail != null ? ' ($errDetail)' : ''}',
       );
     }
 
@@ -1306,7 +1294,8 @@ class NativeFfiEngineService {
   Map<String, String>,
   Map<String, Set<String>>,
   Map<String, int>,
-) _probeAllEnginesInIsolate({
+)
+_probeAllEnginesInIsolate({
   required List<String> additionalSearchPaths,
   String? modelsDirectory,
 }) {
@@ -1324,366 +1313,3 @@ class NativeFfiEngineService {
     Map<String, int>.from(probe._shimCapabilities),
   );
 }
-
-DynamicLibrary _openLibraryInIsolate(String libraryPath) {
-  if (libraryPath == 'process-static-link') {
-    return DynamicLibrary.process();
-  }
-  return DynamicLibrary.open(libraryPath);
-}
-
-bool _runReleaseCachedModelsInIsolate(String libPath) {
-  try {
-    final shim = _openLibraryInIsolate(libPath);
-    if (!shim.providesSymbol('voxbar_release_cached_models')) {
-      return false;
-    }
-    final fn = shim.lookupFunction<_VoxBarReleaseCachedModelsNative,
-        _VoxBarReleaseCachedModelsDart>('voxbar_release_cached_models');
-    fn();
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-
-bool _runWarmupInIsolate({
-  required String libPath,
-  required String symbolName,
-  required String modelPath,
-}) {
-  final shim = _openLibraryInIsolate(libPath);
-  if (!shim.providesSymbol(symbolName)) return false;
-  final modelPtr = modelPath.toNativeUtf8();
-  try {
-    final fn = shim.lookupFunction<_VoxBarWarmupNative, _VoxBarWarmupDart>(
-      symbolName,
-    );
-    return fn(modelPtr) != 0;
-  } catch (_) {
-    return false;
-  } finally {
-    calloc.free(modelPtr);
-  }
-}
-
-FfiTranscriptionOutput? _runWhisperShimInIsolate({
-  required String libPath,
-  required String modelPath,
-  required TransferableTypedData pcmTransfer,
-  required int sampleCount,
-  required String language,
-  required String originalLanguage,
-  required int threads,
-}) {
-  final sw = Stopwatch()..start();
-  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
-  final shim = _openLibraryInIsolate(libPath);
-  final transcribeFn = shim.lookupFunction<_VoxBarWhisperTranscribeNative,
-      _VoxBarWhisperTranscribeDart>('voxbar_whisper_transcribe_pcm16');
-  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-      _VoxBarFreeStringDart>('voxbar_free_string');
-
-  final modelPtr = modelPath.toNativeUtf8();
-  final langPtr = language.toNativeUtf8();
-  final floatBuf = calloc<Float>(sampleCount);
-  try {
-    for (var i = 0; i < sampleCount; i++) {
-      floatBuf[i] = pcm16[i] / 32768.0;
-    }
-    final outPtr = transcribeFn(
-      modelPtr,
-      floatBuf,
-      sampleCount,
-      langPtr,
-      threads,
-    );
-    if (outPtr == nullptr) return null;
-    try {
-      final text = outPtr.toDartString().trim();
-      sw.stop();
-      if (text.isEmpty) return null;
-      return FfiTranscriptionOutput(
-        text: text,
-        engine: 'ffi-whisper-cpp',
-        latencyMs: sw.elapsedMilliseconds,
-        language: originalLanguage,
-      );
-    } finally {
-      freeFn(outPtr);
-    }
-  } catch (_) {
-    return null;
-  } finally {
-    calloc.free(modelPtr);
-    calloc.free(langPtr);
-    calloc.free(floatBuf);
-  }
-}
-
-FfiTranscriptionOutput? _runCrispAsrShimInIsolate({
-  required String libPath,
-  required String modelPath,
-  required TransferableTypedData pcmTransfer,
-  required int sampleCount,
-  required int sampleRate,
-  required String normLang,
-  required int threads,
-}) {
-  final sw = Stopwatch()..start();
-  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
-  final shim = _openLibraryInIsolate(libPath);
-  final transcribeFn = shim.lookupFunction<_VoxBarCrispAsrTranscribeNative,
-      _VoxBarCrispAsrTranscribeDart>('voxbar_crispasr_transcribe_pcm16');
-  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-      _VoxBarFreeStringDart>('voxbar_free_string');
-
-  final modelPtr = modelPath.toNativeUtf8();
-  final langPtr = (normLang.isEmpty ? 'auto' : normLang).toNativeUtf8();
-  final floatBuf = calloc<Float>(sampleCount);
-  try {
-    for (var i = 0; i < sampleCount; i++) {
-      floatBuf[i] = pcm16[i] / 32768.0;
-    }
-    final outPtr = transcribeFn(
-      modelPtr,
-      floatBuf,
-      sampleCount,
-      sampleRate,
-      langPtr,
-      threads,
-    );
-    if (outPtr == nullptr) return null;
-    try {
-      final text = outPtr.toDartString().trim();
-      sw.stop();
-      if (text.isEmpty) return null;
-      return FfiTranscriptionOutput(
-        text: text,
-        engine: 'ffi-crispasr',
-        latencyMs: sw.elapsedMilliseconds,
-        language: normLang.isEmpty ? 'auto' : normLang,
-      );
-    } finally {
-      freeFn(outPtr);
-    }
-  } catch (_) {
-    return null;
-  } finally {
-    calloc.free(modelPtr);
-    calloc.free(langPtr);
-    calloc.free(floatBuf);
-  }
-}
-
-FfiTranscriptionOutput? _runCrispAsrDirectInIsolate({
-  required String libPath,
-  required String modelPath,
-  required TransferableTypedData pcmTransfer,
-  required int sampleCount,
-  required int sampleRate,
-  required String normLang,
-  required int threads,
-}) {
-  final sw = Stopwatch()..start();
-  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
-  final crispLib = _openLibraryInIsolate(libPath);
-  final openFn = crispLib.lookupFunction<_CrispAsrSessionOpenNative,
-      _CrispAsrSessionOpenDart>('crispasr_session_open');
-  final transcribeFn = crispLib.lookupFunction<_CrispAsrSessionTranscribeNative,
-      _CrispAsrSessionTranscribeDart>('crispasr_session_transcribe');
-  final transcribeLangFn =
-      crispLib.providesSymbol('crispasr_session_transcribe_lang')
-          ? crispLib.lookupFunction<_CrispAsrSessionTranscribeLangNative,
-              _CrispAsrSessionTranscribeLangDart>(
-              'crispasr_session_transcribe_lang')
-          : null;
-  final nSegFn = crispLib.lookupFunction<_CrispAsrResultNSegmentsNative,
-      _CrispAsrResultNSegmentsDart>('crispasr_session_result_n_segments');
-  final segTextFn = crispLib.lookupFunction<_CrispAsrResultSegmentTextNative,
-      _CrispAsrResultSegmentTextDart>('crispasr_session_result_segment_text');
-  final freeResFn = crispLib.lookupFunction<_CrispAsrResultFreeNative,
-      _CrispAsrResultFreeDart>('crispasr_session_result_free');
-  final closeFn = crispLib.lookupFunction<_CrispAsrSessionCloseNative,
-      _CrispAsrSessionCloseDart>('crispasr_session_close');
-
-  final modelPtr = modelPath.toNativeUtf8();
-  // CrispASR session ASR expects 16 kHz mono float32 PCM; linearly resample
-  // if caller passed another rate.
-  final int outCount = sampleRate == 16000
-      ? sampleCount
-      : ((sampleCount * 16000) / sampleRate)
-          .round()
-          .clamp(1, NativeFfiEngineService.maxPcmSamplesPerCall);
-  final floatBuf = calloc<Float>(outCount);
-  Pointer<Utf8>? langPtr;
-  try {
-    if (sampleRate == 16000) {
-      for (var i = 0; i < sampleCount; i++) {
-        floatBuf[i] = pcm16[i] / 32768.0;
-      }
-    } else {
-      final ratio = sampleRate / 16000.0;
-      for (var i = 0; i < outCount; i++) {
-        final srcPos = i * ratio;
-        final idx = srcPos.floor().clamp(0, sampleCount - 1);
-        final nextIdx = (idx + 1).clamp(0, sampleCount - 1);
-        final frac = srcPos - idx;
-        final s = pcm16[idx] * (1.0 - frac) + pcm16[nextIdx] * frac;
-        floatBuf[i] = s / 32768.0;
-      }
-    }
-
-    final session = openFn(modelPtr, threads);
-    if (session == nullptr) return null;
-    try {
-      Pointer<Void> result;
-      if (normLang.isNotEmpty && transcribeLangFn != null) {
-        langPtr = normLang.toNativeUtf8();
-        result = transcribeLangFn(session, floatBuf, outCount, langPtr);
-      } else {
-        result = transcribeFn(session, floatBuf, outCount);
-      }
-      if (result == nullptr) return null;
-      try {
-        final n = nSegFn(result);
-        final buf = StringBuffer();
-        for (var i = 0; i < n; i++) {
-          final segPtr = segTextFn(result, i);
-          if (segPtr != nullptr) {
-            final piece = segPtr.toDartString();
-            if (piece.isNotEmpty) {
-              if (buf.isNotEmpty &&
-                  !buf.toString().endsWith(' ') &&
-                  !piece.startsWith(' ')) {
-                buf.write(' ');
-              }
-              buf.write(piece);
-            }
-          }
-        }
-        sw.stop();
-        final text = buf.toString().trim();
-        if (text.isEmpty) return null;
-        return FfiTranscriptionOutput(
-          text: text,
-          engine: 'ffi-libcrispasr-direct',
-          latencyMs: sw.elapsedMilliseconds,
-          language: normLang.isEmpty ? 'auto' : normLang,
-        );
-      } finally {
-        freeResFn(result);
-      }
-    } finally {
-      closeFn(session);
-    }
-  } catch (_) {
-    return null;
-  } finally {
-    calloc.free(modelPtr);
-    if (langPtr != null) calloc.free(langPtr);
-    calloc.free(floatBuf);
-  }
-}
-
-FfiTranscriptionOutput? _runSherpaShimInIsolate({
-  required String libPath,
-  required String modelDirOrFile,
-  required TransferableTypedData pcmTransfer,
-  required int sampleCount,
-  required int sampleRate,
-  required String language,
-  required String originalLanguage,
-}) {
-  final sw = Stopwatch()..start();
-  final pcm16 = pcmTransfer.materialize().asInt16List(0, sampleCount);
-  final shim = _openLibraryInIsolate(libPath);
-  final transcribeFn = shim.lookupFunction<_VoxBarSherpaTranscribeNative,
-      _VoxBarSherpaTranscribeDart>('voxbar_sherpa_transcribe_pcm16');
-  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-      _VoxBarFreeStringDart>('voxbar_free_string');
-  final modelPtr = modelDirOrFile.toNativeUtf8();
-  final langPtr = language.toNativeUtf8();
-  final floatBuf = calloc<Float>(sampleCount);
-  try {
-    for (var i = 0; i < sampleCount; i++) {
-      floatBuf[i] = pcm16[i] / 32768.0;
-    }
-    final outPtr = transcribeFn(
-      modelPtr,
-      floatBuf,
-      sampleCount,
-      sampleRate,
-      langPtr,
-    );
-    if (outPtr == nullptr) return null;
-    try {
-      final text = outPtr.toDartString().trim();
-      sw.stop();
-      if (text.isEmpty) return null;
-      return FfiTranscriptionOutput(
-        text: text,
-        engine: 'ffi-sherpa-onnx',
-        latencyMs: sw.elapsedMilliseconds,
-        language: originalLanguage,
-      );
-    } finally {
-      freeFn(outPtr);
-    }
-  } catch (_) {
-    return null;
-  } finally {
-    calloc.free(modelPtr);
-    calloc.free(langPtr);
-    calloc.free(floatBuf);
-  }
-}
-
-FfiLlmGenerationOutput? _runLlamaShimInIsolate({
-  required String libPath,
-  required String modelPath,
-  required String systemPrompt,
-  required String userPrompt,
-  required int maxTokens,
-  required int threads,
-}) {
-  final sw = Stopwatch()..start();
-  final shim = _openLibraryInIsolate(libPath);
-  final genFn = shim.lookupFunction<_VoxBarLlamaGenerateNative,
-      _VoxBarLlamaGenerateDart>('voxbar_llama_generate');
-  final freeFn = shim.lookupFunction<_VoxBarFreeStringNative,
-      _VoxBarFreeStringDart>('voxbar_free_string');
-
-  final modelPtr = modelPath.toNativeUtf8();
-  final sysPtr = systemPrompt.toNativeUtf8();
-  final userPtr = userPrompt.toNativeUtf8();
-  try {
-    final outPtr = genFn(
-      modelPtr,
-      sysPtr,
-      userPtr,
-      maxTokens,
-      threads,
-    );
-    if (outPtr == nullptr) return null;
-    try {
-      final text = outPtr.toDartString().trim();
-      sw.stop();
-      if (text.isEmpty) return null;
-      return FfiLlmGenerationOutput(
-        text: text,
-        engine: 'ffi-llama-cpp',
-        latencyMs: sw.elapsedMilliseconds,
-      );
-    } finally {
-      freeFn(outPtr);
-    }
-  } catch (_) {
-    return null;
-  } finally {
-    calloc.free(modelPtr);
-    calloc.free(sysPtr);
-    calloc.free(userPtr);
-  }
-}
-

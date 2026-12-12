@@ -56,12 +56,12 @@ class ModelFitAssessment {
   bool get canRunLocally => engineAvailable;
 
   String label({required bool isZh}) => switch (tier) {
-        ModelFitTier.recommended => isZh ? '本机推荐' : 'Recommended',
-        ModelFitTier.good => isZh ? '流畅运行' : 'Good Fit',
-        ModelFitTier.tight => isZh ? '勉强可跑' : 'Tight Fit',
-        ModelFitTier.tooHeavy => isZh ? '负载过高 · 建议云端' : 'Heavy · Cloud Suggested',
-        ModelFitTier.engineMissing => isZh ? '缺少推理引擎' : 'Engine Unavailable',
-      };
+    ModelFitTier.recommended => isZh ? '本机推荐' : 'Recommended',
+    ModelFitTier.good => isZh ? '流畅运行' : 'Good Fit',
+    ModelFitTier.tight => isZh ? '勉强可跑' : 'Tight Fit',
+    ModelFitTier.tooHeavy => isZh ? '负载过高 · 建议云端' : 'Heavy · Cloud Suggested',
+    ModelFitTier.engineMissing => isZh ? '缺少推理引擎' : 'Engine Unavailable',
+  };
 }
 
 /// Snapshot of which local runtime engines are currently available on the host.
@@ -77,13 +77,16 @@ class LocalEngineAvailability {
     NativeFfiStatusSnapshot? ffiStatus,
     Map<String, LocalRuntimeStatus> runtimeStatuses = const {},
   }) {
-    final whisper = (ffiStatus?.isWhisperFfiReady ?? false) ||
+    final whisper =
+        (ffiStatus?.isWhisperFfiReady ?? false) ||
         (runtimeStatuses['whisper']?.running ?? false);
-    final onnx = (ffiStatus?.isSherpaFfiReady ?? false) ||
+    final onnx =
+        (ffiStatus?.isSherpaFfiReady ?? false) ||
         (ffiStatus?.isCrispAsrFfiReady ?? false) ||
         (runtimeStatuses['onnx']?.running ?? false) ||
         (runtimeStatuses['asr']?.running ?? false);
-    final llama = (ffiStatus?.isLlamaFfiReady ?? false) ||
+    final llama =
+        (ffiStatus?.isLlamaFfiReady ?? false) ||
         (runtimeStatuses['llm']?.running ?? false);
     final parts = <String>[
       if (whisper) 'Whisper FFI',
@@ -288,9 +291,7 @@ typedef _GlobalMemoryStatusExDart = int Function(ffi.Pointer<_MemoryStatusEx>);
 /// Runs all memory probes and float32 compute measurements off the UI thread
 /// (`Isolate.run`), without requiring any external `.exe` or helper binary.
 class DeviceBenchmarkService {
-  DeviceBenchmarkService({
-    this.probeOverride,
-  });
+  DeviceBenchmarkService({this.probeOverride});
 
   /// Optional test hook to inject deterministic hardware metrics.
   final Future<HardwareProbeSnapshot> Function()? probeOverride;
@@ -384,10 +385,8 @@ class DeviceBenchmarkService {
     } else if (!engines.anyAsrReady) {
       asrLocation = ModelRunLocation.cloud;
       asrModelId = isZh ? 'sensevoice-small-int8' : 'whisperSmall';
-      asrReasonEn =
-          'No local ASR native engine detected; use Cloud STT (OpenAI / Azure) or install a bundled release.';
-      asrReasonZh =
-          '当前未检测到本地语音推理库，建议使用云端语音（OpenAI / Azure），或升级内置 FFI 发行版。';
+      asrReasonEn = 'No local ASR native engine detected; use Cloud STT (OpenAI / Azure) or install a bundled release.';
+      asrReasonZh = '当前未检测到本地语音推理库，建议使用云端语音（OpenAI / Azure），或升级内置 FFI 发行版。';
     } else {
       asrLocation = ModelRunLocation.cloud;
       asrModelId = 'whisperSmall';
@@ -437,8 +436,7 @@ class DeviceBenchmarkService {
     } else if (!engines.llamaReady) {
       llmLocation = ModelRunLocation.cloud;
       llmModelId = 'qwen3-0.6b';
-      llmReasonEn =
-          'Local LLM engine is not loaded; use Cloud AI (OpenAI / Azure OpenAI / DeepSeek) while keeping ASR local. Not locked — local LLM unlocks automatically once available.';
+      llmReasonEn = 'Local LLM engine is not loaded; use Cloud AI (OpenAI / Azure OpenAI / DeepSeek) while keeping ASR local. Not locked — local LLM unlocks automatically once available.';
       llmReasonZh =
           '当前未加载本地 LLM 引擎，推荐「本地语音 + 云端 AI」混合模式；这并非永久限制，安装内置库或启动本地服务后可随时切回本地。';
     } else {
@@ -474,7 +472,8 @@ class DeviceBenchmarkService {
         tier: ModelFitTier.recommended,
         estimatedRamMb: cur.estimatedRamMb,
         engineAvailable: cur.engineAvailable,
-        summaryEn: 'Best local LLM balance of speed & quality for this machine.',
+        summaryEn:
+            'Best local LLM balance of speed & quality for this machine.',
         summaryZh: '最适合本机内存与算力的本地大模型。',
       );
     }
@@ -545,12 +544,12 @@ class DeviceBenchmarkService {
     // LLMs are significantly more CPU-compute sensitive than ASR models.
     final computeOk = model.kind == LocalModelKind.llm
         ? (sizeMb >= 4000
-            ? probe.computeScore >= 55
-            : sizeMb >= 2000
-                ? probe.computeScore >= 38
-                : sizeMb >= 1000
-                    ? probe.computeScore >= 24
-                    : probe.computeScore >= 14)
+              ? probe.computeScore >= 55
+              : sizeMb >= 2000
+              ? probe.computeScore >= 38
+              : sizeMb >= 1000
+              ? probe.computeScore >= 24
+              : probe.computeScore >= 14)
         : probe.computeScore >= 8;
 
     if (totalOk && availComfortable && computeOk) {
@@ -660,17 +659,23 @@ double _runFloat32ComputeLoop() {
   if (!Platform.isWindows) return null;
   try {
     final kernel32 = ffi.DynamicLibrary.open('kernel32.dll');
-    final fn = kernel32.lookupFunction<_GlobalMemoryStatusExNative,
-        _GlobalMemoryStatusExDart>('GlobalMemoryStatusEx');
+    final fn = kernel32
+        .lookupFunction<_GlobalMemoryStatusExNative, _GlobalMemoryStatusExDart>(
+          'GlobalMemoryStatusEx',
+        );
     final size = ffi.sizeOf<_MemoryStatusEx>();
     final ptr = _callocBytes(size).cast<_MemoryStatusEx>();
     try {
       ptr.ref.dwLength = size;
       if (fn(ptr) != 0) {
-        final totalMb =
-            (ptr.ref.ullTotalPhys ~/ (1024 * 1024)).clamp(512, 1048576);
-        final availMb =
-            (ptr.ref.ullAvailPhys ~/ (1024 * 1024)).clamp(256, totalMb);
+        final totalMb = (ptr.ref.ullTotalPhys ~/ (1024 * 1024)).clamp(
+          512,
+          1048576,
+        );
+        final availMb = (ptr.ref.ullAvailPhys ~/ (1024 * 1024)).clamp(
+          256,
+          totalMb,
+        );
         return (totalMb, availMb);
       }
     } finally {
@@ -737,8 +742,8 @@ double _runFloat32ComputeLoop() {
   final fallbackTotal = cores >= 12
       ? 16384
       : cores >= 6
-          ? 8192
-          : 4096;
+      ? 8192
+      : 4096;
   return (fallbackTotal, (fallbackTotal * 0.50).round());
 }
 
@@ -752,17 +757,21 @@ int? _parseMemInfoKb(String line) {
 // `device_benchmark_service.dart` doesn't need extra native helper files.
 ffi.Pointer<ffi.Uint8> _callocBytes(int count) {
   final crt = ffi.DynamicLibrary.open('msvcrt.dll');
-  final callocFn = crt.lookupFunction<
-      ffi.Pointer<ffi.Uint8> Function(ffi.IntPtr, ffi.IntPtr),
-      ffi.Pointer<ffi.Uint8> Function(int, int)>('calloc');
+  final callocFn = crt
+      .lookupFunction<
+        ffi.Pointer<ffi.Uint8> Function(ffi.IntPtr, ffi.IntPtr),
+        ffi.Pointer<ffi.Uint8> Function(int, int)
+      >('calloc');
   return callocFn(1, count);
 }
 
 void _freeBytes(ffi.Pointer<ffi.Uint8> ptr) {
   if (ptr.address == 0) return;
   final crt = ffi.DynamicLibrary.open('msvcrt.dll');
-  final freeFn = crt.lookupFunction<
-      ffi.Void Function(ffi.Pointer<ffi.Uint8>),
-      void Function(ffi.Pointer<ffi.Uint8>)>('free');
+  final freeFn = crt
+      .lookupFunction<
+        ffi.Void Function(ffi.Pointer<ffi.Uint8>),
+        void Function(ffi.Pointer<ffi.Uint8>)
+      >('free');
   freeFn(ptr);
 }
