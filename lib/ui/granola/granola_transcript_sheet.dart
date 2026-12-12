@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
+import 'granola_diagnostics_sheet.dart';
 
 /// Centered live & historical transcript modal for a single meeting note.
 ///
@@ -81,6 +82,7 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
         final isLiveHere = state.activeLiveSessionId == widget.sessionId;
         final isRecording = isLiveHere &&
             state.activeLiveSession?.status == SessionStatus.recording;
+        final session = state.getSessionById(widget.sessionId);
 
         return Column(
           children: [
@@ -111,6 +113,19 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                       ],
                     ),
                   ),
+                  VbIconButton(
+                    icon: Icons.bug_report_outlined,
+                    tooltip: isZh ? '调试与录音检查' : 'Debug & Audio Inspector',
+                    onPressed: () => GranolaDiagnosticsSheet.show(
+                      context,
+                      state,
+                      sessionId: widget.sessionId,
+                      initialTab: isLiveHere
+                          ? DiagnosticsTab.pipeline
+                          : DiagnosticsTab.audio,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   if (allTurns.isNotEmpty) ...[
                     VbIconButton(
                       icon: Icons.copy_rounded,
@@ -134,6 +149,23 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                 ],
               ),
             ),
+            if (!isLiveHere &&
+                session != null &&
+                (session.audioFilePath?.isNotEmpty ?? false))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: GranolaSessionAudioStrip(
+                  state: state,
+                  session: session,
+                  isZh: isZh,
+                  onOpenDiagnostics: () => GranolaDiagnosticsSheet.show(
+                    context,
+                    state,
+                    sessionId: widget.sessionId,
+                    initialTab: DiagnosticsTab.audio,
+                  ),
+                ),
+              ),
             if (isLiveHere && state.liveAsrNeedsSetup)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),

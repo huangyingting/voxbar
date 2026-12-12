@@ -12,6 +12,7 @@ import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 import 'audio_capture_service.dart';
 import 'background_compute.dart';
+import 'diagnostics_service.dart';
 import 'glossary_service.dart';
 import 'mobile_ffi_engine_service.dart';
 
@@ -624,6 +625,7 @@ class LiveTranscriptionService {
     http.Client? httpClient,
     this.ffiEngine,
     this.activeAsrModelPathResolver,
+    this.diagnostics,
     int maxPendingSegments = 8,
     this.partialUpdateIntervalMs = 1400,
     this.minPartialSpeechMs = 900,
@@ -634,12 +636,90 @@ class LiveTranscriptionService {
   final http.Client _client;
   final MobileFfiEngineService? ffiEngine;
   final String? Function(String modelId)? activeAsrModelPathResolver;
+  final DiagnosticsService? diagnostics;
   final int maxPendingSegments;
   /// Minimum interval between rolling interim ASR passes per audio channel.
   final int partialUpdateIntervalMs;
   /// Minimum active speech duration before dispatching the first interim pass.
   final int minPartialSpeechMs;
   final _uuid = const Uuid();
+
+  /// Cooldown duration after a local/remote HTTP ASR endpoint fails to connect
+  /// or times out, preventing repeated multi-second stalls on every VAD turn.
+  static const Duration unreachableEndpointCooldown = Duration(seconds: 60);
+  static const Duration loopbackHttpTimeout = Duration(seconds: 3);
+  static const Duration remoteHttpTimeout = Duration(seconds: 15);
+
+  final Map<String, DateTime> _unreachableHttpBackoffUntil = {};
+
+  /// Clears HTTP unreachable backoff entries so the next segment retries.
+  void resetHttpBackoff() {
+    _unreachableHttpBackoffUntil.clear();
+    _syncBackoffTelemetry();
+  }
+
+  /// Active endpoints currently in unreachable cooldown (origin strings).
+  List<String> get backedOffEndpoints {
+    final now = DateTime.now();
+    _unreachableHttpBackoffUntil.removeWhere((_, until) => !now.isBefore(until));
+    return _unreachableHttpBackoffUntil.keys.toList(growable: false);
+  }
+
+  static bool _isLoopbackHost(String host) {
+    final h = host.trim().toLowerCase();
+    return h == '127.0.0.1' ||
+        h == 'localhost' ||
+        h == '::1' ||
+        h == '0.0.0.0' ||
+        h.endsWith('.local');
+  }
+
+  static Duration _httpTimeoutForUri(Uri uri) {
+    return _isLoopbackHost(uri.host) ? loopbackHttpTimeout : remoteHttpTimeout;
+  }
+
+  static String _originKey(Uri uri) {
+    final portPart = uri.hasPort ? ':${uri.port}' : '';
+    return '${uri.scheme}://${uri.host}$portPart';
+  }
+
+  bool _isEndpointBackedOff(Uri uri) {
+    final key = _originKey(uri);
+    final until = _unreachableHttpBackoffUntil[key];
+    if (until == null) return false;
+    if (DateTime.now().isBefore(until)) {
+      return true;
+    }
+    _unreachableHttpBackoffUntil.remove(key);
+    _syncBackoffTelemetry();
+    return false;
+  }
+
+  void _markEndpointUnreachable(Uri uri, Object error) {
+    final key = _originKey(uri);
+    final until = DateTime.now().add(unreachableEndpointCooldown);
+    _unreachableHttpBackoffUntil[key] = until;
+    _syncBackoffTelemetry();
+    diagnostics?.warn(
+      'stt',
+      'Endpoint unreachable; backing off for ${unreachableEndpointCooldown.inSeconds}s',
+      data: {
+        'origin': key,
+        'path': uri.path,
+        'error': error.toString(),
+      },
+    );
+  }
+
+  void _syncBackoffTelemetry() {
+    final active = backedOffEndpoints;
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        localHttpBackoffSummary: active.isEmpty ? null : active.join(', '),
+        clearLocalHttpBackoffSummary: active.isEmpty,
+      ),
+    );
+  }
 
   StreamSubscription<AudioPcmFrame>? _pcmSub;
   Timer? _inactivityTimer;
@@ -732,6 +812,7 @@ class LiveTranscriptionService {
     _droppedSegments = 0;
     _usedFallbackInSession = false;
     _lastFallbackReason = null;
+    _unreachableHttpBackoffUntil.clear();
     _resetInterimState();
 
     _activeSessionId = sessionId;
@@ -749,6 +830,44 @@ class LiveTranscriptionService {
     _running = true;
     _paused = false;
     _lastSpeechAt = DateTime.now();
+
+    final resolvedModelPath =
+        activeAsrModelPathResolver?.call(effectiveSettings.activeAsrModelId);
+    diagnostics?.info(
+      'stt',
+      'Live transcription started',
+      data: {
+        'sessionId': sessionId,
+        'sttBackendMode': effectiveSettings.sttBackendMode,
+        'activeAsrModelId': effectiveSettings.activeAsrModelId,
+        'resolvedModelPath': resolvedModelPath ?? '(missing)',
+        'vadThreshold': effectiveSettings.vadSpeechThreshold,
+        'whisperServerUrl': effectiveSettings.whisperServerUrl,
+        'onnxWorkerUrl': effectiveSettings.onnxWorkerUrl,
+        'privateAiMode': effectiveSettings.privateAiMode,
+      },
+    );
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        vadSpeechThreshold: effectiveSettings.vadSpeechThreshold,
+        vadMicSpeaking: false,
+        vadSystemSpeaking: false,
+        vadSegmentsEmitted: 0,
+        vadSegmentsDropped: 0,
+        sttQueueDepth: 0,
+        sttInFlight: 0,
+        sttActiveBackend: 'Listening',
+        sttFallbackCount: 0,
+        activeAsrModelId: effectiveSettings.activeAsrModelId,
+        activeAsrModelPath: resolvedModelPath,
+        clearActiveAsrModelPath: resolvedModelPath == null,
+        activeAsrModelExists: resolvedModelPath != null,
+        sttBackendMode: effectiveSettings.sttBackendMode,
+        clearLocalHttpBackoffSummary: true,
+        clearLastSttError: true,
+      ),
+      immediate: true,
+    );
 
     _micVad = ChannelVadBuffer(
       channel: AudioChannel.mic,
@@ -802,17 +921,29 @@ class LiveTranscriptionService {
     _lastSpeechAt = DateTime.now();
   }
 
-  Future<void> stop({bool flush = true}) async {
+  Future<void> stop({
+    bool flush = true,
+    bool releaseModelsAsync = true,
+  }) async {
+    final sw = Stopwatch()..start();
     await _pcmSub?.cancel();
     _pcmSub = null;
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
     _resetInterimState();
+    var flushTimedOut = false;
     if (flush && _running) {
       try {
-        await _flushBothChannels().timeout(const Duration(seconds: 6));
+        await _flushBothChannels().timeout(const Duration(milliseconds: 2500));
       } on TimeoutException {
+        flushTimedOut = true;
+        final cleared = _pendingSegments.length;
         _pendingSegments.clear();
+        diagnostics?.warn(
+          'stt',
+          'Stop flush timed out after 2500ms; dropped remaining queued segments',
+          data: {'clearedSegments': cleared},
+        );
       }
     } else {
       _activeSessionId = null;
@@ -823,14 +954,47 @@ class LiveTranscriptionService {
     _activeSessionId = null;
     _activeBackendLabel = 'Idle';
     if (ffiEngine != null) {
-      try {
-        await ffiEngine!
-            .releaseCachedModels()
-            .timeout(const Duration(seconds: 3));
-      } catch (_) {
-        // Best-effort native cache release on stop.
+      if (releaseModelsAsync) {
+        unawaited(
+          ffiEngine!
+              .releaseCachedModels()
+              .timeout(const Duration(seconds: 3))
+              .catchError((Object e) {
+            diagnostics?.warn('ffi', 'Async releaseCachedModels error: $e');
+            return false;
+          }),
+        );
+      } else {
+        try {
+          await ffiEngine!
+              .releaseCachedModels()
+              .timeout(const Duration(seconds: 3));
+        } catch (e) {
+          diagnostics?.warn('ffi', 'releaseCachedModels error: $e');
+        }
       }
     }
+    sw.stop();
+    diagnostics?.info(
+      'stt',
+      'Live transcription stopped',
+      data: {
+        'elapsedMs': sw.elapsedMilliseconds,
+        'flush': flush,
+        'flushTimedOut': flushTimedOut,
+        'droppedSegments': _droppedSegments,
+      },
+    );
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        vadMicSpeaking: false,
+        vadSystemSpeaking: false,
+        sttQueueDepth: 0,
+        sttInFlight: 0,
+        sttActiveBackend: 'Idle',
+      ),
+      immediate: true,
+    );
   }
 
   Future<void> _flushBothChannels() async {
@@ -851,9 +1015,34 @@ class LiveTranscriptionService {
     while (_pendingSegments.length >= maxPendingSegments) {
       _pendingSegments.removeFirst();
       _droppedSegments += 1;
+      diagnostics?.warn(
+        'vad',
+        'Segment queue full ($maxPendingSegments); dropped oldest segment',
+        data: {'droppedTotal': _droppedSegments},
+      );
     }
     _pendingSegments.addLast(
       _QueuedSegment(segment: segment, sessionId: sessionId),
+    );
+    diagnostics?.info(
+      'vad',
+      'VAD segment enqueued',
+      data: {
+        'channel': segment.channel.name,
+        'durationMs': segment.durationMs,
+        'peakRms': double.parse(segment.peakRms.toStringAsFixed(4)),
+        'reason': segment.reason.name,
+        'queueDepth': _pendingSegments.length,
+      },
+    );
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        vadSegmentsEmitted: cur.vadSegmentsEmitted + 1,
+        sttQueueDepth: _pendingSegments.length,
+        vadSegmentsDropped: _droppedSegments,
+        lastVadDecision:
+            '${segment.channel.name} ${segment.durationMs}ms (${segment.reason.name})',
+      ),
     );
     _drainTask ??= _drainPendingSegments();
   }
@@ -896,7 +1085,20 @@ class LiveTranscriptionService {
   void _handlePcmFrame(AudioPcmFrame frame) {
     if (!_running || _paused) return;
     final vad = frame.channel == AudioChannel.mic ? _micVad : _systemVad;
+    final wasSpeaking = vad.isSpeaking;
     final completed = vad.ingestFrame(frame);
+    if (vad.isSpeaking != wasSpeaking) {
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(
+          vadMicSpeaking: frame.channel == AudioChannel.mic
+              ? vad.isSpeaking
+              : cur.vadMicSpeaking,
+          vadSystemSpeaking: frame.channel == AudioChannel.system
+              ? vad.isSpeaking
+              : cur.vadSystemSpeaking,
+        ),
+      );
+    }
 
     if (vad.isSpeaking) {
       final now = DateTime.now();
@@ -1019,12 +1221,21 @@ class LiveTranscriptionService {
   }) async {
     if (_activeSessionId != sessionId) return;
     _inFlightTranscriptions += 1;
+    final sw = Stopwatch()..start();
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        sttQueueDepth: _pendingSegments.length,
+        sttInFlight: _inFlightTranscriptions,
+        sttSegmentsAttempted: cur.sttSegmentsAttempted + 1,
+      ),
+    );
     try {
       final result = await transcribeSegment(
         segment: segment,
         settings: _settings,
         providers: _providers,
       );
+      sw.stop();
       if (_activeSessionId != sessionId) return;
       _activeBackendLabel = result.backend;
       if (result.backend == 'offline-vad-fallback') {
@@ -1036,6 +1247,39 @@ class LiveTranscriptionService {
         _usedFallbackInSession = false;
         _lastFallbackReason = null;
       }
+      final trimmedOut = result.text.trim();
+      final isFallback = result.backend == 'offline-vad-fallback';
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(
+          sttActiveBackend: result.backend,
+          lastSttEngine: result.backend,
+          lastSttLatencyMs: sw.elapsedMilliseconds,
+          sttFallbackCount:
+              isFallback ? cur.sttFallbackCount + 1 : cur.sttFallbackCount,
+          sttSegmentsSucceeded: !isFallback && trimmedOut.isNotEmpty
+              ? cur.sttSegmentsSucceeded + 1
+              : cur.sttSegmentsSucceeded,
+          sttSegmentsEmpty: !isFallback && trimmedOut.isEmpty
+              ? cur.sttSegmentsEmpty + 1
+              : cur.sttSegmentsEmpty,
+          lastSttError: isFallback
+              ? (_lastFallbackReason ?? 'offline-vad-fallback')
+              : null,
+          clearLastSttError: !isFallback,
+        ),
+      );
+      diagnostics?.info(
+        'stt',
+        'Segment transcribed via ${result.backend}',
+        data: {
+          'channel': segment.channel.name,
+          'durationMs': segment.durationMs,
+          'latencyMs': sw.elapsedMilliseconds,
+          'textChars': result.text.trim().length,
+          'language': result.language,
+          'fallback': result.backend == 'offline-vad-fallback',
+        },
+      );
       final normalizedText = GlossaryService.applyReplacements(
         applyCustomVocabulary(
           result.text.trim(),
@@ -1094,6 +1338,12 @@ class LiveTranscriptionService {
       _safeEmitTurn(turn);
     } finally {
       _inFlightTranscriptions = math.max(0, _inFlightTranscriptions - 1);
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(
+          sttInFlight: _inFlightTranscriptions,
+          sttQueueDepth: _pendingSegments.length,
+        ),
+      );
     }
   }
 
@@ -1150,58 +1400,82 @@ class LiveTranscriptionService {
 
     // -1. In-process Mobile/Desktop FFI (sherpa-onnx, CrispASR, or whisper.cpp)
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
+    final attemptNotes = <String>[];
     if (ffiEngine != null && segment.pcm16.length >= 2) {
       if (ffiEngine!.lastStatus == null) {
         await ffiEngine!.probeAllEnginesAsync();
       }
       final modelPath =
           activeAsrModelPathResolver?.call(settings.activeAsrModelId);
-      if (modelPath != null && modelPath.isNotEmpty) {
+      if (modelPath == null || modelPath.isEmpty) {
+        attemptNotes.add('ffi:no-local-model(${settings.activeAsrModelId})');
+      } else {
         final samples = Int16List.sublistView(segment.pcm16);
         final engine = activeAsrSpec?.runtimeEngine ?? 'whisper.cpp';
-        if (engine == 'onnx-asr' && ffiEngine!.isSherpaFfiReady) {
-          final ffiOut = await ffiEngine!.transcribeSherpaOnnxPcm16(
-            modelDirOrFile: modelPath,
-            pcm16: samples,
-            sampleRate: segment.sampleRate,
-            language: language,
-          );
-          if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
-            return TranscriptionResult(
-              text: ffiOut.text,
-              language: ffiOut.language,
-              confidence: 0.94,
-              backend: ffiOut.engine,
+        if (engine == 'onnx-asr') {
+          if (ffiEngine!.isSherpaFfiReady) {
+            final ffiOut = await ffiEngine!.transcribeSherpaOnnxPcm16(
+              modelDirOrFile: modelPath,
+              pcm16: samples,
+              sampleRate: segment.sampleRate,
+              language: language,
+            );
+            if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+              return TranscriptionResult(
+                text: ffiOut.text,
+                language: ffiOut.language,
+                confidence: 0.94,
+                backend: ffiOut.engine,
+              );
+            }
+            attemptNotes.add('ffi-sherpa:empty-result');
+          } else {
+            attemptNotes.add(
+              'ffi-sherpa:unavailable(${ffiEngine!.lastStatus?.sherpaOnnx.lastError ?? ffiEngine!.lastStatus?.sherpaOnnx.message ?? 'not-loaded'})',
             );
           }
-        } else if (engine == 'crispasr' && ffiEngine!.isCrispAsrFfiReady) {
-          final ffiOut = await ffiEngine!.transcribeCrispAsrPcm16(
-            modelPath: modelPath,
-            pcm16: samples,
-            sampleRate: segment.sampleRate,
-            language: language,
-          );
-          if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
-            return TranscriptionResult(
-              text: ffiOut.text,
-              language: ffiOut.language,
-              confidence: 0.94,
-              backend: ffiOut.engine,
+        } else if (engine == 'crispasr') {
+          if (ffiEngine!.isCrispAsrFfiReady) {
+            final ffiOut = await ffiEngine!.transcribeCrispAsrPcm16(
+              modelPath: modelPath,
+              pcm16: samples,
+              sampleRate: segment.sampleRate,
+              language: language,
+            );
+            if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+              return TranscriptionResult(
+                text: ffiOut.text,
+                language: ffiOut.language,
+                confidence: 0.94,
+                backend: ffiOut.engine,
+              );
+            }
+            attemptNotes.add('ffi-crispasr:empty-result');
+          } else {
+            attemptNotes.add(
+              'ffi-crispasr:unavailable(${ffiEngine!.lastStatus?.crispAsr.lastError ?? ffiEngine!.lastStatus?.crispAsr.message ?? 'not-loaded'})',
             );
           }
-        } else if (engine == 'whisper.cpp' && ffiEngine!.isWhisperFfiReady) {
-          final ffiOut = await ffiEngine!.transcribeWhisperPcm16(
-            modelPath: modelPath,
-            pcm16: samples,
-            sampleRate: segment.sampleRate,
-            language: language,
-          );
-          if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
-            return TranscriptionResult(
-              text: ffiOut.text,
-              language: ffiOut.language,
-              confidence: 0.93,
-              backend: ffiOut.engine,
+        } else if (engine == 'whisper.cpp') {
+          if (ffiEngine!.isWhisperFfiReady) {
+            final ffiOut = await ffiEngine!.transcribeWhisperPcm16(
+              modelPath: modelPath,
+              pcm16: samples,
+              sampleRate: segment.sampleRate,
+              language: language,
+            );
+            if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
+              return TranscriptionResult(
+                text: ffiOut.text,
+                language: ffiOut.language,
+                confidence: 0.93,
+                backend: ffiOut.engine,
+              );
+            }
+            attemptNotes.add('ffi-whisper:empty-result');
+          } else {
+            attemptNotes.add(
+              'ffi-whisper:unavailable(${ffiEngine!.lastStatus?.whisper.lastError ?? ffiEngine!.lastStatus?.whisper.message ?? 'not-loaded'})',
             );
           }
         }
@@ -1305,6 +1579,18 @@ class LiveTranscriptionService {
     final privacyNote = blockedByPrivateAi
         ? ' [Private AI blocked cloud STT]'
         : '';
+    diagnostics?.warn(
+      'stt',
+      'All STT backends failed or unavailable; returning offline VAD fallback',
+      data: {
+        'modelId': settings.activeAsrModelId,
+        'sttMode': settings.sttBackendMode,
+        'durationMs': segment.durationMs,
+        'blockedByPrivateAi': blockedByPrivateAi,
+        'attempts': attemptNotes.join('; '),
+        'backedOff': backedOffEndpoints.join(', '),
+      },
+    );
     return TranscriptionResult(
       text:
           '[Captured ${sec}s speech on $channelLabel · VAD $reasonTag · start whisper-server at ${localUrl.isEmpty ? '127.0.0.1:8178' : localUrl} for live ASR]$privacyNote',
@@ -1582,11 +1868,14 @@ class LiveTranscriptionService {
     required String language,
     required String modelId,
   }) async {
+    final base = workerBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse(
+      base.endsWith('/transcribe') ? base : '$base/transcribe',
+    );
+    if (_isEndpointBackedOff(uri)) {
+      return null;
+    }
     try {
-      final base = workerBaseUrl.replaceAll(RegExp(r'/+$'), '');
-      final uri = Uri.parse(
-        base.endsWith('/transcribe') ? base : '$base/transcribe',
-      );
       final resp = await _client
           .post(
             uri,
@@ -1597,8 +1886,15 @@ class LiveTranscriptionService {
             },
             body: wavBytes,
           )
-          .timeout(const Duration(seconds: 20));
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+          .timeout(_httpTimeoutForUri(uri));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        diagnostics?.warn(
+          'stt',
+          'ONNX worker returned HTTP ${resp.statusCode}',
+          data: {'url': uri.toString()},
+        );
+        return null;
+      }
       final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
       final text = (decoded['text'] as String?)?.trim() ?? '';
       if (text.isEmpty) return null;
@@ -1609,7 +1905,8 @@ class LiveTranscriptionService {
         confidence: (decoded['confidence'] as num?)?.toDouble() ?? 0.90,
         backend: (decoded['backend'] as String?) ?? 'local-onnx-asr',
       );
-    } catch (_) {
+    } catch (e) {
+      _markEndpointUnreachable(uri, e);
       return null;
     }
   }
@@ -1627,10 +1924,12 @@ class LiveTranscriptionService {
     if (settings.privateAiMode && !settings.isUrlTrustedLocal(workerUrl)) {
       return null;
     }
+    final base = workerUrl.replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse(base.endsWith('/diarize') ? base : '$base/diarize');
+    if (_isEndpointBackedOff(uri)) {
+      return null;
+    }
     try {
-      final base = workerUrl.replaceAll(RegExp(r'/+$'), '');
-      final uri =
-          Uri.parse(base.endsWith('/diarize') ? base : '$base/diarize');
       final resp = await _client
           .post(
             uri,
@@ -1641,7 +1940,7 @@ class LiveTranscriptionService {
             },
             body: wavBytes,
           )
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 3));
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
       final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
       final direct = (decoded['speaker'] as String?)?.trim();
@@ -1655,7 +1954,8 @@ class LiveTranscriptionService {
         }
       }
       return null;
-    } catch (_) {
+    } catch (e) {
+      _markEndpointUnreachable(uri, e);
       return null;
     }
   }
@@ -1727,8 +2027,12 @@ class LiveTranscriptionService {
     bool includeResponseFormat = true,
     bool alwaysSendLanguage = false,
   }) async {
+    final uri = Uri.tryParse(endpointUrl);
+    if (uri == null) return null;
+    if (_isEndpointBackedOff(uri)) {
+      return null;
+    }
     try {
-      final uri = Uri.parse(endpointUrl);
       final req = http.MultipartRequest('POST', uri);
       if (apiKey != null && apiKey.isNotEmpty) {
         req.headers['Authorization'] = 'Bearer $apiKey';
@@ -1750,9 +2054,17 @@ class LiveTranscriptionService {
       ));
 
       final streamed =
-          await _client.send(req).timeout(const Duration(seconds: 20));
+          await _client.send(req).timeout(_httpTimeoutForUri(uri));
       final body = await streamed.stream.bytesToString();
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+        diagnostics?.warn(
+          'stt',
+          '$backendName returned HTTP ${streamed.statusCode}',
+          data: {
+            'url': endpointUrl,
+            'bodyPreview': body.length > 200 ? body.substring(0, 200) : body,
+          },
+        );
         return null;
       }
 
@@ -1776,7 +2088,8 @@ class LiveTranscriptionService {
         confidence: 0.9,
         backend: backendName,
       );
-    } catch (_) {
+    } catch (e) {
+      _markEndpointUnreachable(uri, e);
       return null;
     }
   }
@@ -1847,6 +2160,7 @@ class LiveTranscriptionService {
     bool? sessionPrivateOnly,
     AudioChannel channel = AudioChannel.system,
   }) async {
+    resetHttpBackoff();
     final effectiveSettings =
         sessionPrivateOnly == true && !settings.privateAiMode
             ? settings.copyWith(privateAiMode: true)
@@ -1866,15 +2180,18 @@ class LiveTranscriptionService {
     const bytesPer100ms = 16000 ~/ 10 * 2; // 3200 bytes
     final segments = <VadSegment>[];
     var timestampMs = 0;
+    var overallPeakRms = 0.0;
 
     for (var offset = 0; offset < decoded.pcm16.length; offset += bytesPer100ms) {
       final end = math.min(decoded.pcm16.length, offset + bytesPer100ms);
       final slice = decoded.pcm16.sublist(offset, end);
+      final rms = ChannelVadBuffer.computeRms(slice);
+      if (rms > overallPeakRms) overallPeakRms = rms;
       final frame = AudioPcmFrame(
         channel: channel,
         sampleRate: decoded.sampleRate,
         pcm16: slice,
-        rms: ChannelVadBuffer.computeRms(slice),
+        rms: rms,
         timestampMs: timestampMs,
       );
       final seg = vad.ingestFrame(frame);
@@ -1883,6 +2200,48 @@ class LiveTranscriptionService {
     }
     final flushed = vad.flush();
     if (flushed != null) segments.add(flushed);
+
+    // If VAD found 0 segments on a recording that still contains audible audio
+    // (e.g. quiet mic gain), fall back to 30-second contiguous chunks so the
+    // user can compare against the live VAD pipeline when troubleshooting.
+    if (segments.isEmpty &&
+        decoded.pcm16.length >= 16000 * 2 * 3 ~/ 10 &&
+        overallPeakRms >= 0.002) {
+      const chunkBytes = 16000 * 2 * 30;
+      var cursorMs = 0;
+      for (var off = 0; off < decoded.pcm16.length; off += chunkBytes) {
+        final end = math.min(decoded.pcm16.length, off + chunkBytes);
+        final chunk = decoded.pcm16.sublist(off, end);
+        final chunkMs = (chunk.length * 1000) ~/ (16000 * 2);
+        segments.add(VadSegment(
+          channel: channel,
+          pcm16: chunk,
+          sampleRate: decoded.sampleRate,
+          startMs: cursorMs,
+          endMs: cursorMs + math.max(100, chunkMs),
+          peakRms: ChannelVadBuffer.computeRms(chunk),
+          zeroCrossingRate: 0.0,
+          reason: VadTriggerReason.flush,
+        ));
+        cursorMs += chunkMs;
+      }
+      diagnostics?.warn(
+        'stt',
+        'WAV VAD found 0 segments (peakRms=${overallPeakRms.toStringAsFixed(4)}); falling back to ${segments.length} whole-file chunk(s)',
+        data: {'sessionId': sessionId, 'durationMs': timestampMs},
+      );
+    }
+
+    diagnostics?.info(
+      'stt',
+      'WAV transcription decoded ${decoded.pcm16.length} PCM bytes (${segments.length} segment(s))',
+      data: {
+        'sessionId': sessionId,
+        'durationMs': timestampMs,
+        'peakRms': double.parse(overallPeakRms.toStringAsFixed(4)),
+        'segments': segments.length,
+      },
+    );
 
     final turns = <TranscriptTurn>[];
     for (final seg in segments) {

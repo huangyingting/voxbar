@@ -444,11 +444,15 @@ void main() {
           await tester.ensureVisible(continueBtn);
           await tester.pumpAndSettle();
           await tester.tap(continueBtn);
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 120)),
-          );
-          await tester.pump(const Duration(milliseconds: 120));
         }
+        await tester.runAsync(() async {
+          final deadline = DateTime.now().add(const Duration(seconds: 2));
+          while (state.sessions.length < initialCount + 1 &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pump(const Duration(milliseconds: 120));
 
         expect(state.sessions.length, equals(initialCount + 1));
 

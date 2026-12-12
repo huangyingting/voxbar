@@ -21,6 +21,7 @@ import '../services/audio_transcode_service.dart';
 import '../services/branded_share_service.dart';
 import '../services/calendar_sync_service.dart';
 import '../services/device_benchmark_service.dart';
+import '../services/diagnostics_service.dart';
 import '../services/document_ingest_service.dart';
 import '../services/encrypted_sync_service.dart';
 import '../services/export_service.dart';
@@ -64,6 +65,7 @@ enum AppSection {
 class AppState extends ChangeNotifier {
   AppState({
     required this.db,
+    DiagnosticsService? diagnostics,
     AiRouterService? aiRouter,
     AudioCaptureService? audioCapture,
     ModelDownloadService? modelDownloader,
@@ -86,7 +88,7 @@ class AppState extends ChangeNotifier {
     ExternalConnectorsService? externalConnectors,
     EncryptedSyncService? encryptedSync,
     MeetingDetectorService? meetingDetector,
-  })  : audioCapture = audioCapture ?? AudioCaptureService(),
+  })  : diagnostics = diagnostics ?? DiagnosticsService(),
         modelDownloader = modelDownloader ?? ModelDownloadService(),
         localRuntime = localRuntime ?? LocalRuntimeService(),
         hardwareAdvisor = hardwareAdvisor ?? HardwareAdvisorService(),
@@ -101,7 +103,6 @@ class AppState extends ChangeNotifier {
         audioTranscode = audioTranscode ?? const AudioTranscodeService(),
         vaultSecurity = vaultSecurity ?? const VaultSecurityService(),
         nativePlatform = nativePlatform ?? NativePlatformBridge(),
-        mobileFfi = mobileFfi ?? MobileFfiEngineService(),
         deviceBenchmarkService =
             deviceBenchmarkService ?? DeviceBenchmarkService(),
         calendarSync = calendarSync ?? CalendarSyncService(),
@@ -110,6 +111,10 @@ class AppState extends ChangeNotifier {
             EncryptedSyncService(
               vaultSecurity: vaultSecurity ?? const VaultSecurityService(),
             ) {
+    this.audioCapture =
+        audioCapture ?? AudioCaptureService(diagnostics: this.diagnostics);
+    this.mobileFfi =
+        mobileFfi ?? MobileFfiEngineService(diagnostics: this.diagnostics);
     this.aiRouter = aiRouter ??
         AiRouterService(
           ffiEngine: this.mobileFfi,
@@ -120,6 +125,7 @@ class AppState extends ChangeNotifier {
           audioCapture: this.audioCapture,
           ffiEngine: this.mobileFfi,
           activeAsrModelPathResolver: _resolveInstalledLocalModelPath,
+          diagnostics: this.diagnostics,
         );
     this.mcpServer = mcpServer ??
         McpServerService(
@@ -161,8 +167,9 @@ class AppState extends ChangeNotifier {
   }
 
   final LocalDatabase db;
+  final DiagnosticsService diagnostics;
   late final AiRouterService aiRouter;
-  final AudioCaptureService audioCapture;
+  late final AudioCaptureService audioCapture;
   final ModelDownloadService modelDownloader;
   final LocalRuntimeService localRuntime;
   late final LiveTranscriptionService liveTranscription;
@@ -177,7 +184,7 @@ class AppState extends ChangeNotifier {
   final AudioTranscodeService audioTranscode;
   final VaultSecurityService vaultSecurity;
   final NativePlatformBridge nativePlatform;
-  final MobileFfiEngineService mobileFfi;
+  late final MobileFfiEngineService mobileFfi;
   final DeviceBenchmarkService deviceBenchmarkService;
   final CalendarSyncService calendarSync;
   final ExternalConnectorsService externalConnectors;
@@ -431,6 +438,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _performInitialize() async {
+    unawaited(diagnostics.initialize());
     await _reloadWorkspaceFromDb();
 
     hardwareProfile = aiRouter.detectHardwareProfile();
@@ -469,6 +477,7 @@ class AppState extends ChangeNotifier {
       _runStartupTask(refreshAudioDevices);
       _runStartupTask(refreshRuntimeStatuses);
       _runStartupTask(() => runDeviceBenchmark(silent: true));
+      _runStartupTask(pruneExpiredSessionAudio);
       if (settings.autoStartLocalRuntime) {
         _runStartupTask(autoStartInstalledRuntimes);
       }
@@ -699,6 +708,8 @@ class AppState extends ChangeNotifier {
     liveTranscription.dispose();
     localRuntime.dispose();
     aiRouter.dispose();
+    unawaited(diagnostics.flush());
+    diagnostics.dispose();
     unawaited(mcpServer.stop());
     super.dispose();
   }
@@ -1419,12 +1430,33 @@ class AppState extends ChangeNotifier {
     liveAudioLevelsNotifier.value =
         const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
 
+    diagnostics.resetSessionTelemetry(
+      keepAudioLocally: settings.keepAudioLocally,
+      vadSpeechThreshold: settings.vadSpeechThreshold,
+      activeAsrModelId: settings.activeAsrModelId,
+      sttBackendMode: settings.sttBackendMode,
+    );
+    diagnostics.info(
+      'session',
+      'Starting live capture',
+      data: {
+        'sessionId': session.id,
+        'audioMode': session.audioMode.name,
+        'micEnabled': micStreamEnabled,
+        'systemEnabled': systemStreamEnabled,
+        'keepAudioLocally': settings.keepAudioLocally,
+        'activeAsrModelId': settings.activeAsrModelId,
+        'sttBackendMode': settings.sttBackendMode,
+      },
+    );
+
     final handle = await audioCapture.startCapture(
       sessionId: session.id,
       mode: session.audioMode,
       micEnabled: micStreamEnabled,
       systemEnabled: systemStreamEnabled,
       micDeviceId: settings.selectedMicDeviceId,
+      keepAudioLocally: settings.keepAudioLocally,
     );
     liveAudioEngine = handle.engine;
     activeLiveSessionId = session.id;
@@ -1784,7 +1816,22 @@ class AppState extends ChangeNotifier {
     final live = activeLiveSession;
     if (live == null) return;
     _stoppingLiveSession = true;
+    final stopStartedAt = DateTime.now();
+    final totalSw = Stopwatch()..start();
+    final stepDurations = <String, int>{};
+    var uiUnlockMs = 0;
     try {
+      diagnostics.info(
+        'stop',
+        'Stop live session requested',
+        data: {
+          'sessionId': live.id,
+          'keepAudioLocally': settings.keepAudioLocally,
+          'turnsSoFar': turnsForSession(live.id).length,
+        },
+      );
+
+      // 1. Unlock UI immediately so the Stop button never feels frozen.
       _liveTimer?.cancel();
       _liveTimer = null;
       liveAudioLevel = 0.0;
@@ -1797,14 +1844,46 @@ class AppState extends ChangeNotifier {
       liveAudioLevelsNotifier.value =
           const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
       compactBarVisible = false;
+      activeLiveSessionId = null;
+      selectedSessionId = live.id;
+      currentSection = AppSection.sessions;
+      uiUnlockMs = totalSw.elapsedMilliseconds;
+      stepDurations['uiUnlock'] = uiUnlockMs;
+      notifyListeners();
 
-      try {
-        await liveTranscription.stop(flush: true);
-      } catch (_) {}
+      // 2. Stop audio capture FIRST so no new PCM frames enter the queue and
+      //    the WAV file finishes writing promptly (bounded by 3.5s safety cap).
       String? savedPath;
+      final audioSw = Stopwatch()..start();
       try {
-        savedPath = await audioCapture.stopCapture();
-      } catch (_) {}
+        savedPath = await audioCapture
+            .stopCapture()
+            .timeout(const Duration(milliseconds: 3500));
+      } catch (e) {
+        diagnostics.warn(
+          'stop',
+          'audioCapture.stopCapture timed out or failed: $e',
+        );
+      }
+      audioSw.stop();
+      stepDurations['audioStop'] = audioSw.elapsedMilliseconds;
+
+      // 3. Flush trailing VAD audio and stop STT without blocking on FFI model
+      //    teardown (bounded by 3.5s outer cap).
+      final sttSw = Stopwatch()..start();
+      try {
+        await liveTranscription
+            .stop(flush: true, releaseModelsAsync: true)
+            .timeout(const Duration(milliseconds: 3500));
+      } catch (e) {
+        diagnostics.warn(
+          'stop',
+          'liveTranscription.stop timed out or failed: $e',
+        );
+      }
+      sttSw.stop();
+      stepDurations['sttFlushStop'] = sttSw.elapsedMilliseconds;
+
       unawaited(nativePlatform.setKeepAwake(false));
       unawaited(nativePlatform.stopBackgroundRecordingService());
       if (trayConfigured) {
@@ -1814,34 +1893,135 @@ class AppState extends ChangeNotifier {
           isRecording: false,
         ));
       }
-      final completed = live.copyWith(
+
+      // 4. Enforce local audio retention preference and inspect retained WAV.
+      final candidatePath = (savedPath ?? live.audioFilePath ?? '').trim();
+      var audioRetained = false;
+      String? retainedPath;
+      if (candidatePath.isNotEmpty) {
+        if (settings.keepAudioLocally) {
+          final inspection =
+              await DiagnosticsService.inspectWavFile(candidatePath);
+          if (inspection.exists) {
+            audioRetained = true;
+            retainedPath = candidatePath;
+            diagnostics.info(
+              'audio',
+              'Retained session WAV recording',
+              data: {
+                'path': candidatePath,
+                'bytes': inspection.byteSize,
+                'durationSec': inspection.durationSeconds.toStringAsFixed(2),
+                'avgRms': inspection.avgRms.toStringAsFixed(4),
+                'peakRms': inspection.peakRms.toStringAsFixed(4),
+              },
+            );
+            diagnostics.updateTelemetry(
+              (cur) => cur.copyWith(
+                recordingWavPath: candidatePath,
+                recordingWavBytes: inspection.byteSize,
+                keepAudioLocally: true,
+              ),
+              immediate: true,
+            );
+          } else {
+            diagnostics.warn(
+              'audio',
+              'Expected session WAV file not found after stop',
+              data: {'path': candidatePath, 'error': inspection.error},
+            );
+          }
+        } else {
+          try {
+            final f = File(candidatePath);
+            if (await f.exists()) {
+              await f.delete();
+              diagnostics.info(
+                'audio',
+                'Deleted session WAV per keepAudioLocally=false',
+                data: {'path': candidatePath},
+              );
+            }
+          } catch (e) {
+            diagnostics.warn(
+              'audio',
+              'Failed deleting temporary WAV file: $e',
+              data: {'path': candidatePath},
+            );
+          }
+        }
+      }
+
+      final latestSession = getSessionById(live.id) ?? live;
+      final completed = latestSession.copyWith(
         status: SessionStatus.completed,
-        audioFilePath: savedPath ?? live.audioFilePath,
-        durationSeconds: max(live.durationSeconds, 12),
+        audioFilePath: audioRetained ? retainedPath : null,
+        clearAudioFilePath: !audioRetained,
+        durationSeconds: max(latestSession.durationSeconds, 12),
       );
-      activeLiveSessionId = null;
       await _replaceSession(completed);
       await clearRecoveryCheckpoint(completed.id);
 
       // Automatically generate summary, action items, extract keywords, run
       // knowledge scan, execute enabled session_stopped workflows, and dispatch
       // auto-exports — isolating each post-stop step so completion succeeds.
-      Future<void> runStep(Future<Object?> Function() step) async {
+      Future<void> runStep(
+        String label,
+        Future<Object?> Function() step,
+      ) async {
+        final sw = Stopwatch()..start();
         try {
           await step();
-        } catch (_) {}
+        } catch (e) {
+          diagnostics.warn('stop', 'Post-stop step "$label" failed: $e');
+        }
+        sw.stop();
+        stepDurations[label] = sw.elapsedMilliseconds;
       }
 
-      await runStep(() => regenerateSessionSummary(completed.id));
-      await runStep(() => extractSessionKeywords(completed.id, silent: true));
-      await runStep(() => runKnowledgeScan(completed.id));
+      await runStep('summary', () => regenerateSessionSummary(completed.id));
       await runStep(
+        'keywords',
+        () => extractSessionKeywords(completed.id, silent: true),
+      );
+      await runStep('knowledgeScan', () => runKnowledgeScan(completed.id));
+      await runStep(
+        'workflows',
         () => runMatchingWorkflows(
           WorkflowTrigger.sessionStopped,
           session: getSessionById(completed.id),
         ),
       );
-      await runStep(() => runAutoExportRulesForSession(completed.id));
+      await runStep(
+        'autoExport',
+        () => runAutoExportRulesForSession(completed.id),
+      );
+
+      totalSw.stop();
+      final trace = StopSessionTrace(
+        sessionId: completed.id,
+        startedAt: stopStartedAt,
+        totalMs: totalSw.elapsedMilliseconds,
+        uiUnlockMs: uiUnlockMs,
+        stepDurationsMs: stepDurations,
+        savedAudioPath: retainedPath,
+        audioRetained: audioRetained,
+      );
+      diagnostics.updateTelemetry(
+        (cur) => cur.copyWith(lastStopTrace: trace),
+        immediate: true,
+      );
+      diagnostics.info(
+        'stop',
+        'Stop live session completed',
+        data: {
+          'sessionId': completed.id,
+          'uiUnlockMs': uiUnlockMs,
+          'totalMs': totalSw.elapsedMilliseconds,
+          'audioRetained': audioRetained,
+          'stepsMs': stepDurations,
+        },
+      );
 
       selectedSessionId = completed.id;
       currentSection = AppSection.sessions;
@@ -1849,6 +2029,182 @@ class AppState extends ChangeNotifier {
     } finally {
       _stoppingLiveSession = false;
     }
+  }
+
+  /// Inspects a session's retained WAV file on disk for troubleshooting
+  /// (duration, byte size, sample rate, average and peak RMS).
+  Future<WavFileInspection> inspectSessionAudio(String sessionId) async {
+    final s = getSessionById(sessionId);
+    final path = s?.audioFilePath;
+    if (path == null || path.isEmpty) {
+      return const WavFileInspection(path: '', exists: false);
+    }
+    return DiagnosticsService.inspectWavFile(path);
+  }
+
+  /// Re-transcribes a session's retained WAV audio using the currently selected
+  /// ASR model / backend so users can compare live transcription against an
+  /// offline re-run on the exact recorded audio.
+  Future<int> retranscribeSessionAudio(
+    String sessionId, {
+    bool replaceExisting = false,
+  }) async {
+    final s = getSessionById(sessionId);
+    if (s == null) return 0;
+    final audioPath = s.audioFilePath;
+    if (audioPath == null || audioPath.trim().isEmpty) {
+      _setBanner('No saved WAV recording found for this session.');
+      return 0;
+    }
+    final file = File(audioPath);
+    if (!await file.exists()) {
+      _setBanner('Saved WAV recording no longer exists on disk.');
+      return 0;
+    }
+
+    diagnostics.info(
+      'stt',
+      'Re-transcribing saved session WAV',
+      data: {
+        'sessionId': sessionId,
+        'path': audioPath,
+        'replaceExisting': replaceExisting,
+        'activeAsrModelId': settings.activeAsrModelId,
+        'sttBackendMode': settings.sttBackendMode,
+      },
+    );
+
+    final bytes = await file.readAsBytes();
+    final recoveredTurns = await liveTranscription.importWavBytes(
+      wavBytes: bytes,
+      sessionId: sessionId,
+      settings: settings,
+      providers: providers,
+      sessionPrivateOnly: s.privateAiOnly,
+      channel: s.audioMode == AudioSourceMode.systemAudio
+          ? AudioChannel.system
+          : AudioChannel.mic,
+    );
+
+    final mergedTurns = replaceExisting
+        ? recoveredTurns
+        : <TranscriptTurn>[...turnsForSession(sessionId), ...recoveredTurns];
+    if (replaceExisting) {
+      await db.replaceSessionTurns(sessionId, mergedTurns);
+    } else {
+      for (final t in recoveredTurns) {
+        await db.upsertTurn(t);
+      }
+    }
+    turnsBySession[sessionId] = mergedTurns;
+    notifyListeners();
+
+    diagnostics.info(
+      'stt',
+      'Re-transcription finished',
+      data: {
+        'sessionId': sessionId,
+        'recoveredTurns': recoveredTurns.length,
+        'totalTurns': mergedTurns.length,
+      },
+    );
+    _setBanner(
+      recoveredTurns.isEmpty
+          ? 'Re-transcription returned 0 speech segments — open Diagnostics to inspect RMS & STT logs.'
+          : 'Re-transcribed ${recoveredTurns.length} segment(s) from saved WAV.',
+    );
+    return recoveredTurns.length;
+  }
+
+  /// Returns the local directory where session WAV recordings are saved.
+  Future<String> getRecordingsDirectoryPath() async {
+    final dir = await getApplicationSupportDirectory();
+    final recDir = Directory(p.join(dir.path, 'recordings'));
+    if (!await recDir.exists()) {
+      await recDir.create(recursive: true);
+    }
+    return recDir.path;
+  }
+
+  /// Opens the recordings folder (or highlights one session's WAV file) in the
+  /// OS file explorer.
+  Future<bool> openRecordingsFolder({String? sessionId}) async {
+    if (sessionId != null) {
+      final s = getSessionById(sessionId);
+      final path = s?.audioFilePath;
+      if (path != null && path.isNotEmpty && await File(path).exists()) {
+        return DiagnosticsService.openInFileExplorer(path);
+      }
+    }
+    final dirPath = await getRecordingsDirectoryPath();
+    return DiagnosticsService.openInFileExplorer(dirPath);
+  }
+
+  /// Opens the local rolling log directory (or highlights today's log file).
+  Future<bool> openDiagnosticsLogsFolder() async {
+    await diagnostics.initialize();
+    final target =
+        diagnostics.currentLogFilePath ?? diagnostics.logDirectoryPath;
+    if (target == null || target.isEmpty) return false;
+    return DiagnosticsService.openInFileExplorer(target);
+  }
+
+  /// Writes a sanitized diagnostic report to `<appSupport>/logs` and returns
+  /// the saved file path.
+  Future<String?> exportDiagnosticReportToFile() async {
+    await diagnostics.initialize();
+    final dirPath = diagnostics.logDirectoryPath;
+    if (dirPath == null || dirPath.isEmpty) return null;
+    try {
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .replaceAll('.', '-');
+      final outPath = p.join(dirPath, 'voxbar-diagnostic-report-$stamp.txt');
+      await File(outPath).writeAsString(
+        diagnostics.buildDiagnosticReport(maxRecentLogs: 300),
+      );
+      diagnostics.info('diagnostics', 'Exported diagnostic report', data: {
+        'path': outPath,
+      });
+      _setBanner('Diagnostic report saved: $outPath');
+      return outPath;
+    } catch (e) {
+      diagnostics.warn('diagnostics', 'Failed exporting diagnostic report: $e');
+      return null;
+    }
+  }
+
+  /// Removes local WAV recordings older than [WorkspaceSettings.audioRetentionDays]
+  /// (when retention > 0) while preserving transcripts and summaries.
+  Future<int> pruneExpiredSessionAudio() async {
+    final days = settings.audioRetentionDays;
+    if (days <= 0) return 0;
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    var pruned = 0;
+    for (final s in List<SessionRecord>.from(sessions)) {
+      if (s.status == SessionStatus.recording) continue;
+      final audioPath = s.audioFilePath;
+      if (audioPath == null || audioPath.isEmpty) continue;
+      if (s.createdAt.isBefore(cutoff)) {
+        try {
+          final f = File(audioPath);
+          if (await f.exists()) {
+            await f.delete();
+          }
+          await _replaceSession(s.copyWith(clearAudioFilePath: true));
+          pruned++;
+        } catch (_) {}
+      }
+    }
+    if (pruned > 0) {
+      diagnostics.info(
+        'audio',
+        'Pruned $pruned expired local WAV recording(s)',
+        data: {'retentionDays': days},
+      );
+    }
+    return pruned;
   }
 
   Future<void> updateSessionPrepNotes(String sessionId, String prepNotes) async {

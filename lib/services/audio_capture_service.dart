@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/domain_models.dart';
+import 'diagnostics_service.dart';
 
 class PlatformAudioCapabilities {
   const PlatformAudioCapabilities({
@@ -98,6 +99,10 @@ class AudioCaptureSessionResult {
 /// Android (AudioRecord + AudioPlaybackCapture), and iOS (AVAudioEngine),
 /// with graceful degradation on Linux/headless tests.
 class AudioCaptureService {
+  AudioCaptureService({this.diagnostics});
+
+  final DiagnosticsService? diagnostics;
+
   static const MethodChannel _channel =
       MethodChannel('com.voxbar.app/audio_capture');
   static const EventChannel _pcmChannel =
@@ -122,8 +127,14 @@ class AudioCaptureService {
   bool _usingNative = false;
   bool _disposed = false;
   bool _meterInFlight = false;
+  bool _keepAudioLocally = true;
+  bool _loggedFirstPcmFrame = false;
   DateTime? _lastNativePcmAt;
   String? _currentOutputPath;
+  String? _fallbackPcmPath;
+  IOSink? _fallbackPcmSink;
+  int _fallbackPcmBytesWritten = 0;
+  int _fallbackSampleRate = 16000;
   double _lastMicLevel = 0.0;
   double _lastSystemLevel = 0.0;
   int _capturedFrameCount = 0;
@@ -154,6 +165,53 @@ class AudioCaptureService {
     if (_disposed || _pcmController.isClosed) return;
     _capturedFrameCount += 1;
     _capturedDurationMs += frame.durationMs;
+    if (_fallbackPcmSink != null &&
+        _keepAudioLocally &&
+        (frame.channel == AudioChannel.mic || !_micStreamEnabled)) {
+      try {
+        _fallbackSampleRate = frame.sampleRate > 0 ? frame.sampleRate : 16000;
+        _fallbackPcmSink!.add(frame.pcm16);
+        _fallbackPcmBytesWritten += frame.pcm16.length;
+      } catch (_) {}
+    }
+    final diag = diagnostics;
+    if (diag != null) {
+      if (!_loggedFirstPcmFrame) {
+        _loggedFirstPcmFrame = true;
+        diag.info(
+          'audio',
+          'First PCM frame received',
+          data: {
+            'channel': frame.channel.name,
+            'sampleRate': frame.sampleRate,
+            'bytes': frame.pcm16.length,
+            'rms': double.parse(frame.rms.toStringAsFixed(4)),
+            'usingNative': _usingNative,
+          },
+        );
+      }
+      diag.updateTelemetry(
+        (cur) => cur.copyWith(
+          pcmFrameCount: cur.pcmFrameCount + 1,
+          micFrameCount: frame.channel == AudioChannel.mic
+              ? cur.micFrameCount + 1
+              : cur.micFrameCount,
+          systemFrameCount: frame.channel == AudioChannel.system
+              ? cur.systemFrameCount + 1
+              : cur.systemFrameCount,
+          lastPcmReceivedAt: DateTime.now(),
+          micRawRms: frame.channel == AudioChannel.mic ? frame.rms : cur.micRawRms,
+          micPeakRms: frame.channel == AudioChannel.mic
+              ? max(cur.micPeakRms, frame.rms)
+              : cur.micPeakRms,
+          systemRawRms:
+              frame.channel == AudioChannel.system ? frame.rms : cur.systemRawRms,
+          systemPeakRms: frame.channel == AudioChannel.system
+              ? max(cur.systemPeakRms, frame.rms)
+              : cur.systemPeakRms,
+        ),
+      );
+    }
     _pcmController.add(frame);
   }
 
@@ -311,22 +369,32 @@ class AudioCaptureService {
     bool systemEnabled = true,
     String? micDeviceId,
     String? systemDeviceId,
+    bool keepAudioLocally = true,
+    String? outputPathOverride,
   }) async {
     if (_isCapturing) {
       await stopCapture();
     }
-    String? outPath;
-    try {
-      final dir = await getApplicationSupportDirectory();
-      final recDir = Directory(p.join(dir.path, 'recordings'));
-      await recDir.create(recursive: true);
-      final safeStem = _sanitizeSessionFileStem(sessionId);
-      outPath = p.join(recDir.path, '$safeStem.wav');
-    } catch (_) {
-      outPath = null;
+    String? outPath = outputPathOverride;
+    if (outPath == null || outPath.isEmpty) {
+      try {
+        final dir = await getApplicationSupportDirectory();
+        final recDir = Directory(p.join(dir.path, 'recordings'));
+        await recDir.create(recursive: true);
+        final safeStem = _sanitizeSessionFileStem(sessionId);
+        outPath = p.join(recDir.path, '$safeStem.wav');
+      } catch (_) {
+        outPath = null;
+      }
+    } else {
+      try {
+        await Directory(p.dirname(outPath)).create(recursive: true);
+      } catch (_) {}
     }
 
     _currentOutputPath = outPath;
+    _keepAudioLocally = keepAudioLocally;
+    _loggedFirstPcmFrame = false;
     _isCapturing = true;
     _isPaused = false;
     _isMicMuted = false;
@@ -335,6 +403,20 @@ class AudioCaptureService {
     _usingNative = false;
     _capturedFrameCount = 0;
     _capturedDurationMs = 0;
+    _openFallbackPcmSink(outPath);
+
+    diagnostics?.info(
+      'audio',
+      'Starting audio capture',
+      data: {
+        'sessionId': sessionId,
+        'mode': mode.name,
+        'micEnabled': micEnabled,
+        'systemEnabled': systemEnabled,
+        'keepAudioLocally': keepAudioLocally,
+        'outputPath': outPath ?? '(none)',
+      },
+    );
 
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
@@ -351,24 +433,136 @@ class AudioCaptureService {
       );
       if (result != null && result['ok'] == true) {
         _usingNative = true;
+        final nativePath = (result['filePath'] as String?) ?? outPath;
+        _currentOutputPath = nativePath;
+        final engineLabel =
+            (result['engine'] as String?) ?? 'Native audio capture active';
         _attachPcmEventChannel();
         _startLevelPolling();
+        diagnostics?.updateTelemetry(
+          (cur) => cur.copyWith(
+            isCapturing: true,
+            usingNativeCapture: true,
+            captureEngineLabel: engineLabel,
+            recordingWavPath: nativePath,
+            keepAudioLocally: keepAudioLocally,
+          ),
+          immediate: true,
+        );
+        diagnostics?.info(
+          'audio',
+          'Native audio capture started: $engineLabel',
+          data: {'filePath': nativePath},
+        );
         return AudioCaptureSessionResult(
-          filePath: (result['filePath'] as String?) ?? outPath,
+          filePath: nativePath,
           usedNativeChannel: true,
-          message: (result['engine'] as String?) ?? 'Native audio capture active',
+          message: engineLabel,
         );
       }
-    } catch (_) {
+      diagnostics?.warn(
+        'audio',
+        'Native startCapture returned ok!=true; falling back to local meter',
+        data: {'result': result?.toString()},
+      );
+    } catch (e) {
       _usingNative = false;
+      diagnostics?.warn(
+        'audio',
+        'Native startCapture failed ($e); falling back to local meter',
+      );
     }
 
     _startLevelPolling();
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        isCapturing: true,
+        usingNativeCapture: false,
+        captureEngineLabel: 'Local fallback meter',
+        recordingWavPath: outPath,
+        keepAudioLocally: keepAudioLocally,
+      ),
+      immediate: true,
+    );
     return AudioCaptureSessionResult(
       filePath: outPath,
       usedNativeChannel: false,
       message: 'Session capture active (local fallback meter)',
     );
+  }
+
+  void _openFallbackPcmSink(String? wavOutputPath) {
+    _fallbackPcmBytesWritten = 0;
+    _fallbackSampleRate = 16000;
+    _fallbackPcmPath = null;
+    if (!_keepAudioLocally || wavOutputPath == null || wavOutputPath.isEmpty) {
+      return;
+    }
+    try {
+      final tmpPath = '$wavOutputPath.pcm.tmp';
+      _fallbackPcmPath = tmpPath;
+      _fallbackPcmSink = File(tmpPath).openWrite();
+    } catch (e) {
+      _fallbackPcmPath = null;
+      _fallbackPcmSink = null;
+      diagnostics?.warn('audio', 'Could not open fallback PCM temp file: $e');
+    }
+  }
+
+  Future<void> _finalizeFallbackWavIfNeeded(String? finalPath) async {
+    final sink = _fallbackPcmSink;
+    final tmpPath = _fallbackPcmPath;
+    final bytesWritten = _fallbackPcmBytesWritten;
+    _fallbackPcmSink = null;
+    _fallbackPcmPath = null;
+    _fallbackPcmBytesWritten = 0;
+
+    if (sink != null) {
+      try {
+        await sink.flush();
+        await sink.close();
+      } catch (_) {}
+    }
+    if (tmpPath == null) return;
+    final tmpFile = File(tmpPath);
+    try {
+      if (_keepAudioLocally &&
+          finalPath != null &&
+          finalPath.isNotEmpty &&
+          bytesWritten > 0) {
+        final target = File(finalPath);
+        final nativeReady = await target.exists() && await target.length() > 44;
+        if (!nativeReady && await tmpFile.exists()) {
+          final rawPcm = await tmpFile.readAsBytes();
+          if (rawPcm.isNotEmpty) {
+            final wavBytes = DiagnosticsService.encodePcm16Wav(
+              rawPcm,
+              sampleRate: _fallbackSampleRate,
+              channels: 1,
+            );
+            await target.parent.create(recursive: true);
+            await target.writeAsBytes(wavBytes, flush: true);
+            diagnostics?.info(
+              'audio',
+              'Assembled Dart fallback WAV from captured PCM frames',
+              data: {
+                'path': finalPath,
+                'wavBytes': wavBytes.length,
+                'sampleRate': _fallbackSampleRate,
+              },
+            );
+          }
+        }
+      }
+    } catch (e) {
+      diagnostics?.warn('audio', 'Fallback WAV assembly failed: $e');
+    } finally {
+      try {
+        if (await tmpFile.exists()) {
+          await tmpFile.delete();
+        }
+      } catch (_) {}
+    }
   }
 
   void _attachPcmEventChannel() {
@@ -407,12 +601,42 @@ class AudioCaptureService {
             timestampMs: ts,
           ));
         },
-        onError: (_) {
-          // Graceful degradation when EventChannel is absent (Linux/tests).
+        onError: (Object error) {
+          diagnostics?.error(
+            'audio',
+            'Native PCM EventChannel error: $error',
+          );
+          diagnostics?.updateTelemetry(
+            (cur) => cur.copyWith(
+              eventChannelAttached: false,
+              eventChannelError: error.toString(),
+            ),
+            immediate: true,
+          );
+        },
+        onDone: () {
+          diagnostics?.info('audio', 'Native PCM EventChannel closed');
+          diagnostics?.updateTelemetry(
+            (cur) => cur.copyWith(eventChannelAttached: false),
+          );
         },
         cancelOnError: false,
       );
-    } catch (_) {}
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(
+          eventChannelAttached: true,
+          clearEventChannelError: true,
+        ),
+      );
+    } catch (e) {
+      diagnostics?.error('audio', 'Failed to attach PCM EventChannel: $e');
+      diagnostics?.updateTelemetry(
+        (cur) => cur.copyWith(
+          eventChannelAttached: false,
+          eventChannelError: e.toString(),
+        ),
+      );
+    }
   }
 
   Future<void> pauseCapture() async {
@@ -436,6 +660,7 @@ class AudioCaptureService {
   }
 
   Future<String?> stopCapture() async {
+    final sw = Stopwatch()..start();
     _meterTimer?.cancel();
     _meterTimer = null;
     await _nativePcmSub?.cancel();
@@ -450,11 +675,48 @@ class AudioCaptureService {
     String? finalPath = _currentOutputPath;
     if (_usingNative) {
       try {
-        final res = await _channel.invokeMapMethod<String, dynamic>('stopCapture');
+        final res = await _channel
+            .invokeMapMethod<String, dynamic>('stopCapture')
+            .timeout(const Duration(seconds: 3));
         finalPath = (res?['filePath'] as String?) ?? finalPath;
-      } catch (_) {}
+      } catch (e) {
+        diagnostics?.warn('audio', 'Native stopCapture error: $e');
+      }
     }
     _usingNative = false;
+    await _finalizeFallbackWavIfNeeded(finalPath);
+
+    var wavBytes = 0;
+    if (finalPath != null && finalPath.isNotEmpty) {
+      try {
+        final f = File(finalPath);
+        if (await f.exists()) {
+          wavBytes = await f.length();
+        }
+      } catch (_) {}
+    }
+    sw.stop();
+    diagnostics?.updateTelemetry(
+      (cur) => cur.copyWith(
+        isCapturing: false,
+        usingNativeCapture: false,
+        eventChannelAttached: false,
+        recordingWavPath: finalPath,
+        recordingWavBytes: wavBytes,
+      ),
+      immediate: true,
+    );
+    diagnostics?.info(
+      'audio',
+      'Audio capture stopped',
+      data: {
+        'elapsedMs': sw.elapsedMilliseconds,
+        'frames': _capturedFrameCount,
+        'durationMs': _capturedDurationMs,
+        'filePath': finalPath ?? '(none)',
+        'wavBytes': wavBytes,
+      },
+    );
     return finalPath;
   }
 
@@ -517,6 +779,11 @@ class AudioCaptureService {
     _disposed = true;
     _meterTimer?.cancel();
     _nativePcmSub?.cancel();
+    final sink = _fallbackPcmSink;
+    _fallbackPcmSink = null;
+    if (sink != null) {
+      unawaited(sink.close().catchError((_) {}));
+    }
     if (!_levelController.isClosed) _levelController.close();
     if (!_levelsController.isClosed) _levelsController.close();
     if (!_pcmController.isClosed) _pcmController.close();

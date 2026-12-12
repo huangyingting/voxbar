@@ -12,6 +12,7 @@ import '../screens/settings_screen.dart';
 import '../screens/tasks_board_screen.dart';
 import '../screens/workflows_screen.dart';
 import '../widgets/model_setup_sheet.dart';
+import 'granola_diagnostics_sheet.dart';
 import 'granola_home_view.dart';
 import 'granola_notepad_view.dart';
 
@@ -238,6 +239,24 @@ class _GranolaShellState extends State<GranolaShell> {
             _focusSearch,
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
             _focusSearch,
+        const SingleActivator(
+          LogicalKeyboardKey.keyD,
+          control: true,
+          shift: true,
+        ): () => GranolaDiagnosticsSheet.show(
+              context,
+              widget.state,
+              sessionId: _openSessionId ?? widget.state.activeLiveSessionId,
+            ),
+        const SingleActivator(
+          LogicalKeyboardKey.keyD,
+          meta: true,
+          shift: true,
+        ): () => GranolaDiagnosticsSheet.show(
+              context,
+              widget.state,
+              sessionId: _openSessionId ?? widget.state.activeLiveSessionId,
+            ),
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (_activeModule != VbWorkspaceModule.notes) {
             setState(() => _activeModule = VbWorkspaceModule.notes);

@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
+import 'diagnostics_service.dart';
+
 typedef _LlamaBackendInitNative = Void Function();
 typedef _LlamaBackendInitDart = void Function();
 
@@ -198,6 +200,7 @@ class FfiEngineAvailability {
     required this.verifiedSymbols,
     required this.platform,
     required this.message,
+    this.lastError,
   });
 
   final String engineName;
@@ -206,6 +209,7 @@ class FfiEngineAvailability {
   final List<String> verifiedSymbols;
   final String platform;
   final String message;
+  final String? lastError;
 
   Map<String, dynamic> toJson() => {
         'engineName': engineName,
@@ -214,6 +218,7 @@ class FfiEngineAvailability {
         'verifiedSymbols': verifiedSymbols,
         'platform': platform,
         'message': message,
+        if (lastError != null) 'lastError': lastError,
       };
 }
 
@@ -281,7 +286,12 @@ class MobileFfiStatusSnapshot {
 /// 2. Direct symbol probing & invocation against standalone `libllama`,
 ///    `libwhisper`, `libcrispasr`, and `libsherpa-onnx-c-api` shared libraries.
 class MobileFfiEngineService {
-  MobileFfiEngineService({this.additionalSearchPaths = const []});
+  MobileFfiEngineService({
+    this.additionalSearchPaths = const [],
+    this.diagnostics,
+  });
+
+  final DiagnosticsService? diagnostics;
 
   static const String crispAsrEngineKey =
       'CrispASR (In-Process Cohere/Multi-ASR)';
@@ -371,6 +381,24 @@ class MobileFfiEngineService {
     return null;
   }
 
+  static Future<
+      (
+        MobileFfiStatusSnapshot,
+        Map<String, String>,
+        Map<String, Set<String>>,
+        Map<String, int>,
+      )> _spawnProbeAllEngines(
+    List<String> additionalSearchPaths,
+    String? modelsDirectory,
+  ) {
+    return Isolate.run(
+      () => _probeAllEnginesInIsolate(
+        additionalSearchPaths: additionalSearchPaths,
+        modelsDirectory: modelsDirectory,
+      ),
+    );
+  }
+
   /// Probes all native FFI shims and standalone libraries on a background Dart
   /// isolate so `DynamicLibrary.open` / Windows `DllMain` / loader lock never
   /// stall the Flutter UI thread during startup or activation.
@@ -380,11 +408,9 @@ class MobileFfiEngineService {
     final inflight = _probeInFlight;
     if (inflight != null) return inflight;
     final searchPathsCopy = List<String>.from(additionalSearchPaths);
-    final future = Isolate.run(
-      () => _probeAllEnginesInIsolate(
-        additionalSearchPaths: searchPathsCopy,
-        modelsDirectory: modelsDirectory,
-      ),
+    final future = _spawnProbeAllEngines(
+      searchPathsCopy,
+      modelsDirectory,
     ).then((result) {
       _loadedLibs.clear();
       _loadedLibPaths
@@ -397,12 +423,57 @@ class MobileFfiEngineService {
         ..clear()
         ..addAll(result.$4);
       _lastSnapshot = result.$1;
+      _reportProbeDiagnostics(result.$1);
       return result.$1;
     }).whenComplete(() {
       _probeInFlight = null;
     });
     _probeInFlight = future;
     return future;
+  }
+
+  void _reportProbeDiagnostics(MobileFfiStatusSnapshot snap) {
+    final diag = diagnostics;
+    if (diag == null) return;
+    final ready = <String>[
+      if (snap.isWhisperFfiReady) 'whisper',
+      if (snap.isSherpaFfiReady) 'sherpa',
+      if (snap.isCrispAsrFfiReady) 'crispasr',
+      if (snap.isLlamaFfiReady) 'llama',
+    ];
+    final summary = ready.isEmpty
+        ? 'No in-process FFI engines ready (caps=0x${snap.capabilitiesMask.toRadixString(16)})'
+        : 'Ready: ${ready.join(', ')} (caps=0x${snap.capabilitiesMask.toRadixString(16)})';
+    final errors = <String, String>{};
+    for (final engine in snap.all) {
+      if (!engine.libraryLoaded && engine.lastError != null) {
+        errors[engine.engineName] = engine.lastError!;
+      }
+    }
+    diag.updateTelemetry(
+      (cur) => cur.copyWith(
+        ffiSummary: summary,
+        ffiErrors: errors,
+      ),
+    );
+    diag.info(
+      'ffi',
+      summary,
+      data: {
+        'whisperReady': snap.isWhisperFfiReady,
+        'sherpaReady': snap.isSherpaFfiReady,
+        'crispAsrReady': snap.isCrispAsrFfiReady,
+        'llamaReady': snap.isLlamaFfiReady,
+        'capabilitiesMask': '0x${snap.capabilitiesMask.toRadixString(16)}',
+        'errorCount': errors.length,
+      },
+    );
+    for (final entry in errors.entries) {
+      diag.warn(
+        'ffi',
+        'Native library load error for ${entry.key}: ${entry.value}',
+      );
+    }
   }
 
   /// Probes all 4 ABI-stable isolated shims (`voxbar_ai` for Whisper,
@@ -450,6 +521,7 @@ class MobileFfiEngineService {
       libraryPath: shimRaw.libraryPath,
       verifiedSymbols: shimRaw.verifiedSymbols,
       platform: shimRaw.platform,
+      lastError: shimRaw.lastError,
       message: !shimRaw.libraryLoaded
           ? shimRaw.message
           : aiCaps == 0
@@ -478,6 +550,7 @@ class MobileFfiEngineService {
       libraryPath: llmShimRaw.libraryPath,
       verifiedSymbols: llmShimRaw.verifiedSymbols,
       platform: llmShimRaw.platform,
+      lastError: llmShimRaw.lastError,
       message: !llmShimRaw.libraryLoaded
           ? llmShimRaw.message
           : llmCaps == 0
@@ -505,6 +578,7 @@ class MobileFfiEngineService {
       libraryPath: sherpaShimRaw.libraryPath,
       verifiedSymbols: sherpaShimRaw.verifiedSymbols,
       platform: sherpaShimRaw.platform,
+      lastError: sherpaShimRaw.lastError,
       message: !sherpaShimRaw.libraryLoaded
           ? sherpaShimRaw.message
           : sherpaCaps == 0
@@ -532,6 +606,7 @@ class MobileFfiEngineService {
       libraryPath: crispShimRaw.libraryPath,
       verifiedSymbols: crispShimRaw.verifiedSymbols,
       platform: crispShimRaw.platform,
+      lastError: crispShimRaw.lastError,
       message: !crispShimRaw.libraryLoaded
           ? crispShimRaw.message
           : crispCaps == 0
@@ -617,6 +692,7 @@ class MobileFfiEngineService {
       checkedAt: DateTime.now(),
     );
     _lastSnapshot = snap;
+    _reportProbeDiagnostics(snap);
     return snap;
   }
 
@@ -647,16 +723,14 @@ class MobileFfiEngineService {
       final sampleCount = pcm16.length;
       final effectiveLang =
           language.isEmpty || language == 'auto' ? 'auto' : language;
-      return Isolate.run(
-        () => _runWhisperShimInIsolate(
-          libPath: shimPath,
-          modelPath: modelPath,
-          pcmTransfer: transferable,
-          sampleCount: sampleCount,
-          language: effectiveLang,
-          originalLanguage: language,
-          threads: effectiveThreads,
-        ),
+      return _spawnWhisperShim(
+        libPath: shimPath,
+        modelPath: modelPath,
+        pcmTransfer: transferable,
+        sampleCount: sampleCount,
+        language: effectiveLang,
+        originalLanguage: language,
+        threads: effectiveThreads,
       );
     }
     return null;
@@ -673,12 +747,10 @@ class MobileFfiEngineService {
     );
     if (shimPath == null) return false;
     try {
-      return await Isolate.run(
-        () => _runWarmupInIsolate(
-          libPath: shimPath,
-          symbolName: 'voxbar_whisper_warmup',
-          modelPath: modelPath,
-        ),
+      return await _spawnWarmup(
+        libPath: shimPath,
+        symbolName: 'voxbar_whisper_warmup',
+        modelPath: modelPath,
       );
     } catch (_) {
       return false;
@@ -696,16 +768,140 @@ class MobileFfiEngineService {
     );
     if (shimPath == null) return false;
     try {
-      return await Isolate.run(
-        () => _runWarmupInIsolate(
-          libPath: shimPath,
-          symbolName: 'voxbar_llama_warmup',
-          modelPath: modelPath,
-        ),
+      return await _spawnWarmup(
+        libPath: shimPath,
+        symbolName: 'voxbar_llama_warmup',
+        modelPath: modelPath,
       );
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<FfiTranscriptionOutput?> _spawnWhisperShim({
+    required String libPath,
+    required String modelPath,
+    required TransferableTypedData pcmTransfer,
+    required int sampleCount,
+    required String language,
+    required String originalLanguage,
+    required int threads,
+  }) {
+    return Isolate.run(
+      () => _runWhisperShimInIsolate(
+        libPath: libPath,
+        modelPath: modelPath,
+        pcmTransfer: pcmTransfer,
+        sampleCount: sampleCount,
+        language: language,
+        originalLanguage: originalLanguage,
+        threads: threads,
+      ),
+    );
+  }
+
+  static Future<bool> _spawnWarmup({
+    required String libPath,
+    required String symbolName,
+    required String modelPath,
+  }) {
+    return Isolate.run(
+      () => _runWarmupInIsolate(
+        libPath: libPath,
+        symbolName: symbolName,
+        modelPath: modelPath,
+      ),
+    );
+  }
+
+  static Future<bool> _spawnReleaseCachedModels(String shimPath) {
+    return Isolate.run(() => _runReleaseCachedModelsInIsolate(shimPath));
+  }
+
+  static Future<FfiTranscriptionOutput?> _spawnCrispAsrShim({
+    required String libPath,
+    required String modelPath,
+    required TransferableTypedData pcmTransfer,
+    required int sampleCount,
+    required int sampleRate,
+    required String normLang,
+    required int threads,
+  }) {
+    return Isolate.run(
+      () => _runCrispAsrShimInIsolate(
+        libPath: libPath,
+        modelPath: modelPath,
+        pcmTransfer: pcmTransfer,
+        sampleCount: sampleCount,
+        sampleRate: sampleRate,
+        normLang: normLang,
+        threads: threads,
+      ),
+    );
+  }
+
+  static Future<FfiTranscriptionOutput?> _spawnCrispAsrDirect({
+    required String libPath,
+    required String modelPath,
+    required TransferableTypedData pcmTransfer,
+    required int sampleCount,
+    required int sampleRate,
+    required String normLang,
+    required int threads,
+  }) {
+    return Isolate.run(
+      () => _runCrispAsrDirectInIsolate(
+        libPath: libPath,
+        modelPath: modelPath,
+        pcmTransfer: pcmTransfer,
+        sampleCount: sampleCount,
+        sampleRate: sampleRate,
+        normLang: normLang,
+        threads: threads,
+      ),
+    );
+  }
+
+  static Future<FfiTranscriptionOutput?> _spawnSherpaShim({
+    required String libPath,
+    required String modelDirOrFile,
+    required TransferableTypedData pcmTransfer,
+    required int sampleCount,
+    required int sampleRate,
+    required String language,
+    required String originalLanguage,
+  }) {
+    return Isolate.run(
+      () => _runSherpaShimInIsolate(
+        libPath: libPath,
+        modelDirOrFile: modelDirOrFile,
+        pcmTransfer: pcmTransfer,
+        sampleCount: sampleCount,
+        sampleRate: sampleRate,
+        language: language,
+        originalLanguage: originalLanguage,
+      ),
+    );
+  }
+
+  static Future<FfiLlmGenerationOutput?> _spawnLlamaShim({
+    required String libPath,
+    required String modelPath,
+    required String systemPrompt,
+    required String userPrompt,
+    required int maxTokens,
+    required int threads,
+  }) {
+    return Isolate.run(
+      () => _runLlamaShimInIsolate(
+        libPath: libPath,
+        modelPath: modelPath,
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+        maxTokens: maxTokens,
+        threads: threads,
+      ),
+    );
   }
 
   /// Maximum PCM16 samples accepted in one FFI call (~30 minutes at 16 kHz)
@@ -733,9 +929,7 @@ class MobileFfiEngineService {
         continue;
       }
       try {
-        final ok = await Isolate.run(
-          () => _runReleaseCachedModelsInIsolate(shimPath),
-        );
+        final ok = await _spawnReleaseCachedModels(shimPath);
         if (ok) releasedAny = true;
       } catch (_) {}
     }
@@ -821,16 +1015,14 @@ class MobileFfiEngineService {
     if (shimPath != null) {
       final transferable = _packPcm16(pcm16);
       final sampleCount = pcm16.length;
-      return Isolate.run(
-        () => _runCrispAsrShimInIsolate(
-          libPath: shimPath,
-          modelPath: modelPath,
-          pcmTransfer: transferable,
-          sampleCount: sampleCount,
-          sampleRate: sampleRate,
-          normLang: normLang,
-          threads: effectiveThreads,
-        ),
+      return _spawnCrispAsrShim(
+        libPath: shimPath,
+        modelPath: modelPath,
+        pcmTransfer: transferable,
+        sampleCount: sampleCount,
+        sampleRate: sampleRate,
+        normLang: normLang,
+        threads: effectiveThreads,
       );
     }
 
@@ -845,16 +1037,14 @@ class MobileFfiEngineService {
         _hasSymbol(crispAsrEngineKey, 'crispasr_session_close')) {
       final transferable = _packPcm16(pcm16);
       final sampleCount = pcm16.length;
-      return Isolate.run(
-        () => _runCrispAsrDirectInIsolate(
-          libPath: crispPath,
-          modelPath: modelPath,
-          pcmTransfer: transferable,
-          sampleCount: sampleCount,
-          sampleRate: sampleRate,
-          normLang: normLang,
-          threads: effectiveThreads,
-        ),
+      return _spawnCrispAsrDirect(
+        libPath: crispPath,
+        modelPath: modelPath,
+        pcmTransfer: transferable,
+        sampleCount: sampleCount,
+        sampleRate: sampleRate,
+        normLang: normLang,
+        threads: effectiveThreads,
       );
     }
     return null;
@@ -890,16 +1080,14 @@ class MobileFfiEngineService {
       final sampleCount = pcm16.length;
       final effectiveLang =
           language.isEmpty || language == 'auto' ? 'auto' : language;
-      return Isolate.run(
-        () => _runSherpaShimInIsolate(
-          libPath: shimPath,
-          modelDirOrFile: modelDirOrFile,
-          pcmTransfer: transferable,
-          sampleCount: sampleCount,
-          sampleRate: sampleRate,
-          language: effectiveLang,
-          originalLanguage: language,
-        ),
+      return _spawnSherpaShim(
+        libPath: shimPath,
+        modelDirOrFile: modelDirOrFile,
+        pcmTransfer: transferable,
+        sampleCount: sampleCount,
+        sampleRate: sampleRate,
+        language: effectiveLang,
+        originalLanguage: language,
       );
     }
     return null;
@@ -924,15 +1112,13 @@ class MobileFfiEngineService {
     if (shimPath == null) return null;
     final effectiveTokens = maxTokens.clamp(32, 4096);
     final effectiveThreads = _normalizeThreads(threads);
-    return Isolate.run(
-      () => _runLlamaShimInIsolate(
-        libPath: shimPath,
-        modelPath: modelPath,
-        systemPrompt: systemPrompt,
-        userPrompt: userPrompt,
-        maxTokens: effectiveTokens,
-        threads: effectiveThreads,
-      ),
+    return _spawnLlamaShim(
+      libPath: shimPath,
+      modelPath: modelPath,
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      maxTokens: effectiveTokens,
+      threads: effectiveThreads,
     );
   }
 
@@ -1033,6 +1219,8 @@ class MobileFfiEngineService {
   }) {
     DynamicLibrary? loaded;
     String? loadedPath;
+    String? fileOpenError;
+    String? fallbackOpenError;
 
     // Always probe explicit bundle/runtime directories first so isolated shims
     // (voxbar_ai, voxbar_llm, voxbar_sherpa, voxbar_crispasr) open their own
@@ -1047,7 +1235,9 @@ class MobileFfiEngineService {
           loaded = DynamicLibrary.open(fullPath);
           loadedPath = fullPath;
           break;
-        } catch (_) {}
+        } catch (e) {
+          fileOpenError = 'DynamicLibrary.open($fullPath) failed: $e';
+        }
       }
       if (loaded != null) break;
     }
@@ -1058,7 +1248,9 @@ class MobileFfiEngineService {
           loaded = DynamicLibrary.open(name);
           loadedPath = name;
           break;
-        } catch (_) {}
+        } catch (e) {
+          fallbackOpenError ??= 'DynamicLibrary.open($name) failed: $e';
+        }
       }
     }
 
@@ -1073,15 +1265,19 @@ class MobileFfiEngineService {
     }
 
     if (loaded == null) {
+      final errDetail = fileOpenError ?? fallbackOpenError;
       return FfiEngineAvailability(
         engineName: engineName,
         libraryLoaded: false,
         libraryPath: null,
         verifiedSymbols: const [],
         platform: Platform.operatingSystem,
-        message:
-            'Native FFI library (${candidateNames.first}) not bundled yet. '
-            'Run scripts/build_mobile_runtimes.sh or place the compiled ${Platform.operatingSystem} library in runtimes/ or android/app/src/main/jniLibs/ to enable in-process execution; VoxBar automatically falls back to loopback daemon or built-in offline engine.',
+        lastError: fileOpenError,
+        message: fileOpenError != null
+            ? 'Found native library on disk but failed to load: $fileOpenError'
+            : 'Native FFI library (${candidateNames.first}) not bundled yet. '
+                'Run scripts/build_mobile_runtimes.sh or place the compiled ${Platform.operatingSystem} library in runtimes/ or android/app/src/main/jniLibs/ to enable in-process execution; VoxBar automatically falls back to loopback daemon or built-in offline engine.'
+                '${errDetail != null ? ' ($errDetail)' : ''}',
       );
     }
 

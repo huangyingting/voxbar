@@ -6,6 +6,7 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
+import 'granola_diagnostics_sheet.dart';
 
 /// Folded, minimalist settings sheet keeping configuration out of the main
 /// notepad workspace while making models, meeting detection, audio, language,
@@ -341,7 +342,147 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                               ? '仅用麦克风录音，适合面对面沟通'
                               : 'Mic-only capture for in-person conversations',
                         ),
+                        Divider(height: 1, color: colors.border),
+                        VbSwitchTile(
+                          value: state.settings.keepAudioLocally,
+                          onChanged: (v) => state.updateSettings(
+                            state.settings.copyWith(keepAudioLocally: v),
+                          ),
+                          title: isZh
+                              ? '保留本地录音文件 (WAV)'
+                              : 'Keep local WAV recordings',
+                          subtitle: isZh
+                              ? '每次录音都会保存本地 16kHz WAV，支持回放、排查与重新转写'
+                              : 'Save a local 16kHz WAV per session for playback, troubleshooting, and re-transcription',
+                        ),
+                        if (state.settings.keepAudioLocally) ...[
+                          Divider(height: 1, color: colors.border),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                            child: Wrap(
+                              spacing: 12,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              alignment: WrapAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  isZh ? '本地录音保留周期' : 'Audio retention',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.ink,
+                                  ),
+                                ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    VbSelect<int>(
+                                      value: const [0, 7, 30, 90].contains(
+                                              state.settings.audioRetentionDays)
+                                          ? state.settings.audioRetentionDays
+                                          : 0,
+                                      options: [
+                                        VbSelectOption(
+                                          value: 0,
+                                          label: isZh ? '永久保留' : 'Forever',
+                                        ),
+                                        VbSelectOption(
+                                          value: 7,
+                                          label: isZh ? '7 天' : '7 days',
+                                        ),
+                                        VbSelectOption(
+                                          value: 30,
+                                          label: isZh ? '30 天' : '30 days',
+                                        ),
+                                        VbSelectOption(
+                                          value: 90,
+                                          label: isZh ? '90 天' : '90 days',
+                                        ),
+                                      ],
+                                      onChanged: (days) => state.updateSettings(
+                                        state.settings
+                                            .copyWith(audioRetentionDays: days),
+                                      ),
+                                    ),
+                                    VbButton(
+                                      label: isZh ? '录音目录' : 'Folder',
+                                      icon: Icons.folder_open_rounded,
+                                      variant: VbButtonVariant.ghost,
+                                      size: VbButtonSize.sm,
+                                      onPressed: () =>
+                                          state.openRecordingsFolder(),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _SectionLabel(isZh ? '调试与日志' : 'DIAGNOSTICS & LOGS'),
+                  const SizedBox(height: 8),
+                  _SettingsCard(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isZh
+                                ? '实时查看 PCM 音频帧、VAD 触发状态、STT/FFI 引擎错误、停止耗时与录音 WAV 检查。'
+                                : 'Inspect live PCM frames, VAD gating, STT/FFI errors, Stop timings, and saved WAV files.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: colors.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              VbButton(
+                                label: isZh
+                                    ? '打开调试追踪面板'
+                                    : 'Open Debug & Tracing',
+                                icon: Icons.bug_report_outlined,
+                                variant: VbButtonVariant.secondary,
+                                size: VbButtonSize.sm,
+                                onPressed: () {
+                                  Navigator.of(context).maybePop();
+                                  GranolaDiagnosticsSheet.show(
+                                    context,
+                                    state,
+                                    sessionId: state.activeLiveSessionId ??
+                                        state.selectedSessionId,
+                                  );
+                                },
+                              ),
+                              VbButton(
+                                label: isZh ? '打开日志目录' : 'Logs Folder',
+                                icon: Icons.folder_outlined,
+                                variant: VbButtonVariant.ghost,
+                                size: VbButtonSize.sm,
+                                onPressed: () =>
+                                    state.openDiagnosticsLogsFolder(),
+                              ),
+                              VbButton(
+                                label: isZh ? '打开录音目录' : 'Recordings Folder',
+                                icon: Icons.audiotrack_outlined,
+                                variant: VbButtonVariant.ghost,
+                                size: VbButtonSize.sm,
+                                onPressed: () => state.openRecordingsFolder(),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),

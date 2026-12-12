@@ -14,6 +14,7 @@ import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
 import 'granola_ask_sheet.dart';
+import 'granola_diagnostics_sheet.dart';
 import 'granola_transcript_sheet.dart';
 
 enum _NoteSurfaceTab { myNotes, enhanced }
@@ -299,6 +300,11 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                     onPickFolder: () => _showFolderPicker(session),
                     onTogglePrivate: () =>
                         state.toggleSessionPrivateOnly(session.id),
+                    onOpenDiagnostics: () => GranolaDiagnosticsSheet.show(
+                      context,
+                      state,
+                      sessionId: session.id,
+                    ),
                     isPrivateOnly: session.privateAiOnly,
                     onDelete: () async {
                       final messenger = ScaffoldMessenger.of(context);
@@ -407,6 +413,27 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                                   context,
                                   state,
                                   session.id,
+                                ),
+                                onOpenDiagnostics: () =>
+                                    GranolaDiagnosticsSheet.show(
+                                  context,
+                                  state,
+                                  sessionId: session.id,
+                                ),
+                              ),
+                            ] else if (session.audioFilePath != null &&
+                                session.audioFilePath!.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              GranolaSessionAudioStrip(
+                                state: state,
+                                session: session,
+                                isZh: isZh,
+                                onOpenDiagnostics: () =>
+                                    GranolaDiagnosticsSheet.show(
+                                  context,
+                                  state,
+                                  sessionId: session.id,
+                                  initialTab: DiagnosticsTab.audio,
                                 ),
                               ),
                             ],
@@ -522,6 +549,7 @@ class _NotepadTopBar extends StatelessWidget {
     required this.onPickTemplate,
     required this.onPickFolder,
     required this.onTogglePrivate,
+    required this.onOpenDiagnostics,
     required this.isPrivateOnly,
     required this.onDelete,
   });
@@ -536,6 +564,7 @@ class _NotepadTopBar extends StatelessWidget {
   final VoidCallback onPickTemplate;
   final VoidCallback onPickFolder;
   final VoidCallback onTogglePrivate;
+  final VoidCallback onOpenDiagnostics;
   final bool isPrivateOnly;
   final VoidCallback onDelete;
 
@@ -604,6 +633,8 @@ class _NotepadTopBar extends StatelessWidget {
                   onPickFolder();
                 case 'private':
                   onTogglePrivate();
+                case 'diagnostics':
+                  onOpenDiagnostics();
                 case 'delete':
                   onDelete();
               }
@@ -630,6 +661,14 @@ class _NotepadTopBar extends StatelessWidget {
                     ? '✓ ${strings.gPrivateNote}'
                     : strings.gPrivateNote,
                 icon: Icons.lock_outline_rounded,
+              ),
+              VbMenuItem(
+                value: 'diagnostics',
+                label: strings.isChinese
+                    ? '调试与录音检查'
+                    : 'Debug & Audio Inspector',
+                icon: Icons.bug_report_outlined,
+                dividerBefore: true,
               ),
               VbMenuItem(
                 value: 'delete',
@@ -768,6 +807,7 @@ class _LiveCaptionStrip extends StatelessWidget {
     required this.turnCount,
     required this.isZh,
     required this.onOpenTranscript,
+    required this.onOpenDiagnostics,
   });
 
   final AppState state;
@@ -777,6 +817,7 @@ class _LiveCaptionStrip extends StatelessWidget {
   final int turnCount;
   final bool isZh;
   final VoidCallback onOpenTranscript;
+  final VoidCallback onOpenDiagnostics;
 
   static String _formatElapsed(int totalSeconds) {
     final safe = totalSeconds < 0 ? 0 : totalSeconds;
@@ -885,6 +926,13 @@ class _LiveCaptionStrip extends StatelessWidget {
                           color: colors.inkMuted,
                         ),
                       ),
+                    VbButton(
+                      label: isZh ? '实时诊断' : 'Trace',
+                      icon: Icons.bug_report_outlined,
+                      variant: VbButtonVariant.ghost,
+                      size: VbButtonSize.xs,
+                      onPressed: onOpenDiagnostics,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
