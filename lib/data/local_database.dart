@@ -947,7 +947,14 @@ class LocalDatabase {
     }
   }
 
-  Future<void> close() => _db.close();
+  Future<void> close() async {
+    try {
+      await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {
+      // Best-effort WAL checkpoint before closing so Windows releases -wal/-shm handles cleanly.
+    }
+    await _db.close();
+  }
 
   /// Runs SQLite `PRAGMA quick_check` to verify structural database integrity.
   Future<bool> runIntegrityCheck() async {

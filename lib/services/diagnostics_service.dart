@@ -359,7 +359,7 @@ class DiagnosticsService extends ChangeNotifier {
 
   String? _resolvedLogDir;
   String? _currentLogFilePath;
-  Zone? _ioZone;
+  Future<void>? _initFuture;
   Future<void> _writeChain = Future<void>.value();
   Timer? _telemetryNotifyTimer;
   bool _telemetryDirty = false;
@@ -370,8 +370,12 @@ class DiagnosticsService extends ChangeNotifier {
   String? get logDirectoryPath => _resolvedLogDir;
   String? get currentLogFilePath => _currentLogFilePath;
 
-  Future<void> initialize() async {
-    if (!enableFileLogging) return;
+  Future<void> initialize() {
+    if (!enableFileLogging || _disposed) return Future<void>.value();
+    return _initFuture ??= _performInitialize();
+  }
+
+  Future<void> _performInitialize() async {
     try {
       String dirPath;
       if (logDirectoryOverride != null && logDirectoryOverride!.isNotEmpty) {
@@ -380,9 +384,10 @@ class DiagnosticsService extends ChangeNotifier {
         final support = await getApplicationSupportDirectory();
         dirPath = p.join(support.path, 'logs');
       }
+      if (_disposed) return;
       final dir = Directory(dirPath);
       await dir.create(recursive: true);
-      _ioZone = Zone.current;
+      if (_disposed) return;
       _resolvedLogDir = dir.path;
       _currentLogFilePath = p.join(dir.path, _dailyLogFileName(DateTime.now()));
       info(
@@ -398,7 +403,9 @@ class DiagnosticsService extends ChangeNotifier {
       // Never block app startup if filesystem logging is unavailable (e.g. unit tests).
       _resolvedLogDir = null;
       _currentLogFilePath = null;
-      debug('app', 'File logging unavailable in current environment: $e');
+      if (!_disposed) {
+        debug('app', 'File logging unavailable in current environment: $e');
+      }
     }
   }
 
@@ -534,9 +541,19 @@ class DiagnosticsService extends ChangeNotifier {
   }
 
   Future<void> flush() async {
-    try {
-      await _writeChain;
-    } catch (_) {}
+    final init = _initFuture;
+    if (init != null) {
+      try {
+        await init;
+      } catch (_) {}
+    }
+    while (true) {
+      final pending = _writeChain;
+      try {
+        await pending;
+      } catch (_) {}
+      if (identical(pending, _writeChain)) break;
+    }
   }
 
   void _scheduleNotify() {
@@ -553,8 +570,9 @@ class DiagnosticsService extends ChangeNotifier {
   void _enqueueFileWrite(String line) {
     final logDir = _resolvedLogDir;
     if (_disposed || logDir == null) return;
-    final zone = _ioZone ?? Zone.root;
-    zone.run(() {
+    // Always run disk I/O in Zone.root so callers inside Flutter's FakeAsync
+    // test zone never schedule real file writes on a fake microtask queue.
+    Zone.root.run(() {
       _writeChain = _writeChain.then((_) async {
         if (_disposed) return;
         try {
@@ -567,6 +585,7 @@ class DiagnosticsService extends ChangeNotifier {
               await _rotateLogFiles(targetPath);
             }
           }
+          if (_disposed) return;
           await file.writeAsString(line, mode: FileMode.append, flush: true);
         } catch (_) {
           // Ignore transient filesystem write errors so capture/UI never fail.

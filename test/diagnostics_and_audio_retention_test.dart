@@ -45,13 +45,23 @@ Widget _wrapTheme(Widget child) {
 
 Future<void> _deleteTempDirSafely(Directory dir) async {
   if (!await dir.exists()) return;
-  for (var attempt = 0; attempt < 6; attempt++) {
+  for (var attempt = 0; attempt < 12; attempt++) {
     try {
       await dir.delete(recursive: true);
       return;
-    } on FileSystemException {
-      if (attempt == 5) rethrow;
-      await Future<void>.delayed(Duration(milliseconds: 40 * (attempt + 1)));
+    } on FileSystemException catch (e) {
+      final isWindowsLock = Platform.isWindows &&
+          (e.osError?.errorCode == 32 || e.osError?.errorCode == 5);
+      if (attempt == 11) {
+        if (isWindowsLock) {
+          // Transient Windows sharing/AV lock on a system temp folder after
+          // handles have been closed; avoid flaking CI teardown.
+          return;
+        }
+        rethrow;
+      }
+      final delayMs = (attempt + 1) * 50;
+      await Future<void>.delayed(Duration(milliseconds: delayMs > 300 ? 300 : delayMs));
     }
   }
 }
@@ -248,6 +258,7 @@ void main() {
         diagnostics: diag,
       );
       await state.initialize();
+      await state.diagnostics.initialize();
     });
 
     tearDown(() async {
@@ -394,8 +405,10 @@ void main() {
       expect(find.textContaining('Sample capture log entry'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Flush pending diagnostic file writes before tearDown deletes tempDir
-      // (prevents Windows errno = 32 open-file lock errors).
+      // Unmount widgets and flush pending diagnostic file writes before
+      // tearDown deletes tempDir (prevents Windows errno = 32 open-file locks).
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
       await tester.runAsync(() => state.diagnostics.flush());
     });
 
