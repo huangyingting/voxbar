@@ -6,16 +6,28 @@ part of 'app_state.dart';
 /// Enhance Notes (merging rough human `liveNotes` + transcript via the chosen
 /// template), scoped Ask AI threads, and clean Markdown sharing.
 extension AppStateNotepad on AppState {
-  /// Active non-trashed meeting notes filtered by optional [folderId] and
-  /// [query] (matching title, rough notes, summary overview, or transcript).
+  /// Meeting notes filtered by optional [folderId], [topicId], [onlyTrashed],
+  /// and [query] (matching title, rough notes, summary overview, or transcript).
   List<SessionRecord> workspaceNotes({
     String? folderId,
+    String? topicId,
+    bool onlyTrashed = false,
     String query = '',
   }) {
     final q = query.trim().toLowerCase();
+    final topic = (topicId != null && topicId.isNotEmpty)
+        ? topics.where((t) => t.id == topicId).firstOrNull
+        : null;
     final items = sessions.where((s) {
-      if (s.isTrashed) return false;
+      if (onlyTrashed ? !s.isTrashed : s.isTrashed) return false;
       if (folderId != null && folderId.isNotEmpty && s.projectId != folderId) {
+        return false;
+      }
+      if (topic != null &&
+          !topic.sessionIds.contains(s.id) &&
+          !s.topics.any(
+            (name) => name.toLowerCase() == topic.name.toLowerCase(),
+          )) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -38,6 +50,29 @@ extension AppStateNotepad on AppState {
       return b.createdAt.compareTo(a.createdAt);
     });
     return items;
+  }
+
+  /// Updates the per-session memory privacy mode and persists to SQLite.
+  Future<void> updateSessionMemoryMode(
+    String sessionId,
+    SessionMemoryMode mode,
+  ) async {
+    final s = getSessionById(sessionId);
+    if (s == null || s.memoryMode == mode) return;
+    final updated = s.copyWith(
+      memoryMode: mode,
+      privateAiOnly: mode == SessionMemoryMode.sensitive || s.privateAiOnly,
+    );
+    await db.upsertSession(updated);
+    sessions = [
+      for (final item in sessions) item.id == sessionId ? updated : item,
+    ];
+    final isZh = settings.uiLocale.startsWith('zh');
+    _setBanner(
+      isZh
+          ? '记忆隐私模式已切换为「${mode.label(isChinese: true)}」'
+          : 'Memory mode set to ${mode.label(isChinese: false)}.',
+    );
   }
 
   /// Creates a new meeting note (optionally starting live audio capture

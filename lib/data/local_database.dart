@@ -44,7 +44,7 @@ class LocalDatabase {
     final db = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 7,
+        version: 8,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -73,6 +73,9 @@ class LocalDatabase {
           }
           if (oldVersion < 7) {
             await _upgradeToV7(db);
+          }
+          if (oldVersion < 8) {
+            await _upgradeToV8(db);
           }
         },
       ),
@@ -689,6 +692,7 @@ class LocalDatabase {
         is_pinned INTEGER NOT NULL DEFAULT 0,
         is_trashed INTEGER NOT NULL DEFAULT 0,
         private_ai_only INTEGER NOT NULL DEFAULT 1,
+        memory_mode TEXT NOT NULL DEFAULT 'normal',
         topics_json TEXT NOT NULL DEFAULT '[]',
         speakers_json TEXT NOT NULL DEFAULT '[]',
         prep_notes TEXT NOT NULL DEFAULT '',
@@ -909,6 +913,15 @@ class LocalDatabase {
 
   static Future<void> _upgradeToV7(Database db) async {
     await _createPerformanceIndexes(db);
+  }
+
+  static Future<void> _upgradeToV8(Database db) async {
+    await _addColumnIfMissing(
+      db,
+      'sessions',
+      'memory_mode',
+      "TEXT NOT NULL DEFAULT 'normal'",
+    );
   }
 
   static Future<void> _createPerformanceIndexes(Database db) async {

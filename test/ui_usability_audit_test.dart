@@ -154,9 +154,12 @@ void main() {
         await tester.tap(find.byTooltip('More actions'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Move to trash'));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 120)),
-        );
+        await tester.runAsync(() async {
+          for (var i = 0; i < 40; i++) {
+            if (state.getSessionById(note.id)?.isTrashed ?? false) break;
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+        });
         await tester.pumpAndSettle();
 
         expect(state.getSessionById(note.id)?.isTrashed, isTrue);
@@ -167,9 +170,12 @@ void main() {
         expect(find.text('Undo'), findsOneWidget);
 
         await tester.tap(find.text('Undo'));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 120)),
-        );
+        await tester.runAsync(() async {
+          for (var i = 0; i < 40; i++) {
+            if (!(state.getSessionById(note.id)?.isTrashed ?? true)) break;
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+        });
         await tester.pumpAndSettle();
 
         expect(state.getSessionById(note.id)?.isTrashed, isFalse);

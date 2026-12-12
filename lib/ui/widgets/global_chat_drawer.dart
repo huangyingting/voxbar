@@ -9,9 +9,14 @@ import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 
 class GlobalChatDrawerOverlay extends StatefulWidget {
-  const GlobalChatDrawerOverlay({super.key, required this.state});
+  const GlobalChatDrawerOverlay({
+    super.key,
+    required this.state,
+    this.onOpenFullChats,
+  });
 
   final AppState state;
+  final VoidCallback? onOpenFullChats;
 
   @override
   State<GlobalChatDrawerOverlay> createState() =>
@@ -100,10 +105,11 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       ),
                     ),
                   ),
-                  IconButton(
+                  VbIconButton(
+                    icon: Icons.add_comment_outlined,
                     tooltip: strings.isChinese ? '新建对话' : 'New thread',
-                    iconSize: 18,
-                    visualDensity: VisualDensity.compact,
+                    size: 30,
+                    iconSize: 16,
                     onPressed: () async {
                       final thread = await state.createChatThread(
                         title: strings.isChinese
@@ -113,26 +119,31 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       if (!mounted) return;
                       setState(() => _selectedThreadId = thread.id);
                     },
-                    icon: const Icon(Icons.add_comment_outlined),
                   ),
-                  IconButton(
+                  const SizedBox(width: 2),
+                  VbIconButton(
+                    icon: Icons.open_in_full_rounded,
                     tooltip: strings.isChinese
                         ? '打开完整对话页'
                         : 'Open full Chats screen',
-                    iconSize: 18,
-                    visualDensity: VisualDensity.compact,
+                    size: 30,
+                    iconSize: 16,
                     onPressed: () {
                       state.toggleGlobalChatDrawer(false);
-                      state.navigateTo(AppSection.chats);
+                      if (widget.onOpenFullChats != null) {
+                        widget.onOpenFullChats!();
+                      } else {
+                        state.navigateTo(AppSection.chats);
+                      }
                     },
-                    icon: const Icon(Icons.open_in_full_rounded),
                   ),
-                  IconButton(
+                  const SizedBox(width: 2),
+                  VbIconButton(
+                    icon: Icons.close_rounded,
                     tooltip: strings.close,
-                    iconSize: 18,
-                    visualDensity: VisualDensity.compact,
+                    size: 30,
+                    iconSize: 16,
                     onPressed: () => state.toggleGlobalChatDrawer(false),
-                    icon: const Icon(Icons.close),
                   ),
                 ],
               ),

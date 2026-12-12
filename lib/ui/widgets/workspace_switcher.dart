@@ -60,7 +60,7 @@ class WorkspaceSwitcherTile extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: PopupMenuButton<String>(
+      child: VbMenuButton<String>(
         tooltip: zh ? '切换工作区' : 'Switch workspace',
         onSelected: (value) {
           if (value == '__manage__') {
@@ -69,48 +69,22 @@ class WorkspaceSwitcherTile extends StatelessWidget {
             state.switchWorkspace(value);
           }
         },
-        itemBuilder: (_) {
-          final items = <PopupMenuEntry<String>>[];
-          for (final ws in state.activeWorkspaces) {
-            items.add(
-              PopupMenuItem<String>(
-                value: ws.id,
-                child: Row(
-                  children: [
-                    Icon(
-                      ws.id == activeId
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked,
-                      size: 16,
-                      color: ws.id == activeId ? c.accent : c.inkMuted,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        ws.name,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-          items.add(const PopupMenuDivider());
-          items.add(
-            PopupMenuItem<String>(
-              value: '__manage__',
-              child: Row(
-                children: [
-                  const Icon(Icons.workspaces_outline, size: 16),
-                  const SizedBox(width: 8),
-                  Text(zh ? '管理工作区…' : 'Manage Workspaces...'),
-                ],
-              ),
+        items: [
+          for (final ws in state.activeWorkspaces)
+            VbMenuItem<String>(
+              value: ws.id,
+              label: ws.name,
+              icon: ws.id == activeId
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
             ),
-          );
-          return items;
-        },
+          VbMenuItem<String>(
+            value: '__manage__',
+            label: zh ? '管理工作区…' : 'Manage Workspaces...',
+            icon: Icons.workspaces_outline,
+            dividerBefore: true,
+          ),
+        ],
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
@@ -271,15 +245,40 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                           ),
                           const SizedBox(height: 6),
                           ...trashed.map(
-                            (ws) => ListTile(
-                              dense: true,
-                              leading: const Icon(Icons.delete_outline,
-                                  size: 18),
-                              title: Text(ws.name),
-                              trailing: TextButton(
-                                onPressed: () =>
-                                    widget.state.restoreWorkspace(ws.id),
-                                child: Text(zh ? '恢复' : 'Restore'),
+                            (ws) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: VbCard(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                radius: 10,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.delete_outline,
+                                      size: 17,
+                                      color: c.inkMuted,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        ws.name,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: c.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    VbButton(
+                                      label: zh ? '恢复' : 'Restore',
+                                      variant: VbButtonVariant.secondary,
+                                      size: VbButtonSize.xs,
+                                      onPressed: () =>
+                                          widget.state.restoreWorkspace(ws.id),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -296,42 +295,66 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
 
   Widget _workspaceRow(WorkspaceRecord ws, VoxbarColors c, bool zh) {
     final isCurrent = widget.state.activeWorkspaceId == ws.id;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: isCurrent ? c.accentSoft : c.elevated,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isCurrent ? c.accent : c.border),
-      ),
-      child: ListTile(
-        dense: true,
-        leading: Icon(
-          isCurrent ? Icons.check_circle : Icons.workspaces_outline,
-          size: 18,
-          color: isCurrent ? c.accent : c.inkMuted,
-        ),
-        title: Text(
-          ws.name,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(zh
-            ? '场景：${ws.profile} · 语言：${ws.defaultLanguage}'
-            : 'Profile: ${ws.profile} · Lang: ${ws.defaultLanguage}'),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: VbCard(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        radius: 10,
+        tone: isCurrent ? VbTone.accent : null,
+        child: Row(
           children: [
+            Icon(
+              isCurrent ? Icons.check_circle_rounded : Icons.workspaces_outline,
+              size: 18,
+              color: isCurrent ? c.accent : c.inkMuted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    ws.name,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: c.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    zh
+                        ? '场景：${ws.profile} · 语言：${ws.defaultLanguage}'
+                        : 'Profile: ${ws.profile} · Lang: ${ws.defaultLanguage}',
+                    style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                  ),
+                ],
+              ),
+            ),
             if (!isCurrent)
-              TextButton(
+              VbButton(
+                label: zh ? '切换' : 'Switch',
+                variant: VbButtonVariant.secondary,
+                size: VbButtonSize.xs,
                 onPressed: () => widget.state.switchWorkspace(ws.id),
-                child: Text(zh ? '切换' : 'Switch'),
+              )
+            else
+              VbStatusBadge(
+                label: zh ? '当前' : 'Active',
+                tone: VbTone.accent,
+                compact: true,
               ),
             if (widget.state.activeWorkspaces.length > 1 &&
-                ws.id != 'ws_default')
-              IconButton(
+                ws.id != 'ws_default') ...[
+              const SizedBox(width: 6),
+              VbIconButton(
                 tooltip: zh ? '移至回收站' : 'Move to Trash',
-                icon: const Icon(Icons.delete_outline, size: 18),
+                icon: Icons.delete_outline,
+                size: 30,
+                iconSize: 16,
                 onPressed: () => widget.state.trashWorkspace(ws.id),
               ),
+            ],
           ],
         ),
       ),

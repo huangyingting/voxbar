@@ -17,8 +17,14 @@ class KnowledgeScreen extends StatefulWidget {
 
 class _KnowledgeScreenState extends State<KnowledgeScreen> {
   int _tabIndex = 0;
+  KnowledgeCategory? _categoryFilter;
 
   AppState get state => widget.state;
+
+  static Color _categoryColor(KnowledgeCategory category) {
+    final palette = VbColorToken.palette;
+    return palette[category.index % palette.length].color;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -329,9 +335,47 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
   Widget _buildMemoryCards(BuildContext context) {
     final c = context.vox;
     final catMap = {for (final m in state.memoryCategories) m.id: m};
+    final allCards = state.knowledgeCards;
+    final countsByCategory = <KnowledgeCategory, int>{};
+    for (final card in allCards) {
+      countsByCategory[card.category] =
+          (countsByCategory[card.category] ?? 0) + 1;
+    }
+    final filteredCards = _categoryFilter == null
+        ? allCards
+        : allCards.where((card) => card.category == _categoryFilter).toList();
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            VbChip(
+              label: 'All (${allCards.length})',
+              selected: _categoryFilter == null,
+              compact: true,
+              onTap: () => setState(() => _categoryFilter = null),
+            ),
+            for (final category in KnowledgeCategory.values)
+              if ((countsByCategory[category] ?? 0) > 0 ||
+                  _categoryFilter == category)
+                VbTopicChip(
+                  label: category.label,
+                  colorHex: VbColorToken
+                      .palette[category.index % VbColorToken.palette.length]
+                      .hex,
+                  count: countsByCategory[category] ?? 0,
+                  selected: _categoryFilter == category,
+                  onTap: () => setState(() {
+                    _categoryFilter =
+                        _categoryFilter == category ? null : category;
+                  }),
+                ),
+          ],
+        ),
+        const SizedBox(height: 12),
         if (state.memoryCategories.isNotEmpty) ...[
           Wrap(
             spacing: 8,
@@ -353,10 +397,12 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           ),
           const SizedBox(height: 14),
         ],
-        if (state.knowledgeCards.isEmpty)
+        if (filteredCards.isEmpty)
           VbEmptyState(
             icon: Icons.auto_stories_outlined,
-            title: 'No memory cards yet',
+            title: _categoryFilter == null
+                ? 'No memory cards yet'
+                : 'No ${_categoryFilter!.label} memories yet',
             subtitle:
                 'Approve items in the Review Inbox or create a New Memory Card.',
             action: VbButton(
@@ -367,7 +413,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               onPressed: () => _showAddCardDialog(context),
             ),
           ),
-        ...state.knowledgeCards.map((card) {
+        ...filteredCards.map((card) {
           final customCat = card.customCategoryId != null
               ? catMap[card.customCategoryId]
               : null;
@@ -389,6 +435,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            VbColorDot(
+                              color: _categoryColor(card.category),
+                              size: 9,
+                            ),
                             VbStatusBadge(
                               label:
                                   '${card.category.label.toUpperCase()} · ${card.lifecycleStatus.name.toUpperCase()} · ${card.scope.name}',
@@ -1868,7 +1918,13 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                   fullWidth: true,
                   title: 'Memory Category',
                   options: KnowledgeCategory.values
-                      .map((k) => VbSelectOption(value: k, label: k.label))
+                      .map(
+                        (k) => VbSelectOption(
+                          value: k,
+                          label: k.label,
+                          dotColor: _categoryColor(k),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => setDialogState(() => category = v),
                 ),

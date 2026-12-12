@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/vox_strings.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_components.dart';
 
 class DictationOverlayHud extends StatelessWidget {
   const DictationOverlayHud({super.key, required this.state});
@@ -14,12 +15,12 @@ class DictationOverlayHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.vox;
+    final c = context.voxColors;
     final strings = VoxStrings.of(state.settings.uiLocale);
     final recording = state.isDictating;
     final latest = state.dictations.isNotEmpty ? state.dictations.first : null;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final maxWidth = math.min(460.0, math.max(220.0, screenWidth - 24));
+    final maxWidth = math.min(480.0, math.max(220.0, screenWidth - 24));
 
     return Semantics(
       container: true,
@@ -31,7 +32,7 @@ class DictationOverlayHud extends StatelessWidget {
         color: c.surface,
         child: Container(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
@@ -42,13 +43,15 @@ class DictationOverlayHud extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: recording ? c.liveRed : c.accent,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  visualDensity: VisualDensity.compact,
-                ),
+              VbButton(
+                label: recording
+                    ? (strings.isChinese ? '停止' : 'Stop')
+                    : (strings.isChinese ? '听写' : 'Dictate'),
+                icon: recording ? Icons.stop_rounded : Icons.mic_rounded,
+                variant: recording
+                    ? VbButtonVariant.danger
+                    : VbButtonVariant.primary,
+                size: VbButtonSize.sm,
                 onPressed: state.isBusy
                     ? null
                     : () {
@@ -58,35 +61,14 @@ class DictationOverlayHud extends StatelessWidget {
                           state.startDictation();
                         }
                       },
-                icon: Icon(
-                  recording ? Icons.stop_rounded : Icons.mic_rounded,
-                  size: 16,
-                ),
-                label: Text(
-                  recording
-                      ? (strings.isChinese ? '停止' : 'Stop')
-                      : (strings.isChinese ? '听写' : 'Dictate'),
-                  style: const TextStyle(fontSize: 12.5),
-                ),
               ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: c.elevated,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: c.border),
-                ),
-                child: Text(
-                  state.settings.dictationLanguageLock.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: c.inkSecondary,
-                  ),
-                ),
+              const SizedBox(width: 8),
+              VbStatusBadge(
+                label: state.settings.dictationLanguageLock.toUpperCase(),
+                tone: VbTone.neutral,
+                compact: true,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   recording
@@ -104,30 +86,32 @@ class DictationOverlayHud extends StatelessWidget {
                   style: TextStyle(fontSize: 12.5, color: c.ink),
                 ),
               ),
-              if (latest != null && !recording)
-                IconButton(
+              if (latest != null && !recording) ...[
+                const SizedBox(width: 4),
+                VbIconButton(
+                  icon: Icons.copy_rounded,
                   tooltip: strings.isChinese ? '复制上次听写' : 'Copy last dictation',
-                  iconSize: 16,
-                  visualDensity: VisualDensity.compact,
+                  size: 30,
+                  iconSize: 15,
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: latest.polishedText));
-                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                      SnackBar(
-                        duration: const Duration(seconds: 2),
-                        content: Text(strings.isChinese
-                            ? '已复制听写文本'
-                            : 'Copied dictation to clipboard'),
-                      ),
+                    VbToast.show(
+                      context,
+                      strings.isChinese
+                          ? '已复制听写文本'
+                          : 'Copied dictation to clipboard',
+                      tone: VbTone.success,
                     );
                   },
-                  icon: const Icon(Icons.copy_rounded),
                 ),
-              IconButton(
+              ],
+              const SizedBox(width: 2),
+              VbIconButton(
+                icon: Icons.close_rounded,
                 tooltip: strings.isChinese ? '关闭听写浮窗' : 'Close Dictation HUD',
-                iconSize: 16,
-                visualDensity: VisualDensity.compact,
+                size: 30,
+                iconSize: 15,
                 onPressed: () => state.toggleDictationOverlay(false),
-                icon: const Icon(Icons.close),
               ),
             ],
           ),

@@ -395,20 +395,24 @@ class _NotesScreenState extends State<NotesScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: FilledButton.icon(
+                        child: VbButton(
+                          label: strings.newNote,
+                          icon: Icons.add_rounded,
+                          variant: VbButtonVariant.primary,
+                          size: VbButtonSize.sm,
+                          fullWidth: true,
                           onPressed: () {
                             setState(() => _showTrash = false);
                             state.createNote();
                           },
-                          icon: const Icon(Icons.add, size: 17),
-                          label: Text(strings.newNote),
                         ),
                       ),
                       const SizedBox(width: 6),
-                      IconButton.outlined(
+                      VbIconButton(
                         tooltip: strings.newVoiceMemo,
+                        icon: Icons.mic_none_rounded,
+                        outlined: true,
                         onPressed: () => _showVoiceMemoDialog(context),
-                        icon: const Icon(Icons.mic_none_rounded, size: 18),
                       ),
                     ],
                   ),
@@ -436,15 +440,15 @@ class _NotesScreenState extends State<NotesScreen> {
                   ),
                   if (_showTrash && state.trashedNotes.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: state.isBusy
-                            ? null
-                            : () => _confirmEmptyNotesTrash(context),
-                        icon: const Icon(Icons.delete_forever_outlined, size: 16),
-                        label: Text(strings.emptyTrash),
-                      ),
+                    VbButton(
+                      label: strings.emptyTrash,
+                      icon: Icons.delete_forever_outlined,
+                      variant: VbButtonVariant.danger,
+                      size: VbButtonSize.sm,
+                      fullWidth: true,
+                      onPressed: state.isBusy
+                          ? null
+                          : () => _confirmEmptyNotesTrash(context),
                     ),
                   ],
                 ],
@@ -511,12 +515,26 @@ class _NotesScreenState extends State<NotesScreen> {
         final editor = active == null
             ? Center(
                 child: _showTrash
-                    ? Text('Trash is empty.',
-                        style: Theme.of(context).textTheme.bodySmall)
-                    : FilledButton.icon(
-                        onPressed: () => state.createNote(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Create your first note'),
+                    ? VbEmptyState(
+                        icon: Icons.delete_outline,
+                        title: strings.isChinese
+                            ? '回收站为空'
+                            : 'Trash is empty',
+                      )
+                    : VbEmptyState(
+                        icon: Icons.note_outlined,
+                        title: strings.isChinese
+                            ? '暂无笔记'
+                            : 'No note selected',
+                        action: VbButton(
+                          label: strings.isChinese
+                              ? '创建第一条笔记'
+                              : 'Create your first note',
+                          icon: Icons.add_rounded,
+                          variant: VbButtonVariant.primary,
+                          size: VbButtonSize.sm,
+                          onPressed: () => state.createNote(),
+                        ),
                       ),
               )
             : Padding(
@@ -545,19 +563,18 @@ class _NotesScreenState extends State<NotesScreen> {
                           ),
                         ),
                         if (!_showTrash) ...[
-                          IconButton(
+                          VbIconButton(
                             tooltip: active.isPinned ? 'Unpin note' : 'Pin note',
+                            icon: active.isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.push_pin_outlined,
+                            color: active.isPinned ? c.accent : null,
                             onPressed: () => state.toggleNotePin(active.id),
-                            icon: Icon(
-                              active.isPinned
-                                  ? Icons.push_pin
-                                  : Icons.push_pin_outlined,
-                              color: active.isPinned ? c.accent : null,
-                            ),
                           ),
-                          PopupMenuButton<String>(
+                          const SizedBox(width: 4),
+                          VbMenuButton<String>(
                             tooltip: 'Apply template',
-                            icon: const Icon(Icons.auto_fix_high_outlined),
+                            icon: Icons.auto_fix_high_outlined,
                             onSelected: (tplName) {
                               if (tplName == '__manage_custom__') {
                                 _showCustomNoteTemplatesDialog(context);
@@ -575,62 +592,72 @@ class _NotesScreenState extends State<NotesScreen> {
                                 templateName: tplName,
                               ));
                             },
-                            itemBuilder: (_) => [
-                              ...AppCatalogs.noteTemplates
-                                  .map((tpl) => PopupMenuItem<String>(
-                                        value: tpl,
-                                        child: Text(tpl),
-                                      )),
-                              if (state.customNoteTemplates.isNotEmpty) ...[
-                                const PopupMenuDivider(),
-                                ...state.customNoteTemplates.map(
-                                  (tpl) => PopupMenuItem<String>(
-                                    value: tpl.name,
-                                    child: Text('Custom: ${tpl.name}'),
-                                  ),
+                            items: [
+                              ...AppCatalogs.noteTemplates.map(
+                                (tpl) => VbMenuItem<String>(
+                                  value: tpl,
+                                  label: tpl,
+                                  icon: Icons.description_outlined,
                                 ),
-                              ],
-                              const PopupMenuDivider(),
-                              const PopupMenuItem<String>(
+                              ),
+                              for (var i = 0;
+                                  i < state.customNoteTemplates.length;
+                                  i++)
+                                VbMenuItem<String>(
+                                  value: state.customNoteTemplates[i].name,
+                                  label:
+                                      'Custom: ${state.customNoteTemplates[i].name}',
+                                  icon: Icons.auto_awesome_outlined,
+                                  dividerBefore: i == 0,
+                                ),
+                              const VbMenuItem<String>(
                                 value: '__manage_custom__',
-                                child: Text('Manage Custom Note Templates...'),
+                                label: 'Manage Custom Note Templates...',
+                                icon: Icons.tune_rounded,
+                                dividerBefore: true,
                               ),
                             ],
                           ),
-                          IconButton(
+                          const SizedBox(width: 4),
+                          VbIconButton(
                             tooltip: strings.attachFile,
+                            icon: Icons.attach_file_rounded,
                             onPressed: () =>
                                 state.pickAndAttachFileToNote(active.id),
-                            icon: const Icon(Icons.attach_file_rounded),
                           ),
-                          IconButton(
+                          const SizedBox(width: 4),
+                          VbIconButton(
                             tooltip: 'Move to trash',
+                            icon: Icons.delete_outline,
                             onPressed: state.isBusy
                                 ? null
                                 : () {
                                     _flushPendingSave();
                                     state.deleteNote(active.id);
                                   },
-                            icon: const Icon(Icons.delete_outline),
                           ),
                         ] else ...[
-                          FilledButton.tonalIcon(
+                          VbButton(
+                            label: strings.restoreLabel,
+                            icon: Icons.restore_from_trash,
+                            variant: VbButtonVariant.secondary,
+                            size: VbButtonSize.sm,
                             onPressed: state.isBusy
                                 ? null
                                 : () => state.restoreNote(active.id),
-                            icon: const Icon(Icons.restore_from_trash, size: 16),
-                            label: Text(strings.restoreLabel),
                           ),
                           const SizedBox(width: 8),
-                          OutlinedButton.icon(
+                          VbButton(
+                            label: strings.deleteForever,
+                            icon: Icons.delete_forever,
+                            variant: VbButtonVariant.danger,
+                            size: VbButtonSize.sm,
                             onPressed: state.isBusy
                                 ? null
                                 : () => _confirmPermanentDeleteNote(
                                       context,
                                       active,
                                     ),
-                            icon: const Icon(Icons.delete_forever, size: 16),
-                            label: Text(strings.deleteForever),
                           ),
                         ],
                       ],
@@ -647,19 +674,14 @@ class _NotesScreenState extends State<NotesScreen> {
                           Text('${strings.attachmentsLabel}:',
                               style: Theme.of(context).textTheme.bodySmall),
                           ...active.attachments.map(
-                            (att) => InputChip(
-                              avatar: Icon(
-                                att.isImage
-                                    ? Icons.image_outlined
-                                    : Icons.insert_drive_file_outlined,
-                                size: 15,
-                                color: c.accent,
-                              ),
-                              label: Text(
-                                '${att.fileName} (${(att.sizeBytes / 1024).toStringAsFixed(1)} KB)',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              onDeleted: _showTrash
+                            (att) => VbChip(
+                              compact: true,
+                              icon: att.isImage
+                                  ? Icons.image_outlined
+                                  : Icons.insert_drive_file_outlined,
+                              label:
+                                  '${att.fileName} (${(att.sizeBytes / 1024).toStringAsFixed(1)} KB)',
+                              onDelete: _showTrash
                                   ? null
                                   : () => state.removeAttachmentFromNote(
                                         noteId: active.id,
@@ -681,21 +703,20 @@ class _NotesScreenState extends State<NotesScreen> {
                           Text('Notes AI:',
                               style: Theme.of(context).textTheme.bodySmall),
                           ...NotesAiAction.values.map(
-                            (act) => ActionChip(
-                              label: Text(act.label,
-                                  style: const TextStyle(fontSize: 12)),
-                              onPressed: state.isBusy
+                            (act) => VbChip(
+                              compact: true,
+                              label: act.label,
+                              onTap: state.isBusy
                                   ? null
                                   : () => _runAiAction(active, act),
                             ),
                           ),
                           ...state.noteAiCommands.map(
-                            (NoteAiCommand cmd) => ActionChip(
-                              avatar: Icon(Icons.bolt_rounded,
-                                  size: 14, color: c.accent),
-                              label: Text(cmd.name,
-                                  style: const TextStyle(fontSize: 12)),
-                              onPressed: state.isBusy
+                            (NoteAiCommand cmd) => VbChip(
+                              compact: true,
+                              icon: Icons.bolt_rounded,
+                              label: cmd.name,
+                              onTap: state.isBusy
                                   ? null
                                   : () async {
                                       await state.runCustomNoteAiCommand(
@@ -711,12 +732,11 @@ class _NotesScreenState extends State<NotesScreen> {
                                     },
                             ),
                           ),
-                          ActionChip(
-                            avatar: const Icon(Icons.add_rounded, size: 14),
-                            label: const Text('Custom Command',
-                                style: TextStyle(fontSize: 12)),
-                            onPressed: () =>
-                                _showCustomAiCommandDialog(context),
+                          VbChip(
+                            compact: true,
+                            icon: Icons.add_rounded,
+                            label: 'Custom Command',
+                            onTap: () => _showCustomAiCommandDialog(context),
                           ),
                         ],
                       ),
@@ -780,25 +800,35 @@ class _NotesScreenState extends State<NotesScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: DropdownButton<String>(
-                      isExpanded: true,
-                      underline: const SizedBox.shrink(),
-                      value: active?.id,
-                      items: notes
-                          .map((n) => DropdownMenuItem(
-                                value: n.id,
-                                child: Text(n.title,
-                                    overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (id) {
-                        if (id != null) state.selectNote(id);
-                      },
-                    ),
+                    child: notes.isEmpty
+                        ? Text(
+                            strings.isChinese ? '暂无笔记' : 'No notes',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          )
+                        : VbSelect<String>(
+                            value: active?.id ?? notes.first.id,
+                            compact: true,
+                            fullWidth: true,
+                            title: strings.isChinese ? '选择笔记' : 'Select Note',
+                            options: notes
+                                .map(
+                                  (n) => VbSelectOption<String>(
+                                    value: n.id,
+                                    label: n.title.isEmpty
+                                        ? 'Untitled Note'
+                                        : n.title,
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (id) => state.selectNote(id),
+                          ),
                   ),
-                  IconButton(
+                  const SizedBox(width: 8),
+                  VbIconButton(
+                    tooltip: strings.newNote,
+                    icon: Icons.note_add_outlined,
+                    outlined: true,
                     onPressed: () => state.createNote(),
-                    icon: const Icon(Icons.note_add_outlined),
                   ),
                 ],
               ),

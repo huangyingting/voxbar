@@ -65,16 +65,121 @@ extension ActionItemKindX on ActionItemKind {
 
 enum ActionItemStatus { open, done }
 
-enum KnowledgeCategory { fact, keyMoment, preference, risk, decision, workflow }
+/// Per-session memory privacy mode controlling live recall, Ask AI memory
+/// retrieval, knowledge suggestions, and cross-session workspace search.
+enum SessionMemoryMode {
+  normal,
+  sessionOnly,
+  manualOnly,
+  sensitive,
+}
+
+extension SessionMemoryModeX on SessionMemoryMode {
+  String get storageValue => switch (this) {
+        SessionMemoryMode.normal => 'normal',
+        SessionMemoryMode.sessionOnly => 'session_only',
+        SessionMemoryMode.manualOnly => 'manual_only',
+        SessionMemoryMode.sensitive => 'sensitive',
+      };
+
+  static SessionMemoryMode fromStorage(String? raw) => switch (raw) {
+        'session_only' || 'sessionOnly' => SessionMemoryMode.sessionOnly,
+        'manual_only' || 'manualOnly' => SessionMemoryMode.manualOnly,
+        'sensitive' => SessionMemoryMode.sensitive,
+        _ => SessionMemoryMode.normal,
+      };
+
+  String label({required bool isChinese}) => switch (this) {
+        SessionMemoryMode.normal => isChinese ? '标准记忆' : 'Normal',
+        SessionMemoryMode.sessionOnly => isChinese ? '仅限本会话' : 'Session Only',
+        SessionMemoryMode.manualOnly => isChinese ? '仅手动保存' : 'Manual Only',
+        SessionMemoryMode.sensitive => isChinese ? '敏感保密' : 'Sensitive',
+      };
+
+  String description({required bool isChinese}) => switch (this) {
+        SessionMemoryMode.normal => isChinese
+            ? '参与实时记忆召回、AI 检索与知识建议'
+            : 'Included in live recall, Ask AI, suggestions, and search',
+        SessionMemoryMode.sessionOnly => isChinese
+            ? '仅使用本次会话内容，不召回历史记忆'
+            : 'Uses only this session context; no cross-session recall',
+        SessionMemoryMode.manualOnly => isChinese
+            ? '不自动提取记忆建议，仅保留手动保存的卡片'
+            : 'No automatic memory suggestions; manual saves only',
+        SessionMemoryMode.sensitive => isChinese
+            ? '完全隔离：禁止记忆召回、建议与全局搜索'
+            : 'Isolated: excluded from recall, suggestions, and global search',
+      };
+
+  bool get allowsLiveRecall => this == SessionMemoryMode.normal;
+  bool get allowsAskAiMemory =>
+      this == SessionMemoryMode.normal || this == SessionMemoryMode.manualOnly;
+  bool get allowsKnowledgeSuggestions => this == SessionMemoryMode.normal;
+  bool get allowsWorkspaceSearch => this != SessionMemoryMode.sensitive;
+}
+
+enum KnowledgeCategory {
+  fact,
+  preference,
+  decision,
+  commitment,
+  risk,
+  openQuestion,
+  relationshipContext,
+  instruction,
+  keyMoment,
+  contractTerm,
+  pricingDetail,
+  technicalDetail,
+}
 
 extension KnowledgeCategoryX on KnowledgeCategory {
   String get label => switch (this) {
         KnowledgeCategory.fact => 'Fact',
-        KnowledgeCategory.keyMoment => 'Key Moment',
         KnowledgeCategory.preference => 'Preference',
-        KnowledgeCategory.risk => 'Risk',
         KnowledgeCategory.decision => 'Decision',
-        KnowledgeCategory.workflow => 'Workflow',
+        KnowledgeCategory.commitment => 'Commitment',
+        KnowledgeCategory.risk => 'Risk',
+        KnowledgeCategory.openQuestion => 'Open Question',
+        KnowledgeCategory.relationshipContext => 'Relationship Context',
+        KnowledgeCategory.instruction => 'Instruction',
+        KnowledgeCategory.keyMoment => 'Key Moment',
+        KnowledgeCategory.contractTerm => 'Contract Term',
+        KnowledgeCategory.pricingDetail => 'Pricing Detail',
+        KnowledgeCategory.technicalDetail => 'Technical Detail',
+      };
+
+  String get labelZh => switch (this) {
+        KnowledgeCategory.fact => '事实',
+        KnowledgeCategory.preference => '偏好',
+        KnowledgeCategory.decision => '决策',
+        KnowledgeCategory.commitment => '承诺',
+        KnowledgeCategory.risk => '风险',
+        KnowledgeCategory.openQuestion => '待解问题',
+        KnowledgeCategory.relationshipContext => '关系背景',
+        KnowledgeCategory.instruction => '指令规范',
+        KnowledgeCategory.keyMoment => '关键时刻',
+        KnowledgeCategory.contractTerm => '合同条款',
+        KnowledgeCategory.pricingDetail => '定价细节',
+        KnowledgeCategory.technicalDetail => '技术细节',
+      };
+
+  String localizedLabel({required bool isChinese}) =>
+      isChinese ? labelZh : label;
+
+  String get colorHex => switch (this) {
+        KnowledgeCategory.fact => '#0EA5E9',
+        KnowledgeCategory.preference => '#A855F7',
+        KnowledgeCategory.decision => '#10B981',
+        KnowledgeCategory.commitment => '#6366F1',
+        KnowledgeCategory.risk => '#F43F5E',
+        KnowledgeCategory.openQuestion => '#F59E0B',
+        KnowledgeCategory.relationshipContext => '#EC4899',
+        KnowledgeCategory.instruction => '#14B8A6',
+        KnowledgeCategory.keyMoment => '#EAB308',
+        KnowledgeCategory.contractTerm => '#78716C',
+        KnowledgeCategory.pricingDetail => '#22C55E',
+        KnowledgeCategory.technicalDetail => '#3B82F6',
       };
 }
 
@@ -635,6 +740,7 @@ class SessionRecord {
     this.seriesName = '',
     this.isPinned = false,
     this.privateAiOnly = true,
+    this.memoryMode = SessionMemoryMode.normal,
     this.topics = const [],
     this.speakers = const [],
     this.prepNotes = '',
@@ -670,6 +776,7 @@ class SessionRecord {
   final String seriesName;
   final bool isPinned;
   final bool privateAiOnly;
+  final SessionMemoryMode memoryMode;
   final List<String> topics;
   final List<SessionSpeaker> speakers;
   final String prepNotes;
@@ -717,6 +824,7 @@ class SessionRecord {
     String? seriesName,
     bool? isPinned,
     bool? privateAiOnly,
+    SessionMemoryMode? memoryMode,
     List<String>? topics,
     List<SessionSpeaker>? speakers,
     String? prepNotes,
@@ -754,6 +862,7 @@ class SessionRecord {
         seriesName: seriesName ?? this.seriesName,
         isPinned: isPinned ?? this.isPinned,
         privateAiOnly: privateAiOnly ?? this.privateAiOnly,
+        memoryMode: memoryMode ?? this.memoryMode,
         topics: topics ?? this.topics,
         speakers: speakers ?? this.speakers,
         prepNotes: prepNotes ?? this.prepNotes,
@@ -793,6 +902,7 @@ class SessionRecord {
         'series_name': seriesName,
         'is_pinned': isPinned ? 1 : 0,
         'private_ai_only': privateAiOnly ? 1 : 0,
+        'memory_mode': memoryMode.storageValue,
         'topics_json': jsonEncode(topics),
         'speakers_json': jsonEncode(speakers.map((s) => s.toJson()).toList()),
         'prep_notes': prepNotes,
@@ -848,6 +958,7 @@ class SessionRecord {
       seriesName: (map['series_name'] as String?) ?? '',
       isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
       privateAiOnly: ((map['private_ai_only'] as int?) ?? 1) == 1,
+      memoryMode: SessionMemoryModeX.fromStorage(map['memory_mode'] as String?),
       topics: _safeDecodeStringList(topicsRaw),
       speakers: _safeDecodeObjectList(speakersRaw, SessionSpeaker.fromJson),
       prepNotes: (map['prep_notes'] as String?) ?? '',
@@ -2394,6 +2505,7 @@ class WorkspaceSettings {
     this.compactBarEnabled = true,
     this.dictationStyle = DictationStyle.clean,
     this.dictationAutoPolish = true,
+    this.dictationPolishOnInsert = false,
     this.anonymizeSharesByDefault = false,
     this.preferredMicDeviceId = 'default-mic',
     this.preferredSystemDeviceId = 'default-system',
@@ -2484,6 +2596,7 @@ class WorkspaceSettings {
   final bool compactBarEnabled;
   final DictationStyle dictationStyle;
   final bool dictationAutoPolish;
+  final bool dictationPolishOnInsert;
   final bool anonymizeSharesByDefault;
   final String preferredMicDeviceId;
   final String preferredSystemDeviceId;
@@ -2598,6 +2711,7 @@ class WorkspaceSettings {
     bool? compactBarAutoShow,
     DictationStyle? dictationStyle,
     bool? dictationAutoPolish,
+    bool? dictationPolishOnInsert,
     bool? anonymizeSharesByDefault,
     String? preferredMicDeviceId,
     String? selectedMicDeviceId,
@@ -2681,6 +2795,8 @@ class WorkspaceSettings {
             compactBarAutoShow ?? compactBarEnabled ?? this.compactBarEnabled,
         dictationStyle: dictationStyle ?? this.dictationStyle,
         dictationAutoPolish: dictationAutoPolish ?? this.dictationAutoPolish,
+        dictationPolishOnInsert:
+            dictationPolishOnInsert ?? this.dictationPolishOnInsert,
         anonymizeSharesByDefault:
             anonymizeSharesByDefault ?? this.anonymizeSharesByDefault,
         preferredMicDeviceId: selectedMicDeviceId ??
@@ -2762,6 +2878,7 @@ class WorkspaceSettings {
         'compactBarEnabled': compactBarEnabled,
         'dictationStyle': dictationStyle.name,
         'dictationAutoPolish': dictationAutoPolish,
+        'dictationPolishOnInsert': dictationPolishOnInsert,
         'anonymizeSharesByDefault': anonymizeSharesByDefault,
         'preferredMicDeviceId': preferredMicDeviceId,
         'preferredSystemDeviceId': preferredSystemDeviceId,
@@ -2863,6 +2980,8 @@ class WorkspaceSettings {
           orElse: () => DictationStyle.clean,
         ),
         dictationAutoPolish: (json['dictationAutoPolish'] as bool?) ?? true,
+        dictationPolishOnInsert:
+            (json['dictationPolishOnInsert'] as bool?) ?? false,
         anonymizeSharesByDefault:
             (json['anonymizeSharesByDefault'] as bool?) ?? false,
         preferredMicDeviceId:

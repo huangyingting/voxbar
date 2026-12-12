@@ -12,4 +12,6 @@ export 'vb_meeting_detector_banner.dart';
 export 'vb_modal.dart';
 export 'vb_model_status_pill.dart';
 export 'vb_primitives.dart';
+export 'vb_session_controls.dart';
+export 'vb_tokens.dart';
 export 'vb_workspace_nav.dart';

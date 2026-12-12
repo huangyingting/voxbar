@@ -1121,10 +1121,17 @@ extension AppStateWorkspace on AppState {
   }
 
   Future<void> updateDictationPreferences({
+    DictationStyle? style,
+    bool? autoPolish,
+    bool? polishOnInsert,
     String? customPolishPrompt,
     String? languageLock,
   }) async {
     settings = settings.copyWith(
+      dictationStyle: style ?? settings.dictationStyle,
+      dictationAutoPolish: autoPolish ?? settings.dictationAutoPolish,
+      dictationPolishOnInsert:
+          polishOnInsert ?? settings.dictationPolishOnInsert,
       dictationCustomPolishPrompt:
           customPolishPrompt ?? settings.dictationCustomPolishPrompt,
       dictationLanguageLock: languageLock ?? settings.dictationLanguageLock,

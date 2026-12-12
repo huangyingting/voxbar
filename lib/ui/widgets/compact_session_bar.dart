@@ -14,21 +14,24 @@ class CompactSessionBar extends StatelessWidget {
     super.key,
     required this.state,
     required this.session,
+    this.onExpand,
   });
 
   final AppState state;
   final SessionRecord session;
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.vox;
+    final c = context.voxColors;
     final strings = VoxStrings.of(state.settings.uiLocale);
     final isRecording = session.status == SessionStatus.recording;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isNarrow = screenWidth < 460;
-    final maxWidth = math.min(520.0, math.max(200.0, screenWidth - 24));
+    final maxWidth = math.min(540.0, math.max(200.0, screenWidth - 24));
     final micPct = (state.liveMicLevel.clamp(0.0, 1.0) * 100).round();
     final sysPct = (state.liveSystemLevel.clamp(0.0, 1.0) * 100).round();
+    final expandCallback = onExpand ?? state.openLiveSessionView;
     final btnConstraints = isNarrow
         ? const BoxConstraints(minWidth: 32, minHeight: 32)
         : null;
@@ -71,7 +74,7 @@ class CompactSessionBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 Flexible(
                   child: InkWell(
-                    onTap: state.openLiveSessionView,
+                    onTap: expandCallback,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -156,7 +159,7 @@ class CompactSessionBar extends StatelessWidget {
                   IconButton(
                     tooltip: strings.compactExpand,
                     visualDensity: VisualDensity.compact,
-                    onPressed: state.openLiveSessionView,
+                    onPressed: expandCallback,
                     icon: Icon(Icons.open_in_full_rounded,
                         size: 16, color: c.surface.withAlpha(200)),
                   ),

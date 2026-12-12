@@ -183,6 +183,17 @@ class _DictationScreenState extends State<DictationScreen> {
                         size: VbButtonSize.sm,
                         onPressed: () => _showCustomPolishPromptDialog(context),
                       ),
+                      VbChip(
+                        label: strings.isChinese
+                            ? '插入时自动润色'
+                            : 'Polish on Insert',
+                        icon: Icons.auto_fix_high_rounded,
+                        selected: state.settings.dictationPolishOnInsert,
+                        onTap: () => state.updateDictationPreferences(
+                          polishOnInsert:
+                              !state.settings.dictationPolishOnInsert,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 14),
