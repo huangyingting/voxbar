@@ -11,9 +11,9 @@ import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/components/vb_components.dart';
-import 'package:voxbar/ui/granola/granola_ask_sheet.dart';
-import 'package:voxbar/ui/granola/granola_settings_sheet.dart';
-import 'package:voxbar/ui/granola/granola_transcript_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_ask_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_settings_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_transcript_sheet.dart';
 import 'package:voxbar/ui/screens/calendar_screen.dart';
 import 'package:voxbar/ui/screens/dictation_screen.dart';
 import 'package:voxbar/ui/screens/knowledge_screen.dart';
@@ -274,7 +274,7 @@ void main() {
     }
 
     testWidgets(
-      'GranolaShell renders without overflow on mobile (375x812), compact desktop (860x640), and wide desktop (1280x800)',
+      'WorkspaceShell renders without overflow on mobile (375x812), compact desktop (860x640), and wide desktop (1280x800)',
       (tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -293,7 +293,7 @@ void main() {
 
         // Enter notepad view and verify all 3 viewports as well.
         await tester.runAsync(() async {
-          await state.startNewGranolaNote(
+          await state.startNewMeetingNote(
             title: 'Multi-viewport Architecture Review',
             startRecording: false,
           );
@@ -313,14 +313,14 @@ void main() {
     );
 
     testWidgets(
-      'GranolaAskSheet, GranolaSettingsSheet, GranolaTranscriptSheet, and ModelSetupSheet open centered with zero overflow',
+      'WorkspaceAskSheet, WorkspaceSettingsSheet, WorkspaceTranscriptSheet, and ModelSetupSheet open centered with zero overflow',
       (tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
         late final String sessionId;
         await tester.runAsync(() async {
-          final created = await state.startNewGranolaNote(
+          final created = await state.startNewMeetingNote(
             title: 'Modal Centering Check',
             startRecording: false,
           );
@@ -350,18 +350,18 @@ void main() {
 
             final modalLaunchers =
                 <String, ({Future<void> Function() open, Finder finder})>{
-              'GranolaAskSheet': (
-                open: () => GranolaAskSheet.show(hostCtx, state),
-                finder: find.byType(GranolaAskSheet),
+              'WorkspaceAskSheet': (
+                open: () => WorkspaceAskSheet.show(hostCtx, state),
+                finder: find.byType(WorkspaceAskSheet),
               ),
-              'GranolaSettingsSheet': (
-                open: () => GranolaSettingsSheet.show(hostCtx, state),
-                finder: find.byType(GranolaSettingsSheet),
+              'WorkspaceSettingsSheet': (
+                open: () => WorkspaceSettingsSheet.show(hostCtx, state),
+                finder: find.byType(WorkspaceSettingsSheet),
               ),
-              'GranolaTranscriptSheet': (
+              'WorkspaceTranscriptSheet': (
                 open: () =>
-                    GranolaTranscriptSheet.show(hostCtx, state, sessionId),
-                finder: find.byType(GranolaTranscriptSheet),
+                    WorkspaceTranscriptSheet.show(hostCtx, state, sessionId),
+                finder: find.byType(WorkspaceTranscriptSheet),
               ),
               'ModelSetupSheet': (
                 open: () => ModelSetupSheet.show(hostCtx, state),

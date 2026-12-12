@@ -70,7 +70,7 @@ class ModelReadinessReport {
 
 /// v8 Model Readiness, On-Device Default + Major Cloud Presets (OpenAI, Azure
 /// OpenAI, Azure AI Speech STT, Claude, Gemini, DeepSeek, Groq, Deepgram).
-extension AppStateV8 on AppState {
+extension AppStateModelReadiness on AppState {
   static const List<String> _llmOperationKeys = [
     'summary',
     'liveTimeline',

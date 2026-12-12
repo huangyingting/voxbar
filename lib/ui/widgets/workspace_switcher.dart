@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/vox_strings.dart';
-import '../../models/parity_models.dart';
+import '../../models/workspace_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';

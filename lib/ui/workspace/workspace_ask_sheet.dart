@@ -10,8 +10,8 @@ import '../components/vb_components.dart';
 enum _AskScope { thisNote, folder, allNotes }
 
 /// Centered Ask AI modal grounded in the current note, folder, or all notes.
-class GranolaAskSheet extends StatefulWidget {
-  const GranolaAskSheet({
+class WorkspaceAskSheet extends StatefulWidget {
+  const WorkspaceAskSheet({
     super.key,
     required this.state,
     this.sessionId,
@@ -32,7 +32,7 @@ class GranolaAskSheet extends StatefulWidget {
       context,
       maxWidth: 660,
       maxHeightFraction: 0.86,
-      builder: (_) => GranolaAskSheet(
+      builder: (_) => WorkspaceAskSheet(
         state: state,
         sessionId: sessionId,
         folderId: folderId,
@@ -41,10 +41,10 @@ class GranolaAskSheet extends StatefulWidget {
   }
 
   @override
-  State<GranolaAskSheet> createState() => _GranolaAskSheetState();
+  State<WorkspaceAskSheet> createState() => _WorkspaceAskSheetState();
 }
 
-class _GranolaAskSheetState extends State<GranolaAskSheet> {
+class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
   final TextEditingController _promptController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late _AskScope _scope;

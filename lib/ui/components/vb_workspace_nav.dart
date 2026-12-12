@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/voxbar_theme.dart';
 
-/// Top-level workspace destinations available inside [GranolaShell].
+/// Top-level workspace destinations available inside [WorkspaceShell].
 ///
 /// The primary workspace (`notes`) is always visible first; secondary modules
 /// (`calendar`, `tasks`, `dictation`, `knowledge`, `workflows`, `settings`)
 /// stay neatly folded inside a collapsible "Workspace" drawer so the
-/// minimalist Granola experience never turns into icon clutter while keeping
+/// minimalist notepad experience never turns into icon clutter while keeping
 /// 100% of VoxBar's mature capabilities 1 click away.
 enum VbWorkspaceModule {
   notes,

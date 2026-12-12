@@ -6,13 +6,13 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
-import 'granola_diagnostics_sheet.dart';
+import 'workspace_diagnostics_sheet.dart';
 
 /// Folded, minimalist settings sheet keeping configuration out of the main
 /// notepad workspace while making models, meeting detection, audio, language,
 /// and privacy 1-tap.
-class GranolaSettingsSheet extends StatefulWidget {
-  const GranolaSettingsSheet({
+class WorkspaceSettingsSheet extends StatefulWidget {
+  const WorkspaceSettingsSheet({
     super.key,
     required this.state,
     this.onOpenFullSettings,
@@ -30,7 +30,7 @@ class GranolaSettingsSheet extends StatefulWidget {
       context,
       maxWidth: 620,
       maxHeightFraction: 0.88,
-      builder: (_) => GranolaSettingsSheet(
+      builder: (_) => WorkspaceSettingsSheet(
         state: state,
         onOpenFullSettings: onOpenFullSettings,
       ),
@@ -38,10 +38,10 @@ class GranolaSettingsSheet extends StatefulWidget {
   }
 
   @override
-  State<GranolaSettingsSheet> createState() => _GranolaSettingsSheetState();
+  State<WorkspaceSettingsSheet> createState() => _WorkspaceSettingsSheetState();
 }
 
-class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
+class _WorkspaceSettingsSheetState extends State<WorkspaceSettingsSheet> {
   bool _scanningMeetings = false;
   String? _scanFeedback;
 
@@ -456,7 +456,7 @@ class _GranolaSettingsSheetState extends State<GranolaSettingsSheet> {
                                 size: VbButtonSize.sm,
                                 onPressed: () {
                                   Navigator.of(context).maybePop();
-                                  GranolaDiagnosticsSheet.show(
+                                  WorkspaceDiagnosticsSheet.show(
                                     context,
                                     state,
                                     sessionId: state.activeLiveSessionId ??

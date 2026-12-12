@@ -12,28 +12,28 @@ import '../screens/settings_screen.dart';
 import '../screens/tasks_board_screen.dart';
 import '../screens/workflows_screen.dart';
 import '../widgets/model_setup_sheet.dart';
-import 'granola_diagnostics_sheet.dart';
-import 'granola_home_view.dart';
-import 'granola_notepad_view.dart';
+import 'workspace_diagnostics_sheet.dart';
+import 'workspace_home_view.dart';
+import 'workspace_notepad_view.dart';
 
-/// Root responsive Granola-inspired shell for iOS, Android, Linux, macOS,
+/// Root responsive workspace shell for iOS, Android, Linux, macOS,
 /// and Windows.
 ///
-/// - Calm Granola Notes workspace is always the default primary view.
+/// - Calm Notes workspace is always the default primary view.
 /// - Mature secondary modules (Calendar & Prep, Tasks Board, Dictation,
 ///   Knowledge Base, Workflows, Full Settings) live inside a collapsible
 ///   [VbWorkspaceRailSwitcher] so the canvas stays uncluttered while keeping
 ///   100% of VoxBar's capabilities 1 tap away.
-class GranolaShell extends StatefulWidget {
-  const GranolaShell({super.key, required this.state});
+class WorkspaceShell extends StatefulWidget {
+  const WorkspaceShell({super.key, required this.state});
 
   final AppState state;
 
   @override
-  State<GranolaShell> createState() => _GranolaShellState();
+  State<WorkspaceShell> createState() => _WorkspaceShellState();
 }
 
-class _GranolaShellState extends State<GranolaShell> {
+class _WorkspaceShellState extends State<WorkspaceShell> {
   String? _openSessionId;
   VbWorkspaceModule _activeModule = VbWorkspaceModule.notes;
   final FocusNode _searchFocusNode = FocusNode();
@@ -83,7 +83,7 @@ class _GranolaShellState extends State<GranolaShell> {
     }
 
     if (!mounted) return;
-    final created = await state.startNewGranolaNote(
+    final created = await state.startNewMeetingNote(
       startRecording: startRecording,
     );
     if (mounted) {
@@ -96,7 +96,7 @@ class _GranolaShellState extends State<GranolaShell> {
 
   Future<void> _startFromDetectedMeeting() async {
     final state = widget.state;
-    final created = await state.startGranolaNoteForDetectedMeeting();
+    final created = await state.startMeetingNoteForDetectedCall();
     if (!mounted || created == null) return;
     setState(() {
       _activeModule = VbWorkspaceModule.notes;
@@ -243,7 +243,7 @@ class _GranolaShellState extends State<GranolaShell> {
           LogicalKeyboardKey.keyD,
           control: true,
           shift: true,
-        ): () => GranolaDiagnosticsSheet.show(
+        ): () => WorkspaceDiagnosticsSheet.show(
               context,
               widget.state,
               sessionId: _openSessionId ?? widget.state.activeLiveSessionId,
@@ -252,7 +252,7 @@ class _GranolaShellState extends State<GranolaShell> {
           LogicalKeyboardKey.keyD,
           meta: true,
           shift: true,
-        ): () => GranolaDiagnosticsSheet.show(
+        ): () => WorkspaceDiagnosticsSheet.show(
               context,
               widget.state,
               sessionId: _openSessionId ?? widget.state.activeLiveSessionId,
@@ -271,7 +271,7 @@ class _GranolaShellState extends State<GranolaShell> {
             listenable: widget.state,
             builder: (context, _) {
               final state = widget.state;
-              final notes = state.granolaNotes();
+              final notes = state.workspaceNotes();
               final workspaceItems = _buildWorkspaceItems(state);
 
               // Keep _openSessionId valid if a note was deleted.
@@ -294,7 +294,7 @@ class _GranolaShellState extends State<GranolaShell> {
                     }
                     final mobileId = _openSessionId;
                     if (mobileId != null) {
-                      return GranolaNotepadView(
+                      return WorkspaceNotepadView(
                         state: state,
                         sessionId: mobileId,
                         showBackButton: true,
@@ -303,7 +303,7 @@ class _GranolaShellState extends State<GranolaShell> {
                         onRestored: _restoreAndOpen,
                       );
                     }
-                    return GranolaHomeView(
+                    return WorkspaceHomeView(
                       state: state,
                       selectedSessionId: null,
                       activeModule: _activeModule,
@@ -332,7 +332,7 @@ class _GranolaShellState extends State<GranolaShell> {
                     children: [
                       SizedBox(
                         width: railWidth,
-                        child: GranolaHomeView(
+                        child: WorkspaceHomeView(
                           state: state,
                           compactRail: true,
                           selectedSessionId: activeDesktopId,
@@ -362,7 +362,7 @@ class _GranolaShellState extends State<GranolaShell> {
                                 showBackToNotes: false,
                               )
                             : activeDesktopId != null
-                                ? GranolaNotepadView(
+                                ? WorkspaceNotepadView(
                                     state: state,
                                     sessionId: activeDesktopId,
                                     onDeleted: () =>

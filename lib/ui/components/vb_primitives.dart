@@ -161,7 +161,7 @@ class VbStatusBadge extends StatelessWidget {
   }
 }
 
-/// Calm uppercase section header matching Granola's editorial typography.
+/// Calm uppercase section header matching VoxBar's editorial typography.
 class VbSectionHeader extends StatelessWidget {
   const VbSectionHeader({
     super.key,

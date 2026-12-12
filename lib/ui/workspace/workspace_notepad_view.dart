@@ -13,13 +13,13 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
-import 'granola_ask_sheet.dart';
-import 'granola_diagnostics_sheet.dart';
-import 'granola_transcript_sheet.dart';
+import 'workspace_ask_sheet.dart';
+import 'workspace_diagnostics_sheet.dart';
+import 'workspace_transcript_sheet.dart';
 
 enum _NoteSurfaceTab { myNotes, enhanced }
 
-/// Calm, centered Granola-style paper notepad.
+/// Calm, centered paper notepad for live meeting notes and AI enhancement.
 ///
 /// Follows strict UI-serves-function discipline:
 /// - Clean top navigation bar with a single overflow `⋯` menu for secondary
@@ -32,8 +32,8 @@ enum _NoteSurfaceTab { myNotes, enhanced }
 ///   editor or parent shell.
 /// - One floating bottom pill for the 4 core actions:
 ///   **Record / Pause / Stop**, **Transcript**, **Enhance**, **Ask**.
-class GranolaNotepadView extends StatefulWidget {
-  const GranolaNotepadView({
+class WorkspaceNotepadView extends StatefulWidget {
+  const WorkspaceNotepadView({
     super.key,
     required this.state,
     required this.sessionId,
@@ -51,10 +51,10 @@ class GranolaNotepadView extends StatefulWidget {
   final ValueChanged<String>? onRestored;
 
   @override
-  State<GranolaNotepadView> createState() => _GranolaNotepadViewState();
+  State<WorkspaceNotepadView> createState() => _WorkspaceNotepadViewState();
 }
 
-class _GranolaNotepadViewState extends State<GranolaNotepadView> {
+class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
   Timer? _titleDebounce;
@@ -70,7 +70,7 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
   }
 
   @override
-  void didUpdateWidget(covariant GranolaNotepadView oldWidget) {
+  void didUpdateWidget(covariant WorkspaceNotepadView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sessionId != widget.sessionId) {
       _flushPendingEdits(oldWidget.sessionId);
@@ -300,7 +300,7 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                     onPickFolder: () => _showFolderPicker(session),
                     onTogglePrivate: () =>
                         state.toggleSessionPrivateOnly(session.id),
-                    onOpenDiagnostics: () => GranolaDiagnosticsSheet.show(
+                    onOpenDiagnostics: () => WorkspaceDiagnosticsSheet.show(
                       context,
                       state,
                       sessionId: session.id,
@@ -409,13 +409,13 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                                 turnCount: turns.length,
                                 isZh: isZh,
                                 onOpenTranscript: () =>
-                                    GranolaTranscriptSheet.show(
+                                    WorkspaceTranscriptSheet.show(
                                   context,
                                   state,
                                   session.id,
                                 ),
                                 onOpenDiagnostics: () =>
-                                    GranolaDiagnosticsSheet.show(
+                                    WorkspaceDiagnosticsSheet.show(
                                   context,
                                   state,
                                   sessionId: session.id,
@@ -424,12 +424,12 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                             ] else if (session.audioFilePath != null &&
                                 session.audioFilePath!.isNotEmpty) ...[
                               const SizedBox(height: 16),
-                              GranolaSessionAudioStrip(
+                              WorkspaceSessionAudioStrip(
                                 state: state,
                                 session: session,
                                 isZh: isZh,
                                 onOpenDiagnostics: () =>
-                                    GranolaDiagnosticsSheet.show(
+                                    WorkspaceDiagnosticsSheet.show(
                                   context,
                                   state,
                                   sessionId: session.id,
@@ -513,13 +513,13 @@ class _GranolaNotepadViewState extends State<GranolaNotepadView> {
                       onRecord: () => _handleStartRecording(session),
                       onPauseResume: () => state.pauseOrResumeLiveSession(),
                       onStop: () => _handleStopAndEnhance(session),
-                      onTranscript: () => GranolaTranscriptSheet.show(
+                      onTranscript: () => WorkspaceTranscriptSheet.show(
                         context,
                         state,
                         session.id,
                       ),
                       onEnhance: () => _handleEnhance(session),
-                      onAsk: () => GranolaAskSheet.show(
+                      onAsk: () => WorkspaceAskSheet.show(
                         context,
                         state,
                         sessionId: session.id,

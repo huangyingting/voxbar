@@ -2,9 +2,9 @@
 
 ## 1. Design Philosophy: Calm Core, Folded Power
 
-VoxBar follows a **Granola-inspired editorial workspace** with strict **progressive disclosure**:
+VoxBar follows a **calm editorial workspace** design with strict **progressive disclosure**:
 
-1. **Primary Surface (80% of screen time)**: A calm warm-parchment notepad (`GranolaShell` → `GranolaHomeView` + `GranolaNotepadView`) focused exclusively on *Record → Live Transcript → Enhance Notes → Ask*.
+1. **Primary Surface (80% of screen time)**: A calm warm-parchment notepad (`WorkspaceShell` → `WorkspaceHomeView` + `WorkspaceNotepadView`) focused exclusively on *Record → Live Transcript → Enhance Notes → Ask*.
 2. **Folded Full Capabilities (1 click away)**: Mature capabilities — **Automatic Meeting Detection** (Teams / Zoom / Tencent Meeting / Feishu / DingTalk / Webex), **Calendar & Prep**, **Tasks Board**, **Voice Dictation**, **Knowledge Base**, **Workflows**, and **Full Settings** — live inside collapsible `VbWorkspaceRailSwitcher` and contextual banners, never cluttering the writing canvas.
 3. **Cross-Platform Parity**: Identical information hierarchy and component contracts across Windows, macOS, Linux, iOS, and Android via responsive breakpoints.
 
@@ -17,7 +17,7 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 | Layer | Location | Allowed Dependencies | Rules |
 |---|---|---|---|
 | **Atoms & Molecules (`Vb*`)** | `lib/ui/components/` | `package:material_ui/material_ui.dart`, `VoxbarColors`, pure value models | **Zero `AppState` imports**, **Props-Down / Callbacks-Up** only, `const` constructors, stateless unless holding ephemeral UI state (e.g., accordion open/closed). |
-| **Feature Containers** | `lib/ui/granola/`, `lib/ui/widgets/`, `lib/ui/screens/` | `AppState` via `ListenableBuilder`, `Vb*` components | Bind `AppState` slices to `Vb*` props, dispatch user intents back to `AppState` methods, own navigation & modal sheets. |
+| **Feature Containers** | `lib/ui/workspace/`, `lib/ui/widgets/`, `lib/ui/screens/` | `AppState` via `ListenableBuilder`, `Vb*` components | Bind `AppState` slices to `Vb*` props, dispatch user intents back to `AppState` methods, own navigation & modal sheets. |
 
 ### Core Component Inventory (`lib/ui/components/`)
 
@@ -64,10 +64,10 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 
 | Breakpoint | Layout | Navigation |
 |---|---|---|
-| `>= 820px` (Desktop / Tablet Landscape) | Two-column split: `272px` left rail (`GranolaHomeView` + folded `VbWorkspaceRailSwitcher` + `VbMeetingDetectorBanner`) + flexible right canvas (`GranolaNotepadView` or active workspace module). | In-place switching inside the right canvas; zero page push lag. |
-| `< 820px` (Phone / Narrow Window) | Single-column feed (`GranolaHomeView`) with top `VbModelStatusPill`, contextual `VbMeetingDetectorBanner`, and folded `VbWorkspaceRailSwitcher`. | Tapping a note or module switches smoothly to the detail view with a single back bar. |
+| `>= 820px` (Desktop / Tablet Landscape) | Two-column split: `272px` left rail (`WorkspaceHomeView` + folded `VbWorkspaceRailSwitcher` + `VbMeetingDetectorBanner`) + flexible right canvas (`WorkspaceNotepadView` or active workspace module). | In-place switching inside the right canvas; zero page push lag. |
+| `< 820px` (Phone / Narrow Window) | Single-column feed (`WorkspaceHomeView`) with top `VbModelStatusPill`, contextual `VbMeetingDetectorBanner`, and folded `VbWorkspaceRailSwitcher`. | Tapping a note or module switches smoothly to the detail view with a single back bar. |
 
-### Desktop Keyboard Shortcuts (`GranolaShell`)
+### Desktop Keyboard Shortcuts (`WorkspaceShell`)
 - `Ctrl/⌘ + N`: Create a fresh meeting note immediately.
 - `Ctrl/⌘ + K`: Focus the sidebar note search bar.
 - `Esc`: Clear active search or return to the primary Notes view.

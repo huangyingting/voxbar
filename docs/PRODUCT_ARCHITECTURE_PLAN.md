@@ -1,6 +1,6 @@
 # VoxBar — Mature Software Product & Engineering Architecture Plan
 
-> **Product Vision**: A privacy-first, cross-platform AI meeting notepad & voice workspace (Windows, macOS, Linux, iOS, Android) combining **Granola's calm live-note UX** with **zero-`.exe` in-process local AI**, **hardware-benchmarked Hybrid Mode (Local ASR + Cloud LLM)**, and **automatic meeting detection**.
+> **Product Vision**: A privacy-first, cross-platform AI meeting notepad & voice workspace (Windows, macOS, Linux, iOS, Android) combining a **calm live-note editorial UX** with **zero-`.exe` in-process local AI**, **hardware-benchmarked Hybrid Mode (Local ASR + Cloud LLM)**, and **automatic meeting detection**.
 
 ---
 
@@ -10,10 +10,10 @@
 | Feature | Capability | Backing Module |
 |---|---|---|
 | **Live Capture & Streaming Transcript** | Mic + System/Loopback audio capture, VAD chunking, real-time partial & finalized transcript display while speaking. | `AudioCaptureService`, `SystemAudioService`, `LiveTranscriptionService` |
-| **Calm AI Notepad (Granola Flow)** | Take human rough bullets during a call; tap **Enhance** to merge rough notes + transcript into structured sections, decisions, and action items with editable templates. | `GranolaNotepadView`, `AppStateGranola`, `AiRouterService` |
+| **Calm AI Notepad** | Take human rough bullets during a call; tap **Enhance** to merge rough notes + transcript into structured sections, decisions, and action items with editable templates. | `WorkspaceNotepadView`, `AppStateNotepad`, `AiRouterService` |
 | **Ask Across Notes** | Grounded Q&A over current meeting transcript or entire meeting archive with source citations. | `AiRouterService`, `KnowledgeScreen` |
-| **Auto Meeting Detection** | Background process/audio monitor detects **Microsoft Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex** and displays `VbMeetingDetectorBanner` for 1-click recording. | `MeetingDetectorService`, `AppStateV7`, `VbMeetingDetectorBanner` |
-| **Smart Model Setup & Hardware Advisor** | Automatic system benchmark (RAM, CPU cores, float32 GFLOPS, FFI engine probe) recommending **Full Local** vs **Hybrid (Local ASR + Cloud LLM)**; supports all local Whisper/CrispASR/Sherpa/Llama GGUF models plus OpenAI, Azure STT, Azure OpenAI, Claude, Gemini, DeepSeek. | `DeviceBenchmarkService`, `ModelSetupSheet`, `AppStateV8` |
+| **Auto Meeting Detection** | Background process/audio monitor detects **Microsoft Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex** and displays `VbMeetingDetectorBanner` for 1-click recording. | `MeetingDetectorService`, `AppStateLiveCoach`, `VbMeetingDetectorBanner` |
+| **Smart Model Setup & Hardware Advisor** | Automatic system benchmark (RAM, CPU cores, float32 GFLOPS, FFI engine probe) recommending **Full Local** vs **Hybrid (Local ASR + Cloud LLM)**; supports all local Whisper/CrispASR/Sherpa/Llama GGUF models plus OpenAI, Azure STT, Azure OpenAI, Claude, Gemini, DeepSeek. | `DeviceBenchmarkService`, `ModelSetupSheet`, `AppStateModelReadiness` |
 
 ### Tier 2 — Workspace Productivity Modules (Folded in `VbWorkspaceRailSwitcher`)
 | Module | Purpose | Entry Point |
@@ -23,7 +23,7 @@
 | **Voice Dictation** | Push-to-talk / continuous dictation with instant polish & clipboard paste. | `DictationScreen` |
 | **Knowledge & Memory** | Searchable cross-meeting wiki, glossary/custom vocabulary, speaker directory. | `KnowledgeScreen` |
 | **Workflows & Automation** | Reusable post-meeting templates, Slack/Notion/Email/Webhook export pipelines. | `WorkflowsScreen` |
-| **Full Settings & Diagnostics** | Storage path, audio devices, meeting detector rules, FFI library diagnostics, privacy/encryption. | `GranolaSettingsSheet` → `SettingsScreen` |
+| **Full Settings & Diagnostics** | Storage path, audio devices, meeting detector rules, FFI library diagnostics, privacy/encryption. | `WorkspaceSettingsSheet` → `SettingsScreen` |
 
 ---
 
@@ -33,16 +33,18 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  Presentation Layer (React.js-Style Container / Presentational Split)   │
 │  • Pure Atoms/Molecules: lib/ui/components/ (Vb*, Props-Down/CB-Up)    │
-│  • Primary Shell: lib/ui/granola/ (GranolaShell, Home, Notepad, Sheet)  │
+│  • Primary Shell: lib/ui/workspace/ (WorkspaceShell, Home, Notepad)     │
 │  • Workspace Modules: lib/ui/screens/ (Calendar, Tasks, Dictation, ...) │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Application State Layer (Unified Modular ChangeNotifier)               │
-│  • AppState core + mixins/extensions:                                   │
-│    - app_state_granola.dart (Note lifecycle, live draft, enhance)       │
-│    - app_state_v5.dart      (FFI engine status, model download/catalog) │
-│    - app_state_v7.dart      (Meeting auto-detection & polling)          │
-│    - app_state_v8.dart      (Benchmark, unified activateLocalModel,     │
-│                              hybrid mode recommendation & readiness)    │
+│  • AppState core + extensions:                                          │
+│    - app_state_notepad.dart         (Note lifecycle, live draft/enhance)│
+│    - app_state_workspace.dart       (Folders, speakers, summaries)      │
+│    - app_state_integrations.dart    (Contacts, connectors, audio ingest)│
+│    - app_state_sync_recovery.dart   (Diarization, FFI, offline queue)   │
+│    - app_state_live_coach.dart      (Meeting auto-detection & coaching) │
+│    - app_state_model_readiness.dart (Benchmark, activateLocalModel,     │
+│                                      hybrid recommendation & readiness) │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Domain Services Layer (Platform-Uniform Dart Logic)                    │
 │  • DeviceBenchmarkService   (RAM/CPU/GFLOPS microbenchmark + fit tiers) │
@@ -74,7 +76,7 @@
 ## 3. UI Architecture Summary
 
 See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` component props contracts.
-- **Default Landing**: Calm 2-column Granola Notes shell on desktop (`>= 820px`), clean single-column mobile feed on phone (`< 820px`).
+- **Default Landing**: Calm 2-column Workspace Notes shell on desktop (`>= 820px`), clean single-column mobile feed on phone (`< 820px`).
 - **Contextual Awareness**: `VbMeetingDetectorBanner` only appears when Teams/Zoom/etc. is detected, offering 1-tap `Take Notes` or `Dismiss`.
 - **Folded Modules**: `VbWorkspaceRailSwitcher` starts collapsed on Notes and expands cleanly into Calendar, Tasks, Dictation, Knowledge, Workflows, and Full Settings.
 - **Transparent Model UX**: `VbModelStatusPill` shows live state (`Setup Model` / `On-Device Ready` / `Hybrid: Local STT + Cloud AI` / `Cloud Ready`) and opens `ModelSetupSheet` with `VbDeviceBenchmarkCard` + per-model `VbModelFitBadge` rows.
@@ -88,7 +90,7 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 - [x] `DeviceBenchmarkService` hardware probe + off-UI-thread float32 benchmark + independent ASR/LLM Hybrid Mode advisor (no permanent remote lock).
 - [x] Unified `AppState.activateLocalModel()` & off-UI-thread FFI warmup for all local ASR/LLM models.
 - [x] React.js-style `Vb*` presentational component library (`lib/ui/components/`) + `docs/UI_DESIGN_SPEC.md`.
-- [x] Re-integration of Meeting Auto-Detection (`VbMeetingDetectorBanner`) and folded Workspace Modules (`VbWorkspaceRailSwitcher`) into `GranolaShell`, `GranolaHomeView`, `ModelSetupSheet`, and `GranolaSettingsSheet`.
+- [x] Re-integration of Meeting Auto-Detection (`VbMeetingDetectorBanner`) and folded Workspace Modules (`VbWorkspaceRailSwitcher`) into `WorkspaceShell`, `WorkspaceHomeView`, `ModelSetupSheet`, and `WorkspaceSettingsSheet`.
 
 ### Phase 2 — Real-Time Audio & Hardware Acceleration Hardening *(Next)*
 - [ ] Windows WASAPI loopback + mic dual-stream echo-aware mixer (separate "Me" vs "Them" speaker tracks without virtual cable drivers).

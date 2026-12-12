@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'parity_models.dart';
+import 'workspace_models.dart';
 
-export 'parity_models.dart';
-export 'v5_models.dart';
+export 'workspace_models.dart';
+export 'integration_models.dart';
 
 List<dynamic> _safeDecodeList(String? raw) {
   if (raw == null || raw.isEmpty) return const [];

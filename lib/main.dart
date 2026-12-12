@@ -7,7 +7,7 @@ import 'services/audio_capture_service.dart';
 import 'services/model_download_service.dart';
 import 'state/app_state.dart';
 import 'theme/voxbar_theme.dart';
-import 'ui/granola/granola_shell.dart';
+import 'ui/workspace/workspace_shell.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -151,7 +151,7 @@ class _VoxBarAppState extends State<VoxBarApp> with WidgetsBindingObserver {
             accent: state.settings.accentPreset,
           ),
           themeMode: state.themeMode,
-          home: GranolaShell(state: state),
+          home: WorkspaceShell(state: state),
         );
       },
     );

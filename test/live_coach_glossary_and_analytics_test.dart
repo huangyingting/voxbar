@@ -330,7 +330,7 @@ ignored line without separator
     });
   });
 
-  group('v7 AppStateV7 End-to-End Flows', () {
+  group('AppStateLiveCoach End-to-End Flows', () {
     test('glossary CRUD + apply, live bilingual/catch-up/coach, and detector controls work', () async {
       final detector = MeetingDetectorService(
         processLister: () async => ['WeMeetApp', 'zoom.us'],
@@ -376,7 +376,7 @@ ignored line without separator
         final cues = await state.refreshLiveCoachCues();
         expect(cues, isNotEmpty);
 
-        // Export Mermaid + CSV from AppStateV7
+        // Export Mermaid + CSV from AppStateLiveCoach
         final mermaid = state.exportSessionAsMermaid(session.id);
         expect(mermaid, startsWith('mindmap'));
         final csv = state.exportActionItemsCsv();

@@ -7,7 +7,7 @@ part of 'app_state.dart';
 /// 4. Real WAV Waveform Peak Envelope & Byte-Accurate Highlight Audio Clip Export
 /// 5. Per-Session Speaker Analytics, Weekly Insights, Mermaid Mindmap & CSV Export
 /// 6. Multi-File Batch Audio Transcription Queue & Desktop Meeting App Auto-Detector
-extension AppStateV7 on AppState {
+extension AppStateLiveCoach on AppState {
   bool get _isZh => settings.uiLocale.toLowerCase().startsWith('zh');
 
   // =========================================================================

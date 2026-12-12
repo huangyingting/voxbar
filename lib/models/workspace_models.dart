@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-List<String> _safeParityStringList(String? raw) {
+List<String> _safeWorkspaceStringList(String? raw) {
   if (raw == null || raw.isEmpty) return const [];
   try {
     final decoded = jsonDecode(raw);
@@ -11,7 +11,7 @@ List<String> _safeParityStringList(String? raw) {
   return const [];
 }
 
-Map<String, dynamic> _safeParityMap(String? raw) {
+Map<String, dynamic> _safeWorkspaceMap(String? raw) {
   if (raw == null || raw.isEmpty) return const {};
   try {
     final decoded = jsonDecode(raw);
@@ -239,8 +239,8 @@ class TopicRecord {
         workspaceId: (map['workspace_id'] as String?) ?? 'ws_default',
         description: (map['description'] as String?) ?? '',
         colorHex: (map['color_hex'] as String?) ?? '#D97706',
-        sessionIds: _safeParityStringList(map['session_ids_json'] as String?),
-        noteIds: _safeParityStringList(map['note_ids_json'] as String?),
+        sessionIds: _safeWorkspaceStringList(map['session_ids_json'] as String?),
+        noteIds: _safeWorkspaceStringList(map['note_ids_json'] as String?),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
         ),
@@ -383,7 +383,7 @@ class CustomTemplate {
         kind: (map['kind'] as String?) ?? 'session',
         name: (map['name'] as String?) ?? 'Custom Template',
         description: (map['description'] as String?) ?? '',
-        sections: _safeParityStringList(map['sections_json'] as String?),
+        sections: _safeWorkspaceStringList(map['sections_json'] as String?),
         bodyTemplate: (map['body_template'] as String?) ?? '',
         promptHint: (map['prompt_hint'] as String?) ?? '',
         isPinned: ((map['is_pinned'] as int?) ?? 0) == 1,
@@ -651,7 +651,7 @@ class CustomBriefPreset {
         description: (map['description'] as String?) ?? '',
         scope: (map['scope'] as String?) ?? 'daily',
         promptTemplate: (map['prompt_template'] as String?) ?? '',
-        sections: _safeParityStringList(map['sections_json'] as String?),
+        sections: _safeWorkspaceStringList(map['sections_json'] as String?),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
         ),
@@ -1235,7 +1235,7 @@ class SessionSummaryVariant {
         templateId: (map['template_id'] as String?) ?? 'meeting',
         summaryLength: (map['summary_length'] as String?) ?? 'balanced',
         summaryLanguage: (map['summary_language'] as String?) ?? 'auto',
-        summaryJson: _safeParityMap(map['summary_json'] as String?),
+        summaryJson: _safeWorkspaceMap(map['summary_json'] as String?),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (map['created_at'] as int?) ?? 0,
         ),

@@ -10,9 +10,9 @@ import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
-import 'package:voxbar/ui/granola/granola_home_view.dart';
-import 'package:voxbar/ui/granola/granola_notepad_view.dart';
-import 'package:voxbar/ui/granola/granola_shell.dart';
+import 'package:voxbar/ui/workspace/workspace_home_view.dart';
+import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
+import 'package:voxbar/ui/workspace/workspace_shell.dart';
 
 void main() {
   late Directory tempDir;
@@ -44,7 +44,7 @@ void main() {
     }
   });
 
-  testWidgets('renders Granola desktop split shell and opens folded sheets',
+  testWidgets('renders Workspace desktop split shell and opens folded sheets',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1440, 960);
     tester.view.devicePixelRatio = 1.0;
@@ -55,9 +55,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // Desktop split shell shows notes rail alongside centered notepad.
-    expect(find.byType(GranolaShell), findsOneWidget);
-    expect(find.byType(GranolaHomeView), findsOneWidget);
-    expect(find.byType(GranolaNotepadView), findsOneWidget);
+    expect(find.byType(WorkspaceShell), findsOneWidget);
+    expect(find.byType(WorkspaceHomeView), findsOneWidget);
+    expect(find.byType(WorkspaceNotepadView), findsOneWidget);
     expect(find.text('VoxBar'), findsOneWidget);
     expect(find.text('My Notes'), findsOneWidget);
     expect(find.text('Enhanced'), findsOneWidget);
@@ -96,7 +96,7 @@ void main() {
     expect(state.settings.accentPreset, equals(AccentPreset.violet));
 
     // Start a live note recording and verify the live caption strip appears.
-    await tester.runAsync(() => state.startNewGranolaNote(
+    await tester.runAsync(() => state.startNewMeetingNote(
           title: 'Live Caption Verification',
           startRecording: true,
         ));
@@ -110,7 +110,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('renders compact mobile Granola shell and toggles dark theme',
+  testWidgets('renders compact mobile Workspace shell and toggles dark theme',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1.0;
@@ -121,8 +121,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Single-column mobile feed on narrow viewport (no legacy bottom tabs).
-    expect(find.byType(GranolaShell), findsOneWidget);
-    expect(find.byType(GranolaHomeView), findsOneWidget);
+    expect(find.byType(WorkspaceShell), findsOneWidget);
+    expect(find.byType(WorkspaceHomeView), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
 
     // Toggle theme mode (wrap real SQLite FFI write in runAsync).

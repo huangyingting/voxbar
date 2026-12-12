@@ -15,7 +15,7 @@ import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/components/vb_components.dart';
-import 'package:voxbar/ui/granola/granola_shell.dart';
+import 'package:voxbar/ui/workspace/workspace_shell.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
 
 Future<({Directory dir, LocalDatabase db, AppState state})> _createEnv() async {
@@ -287,7 +287,7 @@ void main() {
       expect(switchedCloud, isTrue);
     });
 
-    testWidgets('GranolaShell shows meeting detector banner when meeting is detected and opens ModelSetupSheet',
+    testWidgets('WorkspaceShell shows meeting detector banner when meeting is detected and opens ModelSetupSheet',
         (tester) async {
       final env = await tester.runAsync(_createEnv);
       expect(env, isNotNull);
@@ -308,7 +308,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        expect(find.byType(GranolaShell), findsOneWidget);
+        expect(find.byType(WorkspaceShell), findsOneWidget);
         expect(find.byType(VbMeetingDetectorBanner), findsOneWidget);
 
         // Render ModelSetupSheet and verify Benchmark card renders cleanly.

@@ -12,10 +12,10 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
-import 'package:voxbar/ui/granola/granola_ask_sheet.dart';
-import 'package:voxbar/ui/granola/granola_notepad_view.dart';
-import 'package:voxbar/ui/granola/granola_settings_sheet.dart';
-import 'package:voxbar/ui/granola/granola_transcript_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_ask_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
+import 'package:voxbar/ui/workspace/workspace_settings_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_transcript_sheet.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
 
 double _contrastRatio(Color a, Color b) {
@@ -90,7 +90,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.runAsync(() async {
-          await state.startNewGranolaNote(
+          await state.startNewMeetingNote(
             title: 'Pause Resume Audit',
             startRecording: true,
           );
@@ -137,7 +137,7 @@ void main() {
 
         late SessionRecord note;
         await tester.runAsync(() async {
-          note = await state.startNewGranolaNote(
+          note = await state.startNewMeetingNote(
             title: 'Recoverable Meeting',
             startRecording: false,
           );
@@ -146,11 +146,11 @@ void main() {
 
         expect(state.getSessionById(note.id), isNotNull);
 
-        // Select the newly created note in the desktop rail so GranolaNotepadView opens it.
+        // Select the newly created note in the desktop rail so WorkspaceNotepadView opens it.
         await tester.tap(find.text('Recoverable Meeting').first);
         await tester.pumpAndSettle();
 
-        // Open the overflow menu in GranolaNotepadView and tap Move to trash.
+        // Open the overflow menu in WorkspaceNotepadView and tap Move to trash.
         await tester.tap(find.byTooltip('More actions'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Move to trash'));
@@ -177,7 +177,7 @@ void main() {
           state.activeSessions.any((s) => s.id == note.id),
           isTrue,
         );
-        expect(find.byType(GranolaNotepadView), findsOneWidget);
+        expect(find.byType(WorkspaceNotepadView), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -225,7 +225,7 @@ void main() {
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
             home: Scaffold(
-              body: GranolaTranscriptSheet(
+              body: WorkspaceTranscriptSheet(
                 state: state,
                 sessionId: session.id,
               ),
@@ -290,7 +290,7 @@ void main() {
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
             home: Scaffold(
-              body: GranolaAskSheet(
+              body: WorkspaceAskSheet(
                 state: state,
                 sessionId: session.id,
               ),
@@ -346,7 +346,7 @@ void main() {
           MaterialApp(
             theme: VoxbarTheme.build(Brightness.light),
             home: Scaffold(
-              body: GranolaSettingsSheet(state: state),
+              body: WorkspaceSettingsSheet(state: state),
             ),
           ),
         );

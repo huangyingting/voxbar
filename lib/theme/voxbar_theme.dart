@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 
-/// Warm parchment & oat-olive editorial palette inspired by Granola's AI notepad.
+/// Warm parchment & oat-olive editorial palette for VoxBar's AI notepad.
 class VoxbarColors extends ThemeExtension<VoxbarColors> {
   const VoxbarColors({
     required this.canvas,
@@ -85,7 +85,7 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
 
   Color get pillSurface => isDark ? elevated : const Color(0xFFF1F1EA);
 
-  // Granola paper-surface tokens
+  // Paper-surface tokens
   Color get paper => surface;
   Color get rail => isDark ? const Color(0xFF161613) : const Color(0xFFF2F2EC);
   Color get olive => isDark ? const Color(0xFFA7BE3B) : const Color(0xFF5B6F00);
@@ -259,7 +259,7 @@ class VoxbarTheme {
     final Color accentColor;
     final Color accentSoft;
     if (accent == AccentPreset.amber) {
-      // Granola signature oat-olive accent for the default palette.
+      // Signature oat-olive accent for the default palette.
       accentColor = base.accent;
       accentSoft = base.accentSoft;
     } else {

@@ -42,12 +42,12 @@ import '../services/vault_security_service.dart';
 import '../services/wav_waveform_service.dart';
 import '../services/zip_backup_service.dart';
 
-part 'app_state_parity.dart';
-part 'app_state_v5.dart';
-part 'app_state_v6.dart';
-part 'app_state_v7.dart';
-part 'app_state_v8.dart';
-part 'app_state_granola.dart';
+part 'app_state_workspace.dart';
+part 'app_state_integrations.dart';
+part 'app_state_sync_recovery.dart';
+part 'app_state_live_coach.dart';
+part 'app_state_model_readiness.dart';
+part 'app_state_notepad.dart';
 
 enum AppSection {
   home,
@@ -467,7 +467,7 @@ class AppState extends ChangeNotifier {
     }
 
     _bindLiveTranscriptionStreams();
-    _initV5Services();
+    _initIntegrationServices();
     isInitialized = true;
     notifyListeners();
 

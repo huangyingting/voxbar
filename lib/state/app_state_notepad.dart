@@ -1,14 +1,14 @@
 part of 'app_state.dart';
 
-/// Granola-style AI notepad helpers layered cleanly on top of [AppState].
+/// AI notepad helpers layered cleanly on top of [AppState].
 ///
 /// Centralizes title/folder/template editing, one-tap live note creation,
 /// Enhance Notes (merging rough human `liveNotes` + transcript via the chosen
 /// template), scoped Ask AI threads, and clean Markdown sharing.
-extension AppStateGranola on AppState {
+extension AppStateNotepad on AppState {
   /// Active non-trashed meeting notes filtered by optional [folderId] and
   /// [query] (matching title, rough notes, summary overview, or transcript).
-  List<SessionRecord> granolaNotes({
+  List<SessionRecord> workspaceNotes({
     String? folderId,
     String query = '',
   }) {
@@ -41,8 +41,8 @@ extension AppStateGranola on AppState {
   }
 
   /// Creates a new meeting note (optionally starting live audio capture
-  /// immediately) and selects it as the active Granola notepad document.
-  Future<SessionRecord> startNewGranolaNote({
+  /// immediately) and selects it as the active notepad document.
+  Future<SessionRecord> startNewMeetingNote({
     String? title,
     String? folderId,
     String? templateId,
@@ -80,16 +80,16 @@ extension AppStateGranola on AppState {
     return session;
   }
 
-  /// Starts a live Granola meeting note directly from an auto-detected
+  /// Starts a live meeting note directly from an auto-detected
   /// conferencing app (Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex)
   /// and dismisses the prompt banner.
-  Future<SessionRecord?> startGranolaNoteForDetectedMeeting() async {
+  Future<SessionRecord?> startMeetingNoteForDetectedCall() async {
     final app = detectedMeetingApp;
     if (app == null) return null;
     final isZh = settings.uiLocale.startsWith('zh');
     final appTitle = isZh ? app.nameZh : app.nameEn;
     final nowLabel = DateFormat('HH:mm').format(DateTime.now());
-    final session = await startNewGranolaNote(
+    final session = await startNewMeetingNote(
       title: isZh ? '$appTitle · $nowLabel' : '$appTitle · $nowLabel',
       startRecording: true,
     );
@@ -97,7 +97,7 @@ extension AppStateGranola on AppState {
     return session;
   }
 
-  /// Creates and starts a live Granola note linked to a calendar event,
+  /// Creates and starts a live meeting note linked to a calendar event,
   /// preserving its attendees and pre-meeting brief.
   Future<SessionRecord?> takeNotesForCalendarEvent(
     CalendarEventRecord event,
@@ -192,7 +192,7 @@ extension AppStateGranola on AppState {
     notifyListeners();
   }
 
-  /// Granola's signature "Enhance notes": weaves human rough `liveNotes` +
+  /// "Enhance notes": weaves human rough `liveNotes` +
   /// transcript turns into structured overview, takeaways, decisions & tasks.
   Future<void> enhanceMeetingNotes(
     String sessionId, {

@@ -10,8 +10,8 @@ part of 'app_state.dart';
 /// 7. System Tray, Global Hotkeys & Floating Dictation Overlay integration
 /// 8. Native In-Process FFI Local AI Engine Diagnostics
 /// 9. Live Calendar Sync (Google / Outlook / CalDAV / ICS) & External Connectors
-extension AppStateV5 on AppState {
-  void _initV5Services() {
+extension AppStateIntegrations on AppState {
+  void _initIntegrationServices() {
     nativePlatformCaps = nativePlatform.getCapabilities();
     if (nativeFfi.lastSnapshot != null) {
       ffiStatusSnapshot = nativeFfi.lastSnapshot;

@@ -284,7 +284,7 @@ class VoxStrings {
   String get cloudShort => t('cloud_short');
   String get modelSetupNeeded => t('model_setup_needed');
 
-  // v9 Granola-inspired AI Notepad UI strings
+  // Workspace AI Notepad UI strings
   String get gComingUp => t('g_coming_up');
   String get gTakeNotes => t('g_take_notes');
   String get gPrep => t('g_prep');

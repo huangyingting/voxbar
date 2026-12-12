@@ -309,7 +309,7 @@ class VbResponsiveGrid extends StatelessWidget {
   }
 }
 
-/// Clean centered empty state matching Granola/shadcn editorial styling.
+/// Clean centered empty state matching editorial/shadcn styling.
 class VbEmptyState extends StatelessWidget {
   const VbEmptyState({
     super.key,

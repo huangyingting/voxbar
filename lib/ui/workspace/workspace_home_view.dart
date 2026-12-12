@@ -7,8 +7,8 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
-import 'granola_ask_sheet.dart';
-import 'granola_settings_sheet.dart';
+import 'workspace_ask_sheet.dart';
+import 'workspace_settings_sheet.dart';
 
 /// Calm chronological meeting-notes feed (doubles as the desktop left rail and
 /// mobile home surface).
@@ -20,8 +20,8 @@ import 'granola_settings_sheet.dart';
 ///   Knowledge, Workflows, and Full Settings cleanly out of the way
 /// - Single search input & date-grouped meeting notes list
 /// - One clear primary button: **New note**
-class GranolaHomeView extends StatefulWidget {
-  const GranolaHomeView({
+class WorkspaceHomeView extends StatefulWidget {
+  const WorkspaceHomeView({
     super.key,
     required this.state,
     required this.selectedSessionId,
@@ -47,10 +47,10 @@ class GranolaHomeView extends StatefulWidget {
   final FocusNode? searchFocusNode;
 
   @override
-  State<GranolaHomeView> createState() => _GranolaHomeViewState();
+  State<WorkspaceHomeView> createState() => _WorkspaceHomeViewState();
 }
 
-class _GranolaHomeViewState extends State<GranolaHomeView> {
+class _WorkspaceHomeViewState extends State<WorkspaceHomeView> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   String? _folderId;
@@ -106,7 +106,7 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
     final isZh = state.settings.uiLocale.startsWith('zh');
-    final notes = state.granolaNotes(folderId: _folderId, query: _query);
+    final notes = state.workspaceNotes(folderId: _folderId, query: _query);
     final groups = _groupNotesByDate(notes, strings);
     final folders = state.projects.where((p) => !p.isTrashed).toList();
     final upcoming = state.upcomingCalendarEvents;
@@ -172,7 +172,7 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                     icon: Icons.auto_awesome_outlined,
                     size: 32,
                     iconSize: 17,
-                    onPressed: () => GranolaAskSheet.show(
+                    onPressed: () => WorkspaceAskSheet.show(
                       context,
                       state,
                       folderId: _folderId,
@@ -184,7 +184,7 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                     icon: Icons.tune_rounded,
                     size: 32,
                     iconSize: 17,
-                    onPressed: () => GranolaSettingsSheet.show(
+                    onPressed: () => WorkspaceSettingsSheet.show(
                       context,
                       state,
                       onOpenFullSettings: widget.onSelectModule != null
@@ -219,7 +219,7 @@ class _GranolaHomeViewState extends State<GranolaHomeView> {
                     if (widget.onStartDetectedMeeting != null) {
                       widget.onStartDetectedMeeting!();
                     } else {
-                      state.startGranolaNoteForDetectedMeeting();
+                      state.startMeetingNoteForDetectedCall();
                     }
                   },
                   onDismiss: () => state.dismissDetectedMeeting(),

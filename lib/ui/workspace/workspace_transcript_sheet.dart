@@ -9,15 +9,15 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
-import 'granola_diagnostics_sheet.dart';
+import 'workspace_diagnostics_sheet.dart';
 
 /// Centered live & historical transcript modal for a single meeting note.
 ///
 /// Uses [ValueListenableBuilder] on [AppState.livePartialNotifier] and
 /// [AppState.liveAudioLevelsNotifier] so interim captions and audio bars update
 /// smoothly while speaking without triggering root-tree rebuilds.
-class GranolaTranscriptSheet extends StatefulWidget {
-  const GranolaTranscriptSheet({
+class WorkspaceTranscriptSheet extends StatefulWidget {
+  const WorkspaceTranscriptSheet({
     super.key,
     required this.state,
     required this.sessionId,
@@ -35,15 +35,17 @@ class GranolaTranscriptSheet extends StatefulWidget {
       context,
       maxWidth: 700,
       maxHeightFraction: 0.88,
-      builder: (_) => GranolaTranscriptSheet(state: state, sessionId: sessionId),
+      builder: (_) =>
+          WorkspaceTranscriptSheet(state: state, sessionId: sessionId),
     );
   }
 
   @override
-  State<GranolaTranscriptSheet> createState() => _GranolaTranscriptSheetState();
+  State<WorkspaceTranscriptSheet> createState() =>
+      _WorkspaceTranscriptSheetState();
 }
 
-class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
+class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
   final TextEditingController _filterController = TextEditingController();
   String _filter = '';
 
@@ -116,7 +118,7 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                   VbIconButton(
                     icon: Icons.bug_report_outlined,
                     tooltip: isZh ? '调试与录音检查' : 'Debug & Audio Inspector',
-                    onPressed: () => GranolaDiagnosticsSheet.show(
+                    onPressed: () => WorkspaceDiagnosticsSheet.show(
                       context,
                       state,
                       sessionId: widget.sessionId,
@@ -154,11 +156,11 @@ class _GranolaTranscriptSheetState extends State<GranolaTranscriptSheet> {
                 (session.audioFilePath?.isNotEmpty ?? false))
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: GranolaSessionAudioStrip(
+                child: WorkspaceSessionAudioStrip(
                   state: state,
                   session: session,
                   isZh: isZh,
-                  onOpenDiagnostics: () => GranolaDiagnosticsSheet.show(
+                  onOpenDiagnostics: () => WorkspaceDiagnosticsSheet.show(
                     context,
                     state,
                     sessionId: widget.sessionId,

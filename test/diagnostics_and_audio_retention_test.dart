@@ -17,7 +17,7 @@ import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
-import 'package:voxbar/ui/granola/granola_diagnostics_sheet.dart';
+import 'package:voxbar/ui/workspace/workspace_diagnostics_sheet.dart';
 
 Uint8List _makeSinePcm16Bytes({
   int sampleRate = 16000,
@@ -311,7 +311,7 @@ void main() {
       expect(reportContent, contains('VoxBar Diagnostic Report'));
     });
 
-    testWidgets('GranolaDiagnosticsSheet and GranolaSessionAudioStrip render with zero overflow', (tester) async {
+    testWidgets('WorkspaceDiagnosticsSheet and WorkspaceSessionAudioStrip render with zero overflow', (tester) async {
       late SessionRecord sess;
       await tester.runAsync(() async {
         final wavPath = p.join(tempDir.path, 'meeting_diag.wav');
@@ -345,14 +345,14 @@ void main() {
         _wrapTheme(
           Column(
             children: [
-              GranolaSessionAudioStrip(
+              WorkspaceSessionAudioStrip(
                 state: state,
                 session: sess,
                 isZh: false,
                 onOpenDiagnostics: () {},
               ),
               Expanded(
-                child: GranolaDiagnosticsSheet(
+                child: WorkspaceDiagnosticsSheet(
                   state: state,
                   sessionId: sess.id,
                   initialTab: DiagnosticsTab.pipeline,

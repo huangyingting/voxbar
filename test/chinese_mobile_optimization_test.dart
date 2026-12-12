@@ -346,7 +346,7 @@ void main() {
       await tester.pumpWidget(VoxBarApp(state: state));
       await tester.pumpAndSettle();
 
-      // Minimalist Chinese Granola feed renders cleanly without bottom tab clutter.
+      // Minimalist Chinese workspace feed renders cleanly without bottom tab clutter.
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.text('VoxBar'), findsOneWidget);
       expect(find.text('新建笔记'), findsOneWidget);

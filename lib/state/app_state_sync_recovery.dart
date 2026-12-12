@@ -7,7 +7,7 @@ part of 'app_state.dart';
 /// 4. Telegram Bot Probe / Chat Auto-Detection & Installed AI Tool Detection
 /// 5. OS Hardware Keystore Vault Master-Key Sealing & At-Rest DB Sealing
 /// 6. Zero-Knowledge Encrypted Phone <-> PC Sync (WebDAV + LAN Wi-Fi Peer)
-extension AppStateV6 on AppState {
+extension AppStateSyncRecovery on AppState {
   // =========================================================================
   // 1. CRASH RECOVERY CHECKPOINTS
   // =========================================================================

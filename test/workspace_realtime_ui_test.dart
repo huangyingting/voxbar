@@ -18,8 +18,8 @@ import 'package:voxbar/services/hardware_advisor_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
-import 'package:voxbar/ui/granola/granola_home_view.dart';
-import 'package:voxbar/ui/granola/granola_notepad_view.dart';
+import 'package:voxbar/ui/workspace/workspace_home_view.dart';
+import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
 
 class _FakeAudioCaptureService extends AudioCaptureService {
   final StreamController<AudioPcmFrame> _pcm =
@@ -126,15 +126,15 @@ void main() {
     });
   });
 
-  group('Granola minimalist UI & live caption reactivity', () {
+  group('Workspace minimalist UI & live caption reactivity', () {
     late Directory tempDir;
     late LocalDatabase db;
     late AppState state;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('voxbar_granola_ui_');
+      tempDir = await Directory.systemTemp.createTemp('voxbar_workspace_ui_');
       db = await LocalDatabase.open(
-        customPath: p.join(tempDir.path, 'granola.db'),
+        customPath: p.join(tempDir.path, 'workspace.db'),
         seedIfEmpty: true,
       );
       state = AppState(
@@ -170,14 +170,14 @@ void main() {
         // Start a fresh note and recording.
         late SessionRecord note;
         await tester.runAsync(() async {
-          note = await state.startNewGranolaNote(
+          note = await state.startNewMeetingNote(
             title: 'Product Sync',
             startRecording: true,
           );
         });
         await tester.pumpAndSettle();
 
-        expect(find.byType(GranolaNotepadView), findsOneWidget);
+        expect(find.byType(WorkspaceNotepadView), findsOneWidget);
         expect(find.text('Live transcript'), findsOneWidget);
 
         // Simulate a real-time rolling interim transcript update from ASR.
@@ -197,7 +197,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Edit raw notes and enhance into Granola structured summary.
+        // Edit raw notes and enhance into a structured meeting summary.
         await tester.runAsync(() async {
           await state.updateSessionLiveNotes(
             note.id,
@@ -226,8 +226,8 @@ void main() {
       await tester.pumpWidget(VoxBarApp(state: state));
       await tester.pumpAndSettle();
 
-      expect(find.byType(GranolaHomeView), findsOneWidget);
-      expect(find.byType(GranolaNotepadView), findsNothing);
+      expect(find.byType(WorkspaceHomeView), findsOneWidget);
+      expect(find.byType(WorkspaceNotepadView), findsNothing);
 
       // Tap "New note" without a configured STT model -> opens ModelSetupSheet prompt.
       await tester.tap(find.text('New note'));
@@ -241,7 +241,7 @@ void main() {
       // Allow real SQLite + filesystem + MethodChannel hops to complete.
       for (
         var i = 0;
-        i < 8 && find.byType(GranolaNotepadView).evaluate().isEmpty;
+        i < 8 && find.byType(WorkspaceNotepadView).evaluate().isEmpty;
         i++
       ) {
         await tester.pump(const Duration(milliseconds: 50));
@@ -252,7 +252,7 @@ void main() {
       // Recording pulse animation repeats continuously, so pump instead of pumpAndSettle.
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.byType(GranolaNotepadView), findsOneWidget);
+      expect(find.byType(WorkspaceNotepadView), findsOneWidget);
       expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
 
       // Stop live recording if started, then navigate back to feed.
@@ -262,7 +262,7 @@ void main() {
       }
       await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
       await tester.pumpAndSettle();
-      expect(find.byType(GranolaHomeView), findsOneWidget);
+      expect(find.byType(WorkspaceHomeView), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

@@ -21,7 +21,7 @@ part of 'app_state.dart';
 /// 10. Auto-retention purge, full ZIP archive backup/restore, hardware
 ///     benchmark model advisor, 15 UI locales, onboarding tour
 /// 11. Local MCP server lifecycle & Claude Desktop / Cursor config snippets
-extension AppStateParity on AppState {
+extension AppStateWorkspace on AppState {
   // =========================================================================
   // 1. WORKSPACES, TOPICS & PROJECT TRASH / CRUD
   // =========================================================================

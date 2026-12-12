@@ -13,8 +13,8 @@ enum DiagnosticsTab { pipeline, audio, logs }
 
 /// Centered Debug & Tracing Panel for diagnosing audio capture, VAD gating,
 /// STT/FFI execution, Stop latency, and side-by-side WAV verification.
-class GranolaDiagnosticsSheet extends StatefulWidget {
-  const GranolaDiagnosticsSheet({
+class WorkspaceDiagnosticsSheet extends StatefulWidget {
+  const WorkspaceDiagnosticsSheet({
     super.key,
     required this.state,
     this.sessionId,
@@ -35,7 +35,7 @@ class GranolaDiagnosticsSheet extends StatefulWidget {
       context,
       maxWidth: 820,
       maxHeightFraction: 0.9,
-      builder: (_) => GranolaDiagnosticsSheet(
+      builder: (_) => WorkspaceDiagnosticsSheet(
         state: state,
         sessionId: sessionId,
         initialTab: initialTab,
@@ -44,11 +44,11 @@ class GranolaDiagnosticsSheet extends StatefulWidget {
   }
 
   @override
-  State<GranolaDiagnosticsSheet> createState() =>
-      _GranolaDiagnosticsSheetState();
+  State<WorkspaceDiagnosticsSheet> createState() =>
+      _WorkspaceDiagnosticsSheetState();
 }
 
-class _GranolaDiagnosticsSheetState extends State<GranolaDiagnosticsSheet> {
+class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
   late DiagnosticsTab _tab;
   String? _selectedSessionId;
   WavFileInspection? _wavInspection;
@@ -1482,8 +1482,8 @@ class _FilterChipButton extends StatelessWidget {
 
 /// Compact inline WAV playback & troubleshooting strip embedded directly in
 /// a meeting note whenever a local WAV recording is retained on disk.
-class GranolaSessionAudioStrip extends StatefulWidget {
-  const GranolaSessionAudioStrip({
+class WorkspaceSessionAudioStrip extends StatefulWidget {
+  const WorkspaceSessionAudioStrip({
     super.key,
     required this.state,
     required this.session,
@@ -1497,11 +1497,12 @@ class GranolaSessionAudioStrip extends StatefulWidget {
   final VoidCallback onOpenDiagnostics;
 
   @override
-  State<GranolaSessionAudioStrip> createState() =>
-      _GranolaSessionAudioStripState();
+  State<WorkspaceSessionAudioStrip> createState() =>
+      _WorkspaceSessionAudioStripState();
 }
 
-class _GranolaSessionAudioStripState extends State<GranolaSessionAudioStrip> {
+class _WorkspaceSessionAudioStripState
+    extends State<WorkspaceSessionAudioStrip> {
   bool _retranscribing = false;
   bool _fileExists = false;
   int _fileBytes = 0;
@@ -1513,7 +1514,7 @@ class _GranolaSessionAudioStripState extends State<GranolaSessionAudioStrip> {
   }
 
   @override
-  void didUpdateWidget(covariant GranolaSessionAudioStrip oldWidget) {
+  void didUpdateWidget(covariant WorkspaceSessionAudioStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session.audioFilePath != widget.session.audioFilePath ||
         oldWidget.session.status != widget.session.status) {
@@ -1594,8 +1595,8 @@ class _GranolaSessionAudioStripState extends State<GranolaSessionAudioStrip> {
                     ),
                   ),
                   Text(
-                    '${_GranolaDiagnosticsSheetState._formatBytes(_fileBytes)}'
-                    '${session.durationSeconds > 0 ? ' · ${_GranolaDiagnosticsSheetState._formatMs(session.durationSeconds * 1000)}' : ''}',
+                    '${_WorkspaceDiagnosticsSheetState._formatBytes(_fileBytes)}'
+                    '${session.durationSeconds > 0 ? ' · ${_WorkspaceDiagnosticsSheetState._formatMs(session.durationSeconds * 1000)}' : ''}',
                     style: VoxbarTypography.mono(
                       fontSize: 11,
                       color: colors.inkMuted,
@@ -1668,7 +1669,7 @@ class _GranolaSessionAudioStripState extends State<GranolaSessionAudioStrip> {
             Row(
               children: [
                 Text(
-                  _GranolaDiagnosticsSheetState._formatMs(pb.positionMs),
+                  _WorkspaceDiagnosticsSheetState._formatMs(pb.positionMs),
                   style: VoxbarTypography.mono(
                     fontSize: 10.5,
                     color: colors.inkSecondary,
@@ -1684,7 +1685,7 @@ class _GranolaSessionAudioStripState extends State<GranolaSessionAudioStrip> {
                   ),
                 ),
                 Text(
-                  _GranolaDiagnosticsSheetState._formatMs(pb.durationMs),
+                  _WorkspaceDiagnosticsSheetState._formatMs(pb.durationMs),
                   style: VoxbarTypography.mono(
                     fontSize: 10.5,
                     color: colors.inkSecondary,
