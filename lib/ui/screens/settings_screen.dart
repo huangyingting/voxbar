@@ -3629,8 +3629,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _buildNativePlatformCard(context),
               const SizedBox(height: 18),
 
-              // v5 Card 4: Mobile In-Process Local AI Engines (Dart FFI)
-              _buildMobileFfiCard(context),
+              // Native In-Process Local AI Engines (Dart FFI)
+              _buildNativeFfiCard(context),
               const SizedBox(height: 18),
 
               // v5/v6 Card 5: External Export Connectors (Obsidian / Notion / Slack / Teams / Telegram)
@@ -4764,7 +4764,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildMobileFfiCard(BuildContext context) {
+  Widget _buildNativeFfiCard(BuildContext context) {
     final c = context.vox;
     final engines = widget.state.ffiEngineStatuses;
     return Card(
@@ -4786,14 +4786,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        'Mobile In-Process Local AI Engines (Dart FFI)',
+                        'Native In-Process Local AI Engines (Dart FFI)',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                   ],
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => widget.state.refreshMobileFfiEnginesAsync(),
+                  onPressed: () => widget.state.refreshNativeFfiEnginesAsync(),
                   icon: const Icon(Icons.refresh_rounded, size: 16),
                   label: const Text('Re-Probe FFI'),
                 ),
@@ -4801,7 +4801,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Probes bundled native C libraries (llama.cpp, whisper.cpp, sherpa-onnx) via dart:ffi for iOS & Android in-process offline inference.',
+              'Probes bundled native C libraries (voxbar_whisper, voxbar_llm, voxbar_sherpa, voxbar_crispasr) via dart:ffi for in-process offline inference.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 10),

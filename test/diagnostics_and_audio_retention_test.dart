@@ -13,7 +13,7 @@ import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/diagnostics_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
@@ -145,7 +145,7 @@ void main() {
   group('LiveTranscriptionService — HTTP backoff & fast stop', () {
     test('backs off unreachable local HTTP STT endpoint and stops cleanly', () async {
       final diag = DiagnosticsService(enableFileLogging: false);
-      final ffi = MobileFfiEngineService(diagnostics: diag);
+      final ffi = NativeFfiEngineService(diagnostics: diag);
       final audioCapture = AudioCaptureService(diagnostics: diag);
       var httpCalls = 0;
       final failingClient = MockClient((http.Request req) async {
@@ -224,7 +224,7 @@ void main() {
         seedIfEmpty: true,
       );
       final diag = DiagnosticsService(logDirectoryOverride: tempDir.path);
-      final ffi = MobileFfiEngineService(diagnostics: diag);
+      final ffi = NativeFfiEngineService(diagnostics: diag);
       final downloads = ModelDownloadService(
         customModelsDir: p.join(tempDir.path, 'models'),
       );
@@ -233,7 +233,7 @@ void main() {
         aiRouter: AiRouterService(),
         audioCapture: AudioCaptureService(diagnostics: diag),
         modelDownloader: downloads,
-        mobileFfi: ffi,
+        nativeFfi: ffi,
         diagnostics: diag,
       );
       await state.initialize();

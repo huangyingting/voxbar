@@ -18,7 +18,7 @@ Normalized 16 kHz, mono, 16-bit signed PCM (`pcm_s16le`) WAV audio fixtures used
 
 ## Running the Multilingual Whisper Integration Test
 
-1. Ensure the native FFI library is compiled in `build/native/` (`libvoxbar_ai.so` on Linux, `libvoxbar_ai.dylib` on macOS, `voxbar_ai.dll` on Windows), or set `VOXBAR_NATIVE_LIB_DIR`.
+1. Ensure the native FFI library is compiled in `build/native/` (`libvoxbar_whisper.so` on Linux, `libvoxbar_whisper.dylib` on macOS, `voxbar_whisper.dll` on Windows), or set `VOXBAR_NATIVE_LIB_DIR`.
 2. Ensure `ggml-small.bin` is downloaded to `~/.local/share/voxbar/models/ggml-small.bin` (or set `VOXBAR_WHISPER_MODEL_PATH`).
 3. Run:
 

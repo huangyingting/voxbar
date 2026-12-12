@@ -10,7 +10,7 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/hardware_advisor_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/local_runtime_service.dart';
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 
 class _FakeAudioCaptureService extends AudioCaptureService {
@@ -29,7 +29,7 @@ class _FakeAudioCaptureService extends AudioCaptureService {
   }
 }
 
-class _TrackingFfiEngine extends MobileFfiEngineService {
+class _TrackingFfiEngine extends NativeFfiEngineService {
   int releaseCallCount = 0;
 
   @override
@@ -305,11 +305,11 @@ void main() {
     });
   });
 
-  group('P0.1/P2.5 MobileFfiEngine, LocalRuntime parallel status & HardwareAdvisor',
+  group('P0.1/P2.5 NativeFfiEngine, LocalRuntime parallel status & HardwareAdvisor',
       () {
-    test('MobileFfiEngineService.releaseCachedModels is a safe no-op when unloaded',
+    test('NativeFfiEngineService.releaseCachedModels is a safe no-op when unloaded',
         () async {
-      final engine = MobileFfiEngineService();
+      final engine = NativeFfiEngineService();
       expect(await engine.releaseCachedModels(), isFalse);
     });
 

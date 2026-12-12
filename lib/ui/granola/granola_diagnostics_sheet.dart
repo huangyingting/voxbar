@@ -142,7 +142,7 @@ class _GranolaDiagnosticsSheetState extends State<GranolaDiagnosticsSheet> {
     if (_probingFfi) return;
     setState(() => _probingFfi = true);
     try {
-      await widget.state.refreshMobileFfiEnginesAsync();
+      await widget.state.refreshNativeFfiEnginesAsync();
       if (!mounted) return;
       VbToast.show(
         context,

@@ -5,7 +5,7 @@ Local-first, privacy-focused cross-platform conversation intelligence app built 
 ## Highlights
 
 - **100% Local-First AI & Private AI Firewall**:
-  - In-process mobile/desktop `dart:ffi` execution (`native/voxbar_ffi_shim.c` + `MobileFfiEngineService`) for `whisper.cpp`, `sherpa-onnx` (SenseVoice Small INT8), and `llama.cpp`, with automatic fallback to local HTTP runtimes (`whisper-server`, `llama-server`, `ollama`, `onnx-worker`) and optional BYOK cloud providers blocked whenever Private AI Mode is enabled.
+  - In-process mobile/desktop `dart:ffi` execution (`native/voxbar_ffi_shim.c` + `NativeFfiEngineService`) for `whisper.cpp` (`voxbar_whisper`), `sherpa-onnx` (`voxbar_sherpa`), `CrispASR` (`voxbar_crispasr`), and `llama.cpp` (`voxbar_llm`), with automatic fallback to local HTTP runtimes (`whisper-server`, `llama-server`, `ollama`, `onnx-worker`) and optional BYOK cloud providers blocked whenever Private AI Mode is enabled.
   - 22-model local catalog with resumable downloads, SHA-256 verification, and pocket-friendly Chinese presets (SenseVoice Small INT8 + Qwen3 1.7B/4B).
 - **Meeting Capture, Diarization & Audio Workflows**:
   - Dual-channel VAD + 4D acoustic centroid speaker diarization (`ChannelVadBuffer`), live compact HUD, WAV/M4A import, synced transcript scrubber, translation, and crash-safe recording checkpoint recovery (`recoverable_sessions`).
@@ -25,9 +25,9 @@ flutter test
 flutter build linux --debug
 ```
 
-To cross-compile native mobile FFI shared libraries (`libvoxbar_ffi_shim.so` / `VoxBarFfiShim.xcframework`):
+To cross-compile native FFI shared libraries (`libvoxbar_whisper.so`, `libvoxbar_llm.so`, `libvoxbar_sherpa.so`, `libvoxbar_crispasr.so` / `.xcframework`):
 
 ```bash
-./scripts/build_mobile_runtimes.sh
+./scripts/build_native_runtimes.sh
 ```
 

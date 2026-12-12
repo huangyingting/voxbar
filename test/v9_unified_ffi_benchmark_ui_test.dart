@@ -10,7 +10,7 @@ import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/device_benchmark_service.dart';
 import 'package:voxbar/services/meeting_detector_service.dart';
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
@@ -169,17 +169,16 @@ void main() {
     });
   });
 
-  group('v9 Unified Local Model Activation & Dual-FFI Snapshot', () {
-    test('MobileFfiEngineService exposes 4 voxbar shims + 4 upstream statuses & lastStatus alias',
+  group('Unified Local Model Activation & Quad-FFI Snapshot', () {
+    test('NativeFfiEngineService exposes 4 voxbar shims + 4 upstream statuses',
         () {
-      final service = MobileFfiEngineService(additionalSearchPaths: const []);
+      final service = NativeFfiEngineService(additionalSearchPaths: const []);
       final snap = service.probeAllEngines();
       expect(snap.all.length, equals(8));
-      expect(snap.voxbarShim, isNotNull);
+      expect(snap.voxbarWhisperShim, isNotNull);
       expect(snap.voxbarLlmShim, isNotNull);
       expect(snap.voxbarSherpaShim, isNotNull);
       expect(snap.voxbarCrispAsrShim, isNotNull);
-      expect(service.lastStatus, same(snap));
       expect(service.lastSnapshot, same(snap));
     });
 
@@ -329,8 +328,8 @@ void main() {
       }
     });
 
-    test('MobileFfiEngineService.probeAllEnginesAsync coalesces concurrent calls', () async {
-      final ffi = MobileFfiEngineService();
+    test('NativeFfiEngineService.probeAllEnginesAsync coalesces concurrent calls', () async {
+      final ffi = NativeFfiEngineService();
       final results = await Future.wait([
         ffi.probeAllEnginesAsync(),
         ffi.probeAllEnginesAsync(),

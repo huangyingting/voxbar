@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 
 import '../models/domain_models.dart';
-import 'mobile_ffi_engine_service.dart';
+import 'native_ffi_engine_service.dart';
 
 /// Cooperative cancellation token for streaming AI generations.
 class AiStreamCancelToken {
@@ -135,7 +135,7 @@ class AiRouterService {
   }) : _http = httpClient ?? http.Client();
 
   final http.Client _http;
-  final MobileFfiEngineService? ffiEngine;
+  final NativeFfiEngineService? ffiEngine;
   final String? Function(String modelId)? activeLlmModelPathResolver;
 
   static const int _maxEmbeddingCacheEntries = 256;
@@ -458,9 +458,9 @@ class AiRouterService {
     final safeSystem = _truncatePromptContext(systemPrompt, maxChars: 6000);
     final safeUser = _truncatePromptContext(userPrompt);
 
-    // Priority 0: In-process Mobile/Desktop llama.cpp FFI for Built-in Local AI
+    // Priority 0: In-process Native llama.cpp FFI for Built-in Local AI
     if (provider.type == AiProviderType.builtInLocal && ffiEngine != null) {
-      if (ffiEngine!.lastStatus == null) {
+      if (ffiEngine!.lastSnapshot == null) {
         await ffiEngine!.probeAllEnginesAsync();
       }
       if (ffiEngine!.isLlamaFfiReady) {
@@ -1805,7 +1805,7 @@ class AiRouterService {
 
     // Built-in FFI / Anthropic -> run single-shot then stream smoothly in chunks.
     if (provider.type == AiProviderType.builtInLocal && ffiEngine != null) {
-      if (ffiEngine!.lastStatus == null) {
+      if (ffiEngine!.lastSnapshot == null) {
         await ffiEngine!.probeAllEnginesAsync();
       }
       if (ffiEngine!.isLlamaFfiReady) {

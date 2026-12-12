@@ -52,17 +52,18 @@
 │  • MeetingDetectorService   (Teams/Zoom/Tencent/Feishu/DingTalk/Webex)  │
 │  • LocalDatabaseService     (SQLite/JSON workspace persistence)         │
 ├─────────────────────────────────────────────────────────────────────────┤
-│  Zero-.exe Native FFI Runtime (Bundled Dual Shared Libraries)           │
-│  • voxbar_ai  (.dll / .so / .dylib / .framework) -> Whisper + Sherpa +  │
-│                                                     CrispASR            │
-│  • voxbar_llm (.dll / .so / .dylib / .framework) -> llama.cpp GGUF      │
+│  Zero-.exe Native FFI Runtime (Bundled Isolated Shared Libraries)       │
+│  • voxbar_whisper  (.dll/.so/.dylib/.framework) -> whisper.cpp          │
+│  • voxbar_llm      (.dll/.so/.dylib/.framework) -> llama.cpp GGUF       │
+│  • voxbar_sherpa   (.dll/.so/.dylib/.framework) -> sherpa-onnx          │
+│  • voxbar_crispasr (.dll/.so/.dylib/.framework) -> CrispASR             │
 │  • Isolation avoids ggml symbol collision; bitmask capability handshake │
 │    (`voxbar_shim_capabilities()`) guarantees zero stub false-positives  │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Key Architectural Invariants
-1. **Single Cross-Platform Local Model Logic**: Every platform (Windows, Linux, macOS, Android, iOS) invokes the exact same `AppState.activateLocalModel(modelId)` → `MobileFfiEngineService` → `voxbar_ai` / `voxbar_llm` C ABI pipeline. Zero external `.exe` sidecars.
+1. **Single Cross-Platform Local Model Logic**: Every platform (Windows, Linux, macOS, Android, iOS) invokes the exact same `AppState.activateLocalModel(modelId)` → `NativeFfiEngineService` → `voxbar_whisper` / `voxbar_llm` / `voxbar_sherpa` / `voxbar_crispasr` C ABI pipeline. Zero external `.exe` sidecars.
 2. **Independent ASR & LLM Placement (Never Hard-Locked Remote)**:
    - Low/Mid hardware (e.g., 4–8 GB RAM or modest CPU) defaults to **Hybrid Mode**: fast local Whisper/SenseVoice ASR + cloud LLM for high-quality summaries.
    - Users can override to any local GGUF LLM (e.g., Qwen3.5 0.8B / 2B) or re-benchmark at any time (`isLlmLockedRemoteForever == false`).
@@ -83,7 +84,7 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 ## 4. Implementation & Release Roadmap to Production Maturity
 
 ### Phase 1 — Core Runtime & Architectural Foundation *(Completed in current milestone)*
-- [x] Dual in-process native FFI libraries (`voxbar_ai` + `voxbar_llm`) with `voxbar_shim_capabilities()` bitmask, Windows `_wfopen` UTF-8 loader, clean `whisper_full` params, and CI builds across Windows, Linux, Android, and iOS.
+- [x] Isolated in-process native FFI libraries (`voxbar_whisper`, `voxbar_llm`, `voxbar_sherpa`, `voxbar_crispasr`) with `voxbar_shim_capabilities()` bitmask, Windows `_wfopen` UTF-8 loader, clean `whisper_full` params, and CI builds across Windows, Linux, Android, and iOS.
 - [x] `DeviceBenchmarkService` hardware probe + off-UI-thread float32 benchmark + independent ASR/LLM Hybrid Mode advisor (no permanent remote lock).
 - [x] Unified `AppState.activateLocalModel()` & off-UI-thread FFI warmup for all local ASR/LLM models.
 - [x] React.js-style `Vb*` presentational component library (`lib/ui/components/`) + `docs/UI_DESIGN_SPEC.md`.
@@ -91,7 +92,7 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 
 ### Phase 2 — Real-Time Audio & Hardware Acceleration Hardening *(Next)*
 - [ ] Windows WASAPI loopback + mic dual-stream echo-aware mixer (separate "Me" vs "Them" speaker tracks without virtual cable drivers).
-- [ ] GPU / NPU backend toggle inside `voxbar_ai` & `voxbar_llm` builds: Vulkan / DirectML (Windows), Metal (macOS/iOS), NNAPI / Vulkan (Android), surfaced in `DeviceBenchmarkService` telemetry.
+- [ ] GPU / NPU backend toggle inside `voxbar_whisper` & `voxbar_llm` builds: Vulkan / DirectML (Windows), Metal (macOS/iOS), NNAPI / Vulkan (Android), surfaced in `DeviceBenchmarkService` telemetry.
 - [ ] Sub-second streaming partial captions via sliding-window Whisper/SenseVoice ring buffer with automatic punctuation & speaker diarization labels.
 
 ### Phase 3 — Persistence, Sync & Enterprise Reliability

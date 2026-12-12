@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the 4 isolated ABI-stable native FFI shims via native/CMakeLists.txt:
-#   - voxbar_ai       (whisper.cpp)
+#   - voxbar_whisper  (whisper.cpp)
 #   - voxbar_llm      (llama.cpp)
 #   - voxbar_sherpa   (sherpa-onnx: Parakeet/Canary/SenseVoice/GigaAM/Cohere)
 #   - voxbar_crispasr (CrispASR: Qwen3-ASR / FireRedASR / Cohere / GLM-ASR)
@@ -72,9 +72,9 @@ build_target() {
   echo "[VoxBar] Built $OUT_DIR/${PREFIX}voxbar_${target}.${EXT}"
 }
 
-AI_ARGS=()
-[[ -n "${WHISPER_DIR:-}" ]] && AI_ARGS+=(-DVOXBAR_WHISPER_DIR="$WHISPER_DIR")
-build_target ai "${AI_ARGS[@]}"
+WHISPER_ARGS=()
+[[ -n "${WHISPER_DIR:-}" ]] && WHISPER_ARGS+=(-DVOXBAR_WHISPER_DIR="$WHISPER_DIR")
+build_target whisper "${WHISPER_ARGS[@]}"
 
 LLM_ARGS=()
 [[ -n "${LLAMA_DIR:-}" ]] && LLM_ARGS+=(-DVOXBAR_LLAMA_DIR="$LLAMA_DIR")

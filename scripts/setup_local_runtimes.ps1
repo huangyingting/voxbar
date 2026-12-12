@@ -57,7 +57,7 @@ if ((Get-Command crispasr-server -ErrorAction SilentlyContinue) -or (Test-Path (
 } else {
   Write-Host "==> Note: Optional CrispASR runtime not detected."
   Write-Host "    For Cohere Transcribe 2.0 Nano GGUF (Q4_K/Q5_K/Q8_0), place crispasr-server.exe in $BinDir"
-  Write-Host "    or compile voxbar_ai.dll with /DVOXBAR_WITH_CRISPASR."
+  Write-Host "    or compile voxbar_crispasr.dll via native/CMakeLists.txt (-DVOXBAR_TARGET=crispasr)."
 }
 
 Write-Host "==> Done! Binaries placed in $BinDir"

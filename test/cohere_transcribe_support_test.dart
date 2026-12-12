@@ -8,7 +8,7 @@ import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/local_runtime_service.dart';
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 
 VadSegment _dummySpeechSegment() {
   final samples = Int16List(16000 ~/ 2);
@@ -262,12 +262,12 @@ void main() {
     });
   });
 
-  group('MobileFfiEngineService CrispASR helpers', () {
+  group('NativeFfiEngineService CrispASR helpers', () {
     test('normalizes BCP-47 language codes for CrispASR', () {
-      expect(MobileFfiEngineService.normalizeAsrLanguageCode('zh-CN'), equals('zh'));
-      expect(MobileFfiEngineService.normalizeAsrLanguageCode('en_US'), equals('en'));
-      expect(MobileFfiEngineService.normalizeAsrLanguageCode('auto'), equals(''));
-      expect(MobileFfiEngineService.normalizeAsrLanguageCode('  '), equals(''));
+      expect(NativeFfiEngineService.normalizeAsrLanguageCode('zh-CN'), equals('zh'));
+      expect(NativeFfiEngineService.normalizeAsrLanguageCode('en_US'), equals('en'));
+      expect(NativeFfiEngineService.normalizeAsrLanguageCode('auto'), equals(''));
+      expect(NativeFfiEngineService.normalizeAsrLanguageCode('  '), equals(''));
     });
   });
 }

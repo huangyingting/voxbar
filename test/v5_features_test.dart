@@ -14,7 +14,7 @@ import 'package:voxbar/services/calendar_sync_service.dart';
 import 'package:voxbar/services/document_ingest_service.dart';
 import 'package:voxbar/services/external_connectors_service.dart';
 
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/services/native_platform_bridge.dart';
 import 'package:voxbar/services/vault_security_service.dart';
@@ -368,10 +368,10 @@ void main() {
     });
   });
 
-  group('8. Mobile In-Process Local AI via Dart FFI', () {
+  group('8. Native In-Process Local AI via Dart FFI', () {
     test('probes native C-API engines cleanly without crashing when shared libraries are absent',
         () {
-      final ffiService = MobileFfiEngineService(
+      final ffiService = NativeFfiEngineService(
         additionalSearchPaths: [p.join(tempDir.path, 'no_libs_here')],
       );
       final snap = ffiService.probeAllEngines(modelsDirectory: tempDir.path);
@@ -380,7 +380,7 @@ void main() {
       expect(snap.whisper.engineName, contains('whisper.cpp'));
       expect(snap.crispAsr.engineName, contains('CrispASR'));
       expect(snap.sherpaOnnx.engineName, contains('sherpa-onnx'));
-      expect(snap.voxbarShim?.engineName, contains('VoxBar'));
+      expect(snap.voxbarWhisperShim?.engineName, contains('VoxBar'));
       expect(snap.voxbarLlmShim?.engineName, contains('VoxBar'));
       expect(ffiService.tryInitLlamaBackend(), isFalse);
       expect(ffiService.tryReadWhisperSystemInfo(), isNull);

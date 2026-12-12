@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
-import 'mobile_ffi_engine_service.dart';
+import 'native_ffi_engine_service.dart';
 
 /// Recommended execution location for a capability (ASR or LLM).
 enum ModelRunLocation { local, cloud }
@@ -74,7 +74,7 @@ class LocalEngineAvailability {
   });
 
   factory LocalEngineAvailability.fromStatus({
-    MobileFfiStatusSnapshot? ffiStatus,
+    NativeFfiStatusSnapshot? ffiStatus,
     Map<String, LocalRuntimeStatus> runtimeStatuses = const {},
   }) {
     final whisper = (ffiStatus?.isWhisperFfiReady ?? false) ||

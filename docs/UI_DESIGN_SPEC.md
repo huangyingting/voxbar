@@ -79,6 +79,6 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 4. **Narrow-screen resilience**: Settings theme picker stacks full-width vertically so 360–390px viewports never clip or overflow; API key inputs provide show/hide toggles and blank-key validation.
 
 ### Flutter Best Practices & Anti-Freeze Rules
-1. **Zero UI-thread blocking**: Hardware benchmarks (`DeviceBenchmarkService`), native FFI inference/warmup (`MobileFfiEngineService`), and audio resampling run inside `Isolate.run` / worker isolates.
+1. **Zero UI-thread blocking**: Hardware benchmarks (`DeviceBenchmarkService`), native FFI inference/warmup (`NativeFfiEngineService`), and audio resampling run inside `Isolate.run` / worker isolates.
 2. **Scoped rebuilds**: Subscribe to `AppState` at container boundaries using `ListenableBuilder`; keep leaf `Vb*` widgets pure and cheap to diff.
 3. **Never hard-lock user model choice**: Benchmark recommendations advise **Full Local** or **Hybrid (Local ASR + Cloud LLM)** with clear fit badges, while every downloaded local model remains selectable and switchable in 1 tap.

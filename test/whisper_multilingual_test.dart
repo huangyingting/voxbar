@@ -6,7 +6,7 @@ import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/diagnostics_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 
 class _MultilingualFixture {
   const _MultilingualFixture({
@@ -95,9 +95,9 @@ String _resolveNativeLibDir() {
 }
 
 String _expectedNativeLibName() {
-  if (Platform.isWindows) return 'voxbar_ai.dll';
-  if (Platform.isMacOS) return 'libvoxbar_ai.dylib';
-  return 'libvoxbar_ai.so';
+  if (Platform.isWindows) return 'voxbar_whisper.dll';
+  if (Platform.isMacOS) return 'libvoxbar_whisper.dylib';
+  return 'libvoxbar_whisper.so';
 }
 
 String? _resolveWhisperModelPath() {
@@ -184,11 +184,11 @@ void main() {
     'Real Whisper FFI multilingual transcription',
     () {
       late DiagnosticsService diagnostics;
-      late MobileFfiEngineService ffiEngine;
+      late NativeFfiEngineService ffiEngine;
 
       setUpAll(() async {
         diagnostics = DiagnosticsService();
-        ffiEngine = MobileFfiEngineService(
+        ffiEngine = NativeFfiEngineService(
           additionalSearchPaths: [nativeDir],
           diagnostics: diagnostics,
         );
@@ -198,8 +198,8 @@ void main() {
         expect(
           status.isWhisperFfiReady && ffiEngine.isWhisperFfiReady,
           isTrue,
-          reason: 'Whisper FFI probe failed: ${status.voxbarShim?.message} '
-              '(${status.voxbarShim?.lastError})',
+          reason: 'Whisper FFI probe failed: ${status.voxbarWhisperShim?.message} '
+              '(${status.voxbarWhisperShim?.lastError})',
         );
         final warmed = await ffiEngine.warmupWhisperModel(modelPath);
         expect(warmed, isTrue, reason: 'Failed to warm up $modelPath');

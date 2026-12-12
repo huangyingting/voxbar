@@ -16,7 +16,7 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/encrypted_sync_service.dart';
 import 'package:voxbar/services/external_connectors_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
-import 'package:voxbar/services/mobile_ffi_engine_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/native_platform_bridge.dart';
 import 'package:voxbar/services/vault_security_service.dart';
 
@@ -44,18 +44,18 @@ Uint8List _makeSilencePcm16({int durationMs = 800, int sampleRate = 16000}) {
 }
 
 void main() {
-  group('Workstream 1: Mobile FFI Engine & 4D Acoustic Diarization', () {
-    test('MobileFfiEngineService probes cleanly and degrades safely when libs absent', () async {
+  group('Workstream 1: Native FFI Engine & 4D Acoustic Diarization', () {
+    test('NativeFfiEngineService probes cleanly and degrades safely when libs absent', () async {
       final tmpDir = await Directory.systemTemp.createTemp('voxbar_ffi_test_');
       try {
-        final service = MobileFfiEngineService(additionalSearchPaths: [tmpDir.path]);
+        final service = NativeFfiEngineService(additionalSearchPaths: [tmpDir.path]);
         final snap = service.probeAllEngines(modelsDirectory: tmpDir.path);
         expect(snap.all.length, 8);
         expect(snap.llama.engineName, contains('llama'));
         expect(snap.whisper.engineName, contains('whisper'));
         expect(snap.crispAsr.engineName, contains('CrispASR'));
         expect(snap.sherpaOnnx.engineName, contains('sherpa'));
-        expect(snap.voxbarShim?.engineName, contains('VoxBar'));
+        expect(snap.voxbarWhisperShim?.engineName, contains('VoxBar'));
         expect(snap.voxbarLlmShim?.engineName, contains('VoxBar'));
 
         // Calling execution APIs when no shared library is loaded returns null

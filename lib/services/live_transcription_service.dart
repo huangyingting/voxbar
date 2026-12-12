@@ -14,7 +14,7 @@ import 'audio_capture_service.dart';
 import 'background_compute.dart';
 import 'diagnostics_service.dart';
 import 'glossary_service.dart';
-import 'mobile_ffi_engine_service.dart';
+import 'native_ffi_engine_service.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
 
@@ -634,7 +634,7 @@ class LiveTranscriptionService {
 
   final AudioCaptureService audioCapture;
   final http.Client _client;
-  final MobileFfiEngineService? ffiEngine;
+  final NativeFfiEngineService? ffiEngine;
   final String? Function(String modelId)? activeAsrModelPathResolver;
   final DiagnosticsService? diagnostics;
   final int maxPendingSegments;
@@ -1398,11 +1398,11 @@ class LiveTranscriptionService {
       }
     }
 
-    // -1. In-process Mobile/Desktop FFI (sherpa-onnx, CrispASR, or whisper.cpp)
+    // -1. In-process Native FFI (sherpa-onnx, CrispASR, or whisper.cpp)
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     final attemptNotes = <String>[];
     if (ffiEngine != null && segment.pcm16.length >= 2) {
-      if (ffiEngine!.lastStatus == null) {
+      if (ffiEngine!.lastSnapshot == null) {
         await ffiEngine!.probeAllEnginesAsync();
       }
       final modelPath =
@@ -1431,7 +1431,7 @@ class LiveTranscriptionService {
             attemptNotes.add('ffi-sherpa:empty-result');
           } else {
             attemptNotes.add(
-              'ffi-sherpa:unavailable(${ffiEngine!.lastStatus?.sherpaOnnx.lastError ?? ffiEngine!.lastStatus?.sherpaOnnx.message ?? 'not-loaded'})',
+              'ffi-sherpa:unavailable(${ffiEngine!.lastSnapshot?.sherpaOnnx.lastError ?? ffiEngine!.lastSnapshot?.sherpaOnnx.message ?? 'not-loaded'})',
             );
           }
         } else if (engine == 'crispasr') {
@@ -1453,7 +1453,7 @@ class LiveTranscriptionService {
             attemptNotes.add('ffi-crispasr:empty-result');
           } else {
             attemptNotes.add(
-              'ffi-crispasr:unavailable(${ffiEngine!.lastStatus?.crispAsr.lastError ?? ffiEngine!.lastStatus?.crispAsr.message ?? 'not-loaded'})',
+              'ffi-crispasr:unavailable(${ffiEngine!.lastSnapshot?.crispAsr.lastError ?? ffiEngine!.lastSnapshot?.crispAsr.message ?? 'not-loaded'})',
             );
           }
         } else if (engine == 'whisper.cpp') {
@@ -1475,7 +1475,7 @@ class LiveTranscriptionService {
             attemptNotes.add('ffi-whisper:empty-result');
           } else {
             attemptNotes.add(
-              'ffi-whisper:unavailable(${ffiEngine!.lastStatus?.whisper.lastError ?? ffiEngine!.lastStatus?.whisper.message ?? 'not-loaded'})',
+              'ffi-whisper:unavailable(${ffiEngine!.lastSnapshot?.whisper.lastError ?? ffiEngine!.lastSnapshot?.whisper.message ?? 'not-loaded'})',
             );
           }
         }
@@ -1659,7 +1659,7 @@ class LiveTranscriptionService {
         ? customEndpoint.trim().replaceAll(RegExp(r'/+$'), '')
         : 'https://api.deepgram.com/v1/listen';
     final effectiveModel = model.trim().isEmpty ? 'nova-3' : model.trim();
-    final normLang = MobileFfiEngineService.normalizeAsrLanguageCode(language);
+    final normLang = NativeFfiEngineService.normalizeAsrLanguageCode(language);
     final params = <String, String>{
       'model': effectiveModel,
       'smart_format': 'true',
@@ -1762,7 +1762,7 @@ class LiveTranscriptionService {
     final model = settings.cloudSttModel.trim().isNotEmpty
         ? settings.cloudSttModel.trim()
         : defaultModel;
-    final normLang = MobileFfiEngineService.normalizeAsrLanguageCode(language);
+    final normLang = NativeFfiEngineService.normalizeAsrLanguageCode(language);
     final res = await _transcribeViaHttp(
       endpointUrl: endpoint,
       wavBytes: wavBytes,
@@ -1986,7 +1986,7 @@ class LiveTranscriptionService {
     final isCohere = lowerBase.contains('cohere.com') ||
         lowerModel.contains('cohere-transcribe');
     final normalizedLang =
-        MobileFfiEngineService.normalizeAsrLanguageCode(language);
+        NativeFfiEngineService.normalizeAsrLanguageCode(language);
 
     if (isCohere) {
       final modelId = lowerModel.contains('transcribe')

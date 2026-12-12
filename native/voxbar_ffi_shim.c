@@ -1,7 +1,7 @@
 /*
- * VoxBar Unified Mobile/Desktop AI FFI C Shim (libvoxbar_ai)
+ * VoxBar Native AI FFI C Shim (libvoxbar_whisper / libvoxbar_llm / libvoxbar_sherpa / libvoxbar_crispasr)
  *
- * Exposes ABI-stable C entrypoints consumed by Dart's MobileFfiEngineService:
+ * Exposes ABI-stable C entrypoints consumed by Dart's NativeFfiEngineService:
  *   - voxbar_shim_capabilities()
  *   - voxbar_whisper_transcribe_pcm16(...)
  *   - voxbar_crispasr_transcribe_pcm16(...)
@@ -15,7 +15,7 @@
  * weights on every call. Call voxbar_release_cached_models() when a recording
  * session ends or under memory pressure to reclaim native RAM.
  *
- * Compile with scripts/build_mobile_runtimes.sh against whisper.cpp,
+ * Compile with scripts/build_native_runtimes.sh against whisper.cpp,
  * CrispASR (libcrispasr for Cohere Transcribe 2.0 Nano GGUF), sherpa-onnx,
  * and llama.cpp headers/libraries for Android (arm64-v8a), iOS (arm64
  * XCFramework), Windows (x64 DLL), and Linux (x64 .so).

@@ -304,7 +304,7 @@ extension AppStateV8 on AppState {
       }
     }
 
-    final ffi = ffiStatusSnapshot ?? mobileFfi.lastStatus;
+    final ffi = ffiStatusSnapshot ?? nativeFfi.lastSnapshot;
     var sttEngineReady = sttIsCloud;
     var llmEngineReady = llmIsCloud;
     var sttEngineHint = '';
@@ -379,7 +379,7 @@ extension AppStateV8 on AppState {
       _notify();
     }
     try {
-      ffiStatusSnapshot = await mobileFfi.probeAllEnginesAsync();
+      ffiStatusSnapshot = await nativeFfi.probeAllEnginesAsync();
       ffiEngineStatuses = ffiStatusSnapshot!.all;
       final engines = LocalEngineAvailability.fromStatus(
         ffiStatus: ffiStatusSnapshot,
@@ -461,7 +461,7 @@ extension AppStateV8 on AppState {
     }
     await db.saveSettings(settings);
 
-    ffiStatusSnapshot ??= await mobileFfi.probeAllEnginesAsync();
+    ffiStatusSnapshot ??= await nativeFfi.probeAllEnginesAsync();
     ffiEngineStatuses = ffiStatusSnapshot!.all;
 
     // Warm up in-process FFI engine off the UI thread when installed.
@@ -484,8 +484,8 @@ extension AppStateV8 on AppState {
         _notify();
         try {
           final ok = canWarmWhisper
-              ? await mobileFfi.warmupWhisperModel(localPath)
-              : await mobileFfi.warmupLlamaModel(localPath);
+              ? await nativeFfi.warmupWhisperModel(localPath)
+              : await nativeFfi.warmupLlamaModel(localPath);
           lastLocalModelActivationNote = ok
               ? (zh
                   ? '${spec.name} 已在内置 FFI 引擎就绪，无需额外 .exe'

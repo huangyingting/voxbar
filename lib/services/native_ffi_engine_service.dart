@@ -120,7 +120,7 @@ typedef _SherpaDestroyOfflineStreamNative = Void Function(Pointer<Void> stream);
 typedef _SherpaDestroyOfflineStreamDart = void Function(Pointer<Void> stream);
 
 // Direct libcrispasr session C-API (crispasr_session.h) for Cohere Transcribe 2.0 Nano
-// and multi-backend GGUF ASR models without requiring the voxbar_ai wrapper.
+// and multi-backend GGUF ASR models without requiring the voxbar_crispasr wrapper.
 typedef _CrispAsrSessionOpenNative = Pointer<Void> Function(
   Pointer<Utf8> modelPath,
   Int32 nThreads,
@@ -222,14 +222,14 @@ class FfiEngineAvailability {
       };
 }
 
-class MobileFfiStatusSnapshot {
-  const MobileFfiStatusSnapshot({
+class NativeFfiStatusSnapshot {
+  const NativeFfiStatusSnapshot({
     required this.llama,
     required this.whisper,
     required this.crispAsr,
     required this.sherpaOnnx,
     required this.checkedAt,
-    this.voxbarShim,
+    this.voxbarWhisperShim,
     this.voxbarLlmShim,
     this.voxbarSherpaShim,
     this.voxbarCrispAsrShim,
@@ -244,7 +244,7 @@ class MobileFfiStatusSnapshot {
   final FfiEngineAvailability whisper;
   final FfiEngineAvailability crispAsr;
   final FfiEngineAvailability sherpaOnnx;
-  final FfiEngineAvailability? voxbarShim;
+  final FfiEngineAvailability? voxbarWhisperShim;
   final FfiEngineAvailability? voxbarLlmShim;
   final FfiEngineAvailability? voxbarSherpaShim;
   final FfiEngineAvailability? voxbarCrispAsrShim;
@@ -262,7 +262,7 @@ class MobileFfiStatusSnapshot {
       isCrispAsrFfiReady;
 
   List<FfiEngineAvailability> get all => [
-        ?voxbarShim,
+        ?voxbarWhisperShim,
         ?voxbarLlmShim,
         ?voxbarSherpaShim,
         ?voxbarCrispAsrShim,
@@ -274,19 +274,20 @@ class MobileFfiStatusSnapshot {
 }
 
 /// In-process Dart FFI binding, discovery, and execution layer for mobile
-/// (Android `.so` / iOS `.xcframework` / StaticLink) and desktop (`libllama.so`,
-/// `llama.dll`, `libwhisper.so`, `libcrispasr.so`, `libsherpa-onnx-c-api.so`,
-/// `libvoxbar_ai.so`) native AI runtimes.
+/// (Android `.so` / iOS `.dylib`) and desktop (`libvoxbar_whisper.so` /
+/// `voxbar_whisper.dll`, `libvoxbar_llm.so`, `libvoxbar_sherpa.so`,
+/// `libvoxbar_crispasr.so`, plus standalone `libllama`, `libwhisper`,
+/// `libcrispasr`, `libsherpa-onnx-c-api`) native AI runtimes.
 ///
 /// Supports both:
-/// 1. The ABI-stable `libvoxbar_ai` C shim (`native/voxbar_ffi_shim.c`), which
-///    exposes `voxbar_whisper_transcribe_pcm16`, `voxbar_crispasr_transcribe_pcm16`,
-///    `voxbar_sherpa_transcribe_pcm16`, and `voxbar_llama_generate` so upstream
-///    struct layout updates never break Dart FFI across Android/iOS/Windows builds.
+/// 1. The 4 ABI-stable isolated C shims built from `native/voxbar_ffi_shim.c`:
+///    `voxbar_whisper` (whisper.cpp), `voxbar_llm` (llama.cpp),
+///    `voxbar_sherpa` (sherpa-onnx), and `voxbar_crispasr` (CrispASR),
+///    so upstream struct layout updates never break Dart FFI across platforms.
 /// 2. Direct symbol probing & invocation against standalone `libllama`,
 ///    `libwhisper`, `libcrispasr`, and `libsherpa-onnx-c-api` shared libraries.
-class MobileFfiEngineService {
-  MobileFfiEngineService({
+class NativeFfiEngineService {
+  NativeFfiEngineService({
     this.additionalSearchPaths = const [],
     this.diagnostics,
   });
@@ -295,13 +296,13 @@ class MobileFfiEngineService {
 
   static const String crispAsrEngineKey =
       'CrispASR (In-Process Cohere/Multi-ASR)';
-  static const String voxbarAiKey = 'voxbar_ai';
+  static const String voxbarWhisperKey = 'voxbar_whisper';
   static const String voxbarLlmKey = 'voxbar_llm';
   static const String voxbarSherpaKey = 'voxbar_sherpa';
   static const String voxbarCrispAsrKey = 'voxbar_crispasr';
 
   static const List<String> _allShimKeys = [
-    voxbarAiKey,
+    voxbarWhisperKey,
     voxbarLlmKey,
     voxbarSherpaKey,
     voxbarCrispAsrKey,
@@ -317,16 +318,15 @@ class MobileFfiEngineService {
   final Map<String, String> _loadedLibPaths = {};
   final Map<String, Set<String>> _verifiedSymbols = {};
   final Map<String, int> _shimCapabilities = {};
-  Future<MobileFfiStatusSnapshot>? _probeInFlight;
+  Future<NativeFfiStatusSnapshot>? _probeInFlight;
 
-  MobileFfiStatusSnapshot? _lastSnapshot;
-  MobileFfiStatusSnapshot? get lastSnapshot => _lastSnapshot;
-  MobileFfiStatusSnapshot? get lastStatus => _lastSnapshot;
+  NativeFfiStatusSnapshot? _lastSnapshot;
+  NativeFfiStatusSnapshot? get lastSnapshot => _lastSnapshot;
 
   int _capsFor(String key) => _shimCapabilities[key] ?? 0;
 
   int get _combinedShimCaps =>
-      _capsFor(voxbarAiKey) |
+      _capsFor(voxbarWhisperKey) |
       _capsFor(voxbarLlmKey) |
       _capsFor(voxbarSherpaKey) |
       _capsFor(voxbarCrispAsrKey);
@@ -367,7 +367,7 @@ class MobileFfiEngineService {
   String? _resolveShimPathForCapability(
     int capabilityBit,
     String requiredSymbol, {
-    List<String> preferredKeys = const [voxbarAiKey, voxbarLlmKey],
+    required List<String> preferredKeys,
   }) {
     for (final key in preferredKeys) {
       final path = _loadedLibPaths[key];
@@ -383,7 +383,7 @@ class MobileFfiEngineService {
 
   static Future<
       (
-        MobileFfiStatusSnapshot,
+        NativeFfiStatusSnapshot,
         Map<String, String>,
         Map<String, Set<String>>,
         Map<String, int>,
@@ -402,7 +402,7 @@ class MobileFfiEngineService {
   /// Probes all native FFI shims and standalone libraries on a background Dart
   /// isolate so `DynamicLibrary.open` / Windows `DllMain` / loader lock never
   /// stall the Flutter UI thread during startup or activation.
-  Future<MobileFfiStatusSnapshot> probeAllEnginesAsync({
+  Future<NativeFfiStatusSnapshot> probeAllEnginesAsync({
     String? modelsDirectory,
   }) {
     final inflight = _probeInFlight;
@@ -432,7 +432,7 @@ class MobileFfiEngineService {
     return future;
   }
 
-  void _reportProbeDiagnostics(MobileFfiStatusSnapshot snap) {
+  void _reportProbeDiagnostics(NativeFfiStatusSnapshot snap) {
     final diag = diagnostics;
     if (diag == null) return;
     final ready = <String>[
@@ -476,12 +476,12 @@ class MobileFfiEngineService {
     }
   }
 
-  /// Probes all 4 ABI-stable isolated shims (`voxbar_ai` for Whisper,
+  /// Probes all 4 ABI-stable isolated shims (`voxbar_whisper` for Whisper,
   /// `voxbar_llm` for Llama GGUF, `voxbar_sherpa` for Sherpa-ONNX ASR, and
   /// `voxbar_crispasr` for CrispASR GGUF) plus standalone `llama.cpp`,
   /// `whisper.cpp`, `libcrispasr`, and `sherpa-onnx`, verifying real runtime
   /// capability bits (`voxbar_shim_capabilities`).
-  MobileFfiStatusSnapshot probeAllEngines({String? modelsDirectory}) {
+  NativeFfiStatusSnapshot probeAllEngines({String? modelsDirectory}) {
     final exeDir = p.dirname(Platform.resolvedExecutable);
     final searchDirs = <String>[
       ...additionalSearchPaths,
@@ -497,36 +497,32 @@ class MobileFfiEngineService {
       if (Platform.isMacOS) p.normalize(p.join(exeDir, '..', 'Frameworks')),
     ];
 
-    final shimRaw = _probeLibrary(
-      engineKey: voxbarAiKey,
-      engineName: 'VoxBar Unified ASR Shim (voxbar_ai)',
-      candidateNames: _platformLibraryNames('voxbar_ai'),
+    final whisperShimRaw = _probeLibrary(
+      engineKey: voxbarWhisperKey,
+      engineName: 'VoxBar Whisper Shim (voxbar_whisper)',
+      candidateNames: _platformLibraryNames('voxbar_whisper'),
       requiredSymbols: const ['voxbar_free_string', 'voxbar_shim_capabilities'],
       optionalSymbols: const [
         'voxbar_release_cached_models',
         'voxbar_whisper_transcribe_pcm16',
         'voxbar_whisper_warmup',
-        'voxbar_crispasr_transcribe_pcm16',
-        'voxbar_sherpa_transcribe_pcm16',
-        'voxbar_llama_generate',
-        'voxbar_llama_warmup',
       ],
       searchDirs: searchDirs,
     );
-    final aiCaps = _queryShimCapabilitiesForKey(voxbarAiKey);
-    _shimCapabilities[voxbarAiKey] = aiCaps;
-    final shim = FfiEngineAvailability(
-      engineName: shimRaw.engineName,
-      libraryLoaded: shimRaw.libraryLoaded && aiCaps != 0,
-      libraryPath: shimRaw.libraryPath,
-      verifiedSymbols: shimRaw.verifiedSymbols,
-      platform: shimRaw.platform,
-      lastError: shimRaw.lastError,
-      message: !shimRaw.libraryLoaded
-          ? shimRaw.message
-          : aiCaps == 0
-              ? 'Loaded ${shimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled Whisper/ASR backend).'
-              : 'In-process ASR FFI ready (${shimRaw.libraryPath}, capabilities=0x${aiCaps.toRadixString(16)}).',
+    final whisperCaps = _queryShimCapabilitiesForKey(voxbarWhisperKey);
+    _shimCapabilities[voxbarWhisperKey] = whisperCaps;
+    final whisperShim = FfiEngineAvailability(
+      engineName: whisperShimRaw.engineName,
+      libraryLoaded: whisperShimRaw.libraryLoaded && whisperCaps != 0,
+      libraryPath: whisperShimRaw.libraryPath,
+      verifiedSymbols: whisperShimRaw.verifiedSymbols,
+      platform: whisperShimRaw.platform,
+      lastError: whisperShimRaw.lastError,
+      message: !whisperShimRaw.libraryLoaded
+          ? whisperShimRaw.message
+          : whisperCaps == 0
+              ? 'Loaded ${whisperShimRaw.libraryPath}, but voxbar_shim_capabilities() == 0 (stub build without compiled Whisper backend).'
+              : 'In-process Whisper FFI ready (${whisperShimRaw.libraryPath}, capabilities=0x${whisperCaps.toRadixString(16)}).',
     );
 
     final llmShimRaw = _probeLibrary(
@@ -674,9 +670,9 @@ class MobileFfiEngineService {
       searchDirs: searchDirs,
     );
 
-    final combinedCaps = aiCaps | llmCaps | sherpaCaps | crispCaps;
-    final snap = MobileFfiStatusSnapshot(
-      voxbarShim: shim,
+    final combinedCaps = whisperCaps | llmCaps | sherpaCaps | crispCaps;
+    final snap = NativeFfiStatusSnapshot(
+      voxbarWhisperShim: whisperShim,
       voxbarLlmShim: llmShim,
       voxbarSherpaShim: sherpaShim,
       voxbarCrispAsrShim: crispShim,
@@ -716,7 +712,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capWhisper,
       'voxbar_whisper_transcribe_pcm16',
-      preferredKeys: const [voxbarAiKey, voxbarLlmKey],
+      preferredKeys: const [voxbarWhisperKey],
     );
     if (shimPath != null) {
       final transferable = _packPcm16(pcm16);
@@ -743,7 +739,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capWhisper,
       'voxbar_whisper_warmup',
-      preferredKeys: const [voxbarAiKey, voxbarLlmKey],
+      preferredKeys: const [voxbarWhisperKey],
     );
     if (shimPath == null) return false;
     try {
@@ -764,7 +760,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capLlama,
       'voxbar_llama_warmup',
-      preferredKeys: const [voxbarLlmKey, voxbarAiKey],
+      preferredKeys: const [voxbarLlmKey],
     );
     if (shimPath == null) return false;
     try {
@@ -918,7 +914,7 @@ class MobileFfiEngineService {
   }
 
   /// Releases in-process cached Whisper, CrispASR, Sherpa-ONNX, and Llama.cpp
-  /// model contexts held inside `libvoxbar_ai`, `libvoxbar_llm`,
+  /// model contexts held inside `libvoxbar_whisper`, `libvoxbar_llm`,
   /// `libvoxbar_sherpa`, and `libvoxbar_crispasr` on a background isolate.
   Future<bool> releaseCachedModels() async {
     var releasedAny = false;
@@ -950,9 +946,9 @@ class MobileFfiEngineService {
     }
   }
 
-  /// Queries combined `voxbar_shim_capabilities()` bitmask across `voxbar_ai`,
-  /// `voxbar_llm`, `voxbar_sherpa`, and `voxbar_crispasr` (bit 0 = Whisper,
-  /// bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp, bit 3 = CrispASR).
+  /// Queries combined `voxbar_shim_capabilities()` bitmask across
+  /// `voxbar_whisper`, `voxbar_llm`, `voxbar_sherpa`, and `voxbar_crispasr`
+  /// (bit 0 = Whisper, bit 1 = Sherpa-ONNX, bit 2 = Llama.cpp, bit 3 = CrispASR).
   int probeShimCapabilities() {
     var combined = 0;
     for (final key in _allShimKeys) {
@@ -987,7 +983,7 @@ class MobileFfiEngineService {
   /// CrispASR multi-backend GGUF ASR models) speech-to-text over mono PCM16
   /// on a background Dart isolate.
   ///
-  /// Uses `voxbar_crispasr_transcribe_pcm16` from `libvoxbar_ai` when present,
+  /// Uses `voxbar_crispasr_transcribe_pcm16` from `libvoxbar_crispasr` when present,
   /// otherwise invokes `libcrispasr`'s `crispasr_session_*` C ABI directly.
   Future<FfiTranscriptionOutput?> transcribeCrispAsrPcm16({
     required String modelPath,
@@ -1010,7 +1006,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capCrispAsr,
       'voxbar_crispasr_transcribe_pcm16',
-      preferredKeys: const [voxbarCrispAsrKey, voxbarAiKey, voxbarLlmKey],
+      preferredKeys: const [voxbarCrispAsrKey],
     );
     if (shimPath != null) {
       final transferable = _packPcm16(pcm16);
@@ -1073,7 +1069,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capSherpa,
       'voxbar_sherpa_transcribe_pcm16',
-      preferredKeys: const [voxbarSherpaKey, voxbarAiKey, voxbarLlmKey],
+      preferredKeys: const [voxbarSherpaKey],
     );
     if (shimPath != null) {
       final transferable = _packPcm16(pcm16);
@@ -1094,8 +1090,8 @@ class MobileFfiEngineService {
   }
 
   /// Executes in-process `llama.cpp` GGUF text generation via `voxbar_llm`
-  /// (preferred) or `voxbar_ai` on a background Dart isolate for unified
-  /// cross-platform offline summarization & Q&A.
+  /// on a background Dart isolate for unified cross-platform offline
+  /// summarization & Q&A.
   Future<FfiLlmGenerationOutput?> generateLlamaCompletion({
     required String modelPath,
     required String systemPrompt,
@@ -1107,7 +1103,7 @@ class MobileFfiEngineService {
     final shimPath = _resolveShimPathForCapability(
       capLlama,
       'voxbar_llama_generate',
-      preferredKeys: const [voxbarLlmKey, voxbarAiKey],
+      preferredKeys: const [voxbarLlmKey],
     );
     if (shimPath == null) return null;
     final effectiveTokens = maxTokens.clamp(32, 4096);
@@ -1223,7 +1219,7 @@ class MobileFfiEngineService {
     String? fallbackOpenError;
 
     // Always probe explicit bundle/runtime directories first so isolated shims
-    // (voxbar_ai, voxbar_llm, voxbar_sherpa, voxbar_crispasr) open their own
+    // (voxbar_whisper, voxbar_llm, voxbar_sherpa, voxbar_crispasr) open their own
     // dynamic libraries rather than resolving globally exported symbols from an
     // already-loaded sibling dylib via DynamicLibrary.process() on iOS.
     for (final dir in searchDirs) {
@@ -1276,7 +1272,7 @@ class MobileFfiEngineService {
         message: fileOpenError != null
             ? 'Found native library on disk but failed to load: $fileOpenError'
             : 'Native FFI library (${candidateNames.first}) not bundled yet. '
-                'Run scripts/build_mobile_runtimes.sh or place the compiled ${Platform.operatingSystem} library in runtimes/ or android/app/src/main/jniLibs/ to enable in-process execution; VoxBar automatically falls back to loopback daemon or built-in offline engine.'
+                'Run scripts/build_native_runtimes.sh or place the compiled ${Platform.operatingSystem} library in runtimes/ or android/app/src/main/jniLibs/ to enable in-process execution; VoxBar automatically falls back to loopback daemon or built-in offline engine.'
                 '${errDetail != null ? ' ($errDetail)' : ''}',
       );
     }
@@ -1306,7 +1302,7 @@ class MobileFfiEngineService {
 }
 
 (
-  MobileFfiStatusSnapshot,
+  NativeFfiStatusSnapshot,
   Map<String, String>,
   Map<String, Set<String>>,
   Map<String, int>,
@@ -1314,7 +1310,7 @@ class MobileFfiEngineService {
   required List<String> additionalSearchPaths,
   String? modelsDirectory,
 }) {
-  final probe = MobileFfiEngineService(
+  final probe = NativeFfiEngineService(
     additionalSearchPaths: additionalSearchPaths,
   );
   final snapshot = probe.probeAllEngines(modelsDirectory: modelsDirectory);
@@ -1518,7 +1514,7 @@ FfiTranscriptionOutput? _runCrispAsrDirectInIsolate({
       ? sampleCount
       : ((sampleCount * 16000) / sampleRate)
           .round()
-          .clamp(1, MobileFfiEngineService.maxPcmSamplesPerCall);
+          .clamp(1, NativeFfiEngineService.maxPcmSamplesPerCall);
   final floatBuf = calloc<Float>(outCount);
   Pointer<Utf8>? langPtr;
   try {

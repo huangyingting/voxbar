@@ -8,13 +8,13 @@ part of 'app_state.dart';
 /// 5. Encrypted Vault & App Lock + `.voxvault` backup/restore
 /// 6. Native OS Audio Loopback & Background Recording status
 /// 7. System Tray, Global Hotkeys & Floating Dictation Overlay integration
-/// 8. Mobile In-Process FFI Local AI Engine Diagnostics
+/// 8. Native In-Process FFI Local AI Engine Diagnostics
 /// 9. Live Calendar Sync (Google / Outlook / CalDAV / ICS) & External Connectors
 extension AppStateV5 on AppState {
   void _initV5Services() {
     nativePlatformCaps = nativePlatform.getCapabilities();
-    if (mobileFfi.lastSnapshot != null) {
-      ffiStatusSnapshot = mobileFfi.lastSnapshot;
+    if (nativeFfi.lastSnapshot != null) {
+      ffiStatusSnapshot = nativeFfi.lastSnapshot;
       ffiEngineStatuses = ffiStatusSnapshot!.all;
     }
 
@@ -588,18 +588,18 @@ extension AppStateV5 on AppState {
   }
 
   // =========================================================================
-  // 8. MOBILE IN-PROCESS FFI ENGINE DIAGNOSTICS
+  // 8. NATIVE IN-PROCESS FFI ENGINE DIAGNOSTICS
   // =========================================================================
 
-  List<FfiEngineAvailability> refreshMobileFfiEngines() {
-    ffiStatusSnapshot = mobileFfi.probeAllEngines();
+  List<FfiEngineAvailability> refreshNativeFfiEngines() {
+    ffiStatusSnapshot = nativeFfi.probeAllEngines();
     ffiEngineStatuses = ffiStatusSnapshot!.all;
     _notify();
     return ffiEngineStatuses;
   }
 
-  Future<List<FfiEngineAvailability>> refreshMobileFfiEnginesAsync() async {
-    ffiStatusSnapshot = await mobileFfi.probeAllEnginesAsync();
+  Future<List<FfiEngineAvailability>> refreshNativeFfiEnginesAsync() async {
+    ffiStatusSnapshot = await nativeFfi.probeAllEnginesAsync();
     ffiEngineStatuses = ffiStatusSnapshot!.all;
     _notify();
     return ffiEngineStatuses;

@@ -617,14 +617,19 @@ class _NoteListTile extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(width: 6),
-                    Text(
-                      note.durationSeconds > 0
-                          ? '$timeStr · ${_formatShortDuration(note.durationSeconds)}'
-                          : timeStr,
-                      style: VoxbarTypography.mono(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w400,
-                        color: colors.inkMuted,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 110),
+                      child: Text(
+                        note.durationSeconds > 0
+                            ? '$timeStr · ${_formatShortDuration(note.durationSeconds)}'
+                            : timeStr,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: VoxbarTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w400,
+                          color: colors.inkMuted,
+                        ),
                       ),
                     ),
                   ],

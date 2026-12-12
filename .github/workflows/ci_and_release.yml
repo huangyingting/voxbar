@@ -53,12 +53,12 @@ jobs:
 
       - name: Verify C FFI shim compiles cleanly (Linux 4-target CMake)
         run: |
-          for target in ai llm sherpa crispasr; do
+          for target in whisper llm sherpa crispasr; do
             cmake -S native -B "/tmp/voxbar-${target}-check" -DVOXBAR_TARGET="${target}"
             cmake --build "/tmp/voxbar-${target}-check" -j
           done
           ls -lh \
-            /tmp/voxbar-ai-check/libvoxbar_ai.so \
+            /tmp/voxbar-whisper-check/libvoxbar_whisper.so \
             /tmp/voxbar-llm-check/libvoxbar_llm.so \
             /tmp/voxbar-sherpa-check/libvoxbar_sherpa.so \
             /tmp/voxbar-crispasr-check/libvoxbar_crispasr.so
@@ -88,16 +88,16 @@ jobs:
             git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
             git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
 
-            # 1) whisper.cpp -> libvoxbar_ai.so
-            cmake -S native -B /tmp/build-android-ai \
+            # 1) whisper.cpp -> libvoxbar_whisper.so
+            cmake -S native -B /tmp/build-android-whisper \
               -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI=arm64-v8a \
               -DANDROID_PLATFORM=android-24 \
               -DCMAKE_BUILD_TYPE=Release \
-              -DVOXBAR_TARGET=ai \
+              -DVOXBAR_TARGET=whisper \
               -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
-            cmake --build /tmp/build-android-ai -j
+            cmake --build /tmp/build-android-whisper -j
 
             # 2) llama.cpp -> libvoxbar_llm.so
             cmake -S native -B /tmp/build-android-llm \
@@ -178,7 +178,7 @@ jobs:
             cmake --build /tmp/build-android-crispasr -j
 
             mkdir -p android/app/src/main/jniLibs/arm64-v8a
-            cp /tmp/build-android-ai/libvoxbar_ai.so android/app/src/main/jniLibs/arm64-v8a/
+            cp /tmp/build-android-whisper/libvoxbar_whisper.so android/app/src/main/jniLibs/arm64-v8a/
             cp /tmp/build-android-llm/libvoxbar_llm.so android/app/src/main/jniLibs/arm64-v8a/
             cp /tmp/build-android-sherpa/libvoxbar_sherpa.so android/app/src/main/jniLibs/arm64-v8a/
             cp "$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so" android/app/src/main/jniLibs/arm64-v8a/
@@ -224,12 +224,12 @@ jobs:
           git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git "$env:TEMP\whisper.cpp"
           git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git "$env:TEMP\llama.cpp"
 
-          # 1) whisper.cpp -> voxbar_ai.dll
-          cmake -S native -B "$env:TEMP\build-win-ai" -A x64 `
-            -DVOXBAR_TARGET=ai `
+          # 1) whisper.cpp -> voxbar_whisper.dll
+          cmake -S native -B "$env:TEMP\build-win-whisper" -A x64 `
+            -DVOXBAR_TARGET=whisper `
             -DVOXBAR_WHISPER_DIR="$env:TEMP\whisper.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "$env:TEMP\build-win-ai" --config Release --parallel
+          cmake --build "$env:TEMP\build-win-whisper" --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           # 2) llama.cpp -> voxbar_llm.dll
@@ -289,7 +289,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          Copy-Item -Force "$env:TEMP\build-win-ai\Release\voxbar_ai.dll" "$releaseDir\voxbar_ai.dll"
+          Copy-Item -Force "$env:TEMP\build-win-whisper\Release\voxbar_whisper.dll" "$releaseDir\voxbar_whisper.dll"
           Copy-Item -Force "$env:TEMP\build-win-llm\Release\voxbar_llm.dll" "$releaseDir\voxbar_llm.dll"
           Copy-Item -Force "$env:TEMP\build-win-sherpa\Release\voxbar_sherpa.dll" "$releaseDir\voxbar_sherpa.dll"
           Copy-Item -Force "$env:TEMP\build-win-crispasr\Release\voxbar_crispasr.dll" "$releaseDir\voxbar_crispasr.dll"
@@ -304,7 +304,7 @@ jobs:
           $crispDllDir = (Get-ChildItem -Path "$env:TEMP\crispasr-win" -Recurse -Filter "crispasr.dll" | Select-Object -First 1).DirectoryName
           foreach ($dll in Get-ChildItem -Path $crispDllDir -Filter "*.dll") {
             if ($dll.Name -ieq "whisper.dll") {
-              Write-Host "Skipping CrispASR compatibility duplicate whisper.dll (voxbar_ai.dll statically links whisper.cpp)."
+              Write-Host "Skipping CrispASR compatibility duplicate whisper.dll (voxbar_whisper.dll statically links whisper.cpp)."
               continue
             }
             $dest = Join-Path $releaseDir $dll.Name
@@ -426,7 +426,7 @@ jobs:
           d = sys.argv[1]
           os.add_dll_directory(d)
           expected = {
-              'voxbar_ai.dll': 1,
+              'voxbar_whisper.dll': 1,
               'voxbar_sherpa.dll': 2,
               'voxbar_llm.dll': 4,
               'voxbar_crispasr.dll': 8,
@@ -452,16 +452,16 @@ jobs:
           missing_path = os.path.join(zh_dir, 'missing_模型.bin').encode('utf-8')
           pcm = (ctypes.c_float * 3200)()
 
-          ai = loaded['voxbar_ai.dll']
-          ai.voxbar_whisper_warmup.argtypes = [ctypes.c_char_p]
-          ai.voxbar_whisper_warmup.restype = ctypes.c_int32
-          assert ai.voxbar_whisper_warmup(missing_path) == 0, 'expected whisper warmup=0 for missing model'
-          ai.voxbar_whisper_transcribe_pcm16.argtypes = [
+          wh = loaded['voxbar_whisper.dll']
+          wh.voxbar_whisper_warmup.argtypes = [ctypes.c_char_p]
+          wh.voxbar_whisper_warmup.restype = ctypes.c_int32
+          assert wh.voxbar_whisper_warmup(missing_path) == 0, 'expected whisper warmup=0 for missing model'
+          wh.voxbar_whisper_transcribe_pcm16.argtypes = [
               ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int32,
               ctypes.c_char_p, ctypes.c_int32
           ]
-          ai.voxbar_whisper_transcribe_pcm16.restype = ctypes.c_void_p
-          res = ai.voxbar_whisper_transcribe_pcm16(missing_path, pcm, 3200, b'auto', 2)
+          wh.voxbar_whisper_transcribe_pcm16.restype = ctypes.c_void_p
+          res = wh.voxbar_whisper_transcribe_pcm16(missing_path, pcm, 3200, b'auto', 2)
           assert res is None, f'expected whisper NULL on missing file, got {res}'
 
           sh = loaded['voxbar_sherpa.dll']
@@ -663,12 +663,12 @@ jobs:
           git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
           git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
 
-          # 1) whisper.cpp -> libvoxbar_ai.so
-          cmake -S native -B /tmp/build-linux-ai -G Ninja \
+          # 1) whisper.cpp -> libvoxbar_whisper.so
+          cmake -S native -B /tmp/build-linux-whisper -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=ai \
+            -DVOXBAR_TARGET=whisper \
             -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
-          cmake --build /tmp/build-linux-ai -j
+          cmake --build /tmp/build-linux-whisper -j
 
           # 2) llama.cpp -> libvoxbar_llm.so
           cmake -S native -B /tmp/build-linux-llm -G Ninja \
@@ -708,7 +708,7 @@ jobs:
         run: |
           LIB_DIR="build/linux/x64/release/bundle/lib"
           mkdir -p "$LIB_DIR/crispasr"
-          cp /tmp/build-linux-ai/libvoxbar_ai.so "$LIB_DIR/"
+          cp /tmp/build-linux-whisper/libvoxbar_whisper.so "$LIB_DIR/"
           cp /tmp/build-linux-llm/libvoxbar_llm.so "$LIB_DIR/"
           cp /tmp/build-linux-sherpa/libvoxbar_sherpa.so "$LIB_DIR/"
           cp /tmp/build-linux-crispasr/libvoxbar_crispasr.so "$LIB_DIR/"
@@ -722,7 +722,7 @@ jobs:
           import ctypes, os, sys
           lib_dir = os.path.abspath(sys.argv[1])
           expected = {
-              'libvoxbar_ai.so': 1,
+              'libvoxbar_whisper.so': 1,
               'libvoxbar_sherpa.so': 2,
               'libvoxbar_llm.so': 4,
               'libvoxbar_crispasr.so': 8,
@@ -766,15 +766,15 @@ jobs:
           git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
           git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
 
-          # 1) whisper.cpp -> libvoxbar_ai.dylib
-          cmake -S native -B /tmp/build-ios-ai \
+          # 1) whisper.cpp -> libvoxbar_whisper.dylib
+          cmake -S native -B /tmp/build-ios-whisper \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=ai \
+            -DVOXBAR_TARGET=whisper \
             -DVOXBAR_WHISPER_DIR=/tmp/whisper.cpp
-          cmake --build /tmp/build-ios-ai -j
+          cmake --build /tmp/build-ios-whisper -j
 
           # 2) llama.cpp -> libvoxbar_llm.dylib
           cmake -S native -B /tmp/build-ios-llm \
@@ -838,7 +838,7 @@ jobs:
         run: |
           FW_DIR="build/ios/iphoneos/Runner.app/Frameworks"
           mkdir -p "$FW_DIR"
-          cp /tmp/build-ios-ai/libvoxbar_ai.dylib "$FW_DIR/"
+          cp /tmp/build-ios-whisper/libvoxbar_whisper.dylib "$FW_DIR/"
           cp /tmp/build-ios-llm/libvoxbar_llm.dylib "$FW_DIR/"
           cp /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib "$FW_DIR/"
           cp /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib "$FW_DIR/"

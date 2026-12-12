@@ -34,7 +34,7 @@ import '../services/mcp_server_service.dart';
 import '../services/meeting_analytics_service.dart';
 import '../services/meeting_detector_service.dart';
 import '../services/meeting_prep_service.dart';
-import '../services/mobile_ffi_engine_service.dart';
+import '../services/native_ffi_engine_service.dart';
 import '../services/model_download_service.dart';
 import '../services/native_platform_bridge.dart';
 import '../services/notification_delivery_service.dart';
@@ -82,7 +82,7 @@ class AppState extends ChangeNotifier {
     AudioTranscodeService? audioTranscode,
     VaultSecurityService? vaultSecurity,
     NativePlatformBridge? nativePlatform,
-    MobileFfiEngineService? mobileFfi,
+    NativeFfiEngineService? nativeFfi,
     DeviceBenchmarkService? deviceBenchmarkService,
     CalendarSyncService? calendarSync,
     ExternalConnectorsService? externalConnectors,
@@ -113,17 +113,17 @@ class AppState extends ChangeNotifier {
             ) {
     this.audioCapture =
         audioCapture ?? AudioCaptureService(diagnostics: this.diagnostics);
-    this.mobileFfi =
-        mobileFfi ?? MobileFfiEngineService(diagnostics: this.diagnostics);
+    this.nativeFfi =
+        nativeFfi ?? NativeFfiEngineService(diagnostics: this.diagnostics);
     this.aiRouter = aiRouter ??
         AiRouterService(
-          ffiEngine: this.mobileFfi,
+          ffiEngine: this.nativeFfi,
           activeLlmModelPathResolver: _resolveInstalledLocalModelPath,
         );
     this.liveTranscription = liveTranscription ??
         LiveTranscriptionService(
           audioCapture: this.audioCapture,
-          ffiEngine: this.mobileFfi,
+          ffiEngine: this.nativeFfi,
           activeAsrModelPathResolver: _resolveInstalledLocalModelPath,
           diagnostics: this.diagnostics,
         );
@@ -184,7 +184,7 @@ class AppState extends ChangeNotifier {
   final AudioTranscodeService audioTranscode;
   final VaultSecurityService vaultSecurity;
   final NativePlatformBridge nativePlatform;
-  late final MobileFfiEngineService mobileFfi;
+  late final NativeFfiEngineService nativeFfi;
   final DeviceBenchmarkService deviceBenchmarkService;
   final CalendarSyncService calendarSync;
   final ExternalConnectorsService externalConnectors;
@@ -239,7 +239,7 @@ class AppState extends ChangeNotifier {
   DateTime _lastUserActivity = DateTime.now();
   PlaybackStateSnapshot playbackState = const PlaybackStateSnapshot();
   MicSelfTestResult? lastMicSelfTest;
-  MobileFfiStatusSnapshot? ffiStatusSnapshot;
+  NativeFfiStatusSnapshot? ffiStatusSnapshot;
   List<FfiEngineAvailability> ffiEngineStatuses = [];
   DeviceBenchmarkReport? deviceBenchmark;
   bool benchmarkRunning = false;
@@ -473,7 +473,7 @@ class AppState extends ChangeNotifier {
 
     if (!_startupTasksLaunched) {
       _startupTasksLaunched = true;
-      _runStartupTask(refreshMobileFfiEnginesAsync);
+      _runStartupTask(refreshNativeFfiEnginesAsync);
       _runStartupTask(refreshAudioDevices);
       _runStartupTask(refreshRuntimeStatuses);
       _runStartupTask(() => runDeviceBenchmark(silent: true));
@@ -1169,7 +1169,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteLocalModel(LocalModelSpec model) async {
     try {
-      await mobileFfi
+      await nativeFfi
           .releaseCachedModels()
           .timeout(const Duration(seconds: 3));
     } catch (_) {

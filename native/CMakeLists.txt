@@ -11,7 +11,7 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 # Select which isolated shared library to build in this CMake build directory:
-#   - ai       : builds voxbar_ai       (Whisper.cpp ASR, capability bit 1)
+#   - whisper  : builds voxbar_whisper  (Whisper.cpp ASR, capability bit 1)
 #   - llm      : builds voxbar_llm      (Llama.cpp GGUF LLM, capability bit 4)
 #   - sherpa   : builds voxbar_sherpa   (sherpa-onnx multi-family ONNX ASR, capability bit 2)
 #   - crispasr : builds voxbar_crispasr (CrispASR Cohere Transcribe 2.0 Nano GGUF, capability bit 8)
@@ -19,8 +19,8 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 # (Whisper, Llama, and CrispASR use different GGML commits/configs such as
 # GGML_MAX_NAME=128) while letting Dart FFI load all 4 in-process across
 # Linux, Windows, Android, and iOS with zero external .exe sidecars.
-set(VOXBAR_TARGET "ai" CACHE STRING "Target shared library to build: ai, llm, sherpa, or crispasr")
-set(VOXBAR_WHISPER_DIR "" CACHE PATH "Path to whisper.cpp checkout to link statically into voxbar_ai")
+set(VOXBAR_TARGET "whisper" CACHE STRING "Target shared library to build: whisper, llm, sherpa, or crispasr")
+set(VOXBAR_WHISPER_DIR "" CACHE PATH "Path to whisper.cpp checkout to link statically into voxbar_whisper")
 set(VOXBAR_LLAMA_DIR "" CACHE PATH "Path to llama.cpp checkout to link statically into voxbar_llm")
 set(VOXBAR_SHERPA_INCLUDE_DIR "" CACHE PATH "Path to sherpa-onnx include directory")
 set(VOXBAR_SHERPA_LIBS "" CACHE STRING "Semicolon-separated sherpa-onnx libraries")
@@ -67,9 +67,9 @@ function(voxbar_configure_common target_name output_name)
   endif()
 endfunction()
 
-if(VOXBAR_TARGET STREQUAL "ai")
-  add_library(voxbar_ai SHARED voxbar_ffi_shim.c)
-  voxbar_configure_common(voxbar_ai "voxbar_ai")
+if(VOXBAR_TARGET STREQUAL "whisper")
+  add_library(voxbar_whisper SHARED voxbar_ffi_shim.c)
+  voxbar_configure_common(voxbar_whisper "voxbar_whisper")
 
   if(VOXBAR_WHISPER_DIR AND EXISTS "${VOXBAR_WHISPER_DIR}/CMakeLists.txt")
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -82,9 +82,9 @@ if(VOXBAR_TARGET STREQUAL "ai")
 
     add_subdirectory("${VOXBAR_WHISPER_DIR}" "${CMAKE_BINARY_DIR}/whisper_build" EXCLUDE_FROM_ALL)
 
-    target_compile_definitions(voxbar_ai PRIVATE VOXBAR_WITH_WHISPER=1)
-    target_link_libraries(voxbar_ai PRIVATE whisper)
-    set_target_properties(voxbar_ai PROPERTIES LINKER_LANGUAGE CXX)
+    target_compile_definitions(voxbar_whisper PRIVATE VOXBAR_WITH_WHISPER=1)
+    target_link_libraries(voxbar_whisper PRIVATE whisper)
+    set_target_properties(voxbar_whisper PROPERTIES LINKER_LANGUAGE CXX)
   endif()
 elseif(VOXBAR_TARGET STREQUAL "llm")
   add_library(voxbar_llm SHARED voxbar_ffi_shim.c)
@@ -204,6 +204,6 @@ elseif(VOXBAR_TARGET STREQUAL "crispasr")
     endif()
   endif()
 else()
-  message(FATAL_ERROR "Unsupported VOXBAR_TARGET='${VOXBAR_TARGET}'. Expected 'ai', 'llm', 'sherpa', or 'crispasr'.")
+  message(FATAL_ERROR "Unsupported VOXBAR_TARGET='${VOXBAR_TARGET}'. Expected 'whisper', 'llm', 'sherpa', or 'crispasr'.")
 endif()
 

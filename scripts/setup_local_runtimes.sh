@@ -52,7 +52,7 @@ if command -v crispasr-server >/dev/null 2>&1 || [ -x "$BIN_DIR/crispasr-server"
 else
   echo "==> Note: Optional CrispASR runtime not detected."
   echo "    For Cohere Transcribe 2.0 Nano GGUF (Q4_K/Q5_K/Q8_0), install crispasr-server"
-  echo "    (or compile libvoxbar_ai with -DVOXBAR_WITH_CRISPASR via scripts/build_mobile_runtimes.sh)."
+  echo "    (or compile libvoxbar_crispasr via scripts/build_native_runtimes.sh)."
 fi
 
 echo "==> Done! Binaries in: $BIN_DIR"
