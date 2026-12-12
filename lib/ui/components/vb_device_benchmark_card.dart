@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/device_benchmark_service.dart';
 import '../../theme/voxbar_theme.dart';
+import 'vb_controls.dart';
 import 'vb_primitives.dart';
 
 /// Pure presentational badge showing a single model's benchmark fit tier
@@ -196,43 +197,19 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 6,
             children: [
-              FilledButton.tonalIcon(
+              VbButton(
+                label: isChinese ? '一键应用推荐方案' : 'Apply Recommended',
+                icon: Icons.auto_awesome_rounded,
+                variant: VbButtonVariant.secondary,
+                size: VbButtonSize.sm,
                 onPressed: onApplyRecommended,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  minimumSize: const Size(0, 30),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.auto_awesome_rounded, size: 14),
-                label: Text(
-                  isChinese ? '一键应用推荐方案' : 'Apply Recommended',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
               ),
               if (r.isHybridRecommended && onSwitchToCloudLlmTab != null)
-                TextButton(
+                VbButton(
+                  label: isChinese ? '配置云端 AI 密钥 →' : 'Configure Cloud AI →',
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
                   onPressed: onSwitchToCloudLlmTab,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    minimumSize: const Size(0, 30),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    isChinese ? '配置云端 AI 密钥 →' : 'Configure Cloud AI →',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
                 ),
             ],
           ),

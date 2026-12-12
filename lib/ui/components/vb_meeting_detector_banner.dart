@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/voxbar_theme.dart';
+import 'vb_controls.dart';
 import 'vb_primitives.dart';
 
 /// Pure presentational banner displayed when an active conferencing app
@@ -63,17 +64,13 @@ class VbMeetingDetectorBanner extends StatelessWidget {
                   ),
                 ),
               ),
-              IconButton(
+              VbIconButton(
                 tooltip: isChinese ? '暂不提示' : 'Dismiss',
-                padding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                icon: Icons.close_rounded,
+                size: 24,
+                iconSize: 14,
+                color: colors.inkMuted,
                 onPressed: onDismiss,
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 15,
-                  color: colors.inkMuted,
-                ),
               ),
             ],
           ),
@@ -94,29 +91,12 @@ class VbMeetingDetectorBanner extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton.icon(
+              VbButton(
+                label: isChinese ? '开始记录' : 'Take Notes',
+                icon: Icons.fiber_manual_record_rounded,
+                variant: VbButtonVariant.accent,
+                size: VbButtonSize.xs,
                 onPressed: onStartRecording,
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.olive,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  minimumSize: const Size(0, 28),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                icon: const Icon(Icons.fiber_manual_record_rounded, size: 11),
-                label: Text(
-                  isChinese ? '开始记录' : 'Take Notes',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
               ),
             ],
           ),

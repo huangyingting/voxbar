@@ -187,7 +187,7 @@ void main() {
       late NativeFfiEngineService ffiEngine;
 
       setUpAll(() async {
-        diagnostics = DiagnosticsService();
+        diagnostics = DiagnosticsService(enableFileLogging: false);
         ffiEngine = NativeFfiEngineService(
           additionalSearchPaths: [nativeDir],
           diagnostics: diagnostics,
@@ -207,6 +207,7 @@ void main() {
 
       tearDownAll(() async {
         await ffiEngine.releaseCachedModels();
+        diagnostics.dispose();
       });
 
       for (final fixture in _fixtures) {

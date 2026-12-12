@@ -6,7 +6,6 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
-import '../widgets/vox_design_kit.dart';
 
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key, required this.state});
@@ -751,9 +750,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                         Theme.of(context).textTheme.bodySmall,
                                   ),
                                 if (isStreamingThis)
-                                  VoxStatusPill(
+                                  VbStatusBadge(
                                     label: strings.streamingReply,
-                                    color: c.accent,
+                                    tone: VbTone.accent,
                                     showDot: true,
                                   ),
                                 if (!isUser && !isStreamingThis)

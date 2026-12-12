@@ -43,6 +43,19 @@ Widget _wrapTheme(Widget child) {
   );
 }
 
+Future<void> _deleteTempDirSafely(Directory dir) async {
+  if (!await dir.exists()) return;
+  for (var attempt = 0; attempt < 6; attempt++) {
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt == 5) rethrow;
+      await Future<void>.delayed(Duration(milliseconds: 40 * (attempt + 1)));
+    }
+  }
+}
+
 void main() {
   group('DiagnosticsService — rolling logs, redaction, WAV inspection', () {
     late Directory tempDir;
@@ -52,9 +65,7 @@ void main() {
     });
 
     tearDown(() async {
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
+      await _deleteTempDirSafely(tempDir);
     });
 
     test('writes daily log file, redacts secrets, rotates on size limit', () async {
@@ -241,10 +252,9 @@ void main() {
 
     tearDown(() async {
       state.dispose();
+      await state.diagnostics.flush();
       await db.close();
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
+      await _deleteTempDirSafely(tempDir);
     });
 
     test('defaults keepAudioLocally=true, inspects WAV, prunes expired files, exports report', () async {
@@ -383,6 +393,28 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.textContaining('Sample capture log entry'), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      // Flush pending diagnostic file writes before tearDown deletes tempDir
+      // (prevents Windows errno = 32 open-file lock errors).
+      await tester.runAsync(() => state.diagnostics.flush());
+    });
+
+    test('dispose prevents subsequent log writes from locking temp directory',
+        () async {
+      final diag = DiagnosticsService(
+        enableFileLogging: true,
+        logDirectoryOverride: tempDir.path,
+      );
+      await diag.initialize();
+      diag.info('test', 'before dispose');
+      await diag.flush();
+      diag.dispose();
+
+      final logFile = File(diag.currentLogFilePath!);
+      final lengthAfterDispose = await logFile.length();
+      diag.info('test', 'after dispose should be ignored');
+      await diag.flush();
+      expect(await logFile.length(), equals(lengthAfterDispose));
     });
   });
 }

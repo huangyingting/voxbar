@@ -168,6 +168,14 @@ void main() {
           isFalse,
         );
         expect(find.text('Undo'), findsOneWidget);
+        expect(find.byTooltip('Dismiss'), findsOneWidget);
+        final snackBarPill = find
+            .descendant(
+              of: find.byType(SnackBar),
+              matching: find.byType(Material),
+            )
+            .first;
+        expect(tester.getSize(snackBarPill).width, lessThanOrEqualTo(460.0));
 
         await tester.tap(find.text('Undo'));
         await tester.runAsync(() async {

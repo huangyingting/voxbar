@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/voxbar_theme.dart';
@@ -393,6 +395,10 @@ class VbEmptyState extends StatelessWidget {
 
 /// Floating pill toast notification helper using themed [SnackBar] so it
 /// looks custom while preserving full [ScaffoldMessenger] accessibility & tests.
+///
+/// On desktop viewports (`width >= 600`), the toast constrains itself to a
+/// compact centered floating pill (`maxWidth: 460`) rather than stretching
+/// edge-to-edge, and includes an inline close button alongside auto-dismiss.
 class VbToast {
   const VbToast._();
 
@@ -402,11 +408,20 @@ class VbToast {
     VbTone tone = VbTone.neutral,
     String? actionLabel,
     VoidCallback? onAction,
-    Duration duration = const Duration(seconds: 3),
+    Duration? duration,
   }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     final c = context.voxColors;
+    final hasAction = actionLabel != null && onAction != null;
+    final effectiveDuration =
+        duration ?? Duration(seconds: hasAction ? 5 : 3);
+    final viewportWidth = MediaQuery.maybeSizeOf(context)?.width ?? 0;
+    final compactDesktop = viewportWidth >= 600;
+    final double? toastWidth = compactDesktop
+        ? math.min(460.0, math.max(280.0, viewportWidth - 48.0))
+        : null;
+
     final icon = switch (tone) {
       VbTone.success => Icons.check_circle_outline_rounded,
       VbTone.warning => Icons.warning_amber_rounded,
@@ -428,8 +443,12 @@ class VbToast {
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          duration: duration,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          duration: effectiveDuration,
+          width: toastWidth,
+          margin: compactDesktop
+              ? null
+              : const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           backgroundColor: c.ink,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -443,6 +462,8 @@ class VbToast {
               Expanded(
                 child: Text(
                   message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -450,9 +471,25 @@ class VbToast {
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: 'Dismiss',
+                child: InkWell(
+                  onTap: () => messenger.hideCurrentSnackBar(),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 15,
+                      color: c.paper.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
-          action: (actionLabel != null && onAction != null)
+          action: hasAction
               ? SnackBarAction(
                   label: actionLabel,
                   textColor: c.olive.computeLuminance() > 0.35

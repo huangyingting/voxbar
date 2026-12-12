@@ -9,7 +9,6 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
-import '../widgets/vox_design_kit.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.state});
@@ -1558,13 +1557,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             onPressed: () async {
                               await state.applyChineseMobilePocketPreset();
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      VoxStrings.of(state.settings.uiLocale)
-                                          .pocketPresetBadge,
-                                    ),
-                                  ),
+                                VbToast.show(
+                                  context,
+                                  VoxStrings.of(state.settings.uiLocale)
+                                      .pocketPresetBadge,
+                                  tone: VbTone.success,
                                 );
                               }
                             },
@@ -2040,43 +2037,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 16),
 
               // Smart Glossary & Domain Term Correction Card
-              VoxStudioCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              VbCard(
+                leadingIcon: Icons.spellcheck_rounded,
+                title: strings.smartGlossaryTitle,
+                subtitle: strings.smartGlossaryDesc,
+                trailing: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    VoxSectionHeader(
-                      icon: Icons.spellcheck_rounded,
-                      title: strings.smartGlossaryTitle,
-                      subtitle: strings.smartGlossaryDesc,
-                      trailing: Wrap(
-                        spacing: 6,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                _openBulkGlossaryDialog(context, strings),
-                            icon: const Icon(Icons.upload_file_outlined,
-                                size: 15),
-                            label: Text(strings.bulkGlossaryImport),
-                          ),
-                          FilledButton.icon(
-                            onPressed: () =>
-                                _openAddGlossaryRuleDialog(context, strings),
-                            icon: const Icon(Icons.add_rounded, size: 16),
-                            label: Text(strings.addGlossaryRule),
-                          ),
-                        ],
-                      ),
+                    VbButton(
+                      label: strings.bulkGlossaryImport,
+                      icon: Icons.upload_file_outlined,
+                      variant: VbButtonVariant.secondary,
+                      size: VbButtonSize.sm,
+                      onPressed: () =>
+                          _openBulkGlossaryDialog(context, strings),
                     ),
-                    const SizedBox(height: 12),
-                    if (settings.glossaryReplacements.isEmpty)
-                      Text(
+                    VbButton(
+                      label: strings.addGlossaryRule,
+                      icon: Icons.add_rounded,
+                      variant: VbButtonVariant.primary,
+                      size: VbButtonSize.sm,
+                      onPressed: () =>
+                          _openAddGlossaryRuleDialog(context, strings),
+                    ),
+                  ],
+                ),
+                child: settings.glossaryReplacements.isEmpty
+                    ? Text(
                         strings.isChinese
                             ? '尚未添加替换词条。例如配置“夸克转写 -> Cohere Transcribe”后，实时转写与历史会话均可一键自动修正。'
                             : 'No replacement rules yet. Add domain terms (e.g. "co here -> Cohere") to auto-correct live & saved transcripts.',
                         style: Theme.of(context).textTheme.bodySmall,
                       )
-                    else
-                      Wrap(
+                    : Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: settings.glossaryReplacements.entries
@@ -2094,59 +2088,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             )
                             .toList(),
                       ),
-                  ],
-                ),
               ),
               const SizedBox(height: 16),
 
               // Desktop Meeting Auto-Detector Card
-              VoxStudioCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    VoxSectionHeader(
-                      icon: Icons.videocam_rounded,
-                      title: strings.meetingDetectorTitle,
-                      subtitle: strings.meetingDetectorDesc,
-                      trailing: OutlinedButton.icon(
-                        onPressed: () async {
-                          final hit = await state.pollMeetingDetectorNow();
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  hit != null
-                                      ? (strings.isChinese
-                                          ? '检测到会议软件：${hit.nameZh}'
-                                          : 'Detected meeting app: ${hit.nameEn}')
-                                      : (strings.isChinese
-                                          ? '当前未检测到正在运行的会议软件。'
-                                          : 'No active meeting application detected right now.'),
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.radar_rounded, size: 15),
-                        label: Text(strings.isChinese ? '立即检测' : 'Scan Now'),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    VbSwitchTile(
-                      value: settings.meetingDetectorEnabled,
-                      onChanged: (v) => state.setMeetingDetectorEnabled(v),
-                      title: strings.isChinese
-                          ? '后台自动侦测 Zoom / Teams / 腾讯会议 / 飞书 / 钉钉'
-                          : 'Auto-detect Zoom, Teams, Tencent Meeting, Feishu & DingTalk',
-                      subtitle: state.detectedMeetingApp != null
-                          ? (strings.isChinese
-                              ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
-                              : 'Currently detected: ${state.detectedMeetingApp!.nameEn}')
-                          : (strings.isChinese
-                              ? '检测到会议进程后，顶部将弹出非打扰的一键录制提醒横幅。'
-                              : 'Shows a non-intrusive 1-click record banner at the top when a meeting starts.'),
-                    ),
-                  ],
+              VbCard(
+                leadingIcon: Icons.videocam_rounded,
+                title: strings.meetingDetectorTitle,
+                subtitle: strings.meetingDetectorDesc,
+                trailing: VbButton(
+                  label: strings.isChinese ? '立即检测' : 'Scan Now',
+                  icon: Icons.radar_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
+                  onPressed: () async {
+                    final hit = await state.pollMeetingDetectorNow();
+                    if (context.mounted) {
+                      VbToast.show(
+                        context,
+                        hit != null
+                            ? (strings.isChinese
+                                ? '检测到会议软件：${hit.nameZh}'
+                                : 'Detected meeting app: ${hit.nameEn}')
+                            : (strings.isChinese
+                                ? '当前未检测到正在运行的会议软件。'
+                                : 'No active meeting application detected right now.'),
+                        tone: hit != null ? VbTone.success : VbTone.neutral,
+                      );
+                    }
+                  },
+                ),
+                child: VbSwitchTile(
+                  value: settings.meetingDetectorEnabled,
+                  onChanged: (v) => state.setMeetingDetectorEnabled(v),
+                  title: strings.isChinese
+                      ? '后台自动侦测 Zoom / Teams / 腾讯会议 / 飞书 / 钉钉'
+                      : 'Auto-detect Zoom, Teams, Tencent Meeting, Feishu & DingTalk',
+                  subtitle: state.detectedMeetingApp != null
+                      ? (strings.isChinese
+                          ? '当前检测到：${state.detectedMeetingApp!.nameZh}'
+                          : 'Currently detected: ${state.detectedMeetingApp!.nameEn}')
+                      : (strings.isChinese
+                          ? '检测到会议进程后，顶部将弹出非打扰的一键录制提醒横幅。'
+                          : 'Shows a non-intrusive 1-click record banner at the top when a meeting starts.'),
                 ),
               ),
                 ],
@@ -3388,12 +3372,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   text: state.claudeDesktopMcpConfig,
                                 ),
                               );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Copied Claude Desktop MCP config JSON.',
-                                  ),
-                                ),
+                              VbToast.show(
+                                context,
+                                'Copied Claude Desktop MCP config JSON.',
+                                tone: VbTone.success,
                               );
                             },
                             icon: const Icon(Icons.copy_rounded, size: 15),
@@ -3404,12 +3386,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               Clipboard.setData(
                                 ClipboardData(text: state.cursorMcpConfig),
                               );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Copied Cursor MCP config JSON.',
-                                  ),
-                                ),
+                              VbToast.show(
+                                context,
+                                'Copied Cursor MCP config JSON.',
+                                tone: VbTone.success,
                               );
                             },
                             icon: const Icon(Icons.copy_rounded, size: 15),
@@ -3564,23 +3544,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       final summary =
                                           await state.exportFullZipBackup();
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'ZIP backup written (${summary.mediaFilesCount} media files, ${(summary.totalBytes / 1024).toStringAsFixed(1)} KB): ${summary.archivePath}',
-                                            ),
-                                          ),
+                                        VbToast.show(
+                                          context,
+                                          'ZIP backup written (${summary.mediaFilesCount} media files, ${(summary.totalBytes / 1024).toStringAsFixed(1)} KB): ${summary.archivePath}',
+                                          tone: VbTone.success,
                                         );
                                       }
                                     } catch (e) {
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            content:
-                                                Text('ZIP export failed: $e'),
-                                          ),
+                                        VbToast.show(
+                                          context,
+                                          'ZIP export failed: $e',
+                                          tone: VbTone.danger,
                                         );
                                       }
                                     }
@@ -4293,11 +4268,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               final snippet =
                                   state.mcpConfigSnippetForTool(tool.id);
                               Clipboard.setData(ClipboardData(text: snippet));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                      'Copied MCP JSON for ${tool.name}'),
-                                ),
+                              VbToast.show(
+                                context,
+                                'Copied MCP JSON for ${tool.name}',
+                                tone: VbTone.success,
                               );
                             },
                             child: Text(strings.aiToolsCopyMcp,

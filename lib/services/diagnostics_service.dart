@@ -359,6 +359,7 @@ class DiagnosticsService extends ChangeNotifier {
 
   String? _resolvedLogDir;
   String? _currentLogFilePath;
+  Zone? _ioZone;
   Future<void> _writeChain = Future<void>.value();
   Timer? _telemetryNotifyTimer;
   bool _telemetryDirty = false;
@@ -381,6 +382,7 @@ class DiagnosticsService extends ChangeNotifier {
       }
       final dir = Directory(dirPath);
       await dir.create(recursive: true);
+      _ioZone = Zone.current;
       _resolvedLogDir = dir.path;
       _currentLogFilePath = p.join(dir.path, _dailyLogFileName(DateTime.now()));
       info(
@@ -550,22 +552,26 @@ class DiagnosticsService extends ChangeNotifier {
 
   void _enqueueFileWrite(String line) {
     final logDir = _resolvedLogDir;
-    if (logDir == null) return;
-    _writeChain = _writeChain.then((_) async {
-      try {
-        final targetPath = p.join(logDir, _dailyLogFileName(DateTime.now()));
-        _currentLogFilePath = targetPath;
-        final file = File(targetPath);
-        if (await file.exists()) {
-          final size = await file.length();
-          if (size + line.length > maxLogFileBytes) {
-            await _rotateLogFiles(targetPath);
+    if (_disposed || logDir == null) return;
+    final zone = _ioZone ?? Zone.root;
+    zone.run(() {
+      _writeChain = _writeChain.then((_) async {
+        if (_disposed) return;
+        try {
+          final targetPath = p.join(logDir, _dailyLogFileName(DateTime.now()));
+          _currentLogFilePath = targetPath;
+          final file = File(targetPath);
+          if (await file.exists()) {
+            final size = await file.length();
+            if (size + line.length > maxLogFileBytes) {
+              await _rotateLogFiles(targetPath);
+            }
           }
+          await file.writeAsString(line, mode: FileMode.append, flush: true);
+        } catch (_) {
+          // Ignore transient filesystem write errors so capture/UI never fail.
         }
-        await file.writeAsString(line, mode: FileMode.append, flush: true);
-      } catch (_) {
-        // Ignore transient filesystem write errors so capture/UI never fail.
-      }
+      });
     });
   }
 
