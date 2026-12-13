@@ -1,6 +1,6 @@
 # VoxBar — Mature Software Product & Engineering Architecture Plan
 
-> **Product Vision**: A privacy-first, cross-platform AI meeting notepad & voice workspace (Windows, macOS, Linux, iOS, Android) combining a **calm live-note editorial UX** with **zero-`.exe` in-process local AI**, **hardware-benchmarked Hybrid Mode (Local ASR + Cloud LLM)**, and **automatic meeting detection**.
+> **Product Vision**: A privacy-first, cross-platform AI meeting notepad & voice workspace (Windows, macOS, Linux, iOS, Android) combining a **calm live-note editorial UX** with **zero-`.exe` in-process speech recognition**, **AI from VoxBar Cloud (or the user's own key)**, and **automatic meeting detection**. Repository: `app/` (Flutter), `server/` (VoxBar Cloud, Go), `docs/`.
 
 ---
 
@@ -12,18 +12,23 @@
 | **Live Capture & Streaming Transcript** | Mic + System/Loopback audio capture, VAD chunking, real-time partial & finalized transcript display while speaking. | `AudioCaptureService`, `SystemAudioService`, `LiveTranscriptionService` |
 | **Calm AI Notepad** | Take human rough bullets during a call; tap **Enhance** to merge rough notes + transcript into structured sections, decisions, and action items with editable templates. | `WorkspaceNotepadView`, `AppStateNotepad`, `AiRouterService` |
 | **Ask Across Notes** | Grounded Q&A over current meeting transcript or entire meeting archive with source citations. | `AiRouterService`, `KnowledgeScreen` |
-| **Auto Meeting Detection** | Background process/audio monitor detects **Microsoft Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex** and displays `VbMeetingDetectorBanner` for 1-click recording. | `MeetingDetectorService`, `AppStateLiveCoach`, `VbMeetingDetectorBanner` |
-| **Smart Model Setup & Hardware Advisor** | Automatic system benchmark (RAM, CPU cores, float32 GFLOPS, FFI engine probe) recommending **Full Local** vs **Hybrid (Local ASR + Cloud LLM)**; supports all local CrispASR/Sherpa/Llama models plus OpenAI, Azure STT, Azure OpenAI, Claude, Gemini, DeepSeek. | `DeviceBenchmarkService`, `ModelSetupSheet`, `AppStateModelReadiness` |
+| **Auto Meeting Detection** | Detects a call that is actually happening (desktop): a meeting app (Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex, a browser meeting, …) using the microphone, or playing the call audio while you are muted or listening in — the Windows microphone consent store and WASAPI audio sessions, PulseAudio/PipeWire streams on Linux. An app that is merely open does not count; a browser's sound counts only during a calendar meeting with a join link. Prompts in the app and with a system notification (matched to the calendar event on now), records mic + system audio, and stops about a minute after the call ends. Phones do not detect calls (the call app owns the microphone and call audio). | `MeetingDetectorService`, `AppStateLiveCoach`, `VbMeetingDetectorBanner` |
+| **Smart Model Setup & Hardware Advisor** | Speech presets (Light / Balanced / Best) plus an automatic system benchmark (RAM, CPU cores, float32 GFLOPS, FFI engine probe) recommending the speech model; cloud STT (OpenAI, Azure, Groq, Deepgram) as an option. | `DeviceBenchmarkService`, `ModelSetupSheet`, `ModelController` |
+| **AI (VoxBar Cloud / own key)** | Email sign-in, Free and Pro plans with a monthly allowance, Stripe upgrade; or the user's own key (OpenAI, Azure OpenAI, Anthropic, Gemini, DeepSeek, Groq, OpenRouter). Private AI mode keeps everything on device (basic extractive summaries). | `CloudController`, `AiRouterService`, `server/` |
 
-### Tier 2 — Workspace Productivity Modules (navigation rail / phone "More" sheet)
-| Module | Purpose | Entry Point |
+### Tier 2 — Places (navigation rail; phone bottom bar + "More")
+Five main places and two tools; each job has exactly one home.
+
+| Place | Holds | Entry point |
 |---|---|---|
-| **Calendar & Prep** | Sync upcoming meetings, pre-meeting briefs, 1-click "Start Note" from event. | `CalendarScreen`, `SessionPrepScreen` |
-| **Tasks Board** | Extract, assign, filter, and track action items across all meetings. | `TasksBoardScreen` |
-| **Voice Dictation** | Push-to-talk / continuous dictation with instant polish & clipboard paste. | `DictationScreen` |
-| **Knowledge & Memory** | Searchable cross-meeting wiki, glossary/custom vocabulary, speaker directory. | `KnowledgeScreen` |
-| **Workflows & Automation** | Reusable post-meeting templates, Slack/Notion/Email/Webhook export pipelines. | `WorkflowsScreen` |
-| **Full Settings & Diagnostics** | Storage path, audio devices, meeting detector rules, FFI library diagnostics, privacy/encryption. | `WorkspaceSettingsSheet` → `SettingsScreen` |
+| **Notes** | Meetings *and* documents in one list (type / folder / tag filters), one trash (meetings, documents, Ask AI conversations). | `NotesListPane`, `WorkspaceNotepadView`, `DocumentView` |
+| **Tasks** | Tasks, decisions, questions; tags shared with notes. | `TasksBoardScreen` |
+| **Calendar** | Sync, meeting prep, take notes; series detected from repeated titles. | `CalendarScreen` |
+| **Ask AI** | All conversations; the same `ChatConversation` also powers a note's Ask sheet and the Ctrl+J drawer. | `ChatsScreen` |
+| **Memory** | Review inbox, memory cards (with their links), people & companies, imported files. Decisions/questions are tasks, not memories. | `KnowledgeScreen` |
+| **Skills & automation** (tool) | One skill library — rewrite text / one meeting / across meetings (briefs) — automation rules (after each meeting: run a skill, send notes to destinations), templates (meeting notes + documents). | `WorkflowsScreen` |
+| **Dictation** (tool) | Speak to type; polished by any text skill. | `DictationScreen` |
+| **Settings** | General · Speech & models (one `SpeechSetupPanel`, also used by the setup sheet) · Recording · Connections (destinations, share pages, MCP, AI tools) · Privacy (retention, one backup, app lock, sync) · Diagnostics. | `SettingsPage` |
 
 ---
 
@@ -41,7 +46,8 @@
 │  Application State Layer (AppState = composition root + controllers)    │
 │  • ShellController     (destination, open note, overlays, wizard, msgs) │
 │  • SettingsController  (preferences, AI providers, first-run hints)     │
-│  • ModelController     (catalog, downloads, readiness, benchmark, FFI)  │
+│  • ModelController     (speech catalog, downloads, readiness, FFI)      │
+│  • CloudController     (VoxBar Cloud account, plan, usage, billing)     │
 │  • LiveCaptureStore    (meters, captions, clock, playback notifiers)    │
 │  • Domain controllers  (lib/state/controllers/, one per domain):        │
 │      meetings · recording · tasks · knowledge · docs · chat ·           │
@@ -51,13 +57,12 @@
 │  Domain Services Layer (Platform-Uniform Dart Logic)                    │
 │  • DeviceBenchmarkService   (RAM/CPU/GFLOPS microbenchmark + fit tiers) │
 │  • LiveTranscriptionService (Silero VAD + local/cloud STT + speakers)   │
-│  • AiRouterService          (Unified LLM routing: Local FFI -> Cloud)   │
-│  • ModelDownloadService     (Resumable GGUF/ONNX download + SHA check)  │
-│  • MeetingDetectorService   (Teams/Zoom/Tencent/Feishu/DingTalk/Webex)  │
+│  • AiRouterService          (AI routing: VoxBar Cloud / own key / off)  │
+│  • ModelDownloadService     (Resumable speech model download + SHA)     │
+│  • MeetingDetectorService   (calls: meeting app using the microphone)   │
 │  • LocalDatabaseService     (SQLite/JSON workspace persistence)         │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Zero-.exe Native FFI Runtime (Bundled Isolated Shared Libraries)       │
-│  • voxbar_llm      (.dll/.so/.dylib/.framework) -> llama.cpp GGUF       │
 │  • voxbar_sherpa   (.dll/.so/.dylib/.framework) -> sherpa-onnx          │
 │  • voxbar_crispasr (.dll/.so/.dylib/.framework) -> CrispASR             │
 │  • Isolation avoids ggml symbol collision; bitmask capability handshake │
@@ -67,18 +72,18 @@
 
 ### State Lifecycle
 1. `AppState.initialize()` opens services, then `reloadWorkspaceFromDb()` runs `settingsController.load()` and every `domain.load()` (bulk SQLite queries — one query per table, grouped in memory, not one per session).
-2. `models.load()` restores the local model catalog and readiness.
+2. `models.load()` restores the speech model catalog and readiness; `cloud.load()` restores the VoxBar Cloud session from the OS keystore.
 3. Each `domain.start()` begins background work: calendar auto-prep timer, security auto-lock timer, recording stream bindings, tray/hotkey subscriptions.
 4. Restores and imports call `reloadWorkspaceFromDb()` again; `dispose()` cancels each domain's own timers and subscriptions.
 
 Controllers reach services and sibling domains through `WorkspaceDomain` getters (`db`, `aiRouter`, `meetings`, `tasks`, …). Widgets select only the slice they render (`StateSelector`, `ValueListenableBuilder`) and call the owning controller directly (`state.system.clearSampleData()`); `AppState` has no per-domain delegation layer.
 
 ### Key Architectural Invariants
-1. **Single Cross-Platform Local Model Logic**: Every platform (Windows, Linux, macOS, Android, iOS) invokes the exact same `AppState.activateLocalModel(modelId)` → `NativeFfiEngineService` → `voxbar_crispasr` / `voxbar_sherpa` / `voxbar_llm` C ABI pipeline. Zero external `.exe` sidecars.
-2. **Independent ASR & LLM Placement (Never Hard-Locked Remote)**:
-   - Low/Mid hardware (e.g., 4–8 GB RAM or modest CPU) defaults to **Hybrid Mode**: fast local SenseVoice / Cohere Transcribe 2.0 Nano ASR + cloud LLM for high-quality summaries.
-   - Desktops with ≥16 GB RAM and a strong CPU get Cohere Transcribe 2.0 (full) for the best accuracy; low-end PCs and phones get SenseVoice (≈7× faster than Cohere Nano). Benchmark numbers are in `README.md` › Speech Models.
-   - Users can override to any local GGUF LLM (e.g., Qwen3.5 0.8B / 2B) or re-benchmark at any time (`isLlmLockedRemoteForever == false`).
+1. **Single Cross-Platform Speech Logic**: Every platform (Windows, Linux, macOS, Android, iOS) invokes the exact same `activateLocalModel(modelId)` → `NativeFfiEngineService` → `voxbar_crispasr` / `voxbar_sherpa` C ABI pipeline. Zero external `.exe` sidecars.
+2. **Speech on the device, AI on the server**:
+   - Desktops with ≥16 GB RAM and a strong CPU get Cohere Transcribe 2.0 (full) for the best accuracy; low-end PCs and phones get SenseVoice (≈7× faster than Cohere Nano). Benchmark numbers are in `app/README.md` › Speech Models.
+   - AI features name a feature (`summary`, `ask`, `catch_up`, …), never a model; `server/config/models.yaml` maps feature × plan to a model, so models change without an app update. The server stores token counts, never content.
+   - Bring-your-own-key stays available; Private AI mode blocks every cloud call and falls back to on-device extraction.
 3. **Strict UTF-8 & Off-UI-Thread Execution**: Windows C shim loads models via `_wfopen` (supporting CJK/spaces in user paths), and all model warm-up/inference/benchmarking runs in background Dart isolates so Windows never hits "Not Responding".
 
 ---
@@ -87,18 +92,20 @@ Controllers reach services and sibling domains through `WorkspaceDomain` getters
 
 See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` component props contracts.
 - **Default Landing**: rail + notes list + note on desktop (`>= 1100px`), rail + list/note on tablets, bottom navigation with full-screen notes on phones (`< 640px`).
-- **Contextual Awareness**: `VbMeetingDetectorBanner` only appears when Teams/Zoom/etc. is detected, offering 1-tap `Take Notes` or `Dismiss`.
+- **Contextual Awareness**: `VbMeetingDetectorBanner` only appears while a call is on (Teams/Zoom/etc. holding the microphone), offering 1-tap `Take Notes` or `Dismiss`.
 - **Visible Modules**: every module is a labelled destination in the navigation rail (desktop/tablet) or bottom bar + More sheet (phone); first visits show a dismissible hint, first launch runs the setup wizard.
-- **Transparent Model UX**: `VbModelStatusPill` shows live state (`Setup Model` / `On-Device Ready` / `Hybrid: Local STT + Cloud AI` / `Cloud Ready`) and opens `ModelSetupSheet` with `VbDeviceBenchmarkCard` + per-model `VbModelFitBadge` rows.
+- **Transparent Model UX**: speech presets first; `ModelSetupSheet` keeps `VbDeviceBenchmarkCard` + per-model `VbModelFitBadge` rows under "Choose speech models individually". The setup wizard's AI step and Settings › Speech & models show the VoxBar Cloud account (plan, usage, upgrade) or the own-key choice.
 
 ---
 
 ## 4. Implementation & Release Roadmap to Production Maturity
 
 ### Phase 1 — Core Runtime & Architectural Foundation *(Completed in current milestone)*
-- [x] Isolated in-process native FFI libraries (`voxbar_crispasr`, `voxbar_sherpa`, `voxbar_llm`) with `voxbar_shim_capabilities()` bitmask, Windows `_wfopen` UTF-8 loader, and CI builds across Windows, Linux, Android, and iOS.
-- [x] `DeviceBenchmarkService` hardware probe + off-UI-thread float32 benchmark + independent ASR/LLM Hybrid Mode advisor (no permanent remote lock).
-- [x] Unified `AppState.activateLocalModel()` & off-UI-thread FFI warmup for all local ASR/LLM models.
+- [x] Isolated in-process native FFI libraries (`voxbar_crispasr`, `voxbar_sherpa`) with `voxbar_shim_capabilities()` bitmask, Windows `_wfopen` UTF-8 loader, and CI builds across Windows, Linux, Android, and iOS.
+- [x] `DeviceBenchmarkService` hardware probe + off-UI-thread float32 benchmark + speech model advisor.
+- [x] Unified `activateLocalModel()` & off-UI-thread FFI warmup for all speech models.
+- [x] One home per job: Docs merged into Notes (one list, one trash), one skill library replaces note AI commands / dictation prompts / brief presets, automation rules + destinations replace export rules / connectors / notification channels / workflows, one Ask AI conversation component, Memory reduced to four tabs, tags shared by notes and tasks, one backup, one speech setup UI.
+- [x] VoxBar Cloud: Go server (`server/`) with email accounts, rotating refresh tokens, Free/Pro plans and monthly token allowances, per-feature model routing, SSE streaming, Stripe Checkout/Portal/webhooks; app `CloudController` + sign-in sheet + account card; local LLM, embeddings and Ollama/LM Studio support removed.
 - [x] React.js-style `Vb*` presentational component library (`lib/ui/components/`) + `docs/UI_DESIGN_SPEC.md`.
 - [x] Responsive shell (`AppNavigationRail` / bottom navigation), `NotesListPane`, categorized `SettingsPage`, `SetupWizard`, and per-page `HintCard`s; AppState split into Shell/Settings/Model controllers + LiveCaptureStore.
 - [x] Workspace content moved out of `AppState` into 11 domain controllers with an explicit lifecycle (bulk `load()` on startup/restore, `start()` for timers and subscriptions, `dispose()` per domain); the old ~1,800-line delegation facade was removed and every screen/test now calls controllers directly (`AppState` is ~500 lines).
@@ -107,7 +114,7 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 
 ### Phase 2 — Real-Time Audio & Hardware Acceleration Hardening *(Next)*
 - [ ] Windows WASAPI loopback + mic dual-stream echo-aware mixer (separate "Me" vs "Them" speaker tracks without virtual cable drivers).
-- [ ] GPU / NPU backend toggle inside `voxbar_crispasr` & `voxbar_llm` builds: Vulkan / DirectML (Windows), Metal (macOS/iOS), NNAPI / Vulkan (Android), surfaced in `DeviceBenchmarkService` telemetry.
+- [ ] GPU / NPU backend toggle inside `voxbar_crispasr` & `voxbar_sherpa` builds: Vulkan / DirectML (Windows), Metal (macOS/iOS), NNAPI / Vulkan (Android), surfaced in `DeviceBenchmarkService` telemetry.
 - [ ] Sub-second streaming partial captions via a streaming ASR model (e.g. sherpa-onnx online models) with automatic punctuation.
 
 ### Phase 3 — Persistence, Sync & Enterprise Reliability
@@ -116,7 +123,12 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 - [ ] Calendar OAuth connectors (Google Calendar, Microsoft 365 / Outlook, CalDAV) for real-time meeting metadata & attendee pre-fill.
 - [ ] Export plugins (Markdown, Obsidian vault, Notion, Slack, Jira/Linear tasks, Webhook JSON).
 
-### Phase 4 — Release Engineering & Store Distribution
+### Phase 4 — VoxBar Cloud Launch (overseas first)
+- [ ] Production deployment (managed Postgres, TLS, secrets), Stripe live mode with prices per region, and the voxbar.app checkout landing pages.
+- [ ] Email verification and password reset; Sign in with Apple / Google.
+- [ ] Usage dashboards and per-model cost tracking from the `usage` table.
+
+### Phase 5 — Release Engineering & Store Distribution
 - [ ] Code-signed installers & auto-updater: Windows MSIX / Inno Setup, macOS notarized DMG, Linux AppImage/Flatpak, Android Play App Bundle (AAB), iOS TestFlight / App Store.
 - [ ] Automated CI smoke tests verifying real FFI library loading (`voxbar_shim_capabilities() != 0`), real audio-to-text inference on a 3-second WAV fixture, and golden widget layout tests across phone & desktop viewports.
 - [ ] Crash reporting (opt-in, PII-redacted) and self-contained diagnostics bundle export for support.

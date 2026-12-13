@@ -1,0 +1,28 @@
+# Local development: docker compose up --build
+# Put your model API keys in a .env file (see .env.example).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: voxbar
+      POSTGRES_PASSWORD: voxbar
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  server:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      VOXBAR_DATABASE_URL: postgres://postgres:voxbar@db:5432/voxbar?sslmode=disable
+    ports:
+      - "8080:8080"
+
+volumes:
+  db:

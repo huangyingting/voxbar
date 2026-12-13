@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voxbar_widget_record">开始记录</string>
+    <string name="voxbar_widget_description">一点开始录音记笔记</string>
+</resources>

@@ -1,0 +1,113 @@
+# VoxBar app
+
+Cross-platform AI meeting notes built in Flutter for **iOS, Android, Windows, and Linux**, with full **Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`)**, and 16-locale support. Speech recognition runs on the device; AI features run on VoxBar Cloud ([`../server`](../server/README.md)) or the user's own API key.
+
+## Highlights
+
+- **On-device speech, cloud AI**:
+  - In-process `dart:ffi` speech engines (`native/voxbar_ffi_shim.c` + `NativeFfiEngineService`): `CrispASR` (`voxbar_crispasr`: Cohere Transcribe 2.0 Nano / full) and `sherpa-onnx` (`voxbar_sherpa`: SenseVoice, GigaAM, Silero VAD, speaker models). Audio never leaves the device unless the user picks a cloud speech-to-text service.
+  - One-tap speech presets (Light: SenseVoice + Nemotron 3 · Balanced: Cohere Transcribe Nano + Nemotron 3 · Best quality: Cohere Transcribe + Sortformer), each with WeSpeaker voice identity; Silero VAD ships with the app. Individual models (resumable, SHA-256 verified downloads) stay under Settings → Speech & models → Advanced.
+  - **AI** (summaries, Ask AI, dictation polish, notes and knowledge AI, briefs, skills) comes from **VoxBar Cloud** after signing in with an email (free plan; Pro via Stripe), or from the user's own key (OpenAI, Azure OpenAI, Anthropic, Gemini, DeepSeek, Groq, OpenRouter). **Private AI mode** blocks every cloud call; summaries and answers then come from a basic on-device extractor. The account card (plan, usage, upgrade) is under Settings → Speech & models.
+- **Meeting Capture, Diarization & Audio Workflows**:
+  - Silero VAD segmentation, Sortformer / Nemotron 3 speaker diarization and WeSpeaker voice identity (see Speakers below), live compact HUD, WAV/M4A import, synced transcript scrubber, and crash-safe recording recovery (continue, finish or keep an interrupted recording).
+- **Live AI (VoxBar Pro or your own key)**: a live note gets **Catch me up** (a recap of the last few minutes, plus anything waiting on you) and transcripts get **Translate** (line by line, continuing while recording) and **Polish** (fixes misheard words and punctuation as a reviewable word diff, with undo). Only the transcript you use them on is sent; notes marked private never are.
+  - Native OS integrations: Android Foreground Service + MediaProjection system audio + Quick Settings Tile + Share/Document Picker; iOS ReplayKit Broadcast Extension + Share Extension + AppIntents Action Button + File/Share bridges; Windows WASAPI loopback + System Tray + Global Hotkeys + Win32 File Picker & DPAPI.
+- **One place for each job** (5 main places + 2 tools):
+  - **Notes**: meetings and documents in one list (filter by type, folder or tag), one trash for meetings, documents and Ask AI conversations. A document's AI menu runs text skills.
+  - **Tasks** (tasks, decisions, questions; tags shared with notes), **Calendar** (sync, pre-meeting prep, series detected from repeated titles), **Ask AI** (one conversation component in the page, a note's Ask sheet and the Ctrl+J drawer; every conversation is kept), **Memory** (review inbox, memory cards with their links, people & companies, imported files).
+  - **Skills & automation**: one skill library (rewrite text, one meeting, across meetings = briefs) used by documents, dictation, notes and automations; automation rules run a skill and/or send the notes to destinations after each meeting; meeting-notes and document templates.
+  - **Dictation** polishes with any text skill. **Settings › Connections**: destinations (folder, Obsidian, Notion, Slack, Teams, Telegram, webhook, desktop notification), share pages, the local MCP server and installed AI tools. **Settings › Privacy**: retention, one backup (ZIP, or encrypted `.voxvault` with a password), app lock, WebDAV / LAN sync.
+  - SQLite + FTS5 + CJK substring search and lexical retrieval with citations; local loopback MCP server (JSON-RPC 2.0 with Origin validation and body-size guard).
+- **Security & Zero-Knowledge Sync**:
+  - Hardware-backed OS keystore master key wrapping (Android KeyStore AES-GCM, iOS Keychain, Windows DPAPI, Linux atomic `0600` user keystore) + authenticated `.voxdb.enc` database sealing and ZIP-slip-safe `.voxvault` backups.
+  - End-to-end encrypted cross-device sync over self-hosted **WebDAV** or direct **LAN Wi-Fi** peer server (`EncryptedSyncService` with constant-time HMAC auth and rate limiting).
+
+## Development & Verification
+
+```bash
+flutter analyze
+flutter test
+flutter build linux --debug
+```
+
+To cross-compile the native FFI shared libraries (`libvoxbar_crispasr.so`, `libvoxbar_sherpa.so` / `.xcframework`):
+
+```bash
+./scripts/build_native_runtimes.sh
+```
+
+
+On Windows, build and stage both shims (plus sherpa-onnx/CrispASR runtime DLLs and the MSVC CRT) once; every later `flutter run -d windows` / `flutter build windows` bundles them next to `voxbar.exe` from `windows/native_libs/`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_native_runtimes.ps1
+```
+
+Without these DLLs the app still runs, but on-device transcription is unavailable (the model setup sheet and the Diagnostics panel name the missing library).
+
+## Speech Models
+
+| Model | Engine | Size | Use |
+| --- | --- | --- | --- |
+| Cohere Transcribe 2.0 Nano Q5_K (`cohere-transcribe-2-nano-q5_k`) | CrispASR | ~0.4 GB RAM | Default: 14 languages, best speed/accuracy balance |
+| SenseVoice Small INT8 (`sensevoice-small-int8`) | sherpa-onnx | ~0.37 GB RAM | Chinese / Cantonese, low-end PCs and phones (fastest) |
+| Cohere Transcribe 2.0 Q5_K (`cohere-transcribe-2-q5_k`) | CrispASR | ~1.5 GB RAM | Highest accuracy on desktops with ≥16 GB RAM |
+| GigaAM v3 (`gigaamV3`) | sherpa-onnx | small | Russian |
+
+FLEURS validation subset (20 clips for zh/en, 8 for other languages; 16 min of audio), 4-core Xeon CPU, 2 threads. Error is CER for zh/yue/ja/ko and WER otherwise; RTF is decode time / audio time.
+
+| Model | zh | yue | en | ja | ko | de | fr | RTF | Peak RAM |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cohere 2.0 Nano Q5_K | 4.0 | – | 4.8 | 2.7 | 11.8 | 1.9 | 10.6 | 0.23 | 407 MB |
+| Cohere 2.0 Q5_K | 2.6 | – | 3.2 | 2.7 | 11.2 | 1.9 | 8.5 | 0.84 | 1544 MB |
+| SenseVoice Small INT8 | 4.8 | 4.7 | 6.9 | 4.2 | 12.8 | – | – | 0.03 | 367 MB |
+| Qwen3-ASR 0.6B (not shipped) | 3.7 | 5.6 | 5.6 | 10.6 | 13.4 | 5.0 | 9.0 | 1.16 | 861 MB |
+| GLM-ASR Nano (not shipped) | 3.2 | 13.0 | 4.5 | – | – | – | – | 2.95 | 1499 MB |
+| FireRedASR2 (not shipped) | 6.9 | 6.0 | 5.8 | – | – | – | – | 0.87 | 1034 MB |
+| Whisper Small (removed) | 9.1 | fail | 6.6 | 9.4 | 14.1 | 5.6 | 19.1 | 1.90 | – |
+
+Local Whisper, Parakeet v3, Canary 180M Flash and the Cohere Nano Q8_0 / INT4 builds were removed; saved settings that point at them migrate to Cohere Nano Q5_K. Cloud Whisper-compatible APIs (OpenAI, Groq) remain available as BYOK providers. The `voxbar_sherpa` shim only loads single-file SenseVoice / GigaAM (NeMo CTC) sherpa-onnx exports and reject other layouts with an error instead of crashing.
+
+## Speakers (VAD, Diarization, Voice Identity)
+
+The same models TalkBar 0.3.7 uses, run in-process by `voxbar_sherpa` on the onnxruntime that sherpa-onnx loads (`native/voxbar_speech.c`):
+
+| Model | Role |
+| --- | --- |
+| Silero VAD (1.7 MB) | Cuts live and imported audio into speech segments before transcription (energy gate when not installed). |
+| Sortformer 4-speaker v2.1 (470 MB) | Streaming speaker separation for up to 4 speakers. |
+| Sortformer 8-speaker (470 MB) | The same for larger meetings. |
+| Nemotron 3 INT8 (100 MB) | Up to 8 speakers; ~4× faster than Sortformer. |
+| WeSpeaker ResNet34 (25 MB) | Voiceprints: keeps speakers stable across pause/resume and names people you named before (and "You"). |
+
+- **Choice** (Settings › Recording): *Speakers* = just me / up to 4 / more than 4; *Speaker detection model* = Automatic (Sortformer up to 4 speakers, Nemotron 3 for more), Sortformer, or Nemotron 3. Each choice falls back to another installed diarizer; without one, speakers are not separated.
+- **Channels**: with Mic + System audio the microphone is "You" and system audio is diarized; a microphone-only recording is diarized as one room.
+- **Live**: turns appear immediately and move to their speaker once the diarizer has processed their audio (Sortformer 4-speaker: 10 s; 8-speaker and Nemotron 3: 30 s), as in TalkBar. A new diarizer voice is matched against the session's earlier speakers and saved voiceprints before a new "Speaker N" is created.
+- **Voiceprints**: each session speaker stores a normalized WeSpeaker embedding; renaming a speaker saves it under that name, and mic-channel speech teaches the app your own voice.
+
+Verified on a 67 s FLEURS conversation of four voices (4-core CPU): every diarizer assigns all turns correctly; the native code matches the Python reference (Sortformer to 1e-6, Silero bit-exact); RTF Sortformer 0.06, Nemotron 3 0.013, Silero 0.006; WeSpeaker scores 0.81–0.91 for the same speaker and ≤ 0.20 for different speakers.
+
+## Threading Model
+
+The Flutter UI isolate only renders and routes events; all heavy work runs elsewhere:
+
+- **Native AI** (`NativeEngineWorker`): one long-lived isolate per engine family (ASR, speaker diarization) owns every FFI call (Silero VAD runs inline: a 32 ms window costs well under a millisecond). Jobs are prioritized (final segments before speculative interim captions, model release first), interim captions are skipped while the engine is busy and suspended automatically when decoding is slower than real time, and native failures are reported via `voxbar_last_error()`.
+- **Model downloads** (`ModelDownloadService`): HTTP transfer, streaming SHA-256, and bounded-memory `.tar.gz` extraction run on a dedicated isolate; the UI receives throttled progress and can cancel at any stage.
+- **High-frequency UI state** (download bytes, recording clock, audio meters, live captions, playback position) is published through scoped `ValueNotifier`s on `AppState`, so it repaints only the widgets that display it instead of rebuilding the whole app.
+
+## CPU & Memory Budget
+
+- **Live transcription**: VAD cuts speech into segments of at most `vadMaxSegmentMs` (12 s); each segment is decoded once for the final text. The bundled models are offline (non-streaming), so interim captions re-decode the segment in progress; those passes run only while captions are visible, wait 3× their own latency before the next pass, and — for autoregressive models (Cohere) — only start once a final segment shows the machine decodes fast enough. **Low-power mode** (Settings › Recording) turns interim captions off and caps ASR threads at 4.
+- **Models**: loaded models are freed after `modelIdleUnloadMinutes` (default 5) without use — the speech model is kept while recording — and reload on demand.
+- **Transcripts**: only the newest few transcripts load at startup; others load when opened and live in an LRU cache capped at ~20k turns (the live/open note is pinned). Cross-meeting AI (Ask AI, briefs, prep) reads the most relevant sessions straight from SQLite without caching them, and the notes search box matches transcripts in SQLite.
+- **Live recording writes**: each new turn updates the session row only; the full-text index is rebuilt once when recording stops, and the session timeline gets at most one beat per minute.
+- **UI**: the note page and module screens rebuild only for the data they show; long transcripts render a window of 150 turns (the full transcript sheet is lazy).
+
+## State Architecture
+
+`AppState` (`lib/state/app_state.dart`) is the composition root: it creates the services and owns one controller per area, all in `lib/state/controllers/`:
+
+- `ShellController` (navigation, open note, overlays, setup wizard, status messages), `SettingsController` (preferences, AI providers, Cloud AI gating, hints), `ModelController` (speech models, downloads, readiness), `CloudController` (VoxBar Cloud sign-in, plan, usage, billing; the refresh token lives in the OS keystore), `LiveCaptureStore` (high-frequency notifiers).
+- Domain controllers extending `WorkspaceDomain`: `meetings`, `recording`, `tasks`, `knowledge`, `docs`, `chat`, `calendar`, `dictation`, `automation`, `security`, `system`. Each loads its own data in bulk (`load()`), starts its own timers/subscriptions (`start()`), and cleans them up (`dispose()`).
+
+Widgets, tests and tools call the owning controller directly (`state.calendar.snoozeCalendarEvent(...)`); `AppState` itself only keeps cross-domain coordination (startup, navigation, search hits) plus `settings` / `providers` shortcuts. UI text and status messages go through `tx()` / `txf()` in `lib/l10n/ui_text.dart`. On first launch the UI language follows the OS locale (`LocalDatabase.open(systemLocale: …)`), and the optional sample workspace is seeded in English or Chinese to match.

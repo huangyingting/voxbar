@@ -5,7 +5,7 @@
 VoxBar follows a **calm editorial workspace** design with strict **progressive disclosure**:
 
 1. **Primary Surface (80% of screen time)**: A calm warm-parchment notepad (`WorkspaceShell` → `WorkspaceHomeView` + `WorkspaceNotepadView`) focused exclusively on *Record → Live Transcript → Enhance Notes → Ask*.
-2. **Every destination visible, icon + label**: Notes, Tasks, Calendar, Ask AI, Memory, Docs, Dictation, Automate and Settings are always one tap away in the navigation rail (desktop/tablet) or bottom bar + "More" sheet (phone). Nothing is hidden behind a collapsed switcher; secondary note actions live in a single ⋯ menu.
+2. **Every destination visible, icon + label**: Notes, Tasks, Calendar, Ask AI and Memory, then the Skills and Dictation tools, and Settings are always one tap away in the navigation rail (desktop/tablet) or bottom bar + "More" sheet (phone). Nothing is hidden behind a collapsed switcher; secondary note actions live in a single ⋯ menu.
 3. **Self-explaining pages**: the first visit to each page shows a dismissible `HintCard` ("what is this / how to use it"), first launch runs the 4-step `SetupWizard` (language → speech engine → recording → ready), empty states explain the next step, and status messages surface as snackbars.
 4. **Cross-Platform Parity**: Identical information hierarchy and component contracts across Windows, macOS, Linux, iOS, and Android via responsive breakpoints.
 
@@ -28,9 +28,8 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 | `VbStatusBadge` | `<Badge tone icon showDot compact>` | `label`, `tone`, `icon`, `showDot`, `compact` | — |
 | `VbSectionHeader` | `<SectionHeader title trailing>` | `title`, `trailing`, `padding` | — |
 | `VbCollapsibleSection` | `<Accordion title subtitle badge>` | `title`, `subtitle`, `leadingIcon`, `badge`, `initiallyExpanded`, `child` | internal fold toggle |
-| `VbModelStatusPill` | `<ModelStatusPill label isReady isHybrid>` | `label`, `isReady`, `isHybrid`, `fullWidth` | `onTap` |
-| `VbMeetingDetectorBanner` | `<MeetingDetectorBanner appName>` | `appName`, `isChinese`, `compact` | `onStartRecording`, `onDismiss` |
-| `VbDeviceBenchmarkCard` | `<BenchmarkAdvisorCard report isRunning>` | `report`, `isRunning`, `isChinese` | `onRerun`, `onApplyRecommended`, `onSwitchToCloudLlmTab` |
+| `VbMeetingDetectorBanner` | `<MeetingDetectorBanner appName>` | `appName`, `eventTitle`, `isChinese`, `compact` | `onStartRecording`, `onDismiss` |
+| `VbDeviceBenchmarkCard` | `<BenchmarkAdvisorCard report isRunning>` | `report`, `isRunning`, `isChinese` | `onRerun`, `onApplyRecommended` |
 | `VbModelFitBadge` | `<ModelFitBadge fit>` | `fit`, `isChinese` | — |
 
 ---
@@ -43,7 +42,7 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 - **Semantic Accents (`VbTone`)**:
   - `accent`: `olive` (`#5B6F00` / `#A7BE3B`) on `oliveSoft`
   - `success`: `decisionGreen` (`#3E6B1E` / `#84CC5C`)
-  - `info`: `questionBlue` (`#2563EB` / `#60A5FA`) — used for **Hybrid Mode (Local ASR + Cloud LLM)**
+  - `info`: `questionBlue` (`#2563EB` / `#60A5FA`) — used for informational states (e.g. VoxBar Cloud plan badges)
   - `warning`: `followUpAmber` (`#D98218` / `#F5B742`) — used for "Tight on this device"
   - `danger`: `liveRed` (`#D93838` / `#EF5350`) — used for Live recording dot & "Cloud suggested"
 - **Bundled Cross-Platform Typography (`VoxbarTypography`, SIL OFL 1.1)**:
@@ -85,4 +84,4 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 ### Flutter Best Practices & Anti-Freeze Rules
 1. **Zero UI-thread blocking**: Hardware benchmarks (`DeviceBenchmarkService`), native FFI inference/warmup (`NativeFfiEngineService`), and audio resampling run inside `Isolate.run` / worker isolates.
 2. **Scoped rebuilds**: Use `StateSelector` to rebuild only when the selected slice changes; high-frequency values (download bytes, recording clock, meters, captions, playback) go through dedicated `ValueNotifier`s, never `AppState.notifyListeners`; keep leaf `Vb*` widgets pure and cheap to diff.
-3. **Never hard-lock user model choice**: Benchmark recommendations advise **Full Local** or **Hybrid (Local ASR + Cloud LLM)** with clear fit badges, while every downloaded local model remains selectable and switchable in 1 tap.
+3. **Never hard-lock user model choice**: Benchmark recommendations suggest a speech model with clear fit badges, while every downloaded speech model remains selectable and switchable in 1 tap.

@@ -24,6 +24,9 @@ jobs:
   analyze-and-test:
     name: Analyze & Test (Linux)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -46,26 +49,64 @@ jobs:
       - name: Run unit & integration tests
         run: flutter test -r expanded
 
-      - name: Run Python ONNX worker unit tests & script syntax checks
-        run: |
-          python3 -m unittest scripts/test_voxbar_onnx_worker.py -v
-          bash -n scripts/*.sh
+      - name: Script syntax checks
+        run: bash -n scripts/*.sh
 
-      - name: Verify C FFI shim compiles cleanly (Linux 3-target CMake)
+      - name: Verify C FFI shim compiles cleanly (Linux 2-target CMake)
         run: |
-          for target in llm sherpa crispasr; do
+          for target in sherpa crispasr; do
             cmake -S native -B "/tmp/voxbar-${target}-check" -DVOXBAR_TARGET="${target}"
             cmake --build "/tmp/voxbar-${target}-check" -j
           done
           ls -lh \
-            /tmp/voxbar-llm-check/libvoxbar_llm.so \
             /tmp/voxbar-sherpa-check/libvoxbar_sherpa.so \
             /tmp/voxbar-crispasr-check/libvoxbar_crispasr.so
+
+  server:
+    name: Server (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: voxbar
+          POSTGRES_PASSWORD: voxbar
+          POSTGRES_DB: voxbar_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U voxbar"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      VOXBAR_TEST_DATABASE_URL: postgres://voxbar:voxbar@localhost:5432/voxbar_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (in-memory and Postgres stores)
+        run: go test -race ./...
+
+      - name: Build the container image
+        run: docker build -t voxbar-server .
 
   build-android:
     name: Build Android APK
     needs: analyze-and-test
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -84,20 +125,7 @@ jobs:
           command -v ninja >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ninja-build)
           NDK_DIR="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
           if [[ -n "$NDK_DIR" && -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]]; then
-            git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
-
-            # 1) llama.cpp -> libvoxbar_llm.so
-            cmake -S native -B /tmp/build-android-llm \
-              -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24 \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DVOXBAR_TARGET=llm \
-              -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
-            cmake --build /tmp/build-android-llm -j
-
-            # 2) sherpa-onnx v1.12.40 (prebuilt Android arm64-v8a) -> libvoxbar_sherpa.so
+            # 1) sherpa-onnx v1.12.40 (prebuilt Android arm64-v8a) -> libvoxbar_sherpa.so
             mkdir -p /tmp/sherpa-android /tmp/sherpa-inc/sherpa-onnx/c-api
             curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-android.tar.bz2 \
               | tar -xj -C /tmp/sherpa-android
@@ -115,7 +143,7 @@ jobs:
               -DVOXBAR_SHERPA_LIBS="$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so"
             cmake --build /tmp/build-android-sherpa -j
 
-            # 3) CrispASR v0.8.59 (standalone static build so CMAKE_SOURCE_DIR resolves inside CrispASR and Android APK has zero .so.1 symlinks) -> libvoxbar_crispasr.so
+            # 2) CrispASR v0.8.59 (standalone static build so CMAKE_SOURCE_DIR resolves inside CrispASR and Android APK has zero .so.1 symlinks) -> libvoxbar_crispasr.so
             git clone --depth 1 --branch v0.8.59 https://github.com/CrispStrobe/CrispASR.git /tmp/CrispASR
             git -C /tmp/CrispASR submodule update --init --depth 1 ggml third_party/c2pa-audio
             cmake -S /tmp/CrispASR -B /tmp/build-android-crispasr-core \
@@ -165,7 +193,6 @@ jobs:
             cmake --build /tmp/build-android-crispasr -j
 
             mkdir -p android/app/src/main/jniLibs/arm64-v8a
-            cp /tmp/build-android-llm/libvoxbar_llm.so android/app/src/main/jniLibs/arm64-v8a/
             cp /tmp/build-android-sherpa/libvoxbar_sherpa.so android/app/src/main/jniLibs/arm64-v8a/
             cp "$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so" android/app/src/main/jniLibs/arm64-v8a/
             cp "$SHERPA_ANDROID_DIR/libonnxruntime.so" android/app/src/main/jniLibs/arm64-v8a/
@@ -187,12 +214,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: voxbar-android-apks
-          path: build/app/outputs/flutter-apk/*.apk
+          path: app/build/app/outputs/flutter-apk/*.apk
 
   build-windows:
     name: Build Windows Desktop
     needs: analyze-and-test
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -203,21 +233,12 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (3 shims)
+      - name: Build bundled in-process native FFI libraries (2 shims)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git "$env:TEMP\llama.cpp"
 
-          # 1) llama.cpp -> voxbar_llm.dll
-          cmake -S native -B "$env:TEMP\build-win-llm" -A x64 `
-            -DVOXBAR_TARGET=llm `
-            -DVOXBAR_LLAMA_DIR="$env:TEMP\llama.cpp"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "$env:TEMP\build-win-llm" --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          # 2) sherpa-onnx v1.12.40 -> voxbar_sherpa.dll
+          # 1) sherpa-onnx v1.12.40 -> voxbar_sherpa.dll
           $sherpaRoot = "$env:TEMP\sherpa-win"
           $sherpaInc  = "$env:TEMP\sherpa-inc"
           New-Item -ItemType Directory -Force -Path $sherpaRoot, "$sherpaInc\sherpa-onnx\c-api" | Out-Null
@@ -237,7 +258,7 @@ jobs:
           cmake --build "$env:TEMP\build-win-sherpa" --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # 3) CrispASR v0.8.59 -> voxbar_crispasr.dll
+          # 2) CrispASR v0.8.59 -> voxbar_crispasr.dll
           $crispRoot = "$env:TEMP\crispasr-win"
           New-Item -ItemType Directory -Force -Path $crispRoot | Out-Null
           curl.exe -fsSL "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-windows-x86_64-cpu-legacy.tar.gz" -o "$env:TEMP\crispasr-win.tar.gz"
@@ -261,12 +282,11 @@ jobs:
       - name: Build Windows release bundle
         run: flutter build windows --release
 
-      - name: Bundle all 3 native FFI shims, runtime DLLs, and MSVC CRT into Windows Release
+      - name: Bundle both native FFI shims, runtime DLLs, and MSVC CRT into Windows Release
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          Copy-Item -Force "$env:TEMP\build-win-llm\Release\voxbar_llm.dll" "$releaseDir\voxbar_llm.dll"
           Copy-Item -Force "$env:TEMP\build-win-sherpa\Release\voxbar_sherpa.dll" "$releaseDir\voxbar_sherpa.dll"
           Copy-Item -Force "$env:TEMP\build-win-crispasr\Release\voxbar_crispasr.dll" "$releaseDir\voxbar_crispasr.dll"
 
@@ -292,7 +312,7 @@ jobs:
           }
 
           # Bundle MSVC x64 CRT and OpenMP redistributables so clean Windows PCs without
-          # VC++ Redistributable installed can launch voxbar.exe and all 3 shims (crispasr/ggml import vcomp140.dll).
+          # VC++ Redistributable installed can launch voxbar.exe and both shims (crispasr/ggml import vcomp140.dll).
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsRoot = & $vswhere -latest -products * -property installationPath
           if (-not $vsRoot) { throw "Visual Studio installation not found via vswhere" }
@@ -391,7 +411,7 @@ jobs:
           }
           Write-Host "PE dependency closure audit passed for $($targets.Count) Windows binaries."
 
-      - name: Smoke-test 3 Windows FFI shims and UTF-8 Chinese path handling
+      - name: Smoke-test both Windows FFI shims and UTF-8 Chinese path handling
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -403,7 +423,6 @@ jobs:
           os.add_dll_directory(d)
           expected = {
               'voxbar_sherpa.dll': 2,
-              'voxbar_llm.dll': 4,
               'voxbar_crispasr.dll': 8,
           }
           total = 0
@@ -419,7 +438,7 @@ jobs:
               assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
               total |= caps
               loaded[name] = lib
-          assert total == 14, f'expected union 14, got {total}'
+          assert total == 10, f'expected union 10, got {total}'
 
           # Verify UTF-8 non-ASCII (Chinese) path error-path does not crash/hang on any shim
           zh_dir = os.path.join(tempfile.gettempdir(), 'voxbar_中文测试路径')
@@ -445,18 +464,6 @@ jobs:
           res = cr.voxbar_crispasr_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2)
           assert res is None, f'expected crispasr NULL on missing file, got {res}'
 
-          lm = loaded['voxbar_llm.dll']
-          lm.voxbar_llama_warmup.argtypes = [ctypes.c_char_p]
-          lm.voxbar_llama_warmup.restype = ctypes.c_int32
-          assert lm.voxbar_llama_warmup(missing_path) == 0, 'expected llama warmup=0 for missing model'
-          lm.voxbar_llama_generate.argtypes = [
-              ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
-              ctypes.c_int32, ctypes.c_int32
-          ]
-          lm.voxbar_llama_generate.restype = ctypes.c_void_p
-          res = lm.voxbar_llama_generate(missing_path, b'sys', b'hi', 16, 2)
-          assert res is None, f'expected llama NULL on missing file, got {res}'
-
           sh.voxbar_vad_open.restype = ctypes.c_void_p
           sh.voxbar_vad_open.argtypes = [ctypes.c_char_p, ctypes.c_int32]
           sh.voxbar_last_error.restype = ctypes.c_char_p
@@ -469,7 +476,7 @@ jobs:
           for name, lib in loaded.items():
               lib.voxbar_release_cached_models()
 
-          print('Windows 3-shim FFI + UTF-8 Chinese path smoke test passed: total=0xe')
+          print('Windows 2-shim FFI + UTF-8 Chinese path smoke test passed: total=0xa')
           '@
           $pyPath = "$env:TEMP\test_win_ffi.py"
           Set-Content -Path $pyPath -Value $pyScript -Encoding UTF8
@@ -609,12 +616,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: voxbar-windows-x64
-          path: voxbar-windows-x64.zip
+          path: app/voxbar-windows-x64.zip
 
   build-linux:
     name: Build Linux Desktop
     needs: analyze-and-test
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -630,18 +640,9 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (3 shims)
+      - name: Build bundled in-process native FFI libraries (2 shims)
         run: |
-          git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
-
-          # 1) llama.cpp -> libvoxbar_llm.so
-          cmake -S native -B /tmp/build-linux-llm -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=llm \
-            -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
-          cmake --build /tmp/build-linux-llm -j
-
-          # 2) sherpa-onnx v1.12.40 -> libvoxbar_sherpa.so
+          # 1) sherpa-onnx v1.12.40 -> libvoxbar_sherpa.so
           mkdir -p /tmp/sherpa-linux /tmp/sherpa-inc/sherpa-onnx/c-api
           curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-linux-x64-shared-no-tts-lib.tar.bz2 \
             | tar -xj --strip-components=1 -C /tmp/sherpa-linux
@@ -654,7 +655,7 @@ jobs:
             -DVOXBAR_SHERPA_LIBS=/tmp/sherpa-linux/lib/libsherpa-onnx-c-api.so
           cmake --build /tmp/build-linux-sherpa -j
 
-          # 3) CrispASR v0.8.59 -> libvoxbar_crispasr.so
+          # 2) CrispASR v0.8.59 -> libvoxbar_crispasr.so
           mkdir -p /tmp/crispasr-linux
           curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-linux-x86_64.tar.gz \
             | tar -xz --strip-components=1 -C /tmp/crispasr-linux
@@ -668,11 +669,10 @@ jobs:
       - name: Build Linux release bundle
         run: flutter build linux --release
 
-      - name: Bundle all 3 native FFI shims and runtime libraries into Linux Release
+      - name: Bundle both native FFI shims and runtime libraries into Linux Release
         run: |
           LIB_DIR="build/linux/x64/release/bundle/lib"
           mkdir -p "$LIB_DIR/crispasr"
-          cp /tmp/build-linux-llm/libvoxbar_llm.so "$LIB_DIR/"
           cp /tmp/build-linux-sherpa/libvoxbar_sherpa.so "$LIB_DIR/"
           cp /tmp/build-linux-crispasr/libvoxbar_crispasr.so "$LIB_DIR/"
           cp -a /tmp/sherpa-linux/lib/libsherpa-onnx-c-api.so* "$LIB_DIR/"
@@ -680,13 +680,12 @@ jobs:
           cp -a /tmp/crispasr-linux/lib/* "$LIB_DIR/crispasr/"
           ls -lh "$LIB_DIR"/libvoxbar_*.so "$LIB_DIR"/crispasr/
 
-          # Smoke-test loading all 3 shims without LD_LIBRARY_PATH and verify caps = 2|4|8 (14)
+          # Smoke-test loading both shims without LD_LIBRARY_PATH and verify caps = 2|8 (10)
           python3 - "$LIB_DIR" <<'PY'
           import ctypes, os, sys
           lib_dir = os.path.abspath(sys.argv[1])
           expected = {
               'libvoxbar_sherpa.so': 2,
-              'libvoxbar_llm.so': 4,
               'libvoxbar_crispasr.so': 8,
           }
           total = 0
@@ -699,7 +698,7 @@ jobs:
               assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
               total |= caps
               loaded[name] = lib
-          assert total == 14, f'expected union 14, got {total}'
+          assert total == 10, f'expected union 10, got {total}'
 
           # The speech models (Silero VAD, WeSpeaker, Sortformer/Nemotron) find
           # sherpa-onnx's onnxruntime at runtime: a missing model must fail to
@@ -712,7 +711,7 @@ jobs:
           err = sh.voxbar_last_error().decode()
           print('voxbar_vad_open(missing):', err)
           assert 'onnxruntime' not in err, err
-          print('Linux 3-shim FFI smoke test passed: total=0xe')
+          print('Linux 2-shim FFI smoke test passed: total=0xa')
           PY
 
       - name: Package Linux tarball
@@ -721,12 +720,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: voxbar-linux-x64
-          path: voxbar-linux-x64.tar.gz
+          path: app/voxbar-linux-x64.tar.gz
 
   build-ios:
     name: Build iOS (Unsigned)
     needs: analyze-and-test
     runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -737,21 +739,9 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (iOS arm64, 3 shims)
+      - name: Build bundled in-process native FFI libraries (iOS arm64, 2 shims)
         run: |
-          git clone --depth 1 --branch b5092 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
-
-          # 1) llama.cpp -> libvoxbar_llm.dylib
-          cmake -S native -B /tmp/build-ios-llm \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=llm \
-            -DVOXBAR_LLAMA_DIR=/tmp/llama.cpp
-          cmake --build /tmp/build-ios-llm -j
-
-          # 2) sherpa-onnx v1.12.40 static iOS arm64 -> self-contained libvoxbar_sherpa.dylib
+          # 1) sherpa-onnx v1.12.40 static iOS arm64 -> self-contained libvoxbar_sherpa.dylib
           mkdir -p /tmp/sherpa-ios /tmp/sherpa-inc/sherpa-onnx/c-api
           curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-ios-no-tts.tar.bz2 \
             | tar -xj -C /tmp/sherpa-ios
@@ -776,7 +766,7 @@ jobs:
             -DVOXBAR_SHERPA_LIBS="${SHERPA_A};${ORT_A}"
           cmake --build /tmp/build-ios-sherpa -j
 
-          # 3) CrispASR v0.8.59 iOS arm64 framework -> libvoxbar_crispasr.dylib
+          # 2) CrispASR v0.8.59 iOS arm64 framework -> libvoxbar_crispasr.dylib
           mkdir -p /tmp/crispasr-ios /tmp/crispasr-inc
           curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/crispasr-v0.8.59-xcframework.zip \
             -o /tmp/crispasr-xcframework.zip
@@ -799,11 +789,10 @@ jobs:
       - name: Build iOS release (no codesign)
         run: flutter build ios --release --no-codesign
 
-      - name: Bundle all 3 native FFI shims and crispasr.framework into Runner.app
+      - name: Bundle both native FFI shims and crispasr.framework into Runner.app
         run: |
           FW_DIR="build/ios/iphoneos/Runner.app/Frameworks"
           mkdir -p "$FW_DIR"
-          cp /tmp/build-ios-llm/libvoxbar_llm.dylib "$FW_DIR/"
           cp /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib "$FW_DIR/"
           cp /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib "$FW_DIR/"
           CRISP_FW="$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)"
@@ -824,7 +813,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: voxbar-ios-unsigned
-          path: voxbar-ios-unsigned.ipa
+          path: app/voxbar-ios-unsigned.ipa
 
   release:
     name: Publish GitHub Release
@@ -832,7 +821,7 @@ jobs:
       startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       github.event_name == 'workflow_dispatch'
-    needs: [build-android, build-windows, build-linux, build-ios]
+    needs: [server, build-android, build-windows, build-linux, build-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -849,7 +838,7 @@ jobs:
           elif [[ -n "${INPUT_TAG}" ]]; then
             TAG="${INPUT_TAG}"
           else
-            RAW_VERSION="$(awk '/^version:/ {print $2; exit}' pubspec.yaml | cut -d'+' -f1)"
+            RAW_VERSION="$(awk '/^version:/ {print $2; exit}' app/pubspec.yaml | cut -d'+' -f1)"
             MAJOR_MINOR="$(echo "${RAW_VERSION}" | awk -F'.' '{print $1 "." $2}')"
             TAG="v${MAJOR_MINOR}.${GITHUB_RUN_NUMBER}"
           fi

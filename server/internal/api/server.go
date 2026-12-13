@@ -1,0 +1,668 @@
+// Package api is the VoxBar Cloud HTTP API: sign-in, account and usage,
+// the AI features, and billing.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/mail"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/huangyingting/voxbar/server/internal/auth"
+	"github.com/huangyingting/voxbar/server/internal/billing"
+	"github.com/huangyingting/voxbar/server/internal/config"
+	"github.com/huangyingting/voxbar/server/internal/llm"
+	"github.com/huangyingting/voxbar/server/internal/store"
+)
+
+// Features are the AI features the app calls. Which ones a plan includes
+// is set in the models config.
+var Features = []string{
+	"summary",   // meeting notes and summary sections
+	"ask",       // questions about meetings and documents
+	"dictation", // dictation polish
+	"notes",     // rewrite a note
+	"knowledge", // memory suggestions from meetings
+	"catch_up",  // "Catch me up" during a recording
+	"translate", // transcript translation
+	"polish",    // transcript proofreading
+	"brief",     // daily, weekly and pre-meeting briefs
+	"skill",     // custom AI skills
+}
+
+func knownFeature(f string) bool {
+	for _, known := range Features {
+		if known == f {
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	maxBodyBytes  = 4 << 20 // transcripts can be long
+	maxPromptRune = 600_000
+	maxOutTokens  = 8192
+)
+
+// Server serves the API.
+type Server struct {
+	Config    config.Config
+	Store     store.Store
+	Providers map[string]llm.Provider
+	Stripe    *billing.Stripe // nil when billing is off
+	Tokens    auth.Tokens
+	Log       *slog.Logger
+	Now       func() time.Time
+	// TrustProxy takes the client IP from X-Forwarded-For.
+	TrustProxy bool
+
+	aiLimit   *limiter
+	authLimit *limiter
+}
+
+// New builds a server from cfg.
+func New(cfg config.Config, st store.Store, log *slog.Logger) (*Server, error) {
+	providers := map[string]llm.Provider{}
+	for name, p := range cfg.Models.Providers {
+		provider, err := llm.New(p.Type, p.BaseURL, p.APIKey, nil)
+		if err != nil {
+			return nil, err
+		}
+		providers[name] = provider
+	}
+	s := &Server{
+		Config:    cfg,
+		Store:     st,
+		Providers: providers,
+		Tokens:    auth.Tokens{Secret: cfg.JWTSecret, TTL: cfg.AccessTokenTTL},
+		Log:       log,
+	}
+	if cfg.Stripe.Enabled() {
+		s.Stripe = newStripe(cfg.Stripe)
+	}
+	return s, nil
+}
+
+func newStripe(c config.Stripe) *billing.Stripe {
+	return &billing.Stripe{SecretKey: c.SecretKey, WebhookSecret: c.WebhookSecret, BaseURL: c.BaseURL}
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// Handler returns the API routes.
+func (s *Server) Handler() http.Handler {
+	s.aiLimit = newLimiter(s.Config.AIRequestsPerMinute, time.Minute)
+	s.authLimit = newLimiter(s.Config.AuthRequestsPerMinute, time.Minute)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("POST /v1/auth/signup", s.limitIP(s.signup))
+	mux.HandleFunc("POST /v1/auth/login", s.limitIP(s.login))
+	mux.HandleFunc("POST /v1/auth/refresh", s.limitIP(s.refresh))
+	mux.HandleFunc("POST /v1/auth/logout", s.logout)
+	mux.HandleFunc("GET /v1/account", s.authed(s.account))
+	mux.HandleFunc("DELETE /v1/account", s.authed(s.deleteAccount))
+	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.chat))
+	mux.HandleFunc("POST /v1/billing/checkout", s.authed(s.checkout))
+	mux.HandleFunc("POST /v1/billing/portal", s.authed(s.portal))
+	mux.HandleFunc("POST /v1/billing/webhook", s.webhook)
+	return s.logRequests(mux)
+}
+
+// ---- helpers ----
+
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]apiError{"error": {Code: code, Message: message}})
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON.")
+		return false
+	}
+	return true
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// logRequests logs method, path, status and time; never bodies.
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		if s.Log != nil {
+			s.Log.Info("request", "method", r.Method, "path", r.URL.Path,
+				"status", sw.status, "ms", time.Since(start).Milliseconds())
+		}
+	})
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.TrustProxy {
+		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+			first, _, _ := strings.Cut(fwd, ",")
+			return strings.TrimSpace(first)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) limitIP(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.authLimit.allow(s.clientIP(r), s.now()) {
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again in a minute.")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// authed requires a valid access token and loads the account.
+func (s *Server) authed(next func(http.ResponseWriter, *http.Request, store.Account)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to VoxBar Cloud.")
+			return
+		}
+		id, err := s.Tokens.Verify(strings.TrimSpace(token))
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Your session expired. Sign in again.")
+			return
+		}
+		account, err := s.Store.AccountByID(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "This account no longer exists.")
+			return
+		}
+		next(w, r, account)
+	}
+}
+
+// ---- sign-in ----
+
+type credentials struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type session struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+}
+
+func normalizeEmail(raw string) (string, bool) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || !strings.Contains(email, "@") {
+		return "", false
+	}
+	return email, true
+}
+
+func (s *Server) startSession(ctx context.Context, accountID string) (session, error) {
+	token, hash := auth.NewRefreshToken()
+	err := s.Store.SaveRefreshToken(ctx, hash, accountID, s.now().Add(s.Config.RefreshTokenTTL))
+	return session{
+		AccessToken:  s.Tokens.Issue(accountID),
+		RefreshToken: token,
+		ExpiresIn:    int64(s.Config.AccessTokenTTL.Seconds()),
+	}, err
+}
+
+func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if !readJSON(w, r, &c) {
+		return
+	}
+	email, ok := normalizeEmail(c.Email)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_email", "Enter a valid email address.")
+		return
+	}
+	if len(c.Password) < 8 || len(c.Password) > 72 {
+		writeError(w, http.StatusBadRequest, "weak_password", "Use a password of 8 to 72 characters.")
+		return
+	}
+	hash, err := auth.HashPassword(c.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	account, err := s.Store.CreateAccount(r.Context(), email, hash)
+	if errors.Is(err, store.ErrEmailTaken) {
+		writeError(w, http.StatusConflict, "email_taken", "An account with this email already exists. Sign in instead.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	sess, err := s.startSession(r.Context(), account.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	writeJSON(w, http.StatusCreated, sess)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if !readJSON(w, r, &c) {
+		return
+	}
+	email, _ := normalizeEmail(c.Email)
+	account, err := s.Store.AccountByEmail(r.Context(), email)
+	if err != nil {
+		auth.WasteTime(c.Password)
+	}
+	if err != nil || !auth.CheckPassword(account.PasswordHash, c.Password) {
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Wrong email or password.")
+		return
+	}
+	sess, err := s.startSession(r.Context(), account.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	var req refreshRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	// Refresh tokens rotate: each one works once.
+	accountID, err := s.Store.ConsumeRefreshToken(r.Context(), auth.HashRefreshToken(req.RefreshToken))
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Your session expired. Sign in again.")
+		return
+	}
+	sess, err := s.startSession(r.Context(), accountID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	var req refreshRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	_, _ = s.Store.ConsumeRefreshToken(r.Context(), auth.HashRefreshToken(req.RefreshToken))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- account ----
+
+type featureStatus struct {
+	Name     string `json:"name"`
+	Included bool   `json:"included"`
+}
+
+type accountResponse struct {
+	ID            string          `json:"id"`
+	Email         string          `json:"email"`
+	Plan          string          `json:"plan"`
+	PlanExpiresAt *time.Time      `json:"plan_expires_at"`
+	Usage         usageResponse   `json:"usage"`
+	Features      []featureStatus `json:"features"`
+	Billing       bool            `json:"billing"`
+}
+
+type usageResponse struct {
+	Period      string `json:"period"`
+	TokensUsed  int64  `json:"tokens_used"`
+	TokensLimit int64  `json:"tokens_limit"`
+}
+
+func (s *Server) plan(account store.Account) (string, config.Plan) {
+	name := account.EffectivePlan(s.now())
+	p, ok := s.Config.Models.Plans[name]
+	if !ok {
+		name = "free"
+		p = s.Config.Models.Plans["free"]
+	}
+	return name, p
+}
+
+func (s *Server) account(w http.ResponseWriter, r *http.Request, account store.Account) {
+	name, p := s.plan(account)
+	period := store.Period(s.now())
+	usage, err := s.Store.Usage(r.Context(), account.ID, period)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	resp := accountResponse{
+		ID:            account.ID,
+		Email:         account.Email,
+		Plan:          name,
+		PlanExpiresAt: account.PlanExpiresAt,
+		Usage:         usageResponse{Period: period, TokensUsed: usage.Tokens(), TokensLimit: p.MonthlyTokens},
+		Billing:       s.Stripe != nil,
+	}
+	for _, f := range Features {
+		resp.Features = append(resp.Features, featureStatus{Name: f, Included: p.Includes(f)})
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request, account store.Account) {
+	if err := s.Store.DeleteAccount(r.Context(), account.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- AI ----
+
+type chatRequest struct {
+	Feature     string        `json:"feature"`
+	Messages    []llm.Message `json:"messages"`
+	MaxTokens   int           `json:"max_tokens"`
+	Temperature *float64      `json:"temperature"`
+	Stream      bool          `json:"stream"`
+}
+
+type usageJSON struct {
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+}
+
+func (s *Server) chat(w http.ResponseWriter, r *http.Request, account store.Account) {
+	var req chatRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !knownFeature(req.Feature) {
+		writeError(w, http.StatusBadRequest, "unknown_feature", "Unknown feature.")
+		return
+	}
+	runes := 0
+	for _, m := range req.Messages {
+		if m.Role != "system" && m.Role != "user" && m.Role != "assistant" {
+			writeError(w, http.StatusBadRequest, "bad_request", "Messages need a system, user or assistant role.")
+			return
+		}
+		runes += len([]rune(m.Content))
+	}
+	if len(req.Messages) == 0 || runes > maxPromptRune {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "This request is too long.")
+		return
+	}
+	planName, plan := s.plan(account)
+	if !plan.Includes(req.Feature) {
+		writeError(w, http.StatusForbidden, "upgrade_required", "This feature is part of VoxBar Pro.")
+		return
+	}
+	period := store.Period(s.now())
+	used, err := s.Store.Usage(r.Context(), account.ID, period)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	if plan.MonthlyTokens > 0 && used.Tokens() >= plan.MonthlyTokens {
+		writeError(w, http.StatusTooManyRequests, "quota_exceeded", "You've used this month's AI allowance.")
+		return
+	}
+	if !s.aiLimit.allow(account.ID, s.now()) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again in a minute.")
+		return
+	}
+	providerName, model, ok := s.Config.Models.Route(req.Feature, planName)
+	provider := s.Providers[providerName]
+	if !ok || provider == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "This feature is not available right now.")
+		return
+	}
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 || maxTokens > maxOutTokens {
+		maxTokens = maxOutTokens
+	}
+	call := llm.Request{Model: model, Messages: req.Messages, MaxTokens: maxTokens, Temperature: req.Temperature}
+
+	record := func(usage llm.Usage, output string) usageJSON {
+		// Estimate when the upstream doesn't report usage (~4 chars a token).
+		if usage.InputTokens == 0 {
+			usage.InputTokens = int64(runes/4 + 1)
+		}
+		if usage.OutputTokens == 0 {
+			usage.OutputTokens = int64(len([]rune(output))/4 + 1)
+		}
+		// The request is done: count it even if the client went away.
+		ctx := context.WithoutCancel(r.Context())
+		if err := s.Store.AddUsage(ctx, account.ID, period, req.Feature, usage.InputTokens, usage.OutputTokens); err != nil && s.Log != nil {
+			s.Log.Error("usage not recorded", "err", err)
+		}
+		return usageJSON{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens}
+	}
+
+	if !req.Stream {
+		text, usage, err := provider.Complete(r.Context(), call)
+		if err != nil {
+			s.upstreamFailed(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"text": text, "usage": record(usage, text)})
+		return
+	}
+
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	send := func(v any) error {
+		data, _ := json.Marshal(v)
+		if _, err := io.WriteString(w, "data: "+string(data)+"\n\n"); err != nil {
+			return err
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return nil
+	}
+	var out strings.Builder
+	usage, err := provider.Stream(r.Context(), call, func(delta string) error {
+		out.WriteString(delta)
+		return send(map[string]string{"delta": delta})
+	})
+	if err != nil && out.Len() == 0 {
+		_ = send(map[string]apiError{"error": {Code: "upstream_error", Message: "The AI service is not responding. Try again."}})
+		return
+	}
+	_ = send(map[string]any{"done": true, "usage": record(usage, out.String())})
+}
+
+func (s *Server) upstreamFailed(w http.ResponseWriter, err error) {
+	if s.Log != nil {
+		s.Log.Warn("upstream failed", "err", err)
+	}
+	writeError(w, http.StatusBadGateway, "upstream_error", "The AI service is not responding. Try again.")
+}
+
+// ---- billing ----
+
+func (s *Server) checkout(w http.ResponseWriter, r *http.Request, account store.Account) {
+	if s.Stripe == nil {
+		writeError(w, http.StatusServiceUnavailable, "billing_unavailable", "Upgrades are not available yet.")
+		return
+	}
+	customer := account.StripeCustomerID
+	if customer == "" {
+		var err error
+		customer, err = s.Stripe.CreateCustomer(r.Context(), account.Email, account.ID)
+		if err == nil {
+			err = s.Store.SetStripeCustomer(r.Context(), account.ID, customer)
+		}
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "billing_error", "Checkout is not available right now.")
+			return
+		}
+	}
+	url, err := s.Stripe.CheckoutURL(r.Context(), customer, account.ID, s.Config.Stripe.PriceID,
+		s.Config.PublicURL+"/upgraded", s.Config.PublicURL+"/pricing")
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "billing_error", "Checkout is not available right now.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": url})
+}
+
+func (s *Server) portal(w http.ResponseWriter, r *http.Request, account store.Account) {
+	if s.Stripe == nil || account.StripeCustomerID == "" {
+		writeError(w, http.StatusNotFound, "no_subscription", "There is no subscription to manage.")
+		return
+	}
+	url, err := s.Stripe.PortalURL(r.Context(), account.StripeCustomerID, s.Config.PublicURL)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "billing_error", "The billing page is not available right now.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": url})
+}
+
+func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
+	if s.Stripe == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	event, err := s.Stripe.ParseWebhook(payload, r.Header.Get("Stripe-Signature"), s.now())
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	obj := event.Data.Object
+	ctx := r.Context()
+	switch event.Type {
+	case "checkout.session.completed":
+		if obj.ClientReferenceID != "" {
+			if obj.Customer != "" {
+				_ = s.Store.SetStripeCustomer(ctx, obj.ClientReferenceID, obj.Customer)
+			}
+			err = s.Store.SetPlan(ctx, obj.ClientReferenceID, "pro", nil)
+		}
+	case "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted":
+		var account store.Account
+		account, err = s.Store.AccountByStripeCustomer(ctx, obj.Customer)
+		if err == nil {
+			if event.Type != "customer.subscription.deleted" && billing.SubscriptionActive(obj.Status) {
+				var expires *time.Time
+				if obj.CurrentPeriodEnd > 0 {
+					// A day of grace for renewal to go through.
+					t := time.Unix(obj.CurrentPeriodEnd, 0).Add(24 * time.Hour).UTC()
+					expires = &t
+				}
+				err = s.Store.SetPlan(ctx, account.ID, "pro", expires)
+			} else {
+				err = s.Store.SetPlan(ctx, account.ID, "free", nil)
+			}
+		}
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		// Stripe retries failed deliveries.
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// ---- rate limiting ----
+
+// limiter allows n requests per key per window (fixed windows).
+type limiter struct {
+	mu     sync.Mutex
+	n      int
+	window time.Duration
+	counts map[string]*bucket
+}
+
+type bucket struct {
+	start time.Time
+	count int
+}
+
+func newLimiter(n int, window time.Duration) *limiter {
+	return &limiter{n: n, window: window, counts: map[string]*bucket{}}
+}
+
+func (l *limiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.counts) > 100_000 {
+		for k, b := range l.counts {
+			if now.Sub(b.start) >= l.window {
+				delete(l.counts, k)
+			}
+		}
+	}
+	b := l.counts[key]
+	if b == nil || now.Sub(b.start) >= l.window {
+		l.counts[key] = &bucket{start: now, count: 1}
+		return true
+	}
+	if b.count >= l.n {
+		return false
+	}
+	b.count++
+	return true
+}

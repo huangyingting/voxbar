@@ -1,0 +1,39 @@
+# Which model serves each VoxBar Cloud feature, per plan.
+#
+# Models are written "provider/model". A feature without its own route uses
+# "default"; a plan without an entry uses the "free" one. Change this file
+# and restart to switch models: the app needs no update.
+
+providers:
+  openai:
+    type: openai # any OpenAI-compatible chat completions API
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+  anthropic:
+    type: anthropic
+    base_url: https://api.anthropic.com
+    api_key_env: ANTHROPIC_API_KEY
+
+plans:
+  free:
+    monthly_tokens: 200000
+    features: [summary, ask, dictation, notes, knowledge]
+  pro:
+    monthly_tokens: 5000000
+    features: ["*"]
+
+routes:
+  default:
+    free: openai/gpt-4.1-mini
+    pro: anthropic/claude-opus-5-5
+  # Quick, short answers during a recording.
+  catch_up:
+    pro: openai/gpt-4.1-mini
+  # Line-by-line work: a fast model keeps long transcripts affordable.
+  translate:
+    pro: openai/gpt-4.1-mini
+  polish:
+    pro: openai/gpt-4.1-mini
+  dictation:
+    free: openai/gpt-4.1-mini
+    pro: openai/gpt-4.1-mini

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voxbar_widget_record">Record</string>
+    <string name="voxbar_widget_description">Start recording a meeting note in one tap</string>
+</resources>

@@ -1,5 +1,7 @@
 # VoxBar Feature & UI Architecture Plan
 
+> **Historical.** This was the original parity plan. The current structure (5 places + 2 tools, merged skills/automation/destinations) is in [PRODUCT_ARCHITECTURE_PLAN.md](PRODUCT_ARCHITECTURE_PLAN.md).
+
 > Derived from static analysis of `/home/azadmin/talkbar/extracted/readable/assets/` (~240 JS modules, 54 routes, 294 backend commands, 3 UI surfaces) mapped onto VoxBar's cross-platform Flutter architecture and existing `Vb*` React-style UI framework (`lib/ui/components/`).
 
 ---
@@ -8,7 +10,7 @@
 
 1. **Single Modern UI Framework (`Vb*`)**: All new and updated UI surfaces use `lib/ui/components/` (`VbSurface`, `VbCard`, `VbButton`, `VbIconButton`, `VbSwitch`, `VbSwitchTile`, `VbSegmentedControl`, `VbChip`, `VbSelect`, `VbMenuButton`, `VbInput`, `VbProgressBar`, `VbPageHeader`, `VbEmptyState`, `VbToast`, `VbModal`, `VbModalFrame`, `VbConfirmModal`, `VbPickerModal`, `VbWorkspaceNavItem`, `VbWorkspaceRailSwitcher`) plus focused `Vb*` extensions. No raw `AlertDialog`, `showDialog`, or `showModalBottomSheet`.
 2. **Clean Implementation (Zero Legacy / Zero Fallback)**: Consolidate onto `WorkspaceShell` as the sole application shell. Remove unused legacy shell and superseded screen files (`app_shell.dart`, `home_screen.dart`, `sessions_list_screen.dart`, `live_session_screen.dart`, `session_detail_screen.dart`, `session_prep_screen.dart`) after ensuring all capabilities live cleanly in `WorkspaceShell` and its module views.
-3. **Pure VoxBar Identity**: Zero legacy third-party naming anywhere; omit upstream paywall, licensing, telemetry, and proprietary account sync while keeping full local-first + BYOK (Bring Your Own Key / Ollama / local FFI speech & LLM) support.
+3. **Pure VoxBar Identity**: Zero legacy third-party naming anywhere; omit upstream paywall, licensing, telemetry, and proprietary account sync while keeping on-device FFI speech, VoxBar Cloud AI and BYOK (Bring Your Own Key) support.
 4. **Desktop & Mobile Responsive**: Every view adapts smoothly across Windows/Linux/macOS desktop split layouts and narrow Android/iOS widths with zero horizontal overflow and centered floating `VbModal` dialogs.
 
 ---
