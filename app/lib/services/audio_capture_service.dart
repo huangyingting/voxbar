@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/domain_models.dart';
 import 'diagnostics_service.dart';
+import 'linux_audio_capture.dart';
+import 'wav_append.dart';
 
 class PlatformAudioCapabilities {
   const PlatformAudioCapabilities({
@@ -76,17 +78,22 @@ class AudioCaptureSessionResult {
     required this.filePath,
     required this.usedNativeChannel,
     required this.message,
+    this.failed = false,
   });
 
   final String? filePath;
   final bool usedNativeChannel;
   final String message;
+
+  /// Nothing is being recorded: the platform's capture would not start.
+  final bool failed;
 }
 
 /// Cross-platform dual-channel audio capture bridge backed by native
 /// MethodChannel + EventChannel on Windows (WASAPI mic + loopback),
-/// Android (AudioRecord + AudioPlaybackCapture), and iOS (AVAudioEngine),
-/// with graceful degradation on Linux/headless tests.
+/// Android (AudioRecord + AudioPlaybackCapture) and iOS (AVAudioEngine), and
+/// by PulseAudio/PipeWire on Linux ([LinuxAudioCapture]). Without any of
+/// them (tests, a headless machine) the session runs without audio.
 class AudioCaptureService {
   AudioCaptureService({this.diagnostics});
 
@@ -107,8 +114,13 @@ class AudioCaptureService {
       StreamController<AudioPcmFrame>.broadcast();
 
   StreamSubscription<dynamic>? _nativePcmSub;
+
+  /// The Linux recorder while recording on Linux.
+  LinuxAudioCapture? _linux;
+
+  /// The note's existing recording this one is added to at stop.
+  String? _appendToPath;
   Timer? _meterTimer;
-  final Random _rng = Random();
 
   bool _isCapturing = false;
   bool _isPaused = false;
@@ -221,6 +233,10 @@ class AudioCaptureService {
   }
 
   Future<List<AudioDeviceInfo>> listDevices() async {
+    if (Platform.isLinux) {
+      final devices = await LinuxAudioCapture.listDevices();
+      if (devices.isNotEmpty) return devices;
+    }
     try {
       final raw = await _channel.invokeListMethod<dynamic>('listDevices');
       if (raw != null && raw.isNotEmpty) {
@@ -254,7 +270,8 @@ class AudioCaptureService {
   Future<void> setMicMuted(bool muted) async {
     _isMicMuted = muted;
     if (muted) _lastMicLevel = 0.0;
-    if (_usingNative) {
+    _linux?.micMuted = muted;
+    if (_usingNative && _linux == null) {
       try {
         await _channel.invokeMethod<void>('setMicMuted', {'muted': muted});
       } catch (_) {}
@@ -263,13 +280,15 @@ class AudioCaptureService {
 
   Future<double> readAudioLevel() async {
     if (!_isCapturing || _isPaused) return 0.04;
+    if (_linux != null) return max(_lastMicLevel, _lastSystemLevel);
     if (_usingNative) {
       try {
         final level = await _channel.invokeMethod<double>('getAudioLevel');
         if (level != null) return level.clamp(0.04, 1.0);
       } catch (_) {}
     }
-    return 0.14 + _rng.nextDouble() * 0.68;
+    // No capture: show silence rather than a made-up level.
+    return 0.04;
   }
 
   PlatformAudioCapabilities capabilitiesForCurrentPlatform() {
@@ -304,13 +323,25 @@ class AudioCaptureService {
         disclosure: 'iOS restricts third-party VoIP/system audio capture; VoxBar captures microphone PCM16 locally and supports WAV import.',
       );
     }
+    if (Platform.isLinux) {
+      return const PlatformAudioCapabilities(
+        platformLabel: 'Linux',
+        supportsMicrophone: true,
+        supportsSystemAudio: true,
+        supportsDualChannel: true,
+        captureEngineLabel:
+            'PulseAudio / PipeWire (mic + output monitor, 16kHz PCM)',
+        disclosure: 'Records the default microphone and what plays on the default output, through PulseAudio or PipeWire (parec or pw-record).',
+      );
+    }
     return const PlatformAudioCapabilities(
-      platformLabel: 'Linux / Desktop',
-      supportsMicrophone: true,
-      supportsSystemAudio: true,
-      supportsDualChannel: true,
-      captureEngineLabel: 'Local Capture Pipeline',
-      disclosure: 'Local session recorder active with simulated waveform levels when native hardware capture is unavailable.',
+      platformLabel: 'Desktop',
+      supportsMicrophone: false,
+      supportsSystemAudio: false,
+      supportsDualChannel: false,
+      captureEngineLabel: 'No audio capture',
+      disclosure:
+          'This platform has no audio capture; import recordings instead.',
     );
   }
 
@@ -343,6 +374,23 @@ class AudioCaptureService {
         await Directory(p.dirname(outPath)).create(recursive: true);
       } catch (_) {}
     }
+    // Continuing a note that has audio: record this part beside it, and
+    // add it on at the end when the recording stops.
+    _appendToPath = null;
+    if (keepAudioLocally && outPath != null) {
+      try {
+        final existing = File(outPath);
+        if (await existing.exists() && await existing.length() > 44) {
+          _appendToPath = outPath;
+          outPath = p.join(
+            p.dirname(outPath),
+            '${p.basenameWithoutExtension(outPath)}.part.wav',
+          );
+          final stale = File(outPath);
+          if (await stale.exists()) await stale.delete();
+        }
+      } catch (_) {}
+    }
 
     _currentOutputPath = outPath;
     _keepAudioLocally = keepAudioLocally;
@@ -369,6 +417,43 @@ class AudioCaptureService {
         'outputPath': outPath ?? '(none)',
       },
     );
+
+    // (Not under `flutter test`: tests must not record the machine's audio.)
+    if (Platform.isLinux && Platform.environment['FLUTTER_TEST'] != 'true') {
+      final linux = LinuxAudioCapture(onFrame: _onLinuxFrame);
+      final engine = await linux.start(
+        mic: micEnabled,
+        system: systemEnabled,
+        micDevice: micDeviceId,
+        systemDevice: systemDeviceId,
+        wavPath: keepAudioLocally ? outPath : null,
+      );
+      if (engine != null) {
+        _linux = linux;
+        _usingNative = true;
+        _startLevelPolling();
+        diagnostics?.updateTelemetry(
+          (cur) => cur.copyWith(
+            isCapturing: true,
+            usingNativeCapture: true,
+            captureEngineLabel: engine,
+            recordingWavPath: outPath,
+            keepAudioLocally: keepAudioLocally,
+          ),
+          immediate: true,
+        );
+        diagnostics?.info('audio', 'Linux audio capture started: $engine');
+        return AudioCaptureSessionResult(
+          filePath: _appendToPath ?? outPath,
+          usedNativeChannel: true,
+          message: engine,
+        );
+      }
+      diagnostics?.warn(
+        'audio',
+        'No PulseAudio/PipeWire recorder (parec, pw-record) found',
+      );
+    }
 
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
@@ -407,7 +492,7 @@ class AudioCaptureService {
           data: {'filePath': nativePath},
         );
         return AudioCaptureSessionResult(
-          filePath: nativePath,
+          filePath: _appendToPath ?? nativePath,
           usedNativeChannel: true,
           message: engineLabel,
         );
@@ -437,9 +522,31 @@ class AudioCaptureService {
       immediate: true,
     );
     return AudioCaptureSessionResult(
-      filePath: outPath,
+      filePath: _appendToPath ?? outPath,
       usedNativeChannel: false,
       message: 'Session capture active (local fallback meter)',
+      // Tests run without the platform's capture.
+      failed: Platform.environment['FLUTTER_TEST'] != 'true',
+    );
+  }
+
+  void _onLinuxFrame(AudioChannel channel, Uint8List pcm) {
+    if (!_isCapturing || _isPaused) return;
+    final rms = _computePcm16Rms(pcm);
+    if (channel == AudioChannel.system) {
+      _lastSystemLevel = (rms * 3.2).clamp(0.02, 1.0);
+    } else {
+      _lastMicLevel = (rms * 3.2).clamp(0.02, 1.0);
+    }
+    _lastNativePcmAt = DateTime.now();
+    _safeEmitPcm(
+      AudioPcmFrame(
+        channel: channel,
+        sampleRate: LinuxAudioCapture.sampleRate,
+        pcm16: pcm,
+        rms: rms,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+      ),
     );
   }
 
@@ -595,7 +702,8 @@ class AudioCaptureService {
     _isPaused = true;
     _lastMicLevel = 0.0;
     _lastSystemLevel = 0.0;
-    if (_usingNative) {
+    _linux?.paused = true;
+    if (_usingNative && _linux == null) {
       try {
         await _channel.invokeMethod<void>('pauseCapture');
       } catch (_) {}
@@ -604,7 +712,8 @@ class AudioCaptureService {
 
   Future<void> resumeCapture() async {
     _isPaused = false;
-    if (_usingNative) {
+    _linux?.paused = false;
+    if (_usingNative && _linux == null) {
       try {
         await _channel.invokeMethod<void>('resumeCapture');
       } catch (_) {}
@@ -625,7 +734,11 @@ class AudioCaptureService {
     _lastSystemLevel = 0.0;
 
     String? finalPath = _currentOutputPath;
-    if (_usingNative) {
+    final linux = _linux;
+    _linux = null;
+    if (linux != null) {
+      await linux.stop();
+    } else if (_usingNative) {
       try {
         final res = await _channel
             .invokeMapMethod<String, dynamic>('stopCapture')
@@ -637,6 +750,19 @@ class AudioCaptureService {
     }
     _usingNative = false;
     await _finalizeFallbackWavIfNeeded(finalPath);
+    final appendTo = _appendToPath;
+    _appendToPath = null;
+    if (appendTo != null && finalPath != null && finalPath != appendTo) {
+      try {
+        await appendWavFile(appendTo, finalPath);
+      } catch (e) {
+        diagnostics?.warn(
+          'audio',
+          'Could not add the recording to $appendTo: $e',
+        );
+      }
+      finalPath = appendTo;
+    }
 
     var wavBytes = 0;
     if (finalPath != null && finalPath.isNotEmpty) {
@@ -727,11 +853,8 @@ class AudioCaptureService {
           _meterInFlight = false;
         }
       }
-      final mic = (_micStreamEnabled && !_isMicMuted)
-          ? 0.14 + _rng.nextDouble() * 0.65
-          : 0.03;
-      final sys = _systemStreamEnabled ? 0.10 + _rng.nextDouble() * 0.55 : 0.03;
-      _safeEmitLevels(AudioLevelsSnapshot(mic: mic, system: sys));
+      // No capture: show silence rather than made-up levels.
+      _safeEmitLevels(const AudioLevelsSnapshot(mic: 0.02, system: 0.02));
     });
   }
 
@@ -739,6 +862,9 @@ class AudioCaptureService {
     _disposed = true;
     _meterTimer?.cancel();
     _nativePcmSub?.cancel();
+    final linux = _linux;
+    _linux = null;
+    if (linux != null) unawaited(linux.stop());
     final sink = _fallbackPcmSink;
     _fallbackPcmSink = null;
     if (sink != null) {

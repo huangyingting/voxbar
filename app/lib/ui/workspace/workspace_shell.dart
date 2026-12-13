@@ -581,8 +581,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         live != null &&
         (shell.openNoteId == live.id ||
             (shell.openNoteId == null && size != WindowSize.compact));
+    // The live note has its own controls; elsewhere the bar leads back to
+    // it (on a computer, unless turned off in Settings or with Ctrl+Shift+B).
     final showCompactBar =
-        live != null && (shell.compactBarVisible || !viewingLive);
+        live != null &&
+        !viewingLive &&
+        (shell.compactBarVisible || !DeviceKind.isComputer);
     return [
       if (showCompactBar)
         Positioned(
@@ -591,10 +595,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           child: CompactSessionBar(
             state: state,
             session: live,
-            onExpand: () {
-              shell.setCompactBarVisible(false);
-              shell.openNote(live.id);
-            },
+            onExpand: () => shell.openNote(live.id),
           ),
         ),
       if (shell.dictationOverlayVisible)

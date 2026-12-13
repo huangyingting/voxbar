@@ -667,7 +667,7 @@ class AppCatalogs {
     ),
     LocalModelSpec(
       id: 'sensevoice-small-int8',
-      name: 'SenseVoice Small (INT8 ONNX · 中文/手机推荐)',
+      name: 'SenseVoice Small (INT8 ONNX)',
       family: 'FunAudioLLM SenseVoice',
       kind: LocalModelKind.asr,
       sizeLabel: '228 MB',
@@ -697,7 +697,7 @@ class AppCatalogs {
     ),
     LocalModelSpec(
       id: 'cohere-transcribe-2-nano-q5_k',
-      name: 'Cohere Transcribe 2.0 Nano (Q5_K GGUF · 14语言推荐)',
+      name: 'Cohere Transcribe 2.0 Nano (Q5_K GGUF)',
       family: 'Cohere Transcribe',
       kind: LocalModelKind.asr,
       sizeLabel: '339 MB',
@@ -728,7 +728,7 @@ class AppCatalogs {
     ),
     LocalModelSpec(
       id: 'cohere-transcribe-2-q5_k',
-      name: 'Cohere Transcribe 2.0 (Q5_K GGUF · 高精度)',
+      name: 'Cohere Transcribe 2.0 (Q5_K GGUF)',
       family: 'Cohere Transcribe',
       kind: LocalModelKind.asr,
       sizeLabel: '1.52 GB',

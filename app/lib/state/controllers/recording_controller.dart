@@ -14,6 +14,7 @@ import '../../services/audio_playback_service.dart';
 import '../../services/audio_transcode_service.dart';
 import '../../services/device_kind.dart';
 import '../../services/diagnostics_service.dart';
+import '../../services/echo_filter.dart';
 import '../../services/external_connectors_service.dart';
 import '../../services/live_transcription_service.dart';
 import '../../services/meeting_detector_service.dart';
@@ -111,6 +112,7 @@ class RecordingController extends WorkspaceDomain {
 
   StreamSubscription<SpeakerUpdate>? _speakerSub;
   Future<void> _speakerWork = Future.value();
+  Future<void> _turnWork = Future.value();
 
   StreamSubscription<InactivityAlert>? _inactivitySub;
 
@@ -173,8 +175,13 @@ class RecordingController extends WorkspaceDomain {
       }
     });
 
-    _turnSub = liveTranscription.finalTurns.listen((turn) async {
-      await _ingestLivePipelineTurn(turn);
+    // One turn at a time: each reads and rewrites the session's turns.
+    _turnSub = liveTranscription.finalTurns.listen((turn) {
+      _turnWork = _turnWork
+          .then((_) => _ingestLivePipelineTurn(turn))
+          .catchError((Object e) {
+            diagnostics.warn('stt', 'Saving a transcript turn failed: $e');
+          });
     });
 
     // One update at a time: each rewrites the session's speakers.
@@ -237,16 +244,43 @@ class RecordingController extends WorkspaceDomain {
     final session = meetings.getSessionById(turn.sessionId);
     if (session == null) return;
     await meetings.ensureTurnsLoaded([session.id]);
-    await db.upsertTurn(turn);
     final list = List<TranscriptTurn>.from(
       meetings.turnsForSession(session.id),
     );
+    // On a call through speakers the mic hears the other side too: keep
+    // the system audio's copy and drop the mic's.
+    final recent = list.length > 12 ? list.sublist(list.length - 12) : list;
+    if (recent.any((t) => EchoFilter.isEcho(turn, t))) return;
+    final echoes = [
+      for (final t in recent)
+        if (EchoFilter.isEcho(t, turn)) t,
+    ];
+    if (echoes.isNotEmpty) {
+      await db.deleteTurns([for (final t in echoes) t.id]);
+      list.removeWhere(echoes.contains);
+    }
+    await db.upsertTurn(turn);
     list.add(turn);
     meetings.turnsBySession[session.id] = list;
 
     // Ensure speaker exists & update talk time
     final dur = max(1, turn.endSeconds - turn.startSeconds);
     var speakers = List<SessionSpeaker>.from(session.speakers);
+    for (final echo in echoes) {
+      final i = speakers.indexWhere((s) => s.id == echo.speakerId);
+      if (i < 0) continue;
+      // Only heard as an echo so far: not a speaker of this meeting.
+      if (!list.any((t) => t.speakerId == echo.speakerId)) {
+        speakers.removeAt(i);
+        continue;
+      }
+      speakers[i] = speakers[i].copyWith(
+        talkSeconds: max(
+          0,
+          speakers[i].talkSeconds - max(1, echo.endSeconds - echo.startSeconds),
+        ),
+      );
+    }
     final idx = speakers.indexWhere(
       (s) => s.id == turn.speakerId || s.name == turn.speakerName,
     );
@@ -459,13 +493,27 @@ class RecordingController extends WorkspaceDomain {
       keepAudioLocally: settings.keepAudioLocally,
     );
     live.audioEngine = handle.message;
+    if (handle.failed) {
+      message(
+        Platform.isLinux
+            ? tx(
+                'Could not record: install PulseAudio tools (parec) or PipeWire (pw-record), e.g. sudo apt install pulseaudio-utils.',
+              )
+            : tx(
+                'Could not start recording. Check the microphone permission and device in Settings.',
+              ),
+      );
+    }
     // Continuing an existing note appends to its transcript.
     await meetings.ensureTurnsLoaded([session.id]);
     activeLiveSessionId = session.id;
     liveCatchUp = null;
     meetings.activePrepSessionId = null;
     meetings.selectedSessionId = null;
-    shell.compactBarVisible = settings.compactBarEnabled;
+    // A phone shows the recording controls in the note and the
+    // notification; the floating bar is for leaving the note.
+    shell.compactBarVisible =
+        DeviceKind.isComputer && settings.compactBarEnabled;
     live.mentionedCards = [];
 
     final speakers = await _speakerDirectoryFor(session);
@@ -483,6 +531,8 @@ class RecordingController extends WorkspaceDomain {
           ? session.language
           : settings.transcriptionLanguage,
       sessionPrivateOnly: session.privateAiOnly,
+      // Continuing a recording: new turns follow the earlier ones.
+      offsetMs: session.durationSeconds * 1000,
     );
 
     final withAudio = session.copyWith(audioFilePath: handle.filePath);
@@ -913,6 +963,8 @@ class RecordingController extends WorkspaceDomain {
           'liveTranscription.stop timed out or failed: $e',
         );
       }
+      // The flushed turns are saved before the notes read them.
+      await _turnWork.timeout(const Duration(seconds: 3), onTimeout: () {});
       sttSw.stop();
       stepDurations['sttFlushStop'] = sttSw.elapsedMilliseconds;
 
@@ -1134,12 +1186,22 @@ class RecordingController extends WorkspaceDomain {
       speakers: directory,
     );
 
-    final mergedTurns = replaceExisting
-        ? recoveredTurns
-        : <TranscriptTurn>[
-            ...meetings.turnsForSession(sessionId),
-            ...recoveredTurns,
-          ];
+    // Nothing heard (no model, silent audio): keep the transcript there is.
+    if (recoveredTurns.isEmpty) {
+      message(
+        'Re-transcription returned 0 speech segments — open Diagnostics to inspect RMS & STT logs.',
+      );
+      return 0;
+    }
+
+    final mergedTurns =
+        (replaceExisting
+              ? List<TranscriptTurn>.of(recoveredTurns)
+              : <TranscriptTurn>[
+                  ...meetings.turnsForSession(sessionId),
+                  ...recoveredTurns,
+                ])
+          ..sort((a, b) => a.startSeconds.compareTo(b.startSeconds));
     if (replaceExisting) {
       await db.replaceSessionTurns(sessionId, mergedTurns);
     } else {
@@ -1166,9 +1228,7 @@ class RecordingController extends WorkspaceDomain {
       },
     );
     message(
-      recoveredTurns.isEmpty
-          ? 'Re-transcription returned 0 speech segments — open Diagnostics to inspect RMS & STT logs.'
-          : 'Re-transcribed ${recoveredTurns.length} segment(s) from saved WAV.',
+      'Re-transcribed ${recoveredTurns.length} segment(s) from saved WAV.',
     );
     return recoveredTurns.length;
   }

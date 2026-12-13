@@ -95,15 +95,12 @@ class KnowledgeController extends WorkspaceDomain {
       suggestions = [suggestion, ...suggestions];
     }
 
+    // Runs after every recording: only news is worth a message.
     if (candidates.isNotEmpty) {
       message(
         txf('Knowledge Scan staged {0} suggestion(s) in Review Inbox.', [
           candidates.length,
         ]),
-      );
-    } else {
-      message(
-        tx('Knowledge Scan complete — no new duplicate-free items found.'),
       );
     }
     return candidates.length;

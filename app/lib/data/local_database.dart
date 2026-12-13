@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../l10n/vox_strings.dart';
 import '../models/domain_models.dart';
+import '../services/transcription_languages.dart';
 import 'app_catalogs.dart';
 
 /// Local-first SQLite + FTS5 persistence store mirroring TalkBar's local
@@ -1697,6 +1698,15 @@ class LocalDatabase {
     );
   }
 
+  Future<void> deleteTurns(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await _db.delete(
+      'transcript_turns',
+      where: 'id IN (${List.filled(ids.length, '?').join(',')})',
+      whereArgs: ids,
+    );
+  }
+
   Future<void> batchUpsertTurns(List<TranscriptTurn> turns) async {
     if (turns.isEmpty) return;
     await _db.transaction((txn) async {
@@ -2843,10 +2853,32 @@ class LocalDatabase {
       whereArgs: ['workspace_settings'],
       limit: 1,
     );
-    if (saved.isNotEmpty) return;
-    await saveSettings(
-      WorkspaceSettings(uiLocale: VoxStrings.normalizeLocale(systemLocale)),
-    );
+    const languagesKey = 'transcription_languages_v1';
+    if (saved.isEmpty) {
+      await saveSettings(
+        WorkspaceSettings(
+          uiLocale: VoxStrings.normalizeLocale(systemLocale),
+          transcriptionLanguage: TranscriptionLanguages.defaultFor(
+            systemLocale,
+          ),
+        ),
+      );
+      await writeKv(languagesKey, '1');
+      return;
+    }
+    // Workspaces from before the languages followed the system.
+    if (await readKv(languagesKey) != null) return;
+    final settings = await loadSettings();
+    if (settings.transcriptionLanguage == 'auto') {
+      await saveSettings(
+        settings.copyWith(
+          transcriptionLanguage: TranscriptionLanguages.defaultFor(
+            systemLocale,
+          ),
+        ),
+      );
+    }
+    await writeKv(languagesKey, '1');
   }
 
   /// Older versions added a timeline beat for every transcript turn, which

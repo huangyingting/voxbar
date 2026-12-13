@@ -4,6 +4,7 @@ import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../services/device_kind.dart';
 import '../../services/speaker_pipeline.dart';
+import '../../services/transcription_languages.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
@@ -676,8 +677,82 @@ class _PresetCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           SpeechSetupPanel(state: state),
+          const SizedBox(height: 16),
+          _MeetingLanguages(state: state),
         ],
       ),
+    );
+  }
+}
+
+/// The languages meetings are transcribed in: the system's and English by
+/// default, the first used when the language is unclear.
+class _MeetingLanguages extends StatelessWidget {
+  const _MeetingLanguages({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    return ListenableBuilder(
+      listenable: state.settingsController,
+      builder: (context, _) {
+        final settings = state.settings;
+        final chosen = TranscriptionLanguages.parse(
+          settings.transcriptionLanguage,
+        );
+        void save(List<String> codes) =>
+            state.settingsController.updateSettings(
+              settings.copyWith(
+                transcriptionLanguage: TranscriptionLanguages.format(codes),
+              ),
+            );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tx('Languages spoken in your meetings'),
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: c.ink,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              chosen.isEmpty
+                  ? tx('Any language is detected automatically.')
+                  : tx(
+                      'Speech is transcribed in these languages; the first is used when unsure.',
+                    ),
+              style: TextStyle(fontSize: 12, color: c.inkSecondary),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final entry in TranscriptionLanguages.names.entries)
+                  FilterChip(
+                    label: Text(entry.value),
+                    selected: chosen.contains(entry.key),
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (on) => save(
+                      on
+                          ? [...chosen, entry.key]
+                          : [
+                              for (final c in chosen)
+                                if (c != entry.key) c,
+                            ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

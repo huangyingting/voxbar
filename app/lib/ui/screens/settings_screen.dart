@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1355,11 +1357,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   settings.copyWith(compactBarEnabled: v),
                                 ),
                             title: strings.isChinese
-                                ? '录音时自动显示迷你悬浮控制条'
-                                : 'Auto-show Compact Session Bar HUD',
+                                ? '录音时在其他页面显示迷你控制条'
+                                : 'Show the compact bar on other pages',
                             subtitle: strings.isChinese
-                                ? '录音时悬浮展示实时字幕、音量电平与快捷控制。'
-                                : 'Display floating live captions, meters, and quick controls whenever recording.',
+                                ? '离开正在录音的笔记时，悬浮显示实时字幕、音量和快捷控制。'
+                                : 'While recording, a floating bar with live captions, levels and controls appears when you leave the note.',
                           ),
                         ],
                         if (!(state.models
@@ -3255,33 +3257,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
               spacing: 10,
               runSpacing: 8,
               children: [
-                OutlinedButton.icon(
-                  onPressed: () => widget.state.system.configureSystemTray(
-                    enabled: !widget.state.system.trayConfigured,
+                // The tray and global hotkeys are Windows features.
+                if (Platform.isWindows) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => widget.state.system.configureSystemTray(
+                      enabled: !widget.state.system.trayConfigured,
+                    ),
+                    icon: Icon(
+                      widget.state.system.trayConfigured
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_none_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      widget.state.system.trayConfigured
+                          ? tx('Disable System Tray')
+                          : tx('Enable System Tray'),
+                    ),
                   ),
-                  icon: Icon(
-                    widget.state.system.trayConfigured
-                        ? Icons.notifications_active_outlined
-                        : Icons.notifications_none_outlined,
-                    size: 16,
+                  OutlinedButton.icon(
+                    onPressed: () => widget.state.system.registerGlobalHotkey(
+                      actionId: 'toggle_recording',
+                      shortcut: 'Ctrl+Shift+R',
+                    ),
+                    icon: const Icon(
+                      Icons.keyboard_command_key_rounded,
+                      size: 16,
+                    ),
+                    label: Text(tx('Register Hotkeys')),
                   ),
-                  label: Text(
-                    widget.state.system.trayConfigured
-                        ? tx('Disable System Tray')
-                        : tx('Enable System Tray'),
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => widget.state.system.registerGlobalHotkey(
-                    actionId: 'toggle_recording',
-                    shortcut: 'Ctrl+Shift+R',
-                  ),
-                  icon: const Icon(
-                    Icons.keyboard_command_key_rounded,
-                    size: 16,
-                  ),
-                  label: Text(tx('Register Hotkeys')),
-                ),
+                ],
                 OutlinedButton.icon(
                   onPressed: () => widget.state.system.setDesktopAutoStart(
                     !widget.state.system.autoStartEnabled,

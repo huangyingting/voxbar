@@ -352,6 +352,8 @@ Sink Input #7
         expect(recording.detectedMeetingEvent?.title, 'Design review');
       } finally {
         state.dispose();
+        // Windows keeps an open database file locked.
+        await state.db.close();
         await tmpDir.delete(recursive: true);
       }
     });
@@ -396,6 +398,8 @@ Sink Input #7
         expect(recording.activeLiveSessionId, isNull);
       } finally {
         state.dispose();
+        // Windows keeps an open database file locked.
+        await state.db.close();
         await tmpDir.delete(recursive: true);
       }
     });
@@ -439,6 +443,7 @@ Sink Input #7
           expect((await recording.pollMeetingDetectorNow())?.appId, 'teams');
         } finally {
           state.dispose();
+          await state.db.close();
           await tmpDir.delete(recursive: true);
         }
       },
@@ -464,6 +469,7 @@ Sink Input #7
       expect(recording.recoverableSessions, isEmpty);
     } finally {
       state.dispose();
+      await state.db.close();
       await tmpDir.delete(recursive: true);
     }
   });
@@ -532,6 +538,8 @@ Sink Input #7
         await state.recording.stopLiveSession();
       } finally {
         state.dispose();
+        // Windows keeps an open database file locked.
+        await state.db.close();
         await tmpDir.delete(recursive: true);
       }
     });

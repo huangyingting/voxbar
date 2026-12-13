@@ -295,7 +295,7 @@ void main() {
       await state.system.applyChineseMobilePocketPreset(localeCode: 'zh-CN');
 
       expect(state.settings.uiLocale, equals('zh-CN'));
-      expect(state.settings.transcriptionLanguage, equals('zh'));
+      expect(state.settings.transcriptionLanguage, equals('zh,en'));
       expect(state.settings.activeAsrModelId, equals('sensevoice-small-int8'));
       expect(state.settings.pocketMode, isTrue);
       expect(state.settings.wifiOnlyModelDownloads, isTrue);

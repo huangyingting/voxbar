@@ -13,6 +13,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  // One VoxBar at a time (two would record and write the same notes): a
+  // second launch brings the running one to the front instead.
+  ::CreateMutexW(nullptr, TRUE, L"Local\\VoxBarSingleInstance");
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND running = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"VoxBar");
+    if (running != nullptr) {
+      ::ShowWindow(running, SW_RESTORE);
+      ::SetForegroundWindow(running);
+    }
+    return EXIT_SUCCESS;
+  }
+
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -27,7 +39,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"voxbar", origin, size)) {
+  if (!window.Create(L"VoxBar", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

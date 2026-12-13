@@ -126,3 +126,20 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# The launcher entry, its icon (also the window's) and a per-user installer.
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/packaging/com.voxbar.voxbar.png"
+  "${CMAKE_CURRENT_SOURCE_DIR}/packaging/com.voxbar.voxbar.desktop"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/install.sh"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
+
+# The speech libraries (libvoxbar_*.so and their runtimes, crispasr/ for
+# CrispASR's), when built beforehand into $VOXBAR_LINUX_NATIVE_DIR; release
+# builds in CI copy them in after the build instead.
+if(DEFINED ENV{VOXBAR_LINUX_NATIVE_DIR} AND EXISTS "$ENV{VOXBAR_LINUX_NATIVE_DIR}")
+  install(DIRECTORY "$ENV{VOXBAR_LINUX_NATIVE_DIR}/"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    USE_SOURCE_PERMISSIONS COMPONENT Runtime)
+endif()

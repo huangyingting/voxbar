@@ -355,6 +355,7 @@ class ChannelSpeakerTracker {
     this.diarizerModelPath,
     this.embeddingModelPath,
     this.fixedSpeaker,
+    this.canBeYou = true,
   });
 
   /// Needed when [diarizerModelPath] or [embeddingModelPath] is set.
@@ -367,6 +368,11 @@ class ChannelSpeakerTracker {
   /// Speaker of every turn when the channel is not diarized ("You" for the
   /// microphone of a mic + system recording).
   final SessionVoice? fixedSpeaker;
+
+  /// False for the system audio: the user speaks into the microphone, so a
+  /// voice like theirs on the call (or their own voice echoed back) is
+  /// someone else.
+  final bool canBeYou;
 
   DiarizerStream? _stream;
   Future<DiarizerStream?>? _opening;
@@ -490,7 +496,7 @@ class ChannelSpeakerTracker {
       final embedding = turn.audio == null ? null : await _embed(turn.audio!);
       var voice = directory.voices[_slots[slot]];
       if (voice == null) {
-        final taken = _slots.values.toSet();
+        final taken = {..._slots.values, if (!canBeYou) SpeakerDirectory.youId};
         final first = _firstSpeaker;
         voice =
             (embedding == null
@@ -517,7 +523,9 @@ class ChannelSpeakerTracker {
     voice.identified = true;
     final match = directory.savedVoices
         .where(
-          (p) => voiceSimilarity(p.vector, print.vector) >= voiceMatchThreshold,
+          (p) =>
+              (canBeYou || !p.isYou) &&
+              voiceSimilarity(p.vector, print.vector) >= voiceMatchThreshold,
         )
         .fold<Voiceprint?>(null, (best, p) {
           if (best == null) return p;

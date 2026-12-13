@@ -133,7 +133,7 @@ class VoxBarRecordingService : Service() {
         return builder
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_voxbar)
             .setOngoing(true)
             .setUsesChronometer(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

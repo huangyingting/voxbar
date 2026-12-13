@@ -16,6 +16,7 @@ import 'diagnostics_service.dart';
 import 'glossary_service.dart';
 import 'native_ffi_engine_service.dart';
 import 'speaker_pipeline.dart';
+import 'transcription_languages.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
 
@@ -778,7 +779,15 @@ class LiveTranscriptionService {
     bool? sessionPrivateOnly,
     AudioSourceMode audioMode = AudioSourceMode.micAndSystem,
     SpeakerDirectory? speakers,
+    int offsetMs = 0,
   }) {
+    // Turn times count from the start of the recording (plus [offsetMs]
+    // already recorded when continuing), not wall-clock time.
+    _startOffsetMs = offsetMs;
+    _channelClockMs.clear();
+    _recordingClock
+      ..reset()
+      ..start();
     final prevSub = _pcmSub;
     _pcmSub = null;
     if (prevSub != null) {
@@ -905,6 +914,7 @@ class LiveTranscriptionService {
       effectiveSettings,
       diarize: true,
       fixed: null,
+      canBeYou: false,
     );
 
     _pcmSub = audioCapture.pcmFrames.listen(_handlePcmFrame);
@@ -921,6 +931,7 @@ class LiveTranscriptionService {
     WorkspaceSettings settings, {
     required bool diarize,
     required SessionVoice? fixed,
+    bool canBeYou = true,
     String undiarizedId = 'sp_others',
     String undiarizedName = 'Others',
     void Function(SpeakerUpdate update)? onUpdate,
@@ -942,6 +953,7 @@ class LiveTranscriptionService {
       onUpdate: onUpdate ?? _safeEmitSpeakerUpdate,
       diarizerModelPath: diarizerId == null ? null : resolve!(diarizerId),
       embeddingModelPath: speechReady ? resolve(speakerEmbeddingModelId) : null,
+      canBeYou: canBeYou,
       fixedSpeaker:
           fixed ??
           (diarizerId == null
@@ -991,6 +1003,7 @@ class LiveTranscriptionService {
   Future<void> pause() async {
     if (!_running || _paused) return;
     _paused = true;
+    _recordingClock.stop();
     _resetInterimState();
     await _flushBothChannels();
     unawaited(_finishSpeakerStreams());
@@ -999,11 +1012,13 @@ class LiveTranscriptionService {
   void resume() {
     if (!_running) return;
     _paused = false;
+    _recordingClock.start();
     _lastSpeechAt = DateTime.now();
   }
 
   Future<void> stop({bool flush = true, bool releaseModelsAsync = true}) async {
     final sw = Stopwatch()..start();
+    _recordingClock.stop();
     await _pcmSub?.cancel();
     _pcmSub = null;
     _inactivityTimer?.cancel();
@@ -1165,8 +1180,34 @@ class LiveTranscriptionService {
       _trackerFor(channel)?.currentSpeakerName ??
       (channel == AudioChannel.mic ? 'You' : 'Others');
 
-  void _handlePcmFrame(AudioPcmFrame frame) {
+  /// Recording time already elapsed when this run started.
+  int _startOffsetMs = 0;
+
+  /// Recording time of each channel: the audio it has delivered, so pauses
+  /// are left out.
+  final Map<AudioChannel, int> _channelClockMs = {};
+
+  /// Time recorded in this run, without pauses.
+  final Stopwatch _recordingClock = Stopwatch();
+
+  void _handlePcmFrame(AudioPcmFrame raw) {
     if (!_running || _paused) return;
+    // Native capture stamps frames with wall-clock time; transcript turns
+    // need the position in the recording. A channel's audio is counted
+    // sample by sample, but some capture delivers nothing for silence (a
+    // muted mic, an output playing nothing): after such a gap the channel
+    // catches up with the recording time.
+    final now = _startOffsetMs + _recordingClock.elapsedMilliseconds;
+    var clock = _channelClockMs[raw.channel] ?? _startOffsetMs;
+    if (now - clock > 1500) clock = now - raw.durationMs;
+    _channelClockMs[raw.channel] = clock + raw.durationMs;
+    final frame = AudioPcmFrame(
+      channel: raw.channel,
+      sampleRate: raw.sampleRate,
+      pcm16: raw.pcm16,
+      rms: raw.rms,
+      timestampMs: clock,
+    );
     final vad = frame.channel == AudioChannel.mic ? _micVad : _systemVad;
     final speakers = _trackerFor(frame.channel);
     final samples = vad.silero != null || (speakers?.isDiarized ?? false)
@@ -1497,7 +1538,8 @@ class LiveTranscriptionService {
       segment.pcm16,
       sampleRate: segment.sampleRate,
     );
-    final language = languageOverride ?? settings.transcriptionLanguage;
+    final languages = languageOverride ?? settings.transcriptionLanguage;
+    final language = TranscriptionLanguages.engineLanguage(languages);
 
     // -2. Dedicated Cloud STT when user explicitly selected a cloud STT mode
     // (OpenAI Speech, Azure AI Speech, Groq Whisper, Deepgram Nova-3, Custom).
@@ -1542,19 +1584,30 @@ class LiveTranscriptionService {
         String? unavailable;
         var attempted = false;
         String errorKey = 'crispasr';
+        Future<FfiTranscriptionOutput?> run(String lang) => engine == 'onnx-asr'
+            ? ffi.transcribeSherpaOnnxPcm16(
+                modelDirOrFile: modelPath,
+                pcm16: samples,
+                sampleRate: segment.sampleRate,
+                language: lang,
+                threads: _asrThreads(settings),
+                priority: priority,
+                skipIfBusy: interim,
+              )
+            : ffi.transcribeCrispAsrPcm16(
+                modelPath: modelPath,
+                pcm16: samples,
+                sampleRate: segment.sampleRate,
+                language: lang,
+                threads: _asrThreads(settings),
+                priority: priority,
+                skipIfBusy: interim,
+              );
         if (engine == 'onnx-asr') {
           errorKey = 'sherpa';
           if (ffi.isSherpaFfiReady) {
             attempted = true;
-            ffiOut = await ffi.transcribeSherpaOnnxPcm16(
-              modelDirOrFile: modelPath,
-              pcm16: samples,
-              sampleRate: segment.sampleRate,
-              language: language,
-              threads: _asrThreads(settings),
-              priority: priority,
-              skipIfBusy: interim,
-            );
+            ffiOut = await run(language);
           } else {
             unavailable = _engineUnavailableReason(
               snapshot?.voxbarSherpaShim ?? snapshot?.sherpaOnnx,
@@ -1564,20 +1617,20 @@ class LiveTranscriptionService {
           errorKey = 'crispasr';
           if (ffi.isCrispAsrFfiReady) {
             attempted = true;
-            ffiOut = await ffi.transcribeCrispAsrPcm16(
-              modelPath: modelPath,
-              pcm16: samples,
-              sampleRate: segment.sampleRate,
-              language: language,
-              threads: _asrThreads(settings),
-              priority: priority,
-              skipIfBusy: interim,
-            );
+            ffiOut = await run(language);
           } else {
             unavailable = _engineUnavailableReason(
               snapshot?.voxbarCrispAsrShim ?? snapshot?.crispAsr,
             );
           }
+        }
+        // Detected as a language the user doesn't speak: try their first.
+        final retry = ffiOut == null
+            ? null
+            : TranscriptionLanguages.retryLanguage(languages, ffiOut.text);
+        if (retry != null) {
+          final again = await run(retry);
+          if (again != null && again.text.trim().isNotEmpty) ffiOut = again;
         }
         if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
           return TranscriptionResult(

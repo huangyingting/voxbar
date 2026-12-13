@@ -136,9 +136,8 @@ class ModelDownloadService {
   ) async {
     final root = await modelsDirectory();
     if (spec.isMultiFile) {
-      final sub = Directory(p.join(root.path, spec.id));
-      await sub.create(recursive: true);
-      return File(p.join(sub.path, artifact.fileName));
+      // Created by the download; checking for the files must not.
+      return File(p.join(root.path, spec.id, artifact.fileName));
     }
     return File(p.join(root.path, artifact.fileName));
   }

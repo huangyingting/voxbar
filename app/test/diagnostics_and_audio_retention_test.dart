@@ -454,6 +454,8 @@ void main() {
         diag.info('test', 'before dispose');
         await diag.flush();
         diag.dispose();
+        // Writes queued before dispose may still land; measure after them.
+        await diag.flush();
 
         final logFile = File(diag.currentLogFilePath!);
         final lengthAfterDispose = await logFile.length();

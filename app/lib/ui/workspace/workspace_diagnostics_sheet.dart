@@ -10,6 +10,7 @@ import '../../services/diagnostics_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../components/vb_native.dart';
 
 enum DiagnosticsTab { pipeline, audio, logs }
 
@@ -1602,7 +1603,7 @@ class _WorkspaceSessionAudioStripState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isZh ? '本地录音 WAV（可对照排错）' : 'Local WAV recording',
+                    isZh ? '本地录音' : 'Recording',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -1628,12 +1629,25 @@ class _WorkspaceSessionAudioStripState
                 onPressed: _retranscribing
                     ? null
                     : () async {
+                        if (turns.isNotEmpty) {
+                          final ok = await VbNative.confirm(
+                            context,
+                            title: isZh
+                                ? '重新转写这段录音？'
+                                : 'Re-transcribe the recording?',
+                            message: isZh
+                                ? '用当前语音模型重新转写，替换现有的 ${turns.length} 段文字。'
+                                : 'The current speech model transcribes it again and replaces the ${turns.length} transcript line(s).',
+                            confirmLabel: isZh ? '重新转写' : 'Re-transcribe',
+                          );
+                          if (ok != true || !context.mounted) return;
+                        }
                         setState(() => _retranscribing = true);
                         try {
                           final count = await state.recording
                               .retranscribeSessionAudio(
                                 session.id,
-                                replaceExisting: turns.isEmpty,
+                                replaceExisting: true,
                               );
                           if (!context.mounted) return;
                           VbToast.show(
@@ -1673,6 +1687,14 @@ class _WorkspaceSessionAudioStripState
                 icon: Icons.delete_outline_rounded,
                 tooltip: isZh ? '仅删除本地音频文件' : 'Delete local WAV only',
                 onPressed: () async {
+                  final ok = await VbNative.confirm(
+                    context,
+                    title: isZh ? '删除这段录音？' : 'Delete the recording?',
+                    message: isZh ? '只删除音频文件，笔记和转写会保留。删除后无法回放或重新转写。' : 'Only the audio file is deleted; the notes and transcript stay. You can no longer play or re-transcribe it.',
+                    confirmLabel: isZh ? '删除' : 'Delete',
+                    destructive: true,
+                  );
+                  if (ok != true) return;
                   await state.recording.deleteSessionAudio(session.id);
                   await _checkFile();
                   if (!context.mounted) return;

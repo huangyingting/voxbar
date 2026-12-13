@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=VoxBar
+GenericName=Meeting notes
+Comment=Record meetings, transcribe them on your computer and get AI notes
+Exec=@EXEC@ %U
+Icon=com.voxbar.voxbar
+Terminal=false
+Categories=Office;AudioVideo;Audio;Utility;
+Keywords=meeting;transcribe;transcript;notes;dictation;speech;
+StartupWMClass=com.voxbar.voxbar
+StartupNotify=true

@@ -222,6 +222,76 @@ void main() {
     );
   });
 
+  test('turn times count from the recording, not the wall clock', () async {
+    // Native capture stamps frames with epoch milliseconds.
+    final capture = _FakeCapture();
+    final service = LiveTranscriptionService(
+      audioCapture: capture,
+      httpClient: _DelayedClient(Duration.zero),
+    );
+    addTearDown(() async {
+      await service.dispose();
+      capture.dispose();
+    });
+    final turns = <TranscriptTurn>[];
+    final sub = service.finalTurns.listen(turns.add);
+    addTearDown(sub.cancel);
+    service.start(
+      sessionId: 'sess-clock',
+      settings: const WorkspaceSettings(
+        sttBackendMode: 'custom',
+        cloudSttEndpoint: 'http://127.0.0.1:8080/v1/audio/transcriptions',
+      ),
+      providers: const [],
+      // Continuing a recording that already has a minute.
+      offsetMs: 60000,
+    );
+    final epoch = DateTime(2026, 12, 13).millisecondsSinceEpoch;
+    capture.emit(Uint8List(16000 * 2), epoch, rms: 0.0); // 1 s silence
+    capture.emit(_tone(500), epoch + 1000, rms: 0.4);
+    capture.emit(Uint8List(16000 * 2), epoch + 1500, rms: 0.0);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await service.stop(flush: true);
+
+    expect(turns, isNotEmpty);
+    expect(turns.first.startSeconds, inInclusiveRange(60, 62));
+    expect(turns.first.endSeconds, lessThan(65));
+  });
+
+  test('a channel that was silent catches up with the recording', () async {
+    // System audio capture delivers nothing while nothing plays.
+    final capture = _FakeCapture();
+    final service = LiveTranscriptionService(
+      audioCapture: capture,
+      httpClient: _DelayedClient(Duration.zero),
+    );
+    addTearDown(() async {
+      await service.dispose();
+      capture.dispose();
+    });
+    final turns = <TranscriptTurn>[];
+    final sub = service.finalTurns.listen(turns.add);
+    addTearDown(sub.cancel);
+    service.start(
+      sessionId: 'sess-gap',
+      settings: const WorkspaceSettings(
+        sttBackendMode: 'custom',
+        cloudSttEndpoint: 'http://127.0.0.1:8080/v1/audio/transcriptions',
+      ),
+      providers: const [],
+    );
+    final epoch = DateTime(2026, 12, 13).millisecondsSinceEpoch;
+    capture.emit(Uint8List(3200), epoch, rms: 0.0); // 100 ms, then nothing
+    await Future<void>.delayed(const Duration(seconds: 3));
+    capture.emit(_tone(500), epoch + 3000, rms: 0.4);
+    capture.emit(Uint8List(16000 * 2), epoch + 3500, rms: 0.0);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await service.stop(flush: true);
+
+    expect(turns, isNotEmpty);
+    expect(turns.first.startSeconds, inInclusiveRange(2, 4));
+  });
+
   group('Model downloads on the background worker', () {
     late Directory tempDir;
 

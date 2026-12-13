@@ -123,93 +123,27 @@ jobs:
       - name: Build bundled in-process native FFI libraries (Android arm64-v8a)
         run: |
           command -v ninja >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ninja-build)
-          NDK_DIR="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [[ -n "$NDK_DIR" && -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]]; then
-            # 1) sherpa-onnx v1.12.40 (prebuilt Android arm64-v8a) -> libvoxbar_sherpa.so
-            mkdir -p /tmp/sherpa-android /tmp/sherpa-inc/sherpa-onnx/c-api
-            curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-android.tar.bz2 \
-              | tar -xj -C /tmp/sherpa-android
-            curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
-              -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
-            SHERPA_ANDROID_DIR="$(find /tmp/sherpa-android -type d -path '*/arm64-v8a' | head -n 1)"
-            cmake -S native -B /tmp/build-android-sherpa \
-              -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24 \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DVOXBAR_TARGET=sherpa \
-              -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
-              -DVOXBAR_SHERPA_LIBS="$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so"
-            cmake --build /tmp/build-android-sherpa -j
-
-            # 2) CrispASR v0.8.59 (standalone static build so CMAKE_SOURCE_DIR resolves inside CrispASR and Android APK has zero .so.1 symlinks) -> libvoxbar_crispasr.so
-            git clone --depth 1 --branch v0.8.59 https://github.com/CrispStrobe/CrispASR.git /tmp/CrispASR
-            git -C /tmp/CrispASR submodule update --init --depth 1 ggml third_party/c2pa-audio
-            cmake -S /tmp/CrispASR -B /tmp/build-android-crispasr-core \
-              -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24 \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-              -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
-              -DCMAKE_CXX_MODULE_STD=OFF \
-              -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON \
-              -DCMAKE_DISABLE_FIND_PACKAGE_BLAS=ON \
-              -DCMAKE_DISABLE_FIND_PACKAGE_CBLAS=ON \
-              -DBUILD_SHARED_LIBS=OFF \
-              -DCRISPASR_BUILD_TESTS=OFF \
-              -DCRISPASR_BUILD_EXAMPLES=OFF \
-              -DCRISPASR_BUILD_SERVER=OFF \
-              -DCRISPASR_BUILD_SCNET_PROBE=OFF \
-              -DCRISPASR_OPUS=OFF \
-              -DCRISPASR_OPUS_FETCH=OFF \
-              -DCRISPASR_AMR=OFF \
-              -DCRISPASR_AMR_FETCH=OFF \
-              -DCRISPASR_NO_C2PA_NATIVE=ON \
-              -DCRISPASR_MEL_BLAS=OFF \
-              -DCRISPASR_CURL=OFF \
-              -DCRISPASR_SDL2=OFF \
-              -DCRISPASR_FFMPEG=OFF \
-              -DCRISPASR_MEDIA_NDK=OFF \
-              -DCRISPASR_COREML=OFF \
-              -DGGML_NATIVE=OFF \
-              -DGGML_OPENMP=OFF \
-              -DGGML_STATIC=ON \
-              -DGGML_BACKEND_DL=OFF
-            cmake --build /tmp/build-android-crispasr-core --target crispasr-lib -j
-            CRISP_STATIC_LIBS="$(find /tmp/build-android-crispasr-core -name '*.a' | sort | paste -sd ';' -)"
-            echo "CrispASR static libs: $CRISP_STATIC_LIBS"
-            cmake -S native -B /tmp/build-android-crispasr \
-              -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24 \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DVOXBAR_TARGET=crispasr \
-              -DVOXBAR_CRISPASR_INCLUDE_DIR=/tmp/CrispASR/include \
-              -DVOXBAR_CRISPASR_LIBS="$CRISP_STATIC_LIBS"
-            cmake --build /tmp/build-android-crispasr -j
-
-            mkdir -p android/app/src/main/jniLibs/arm64-v8a
-            cp /tmp/build-android-sherpa/libvoxbar_sherpa.so android/app/src/main/jniLibs/arm64-v8a/
-            cp "$SHERPA_ANDROID_DIR/libsherpa-onnx-c-api.so" android/app/src/main/jniLibs/arm64-v8a/
-            cp "$SHERPA_ANDROID_DIR/libonnxruntime.so" android/app/src/main/jniLibs/arm64-v8a/
-            cp /tmp/build-android-crispasr/libvoxbar_crispasr.so android/app/src/main/jniLibs/arm64-v8a/
-            ls -lh android/app/src/main/jniLibs/arm64-v8a/
-            for lib in android/app/src/main/jniLibs/arm64-v8a/*.so; do
-              echo "=== $lib ==="
-              readelf -d "$lib" | grep -E 'NEEDED|SONAME' || true
-            done
-          else
-            echo "Android NDK not found; skipping native FFI prebuild."
-          fi
+          # sherpa-onnx (prebuilt) + CrispASR (static) -> jniLibs/arm64-v8a
+          scripts/build_android_native.sh arm64-v8a
+          for lib in android/app/src/main/jniLibs/arm64-v8a/*.so; do
+            echo "=== $lib ==="
+            readelf -d "$lib" | grep -E 'NEEDED|SONAME' || true
+          done
 
       - run: flutter pub get
 
-      - name: Build Android release APK (arm64 + armv7)
-        run: flutter build apk --release --split-per-abi
+      # 64-bit ARM only: the speech libraries are built for arm64-v8a, and
+      # a 32-bit APK would install but could not transcribe.
+      - name: Build Android release APK (arm64)
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64
+
+      - name: Check the APK carries the speech libraries
+        run: |
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          for lib in libvoxbar_sherpa.so libvoxbar_crispasr.so libsherpa-onnx-c-api.so libonnxruntime.so; do
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/$lib" || { echo "$lib missing from $APK"; exit 1; }
+          done
+          unzip -l "$APK" | grep 'lib/arm64-v8a/'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -483,6 +417,27 @@ jobs:
           python $pyPath $releaseDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Cache speech models for the real-speech test
+        uses: actions/cache@v4
+        with:
+          path: ~/voxbar-test-models
+          key: voxbar-test-models-v1
+
+      - name: Transcribe real speech with the bundled libraries
+        shell: bash
+        env:
+          VOXBAR_REQUIRE_NATIVE: '1'
+        run: |
+          M="$HOME/voxbar-test-models"
+          bash scripts/fetch_test_models.sh "$M"
+          export VOXBAR_NATIVE_LIB_DIR="$(cygpath -w "$PWD/build/windows/x64/runner/Release")"
+          # The test runner is not voxbar.exe: let Windows find the shims'
+          # DLLs next to them, as it does for the app.
+          export PATH="$PWD/build/windows/x64/runner/Release:$PATH"
+          export VOXBAR_COHERE_MODEL_PATH="$(cygpath -w "$M/cohere-transcribe-2-nano-q5_k.gguf")"
+          export VOXBAR_SENSEVOICE_MODEL_DIR="$(cygpath -w "$M/sensevoice-small-int8")"
+          flutter test test/local_asr_integration_test.dart -r expanded
+
       - name: Live voxbar.exe startup, Win32 anti-hang responsiveness & clean WM_CLOSE test
         shell: pwsh
         run: |
@@ -713,6 +668,24 @@ jobs:
           assert 'onnxruntime' not in err, err
           print('Linux 2-shim FFI smoke test passed: total=0xa')
           PY
+
+      - name: Cache speech models for the real-speech test
+        uses: actions/cache@v4
+        with:
+          path: ~/voxbar-test-models
+          key: voxbar-test-models-v1
+
+      # The release's own libraries transcribe English and Chinese with the
+      # Light (SenseVoice) and Balanced (Cohere Transcribe Nano) models.
+      - name: Transcribe real speech with the bundled libraries
+        env:
+          VOXBAR_REQUIRE_NATIVE: '1'
+          VOXBAR_NATIVE_LIB_DIR: ${{ github.workspace }}/app/build/linux/x64/release/bundle/lib
+          VOXBAR_COHERE_MODEL_PATH: /home/runner/voxbar-test-models/cohere-transcribe-2-nano-q5_k.gguf
+          VOXBAR_SENSEVOICE_MODEL_DIR: /home/runner/voxbar-test-models/sensevoice-small-int8
+        run: |
+          bash scripts/fetch_test_models.sh ~/voxbar-test-models
+          flutter test test/local_asr_integration_test.dart -r expanded
 
       - name: Package Linux tarball
         run: tar -czf voxbar-linux-x64.tar.gz -C build/linux/x64/release/bundle .

@@ -72,7 +72,9 @@ class MeetingReminderService {
     try {
       await _plugin.initialize(
         settings: InitializationSettings(
-          android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: const AndroidInitializationSettings(
+            '@drawable/ic_stat_voxbar',
+          ),
           iOS: DarwinInitializationSettings(
             // Asked for when there is a meeting to remind of, not at launch.
             requestAlertPermission: false,

@@ -269,15 +269,18 @@ class ExternalConnectorsService {
               'body': body,
             });
       } else if (Platform.isLinux) {
-        final which = await Process.run('which', [
-          'notify-send',
+        // Without notify-send (libnotify) this throws, and is skipped.
+        final icon = p.join(
+          p.dirname(Platform.resolvedExecutable),
+          'data',
+          'com.voxbar.voxbar.png',
+        );
+        await Process.run('notify-send', [
+          '--app-name=VoxBar',
+          if (File(icon).existsSync()) '--icon=$icon',
+          title,
+          body,
         ]).timeout(const Duration(seconds: 5));
-        if (which.exitCode == 0) {
-          await Process.run('notify-send', [
-            'VoxBar: $title',
-            body,
-          ]).timeout(const Duration(seconds: 5));
-        }
       } else if (Platform.isMacOS) {
         String esc(String s) => s
             .replaceAll('\\', '\\\\')

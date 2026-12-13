@@ -284,7 +284,7 @@ class SystemController extends WorkspaceDomain {
     final normalizedLocale = localeCode == 'zh-TW' ? 'zh-TW' : 'zh-CN';
     settings = settings.copyWith(
       uiLocale: normalizedLocale,
-      transcriptionLanguage: 'zh',
+      transcriptionLanguage: 'zh,en',
       activeAsrModelId: 'sensevoice-small-int8',
       activeVadModelId: 'silero-vad',
       computeMode: 'low_power',

@@ -460,6 +460,10 @@ class UiText {
     'Up to 4 speakers': '最多 4 位说话人',
     'More than 4 speakers': '4 位以上说话人',
     'Speaker detection model': '说话人识别模型',
+    'Languages spoken in your meetings': '会议中使用的语言',
+    'Any language is detected automatically.': '自动识别任何语言。',
+    'Speech is transcribed in these languages; the first is used when unsure.':
+        '按这些语言转写；无法确定时使用第一个。',
     'Automatic (Sortformer up to 4 speakers, Nemotron 3 for more)':
         '自动（4 人以内用 Sortformer，更多人用 Nemotron 3）',
     'Sortformer (4 or 8 speakers)': 'Sortformer（4 或 8 位说话人）',
@@ -987,8 +991,6 @@ class UiText {
     'Invalid template JSON.': '模板 JSON 无效。',
     'Invalid workspace backup JSON: expected a root object.':
         '工作区备份 JSON 无效：根节点应为对象。',
-    'Knowledge Scan complete — no new duplicate-free items found.':
-        '知识扫描完成，没有发现新内容。',
     'Knowledge Scan staged {0} suggestion(s) in Review Inbox.':
         '知识扫描已将 {0} 条建议放入待审核。',
     'LAN Sync Server active on port {0} (code: {1}).':
@@ -1038,6 +1040,9 @@ class UiText {
     'Revoked share link "{0}".': '已撤销分享「{0}」。',
     'Saved Note AI command "{0}".': '已保存笔记 AI 指令「{0}」。',
     'Saved WAV recording no longer exists on disk.': '保存的 WAV 录音已不在磁盘上。',
+    'Could not record: install PulseAudio tools (parec) or PipeWire (pw-record), e.g. sudo apt install pulseaudio-utils.': '无法录音：请安装 PulseAudio 工具 (parec) 或 PipeWire (pw-record)，例如 sudo apt install pulseaudio-utils。',
+    'Could not start recording. Check the microphone permission and device in Settings.':
+        '无法开始录音。请在设置中检查麦克风权限和设备。',
     'Saved brief preset "{0}".': '已保存简报预设「{0}」。',
     'Saved calendar account "{0}".': '已保存日历账户「{0}」。',
     'Saved connector "{0}".': '已保存连接器「{0}」。',

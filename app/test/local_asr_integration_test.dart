@@ -135,6 +135,30 @@ void main() {
       ? 'Cohere Transcribe Nano GGUF not found (VOXBAR_COHERE_MODEL_PATH)'
       : null;
 
+  // ---- SenseVoice via sherpa-onnx ---------------------------------------
+  final senseVoice = _modelPath(
+    'VOXBAR_SENSEVOICE_MODEL_DIR',
+    'sensevoice-small-int8',
+  );
+  final senseSkip =
+      !File('$nativeDir/${_libName('voxbar_sherpa')}').existsSync()
+      ? 'voxbar_sherpa not built in $nativeDir'
+      : senseVoice == null
+      ? 'SenseVoice model directory not found (VOXBAR_SENSEVOICE_MODEL_DIR)'
+      : null;
+
+  // Release builds set VOXBAR_REQUIRE_NATIVE=1: there, a missing library or
+  // model is a failure, not a skip.
+  final requireNative = Platform.environment['VOXBAR_REQUIRE_NATIVE'] == '1';
+  if (requireNative) {
+    test('the bundled speech libraries and models are present', () async {
+      expect(cohereSkip, isNull);
+      expect(senseSkip, isNull);
+      expect(ffi.isCrispAsrFfiReady, isTrue, reason: '${ffi.lastEngineErrors}');
+      expect(ffi.isSherpaFfiReady, isTrue, reason: '${ffi.lastEngineErrors}');
+    });
+  }
+
   group('Cohere Transcribe 2.0 Nano (CrispASR)', skip: cohereSkip, () {
     const fixtures = [
       _Fixture('en_jfk.wav', 'en', ['fellow americans', 'country']),
@@ -187,6 +211,9 @@ void main() {
         for (final (file, lang, token) in const [
           ('en_jfk.wav', 'en', 'country'),
           ('zh.wav', 'zh-CN', '开放'),
+          // The default: the system's language plus English.
+          ('en_jfk.wav', 'zh,en', 'country'),
+          ('zh.wav', 'zh,en', '开放'),
         ]) {
           final turns = await live.importWavBytes(
             wavBytes: File(_fixturePath(file)).readAsBytesSync(),
@@ -209,18 +236,6 @@ void main() {
       timeout: const Timeout(Duration(minutes: 5)),
     );
   });
-
-  // ---- SenseVoice via sherpa-onnx ---------------------------------------
-  final senseVoice = _modelPath(
-    'VOXBAR_SENSEVOICE_MODEL_DIR',
-    'sensevoice-small-int8',
-  );
-  final senseSkip =
-      !File('$nativeDir/${_libName('voxbar_sherpa')}').existsSync()
-      ? 'voxbar_sherpa not built in $nativeDir'
-      : senseVoice == null
-      ? 'SenseVoice model directory not found (VOXBAR_SENSEVOICE_MODEL_DIR)'
-      : null;
 
   group('SenseVoice Small (sherpa-onnx)', skip: senseSkip, () {
     const fixtures = [

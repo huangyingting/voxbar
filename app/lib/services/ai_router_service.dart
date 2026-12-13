@@ -569,8 +569,15 @@ class AiRouterService {
     // Built-in offline extractive fallback (runs 100% locally with zero network).
     final allTakeaways = _extractTakeawaysLocally(session, includedTurns);
     final takeaways = allTakeaways.take(maxBullets).toList();
+    // The people heard in the transcript, not everyone ever listed.
+    final heard = {
+      for (final t in includedTurns) ...[t.speakerId, t.speakerName],
+    };
     final activeSpeakers = session.speakers
-        .where((s) => !s.isExcluded)
+        .where(
+          (s) =>
+              !s.isExcluded && (heard.contains(s.id) || heard.contains(s.name)),
+        )
         .map((s) => s.name)
         .join(useChinese ? '、' : ', ');
     final langPrefix =
@@ -862,6 +869,38 @@ class AiRouterService {
       'meeting',
       'notes',
       'speaker',
+      // Greetings and filler, and dates: never a topic.
+      'hello',
+      'everyone',
+      'everybody',
+      'thanks',
+      'thank',
+      'okay',
+      'yeah',
+      'good',
+      'morning',
+      'afternoon',
+      'evening',
+      'guys',
+      'people',
+      'please',
+      'know',
+      'things',
+      'actually',
+      'basically',
+      'kind',
+      'look',
+      'lets',
+      'yesterday',
+      'tomorrow',
+      'week',
+      'monday',
+      'tuesday',
+      'wednesday',
+      'thursday',
+      'friday',
+      'saturday',
+      'sunday',
     };
 
     final counts = <String, double>{};
@@ -2462,58 +2501,18 @@ class AiRouterService {
     return items;
   }
 
+  /// The meeting's top keywords (see [extractKeywordsLocally]).
   List<String> _extractTopicsLocally(
     SessionRecord session,
     List<TranscriptTurn> turns,
-  ) {
-    const stop = {
-      'the',
-      'and',
-      'for',
-      'that',
-      'this',
-      'with',
-      'from',
-      'have',
-      'will',
-      'your',
-      'about',
-      'into',
-      'they',
-      'them',
-      'what',
-      'when',
-      'where',
-      'should',
-      'would',
-      'could',
-      'there',
-      'their',
-      'been',
-      'also',
-      'more',
-    };
-    final freq = <String, int>{};
-    for (final t in turns) {
-      for (final word in _tokenize(t.text)) {
-        final isCjk = RegExp(r'[\u4E00-\u9FFF]').hasMatch(word);
-        if ((isCjk && word.length >= 2) ||
-            (!isCjk && word.length >= 4 && !stop.contains(word))) {
-          freq[word] = (freq[word] ?? 0) + 1;
-        }
-      }
-    }
-    final ranked = freq.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return ranked
-        .take(4)
-        .map(
-          (e) => RegExp(r'[a-z]').hasMatch(e.key[0])
-              ? '${e.key[0].toUpperCase()}${e.key.substring(1)}'
-              : e.key,
-        )
-        .toList();
-  }
+  ) => [
+    for (final (word, _) in extractKeywordsLocally(
+      session,
+      turns,
+      maxKeywords: 4,
+    ))
+      word,
+  ];
 
   Set<String> _tokenize(String text) {
     final tokens = <String>{};

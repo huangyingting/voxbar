@@ -621,10 +621,12 @@ class NativePlatformBridge {
       final tmp = File(
         '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
       );
-      await tmp.writeAsString(value, flush: true);
+      // Private before the secret is written, not after.
+      await tmp.create();
       if (!Platform.isWindows) {
         await Process.run('chmod', ['600', tmp.path]);
       }
+      await tmp.writeAsString(value, flush: true);
       if (Platform.isWindows && await file.exists()) {
         await file.delete();
       }

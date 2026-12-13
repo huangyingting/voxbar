@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:voxbar/data/local_database.dart';
 import 'package:voxbar/main.dart';
+import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/device_kind.dart';
@@ -90,6 +91,8 @@ void main() {
         );
         try {
           expect((await db.loadSettings()).uiLocale, 'zh-CN');
+          // Meetings are transcribed in Chinese and English.
+          expect((await db.loadSettings()).transcriptionLanguage, 'zh,en');
           final sessions = await db.listSessions();
           expect(sessions.map((s) => s.title), contains('语音模型与跨平台录音架构评审'));
           expect(await db.hasSampleData(), isTrue);
@@ -99,6 +102,28 @@ void main() {
         }
       },
     );
+
+    test('an older workspace gets the system languages once', () async {
+      final dir = await Directory.systemTemp.createTemp('voxbar_locale_');
+      final path = p.join(dir.path, 'old.db');
+      var db = await LocalDatabase.open(customPath: path);
+      await db.saveSettings(const WorkspaceSettings());
+      await db.close();
+      db = await LocalDatabase.open(customPath: path, systemLocale: 'ja-JP');
+      try {
+        expect((await db.loadSettings()).transcriptionLanguage, 'ja,en');
+        // The user's later choice stays.
+        await db.saveSettings(
+          (await db.loadSettings()).copyWith(transcriptionLanguage: 'auto'),
+        );
+        await db.close();
+        db = await LocalDatabase.open(customPath: path, systemLocale: 'ja-JP');
+        expect((await db.loadSettings()).transcriptionLanguage, 'auto');
+      } finally {
+        await db.close();
+        await dir.delete(recursive: true);
+      }
+    });
 
     test(
       'other systems keep English and an existing choice is respected',
@@ -110,11 +135,13 @@ void main() {
           systemLocale: 'en-US',
         );
         expect((await db.loadSettings()).uiLocale, 'en');
+        expect((await db.loadSettings()).transcriptionLanguage, 'en');
         await db.close();
         // A later launch on a Chinese system must not override the saved UI.
         db = await LocalDatabase.open(customPath: path, systemLocale: 'zh-CN');
         try {
           expect((await db.loadSettings()).uiLocale, isNot('zh-CN'));
+          expect((await db.loadSettings()).transcriptionLanguage, 'en');
         } finally {
           await db.close();
           await dir.delete(recursive: true);
@@ -272,6 +299,8 @@ void main() {
       expect(find.byType(CommandPalette), findsNothing);
       expect(state.shell.destination, AppDestination.notes);
       expect(state.shell.openNoteId, note.id);
+      // Let debounced work started by the last keystrokes run out.
+      await tester.pump(const Duration(seconds: 2));
     });
 
     testWidgets('page hint appears on first visit and stays dismissed', (
@@ -342,9 +371,17 @@ void main() {
         expect(find.text('You are all set'), findsOneWidget);
 
         await tester.tap(find.text('Get started'));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+        // Completing saves the settings (real I/O): wait for it.
+        for (
+          var i = 0;
+          i < 100 && find.byType(SetupWizard).evaluate().isNotEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+        }
         await tester.pumpAndSettle();
         expect(find.byType(SetupWizard), findsNothing);
         expect(state.settings.onboardingCompleted, isTrue);

@@ -11,7 +11,7 @@ Cross-platform AI meeting notes built in Flutter for **iOS, Android, Windows, an
 - **Meeting Capture, Diarization & Audio Workflows**:
   - Silero VAD segmentation, Sortformer / Nemotron 3 speaker diarization and WeSpeaker voice identity (see Speakers below), live compact HUD, WAV/M4A import, synced transcript scrubber, and crash-safe recording recovery (continue, finish or keep an interrupted recording).
 - **Live AI (VoxBar Pro or your own key)**: a live note gets **Catch me up** (a recap of the last few minutes, plus anything waiting on you) and transcripts get **Translate** (line by line, continuing while recording) and **Polish** (fixes misheard words and punctuation as a reviewable word diff, with undo). Only the transcript you use them on is sent; notes marked private never are.
-  - Native OS integrations: Android Foreground Service + MediaProjection system audio + Quick Settings Tile + Share/Document Picker; iOS ReplayKit Broadcast Extension + Share Extension + AppIntents Action Button + File/Share bridges; Windows WASAPI loopback + System Tray + Global Hotkeys + Win32 File Picker & DPAPI.
+  - Native OS integrations: Android Foreground Service + MediaProjection system audio + Quick Settings Tile + Share/Document Picker; iOS ReplayKit Broadcast Extension + Share Extension + AppIntents Action Button + File/Share bridges; Windows WASAPI loopback + System Tray + Global Hotkeys + Win32 File Picker & DPAPI; Linux PulseAudio/PipeWire mic + output monitor and call detection.
 - **One place for each job** (5 main places + 2 tools):
   - **Notes**: meetings and documents in one list (filter by type, folder or tag), one trash for meetings, documents and Ask AI conversations. A document's AI menu runs text skills.
   - **Tasks** (tasks, decisions, questions; tags shared with notes), **Calendar** (sync, pre-meeting prep, series detected from repeated titles), **Ask AI** (one conversation component in the page, a note's Ask sheet and the Ctrl+J drawer; every conversation is kept), **Memory** (review inbox, memory cards with their links, people & companies, imported files).
@@ -36,6 +36,8 @@ To cross-compile the native FFI shared libraries (`libvoxbar_crispasr.so`, `libv
 ./scripts/build_native_runtimes.sh
 ```
 
+For Android, `scripts/build_android_native.sh [arm64-v8a|x86_64 …]` builds both shims with the NDK into `android/app/src/main/jniLibs/<abi>` (release APKs are arm64 only). `tool/android_stt/` runs the app on an emulator and feeds speech into its microphone for end-to-end speech tests.
+
 
 On Windows, build and stage both shims (plus sherpa-onnx/CrispASR runtime DLLs and the MSVC CRT) once; every later `flutter run -d windows` / `flutter build windows` bundles them next to `voxbar.exe` from `windows/native_libs/`:
 
@@ -44,6 +46,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build_native_runtimes.ps1
 ```
 
 Without these DLLs the app still runs, but on-device transcription is unavailable (the model setup sheet and the Diagnostics panel name the missing library).
+
+### Linux
+
+- **Recording** uses PulseAudio or PipeWire's PulseAudio server through `parec` (from `pulseaudio-utils`; `pw-record` as a fallback): the microphone is the default source, system audio the default output's monitor. Without either tool VoxBar says so when a recording starts. Call detection reads `pactl list source-outputs` / `sink-inputs`; notifications use `notify-send`.
+- **Speech libraries**: build `libvoxbar_sherpa.so` / `libvoxbar_crispasr.so` with their runtimes (`libsherpa-onnx-c-api.so`, `libonnxruntime.so`, and CrispASR's libraries under `crispasr/`) into one folder, and `VOXBAR_LINUX_NATIVE_DIR=<folder> flutter build linux` bundles them into `lib/`. Release builds in CI do the same after the build.
+- **Install**: the release tarball holds the app and `install.sh`, which copies it to `~/.local/opt/voxbar` and adds a launcher and icon (`./install.sh --uninstall` removes them; notes stay in `~/.local/share/voxbar`).
+- App icons for every platform come from `tool/make_icons.py`.
 
 ## Speech Models
 
