@@ -37,7 +37,7 @@ class VbMemoryModeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
 
     return Tooltip(
       message: value.description(isChinese: isChinese),
@@ -83,7 +83,7 @@ class VbSummaryLengthControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final normalized = switch (value) {
       'concise' || 'short' => 'concise',
       'detailed' => 'detailed',
@@ -147,113 +147,6 @@ class VbSummaryLengthControl extends StatelessWidget {
 /// Active view mode inside the meeting notepad.
 enum VbLiveLayoutMode { notes, split, transcript, tasks }
 
-/// Pure presentational live layout switcher (`Notes` / `Split` / `Transcript` /
-/// `Tasks`).
-class VbLiveLayoutTabs extends StatelessWidget {
-  const VbLiveLayoutTabs({
-    super.key,
-    required this.active,
-    required this.onChanged,
-    this.isChinese = false,
-    this.taskCount = 0,
-    this.transcriptCount = 0,
-  });
-
-  final VbLiveLayoutMode active;
-  final ValueChanged<VbLiveLayoutMode> onChanged;
-  final bool isChinese;
-  final int taskCount;
-  final int transcriptCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.voxColors;
-    final items = <(VbLiveLayoutMode, IconData, String)>[
-      (
-        VbLiveLayoutMode.notes,
-        Icons.article_outlined,
-        isChinese ? '笔记' : 'Notes',
-      ),
-      (
-        VbLiveLayoutMode.split,
-        Icons.vertical_split_outlined,
-        isChinese ? '分屏' : 'Split',
-      ),
-      (
-        VbLiveLayoutMode.transcript,
-        Icons.graphic_eq_rounded,
-        transcriptCount > 0
-            ? '${isChinese ? '转写' : 'Transcript'} ($transcriptCount)'
-            : (isChinese ? '转写' : 'Transcript'),
-      ),
-      (
-        VbLiveLayoutMode.tasks,
-        Icons.checklist_rounded,
-        taskCount > 0
-            ? '${isChinese ? '待办' : 'Tasks'} ($taskCount)'
-            : (isChinese ? '待办' : 'Tasks'),
-      ),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: c.elevated,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: c.border),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (mode, icon, label) in items)
-              InkWell(
-                onTap: () => onChanged(mode),
-                borderRadius: BorderRadius.circular(7),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: mode == active ? c.surface : Colors.transparent,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
-                      color: mode == active ? c.border : Colors.transparent,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        icon,
-                        size: 13.5,
-                        color: mode == active ? c.ink : c.inkSecondary,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: mode == active
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: mode == active ? c.ink : c.inkSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Pure presentational colored topic chip with optional count or remove button.
 class VbTopicChip extends StatelessWidget {
   const VbTopicChip({
@@ -275,7 +168,7 @@ class VbTopicChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final color = VbColorToken.resolveColor(colorHex);
     return InkWell(
       onTap: onTap,

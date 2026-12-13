@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/voxbar_theme.dart';
@@ -77,9 +79,9 @@ class VbSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final palette = tone != null ? vbTonePalette(colors, tone!) : null;
-    final bg = backgroundColor ?? palette?.bg ?? colors.paper;
+    final bg = backgroundColor ?? palette?.bg ?? colors.surface;
     final border = borderColor ?? palette?.border ?? colors.border;
 
     final content = Padding(padding: padding, child: child);
@@ -114,7 +116,7 @@ class VbStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final p = vbTonePalette(colors, tone);
     return Container(
       padding: EdgeInsets.symmetric(
@@ -159,46 +161,6 @@ class VbStatusBadge extends StatelessWidget {
   }
 }
 
-/// Calm uppercase section header matching VoxBar's editorial typography.
-class VbSectionHeader extends StatelessWidget {
-  const VbSectionHeader({
-    super.key,
-    required this.title,
-    this.trailing,
-    this.padding = const EdgeInsets.fromLTRB(6, 8, 6, 6),
-  });
-
-  final String title;
-  final Widget? trailing;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    return Padding(
-      padding: padding,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.9,
-                color: colors.inkMuted,
-              ),
-            ),
-          ),
-          ?trailing,
-        ],
-      ),
-    );
-  }
-}
-
 /// Progressive-disclosure accordion panel keeping advanced options folded by
 /// default until the user expands them.
 class VbCollapsibleSection extends StatefulWidget {
@@ -234,7 +196,7 @@ class _VbCollapsibleSectionState extends State<VbCollapsibleSection> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return VbSurface(
       padding: EdgeInsets.zero,
       backgroundColor: colors.canvas,
@@ -306,4 +268,180 @@ class _VbCollapsibleSectionState extends State<VbCollapsibleSection> {
       ),
     );
   }
+}
+
+/// Audio waveform of rounded bars (`peaks` in 0–1) that grows in on first
+/// build. With [cutAt], bars after that fraction are ghosts behind a dashed
+/// marker labelled [cutLabel] — e.g. where a recording stopped.
+class VbWaveform extends StatefulWidget {
+  const VbWaveform({
+    super.key,
+    required this.peaks,
+    this.height = 56,
+    this.tone = VbTone.accent,
+    this.cutAt,
+    this.cutLabel,
+    this.cutTone = VbTone.warning,
+  });
+
+  final List<double> peaks;
+  final double height;
+  final VbTone tone;
+  final double? cutAt;
+  final String? cutLabel;
+  final VbTone cutTone;
+
+  @override
+  State<VbWaveform> createState() => _VbWaveformState();
+}
+
+class _VbWaveformState extends State<VbWaveform>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _grow = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _grow.value = 1;
+    } else if (!_grow.isAnimating && _grow.value == 0) {
+      _grow.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _grow.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final bar = vbTonePalette(c, widget.tone).fg;
+    final cut = vbTonePalette(c, widget.cutTone);
+    final label = widget.cutLabel;
+    return SizedBox(
+      height: widget.height + (label != null ? 22 : 0),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final cutX = widget.cutAt == null
+              ? null
+              : box.maxWidth * widget.cutAt!;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                top: label != null ? 22 : 0,
+                child: AnimatedBuilder(
+                  animation: _grow,
+                  builder: (context, _) => CustomPaint(
+                    painter: _WaveformPainter(
+                      peaks: widget.peaks,
+                      progress: Curves.easeOutCubic.transform(_grow.value),
+                      color: bar,
+                      ghostColor: c.inkMuted.withAlpha(46),
+                      cutAt: widget.cutAt,
+                      cutColor: cut.fg,
+                    ),
+                  ),
+                ),
+              ),
+              if (label != null && cutX != null)
+                Positioned(
+                  top: 0,
+                  left: (cutX - 60).clamp(0, box.maxWidth - 120),
+                  width: 120,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cut.bg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: cut.border),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: cut.fg,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WaveformPainter extends CustomPainter {
+  _WaveformPainter({
+    required this.peaks,
+    required this.progress,
+    required this.color,
+    required this.ghostColor,
+    required this.cutColor,
+    this.cutAt,
+  });
+
+  final List<double> peaks;
+  final double progress;
+  final Color color;
+  final Color ghostColor;
+  final Color cutColor;
+  final double? cutAt;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (peaks.isEmpty) return;
+    final slot = size.width / peaks.length;
+    final width = (slot * 0.56).clamp(1.5, 5.0);
+    final mid = size.height / 2;
+    final paint = Paint()..strokeCap = StrokeCap.round;
+    for (var i = 0; i < peaks.length; i++) {
+      final x = slot * (i + 0.5);
+      final ghost = cutAt != null && x > size.width * cutAt!;
+      // Bars rise left to right.
+      final local = ((progress * 1.35) - i / peaks.length * 0.35).clamp(
+        0.0,
+        1.0,
+      );
+      final h = (0.08 + 0.92 * peaks[i].clamp(0.0, 1.0)) * size.height * local;
+      paint
+        ..color = ghost
+            ? ghostColor
+            : color.withAlpha((150 + 105 * local).round())
+        ..strokeWidth = width;
+      canvas.drawLine(
+        Offset(x, mid - h / 2),
+        Offset(x, mid + h / 2 + 0.01),
+        paint,
+      );
+    }
+    if (cutAt != null) {
+      final x = size.width * cutAt!;
+      final dash = Paint()
+        ..color = cutColor
+        ..strokeWidth = 1.5;
+      for (var y = 0.0; y < size.height; y += 6) {
+        canvas.drawLine(Offset(x, y), Offset(x, min(y + 3, size.height)), dash);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveformPainter old) =>
+      old.progress != progress || old.peaks != peaks || old.cutAt != cutAt;
 }

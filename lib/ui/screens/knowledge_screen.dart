@@ -1470,8 +1470,8 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               person.email,
               if (tl.sessions.isNotEmpty)
                 txf('{0} meeting(s)', [tl.sessions.length]),
-              if (tl.openActionItems.isNotEmpty)
-                txf('{0} open item(s)', [tl.openActionItems.length]),
+              if (tl.openTasks.isNotEmpty)
+                txf('{0} open item(s)', [tl.openTasks.length]),
             ].where((e) => e.isNotEmpty).join(' · ');
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1626,17 +1626,17 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${tx('Open Action Items')} (${tl.openActionItems.length})',
+              '${tx('Open Action Items')} (${tl.openTasks.length})',
               style: Theme.of(ctx).textTheme.titleSmall,
             ),
             const SizedBox(height: 6),
-            if (tl.openActionItems.isEmpty)
+            if (tl.openTasks.isEmpty)
               Text(
                 tx('No open action items.'),
                 style: Theme.of(ctx).textTheme.bodySmall,
               )
             else
-              ...tl.openActionItems.map(
+              ...tl.openTasks.map(
                 (it) => Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(

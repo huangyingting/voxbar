@@ -23,7 +23,6 @@ class ContactTimelineSummary {
   final DateTime? lastInteractionAt;
 
   int get totalMeetings => sessions.length;
-  List<ActionItem> get openActionItems => openTasks;
 }
 
 /// Aggregates cross-session contact history and generates automated Pre-Meeting
@@ -64,10 +63,11 @@ class MeetingPrepService {
 
     final matchedSessions = <SessionRecord>[];
     for (final s in sessions) {
+      // Session speakers cover sessions whose transcript is not loaded.
       final turns = turnsBySession[s.id] ?? const <TranscriptTurn>[];
-      final hasSpeaker = turns.any(
-        (t) => contact.matchesSpeaker(t.speakerName),
-      );
+      final hasSpeaker =
+          s.speakers.any((sp) => contact.matchesSpeaker(sp.name)) ||
+          turns.any((t) => contact.matchesSpeaker(t.speakerName));
       final hasTitleOrNotes =
           textMatches(s.title) ||
           textMatches(s.liveNotes) ||
@@ -217,6 +217,8 @@ class MeetingPrepService {
     required List<AiProviderProfile> providers,
     required WorkspaceSettings settings,
     String? id,
+    Future<Map<String, List<TranscriptTurn>>> Function(List<String> ids)?
+    loadTurns,
   }) async {
     final matchedContacts = <ContactRecord>[];
     for (final contact in contacts) {
@@ -255,6 +257,7 @@ class MeetingPrepService {
       final turns = turnsBySession[s.id] ?? const [];
       final contactMatch = matchedContacts.any(
         (c) =>
+            s.speakers.any((sp) => c.matchesSpeaker(sp.name)) ||
             turns.any((t) => c.matchesSpeaker(t.speakerName)) ||
             s.title.toLowerCase().contains(c.name.toLowerCase()),
       );
@@ -358,9 +361,12 @@ class MeetingPrepService {
               'with attendees: ${event.attendees.join(', ')}. Include: 1) Context from Prior Meetings, '
               '2) Open Commitments, 3) Recommended Talking Points, and 4) Risks/Questions.',
           sessions: topSessions,
-          turnsBySession: {
-            for (final s in topSessions) s.id: turnsBySession[s.id] ?? const [],
-          },
+          turnsBySession: loadTurns != null
+              ? await loadTurns(topSessions.map((s) => s.id).toList())
+              : {
+                  for (final s in topSessions)
+                    s.id: turnsBySession[s.id] ?? const [],
+                },
           notes: const [],
           documents: relevantDocs,
           cards: relevantCards,

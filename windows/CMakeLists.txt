@@ -93,7 +93,7 @@ install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime)
 
-# VoxBar in-process AI runtimes (voxbar_whisper/llm/sherpa/crispasr.dll and
+# VoxBar in-process AI runtimes (voxbar_crispasr/sherpa/llm.dll and
 # their dependencies) staged by scripts\build_native_runtimes.ps1. They must
 # sit next to voxbar.exe for NativeFfiEngineService to load them; without them
 # on-device transcription is unavailable.
@@ -105,7 +105,7 @@ if(VOXBAR_NATIVE_RUNTIME_DLLS)
 else()
   message(WARNING
     "VoxBar native AI DLLs not found in windows/native_libs. On-device "
-    "Whisper/SenseVoice/LLM will be unavailable in this build. Run "
+    "speech recognition and LLM will be unavailable in this build. Run "
     "scripts\\build_native_runtimes.ps1 once to build and stage them.")
 endif()
 

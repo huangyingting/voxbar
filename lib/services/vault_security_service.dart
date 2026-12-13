@@ -359,21 +359,6 @@ class VaultSecurityService {
     );
   }
 
-  /// Non-blocking Isolate-backed [verifyPasscode].
-  Future<bool> verifyPasscodeAsync({
-    required VaultSecurityConfig config,
-    required String candidate,
-  }) {
-    final configJson = config.toJson();
-    return BackgroundCompute.run<bool>(
-      () => const VaultSecurityService().verifyPasscode(
-        config: VaultSecurityConfig.fromJson(configJson),
-        candidate: candidate,
-      ),
-      debugLabel: 'vault_verify_passcode',
-    );
-  }
-
   /// Non-blocking Isolate-backed [encryptBytes].
   Future<Uint8List> encryptBytesAsync({
     required List<int> plaintext,
@@ -469,18 +454,6 @@ class VaultSecurityService {
     );
   }
 
-  /// Returns whether the app should lock based on inactivity timeout.
-  bool shouldAutoLock({
-    required VaultSecurityConfig config,
-    required DateTime lastActiveAt,
-    DateTime? now,
-  }) {
-    if (!config.appLockEnabled || !config.hasPin) return false;
-    if (config.autoLockMinutes <= 0) return false;
-    final elapsed = (now ?? DateTime.now()).difference(lastActiveAt);
-    return elapsed.inMinutes >= config.autoLockMinutes;
-  }
-
   Uint8List _xorKeystream({
     required Uint8List input,
     required Uint8List encKey,
@@ -541,10 +514,6 @@ class VaultSecurityService {
     final existing = await bridge.readSecureSecret(keystoreMasterKeyName);
     if (existing == null || existing.trim().isEmpty) return null;
     return existing.trim();
-  }
-
-  Future<bool> clearKeystoreMasterKey(NativePlatformBridge bridge) {
-    return bridge.deleteSecureSecret(keystoreMasterKeyName);
   }
 
   /// Seals the local SQLite database file at rest into a `.voxdb.enc`

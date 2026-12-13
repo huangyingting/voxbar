@@ -116,54 +116,34 @@ void main() {
   });
 
   group('Transcript Editing, Speaker Merge, Revisions & Session Trash', () {
-    test(
-      'supports split, merge, speaker rename/merge, and revision restore',
-      () async {
-        final session = state.meetings.sessions.first;
-        final initialTurns = state.meetings.turnsForSession(session.id);
-        expect(initialTurns.length, greaterThanOrEqualTo(2));
+    test('supports speaker rename and revision restore', () async {
+      final session = state.meetings.sessions.first;
+      final initialTurns = state.meetings.turnsForSession(session.id);
+      expect(initialTurns.length, greaterThanOrEqualTo(2));
 
-        final rev = await state.meetings.saveTranscriptRevision(
-          session.id,
-          label: 'Before edits',
-        );
-        expect(rev, isNotNull);
-        final initialCount = initialTurns.length;
+      final rev = await state.meetings.saveTranscriptRevision(
+        session.id,
+        label: 'Before edits',
+      );
+      expect(rev, isNotNull);
+      final firstTurn = initialTurns.first;
+      await state.meetings.renameSpeakerInSession(
+        sessionId: session.id,
+        speakerId: firstTurn.speakerId,
+        newName: 'Jordan Lee',
+      );
+      expect(
+        state.meetings.turnsForSession(session.id).first.speakerName,
+        equals('Jordan Lee'),
+      );
 
-        final firstTurn = initialTurns.first;
-        await state.meetings.editTranscriptTurnText(
-          sessionId: session.id,
-          turnId: firstTurn.id,
-          newText: 'First half sentence. Second half sentence.',
-        );
-        await state.meetings.splitTranscriptTurn(
-          sessionId: session.id,
-          turnId: firstTurn.id,
-          splitCharIndex: 20,
-        );
-        expect(
-          state.meetings.turnsForSession(session.id).length,
-          equals(initialCount + 1),
-        );
-
-        await state.meetings.renameSpeakerInSession(
-          sessionId: session.id,
-          speakerId: firstTurn.speakerId,
-          newName: 'Jordan Lee',
-        );
-        expect(
-          state.meetings.turnsForSession(session.id).first.speakerName,
-          equals('Jordan Lee'),
-        );
-
-        // Restore original snapshot
-        await state.meetings.restoreTranscriptRevision(session.id, rev!.id);
-        expect(
-          state.meetings.turnsForSession(session.id).length,
-          equals(initialCount),
-        );
-      },
-    );
+      // Restore original snapshot
+      await state.meetings.restoreTranscriptRevision(session.id, rev!.id);
+      expect(
+        state.meetings.turnsForSession(session.id).first.speakerName,
+        firstTurn.speakerName,
+      );
+    });
 
     test('trashes, restores, and auto-purges sessions/notes cleanly', () async {
       final session = state.meetings.sessions.first;

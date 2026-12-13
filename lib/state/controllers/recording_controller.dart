@@ -13,10 +13,9 @@ import '../../services/audio_capture_service.dart';
 import '../../services/audio_playback_service.dart';
 import '../../services/audio_transcode_service.dart';
 import '../../services/diagnostics_service.dart';
-import '../../services/glossary_service.dart';
 import '../../services/live_transcription_service.dart';
 import '../../services/meeting_detector_service.dart';
-import '../../services/wav_waveform_service.dart';
+import '../../services/speaker_pipeline.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
 
@@ -34,6 +33,8 @@ class RecordingController extends WorkspaceDomain {
   /// desktop meeting detector.
   @override
   void start() {
+    unawaited(_settleInterruptedRecordings());
+    settingsController.addListener(_applyLivePowerMode);
     if (audioDevices.isEmpty) {
       audioDevices = const [
         AudioDeviceInfo(
@@ -68,12 +69,18 @@ class RecordingController extends WorkspaceDomain {
     });
   }
 
+  /// Low-power mode applies to a recording in progress, not just the next.
+  void _applyLivePowerMode() =>
+      liveTranscription.setLowPowerMode(settings.lowPowerMode);
+
   @override
   void dispose() {
+    settingsController.removeListener(_applyLivePowerMode);
     _liveTimer?.cancel();
     _meetingDetectorTimer?.cancel();
     _turnSub?.cancel();
     _partialSub?.cancel();
+    _speakerSub?.cancel();
     _inactivitySub?.cancel();
     _levelSub?.cancel();
     _playbackSub?.cancel();
@@ -100,6 +107,9 @@ class RecordingController extends WorkspaceDomain {
 
   StreamSubscription<LivePartialTranscript>? _partialSub;
 
+  StreamSubscription<SpeakerUpdate>? _speakerSub;
+  Future<void> _speakerWork = Future.value();
+
   StreamSubscription<InactivityAlert>? _inactivitySub;
 
   StreamSubscription<AudioChannelLevels>? _levelSub;
@@ -108,21 +118,10 @@ class RecordingController extends WorkspaceDomain {
 
   List<AudioDeviceInfo> audioDevices = [];
 
-  LiveCatchUpResult? liveCatchUpResult;
+  /// The latest "Catch me up" recap of the live note.
+  LiveCatchUpResult? liveCatchUp;
 
-  bool isGeneratingLiveCatchUp = false;
-
-  List<LiveCoachCue> liveCoachCues = [];
-
-  bool isGeneratingLiveCoach = false;
-
-  final Map<String, WavWaveformData> _waveformCache = {};
-
-  List<BatchImportItem> batchImportQueue = [];
-
-  bool isBatchImporting = false;
-
-  bool _cancelBatchImportRequested = false;
+  bool catchingUp = false;
 
   DetectedMeetingApp? detectedMeetingApp;
 
@@ -130,41 +129,17 @@ class RecordingController extends WorkspaceDomain {
 
   Timer? _meetingDetectorTimer;
 
-  static const _demoLiveScript = <(String, String)>[
-    (
-      'Maya Chen',
-      'WASAPI loopback capture is now writing 16-bit WAV files cleanly alongside the microphone channel on Windows.',
-    ),
-    (
-      'Alex',
-      'Let us confirm that Private AI Mode blocks any non-loopback endpoint by default before we ship the beta.',
-    ),
-    (
-      'Daniel Brooks',
-      'Agreed — we decided every session defaults to Private AI Mode and stays on local Qwen3.5 4B or Ollama unless explicitly switched.',
-    ),
-    (
-      'Maya Chen',
-      'Action item for me: I will benchmark memory usage on 8 GB Android and iOS devices with Qwen3.5 2B by Friday.',
-    ),
-    (
-      'Daniel Brooks',
-      'Open question: should we also support automatic speaker rename propagation across recurring weekly series?',
-    ),
-  ];
-
-  int _demoScriptCursor = 0;
-
   void _bindLiveTranscriptionStreams() {
     _turnSub?.cancel();
     _partialSub?.cancel();
+    _speakerSub?.cancel();
     _inactivitySub?.cancel();
     _levelSub?.cancel();
 
     _levelSub = audioCapture.channelLevels.listen((lvl) {
-      live.micLevel = lvl.micRms;
-      live.systemLevel = lvl.systemRms;
-      live.audioLevel = max(lvl.micRms, lvl.systemRms);
+      live.micLevel = lvl.mic;
+      live.systemLevel = lvl.system;
+      live.audioLevel = max(lvl.mic, lvl.system);
       if (!isDisposed) {
         live.levels.value = lvl;
       }
@@ -181,6 +156,15 @@ class RecordingController extends WorkspaceDomain {
 
     _turnSub = liveTranscription.finalTurns.listen((turn) async {
       await _ingestLivePipelineTurn(turn);
+    });
+
+    // One update at a time: each rewrites the session's speakers.
+    _speakerSub = liveTranscription.speakerUpdates.listen((update) {
+      _speakerWork = _speakerWork
+          .then((_) => _applySpeakerUpdate(update))
+          .catchError((Object e) {
+            diagnostics.warn('diarization', 'Speaker update failed: $e');
+          });
     });
 
     _inactivitySub = liveTranscription.inactivityAlerts.listen((alert) {
@@ -206,9 +190,34 @@ class RecordingController extends WorkspaceDomain {
     });
   }
 
+  static const int timelineBeatSpacingSeconds = 60;
+
+  /// The session timeline with a beat for the newest turn, or `null` (keep
+  /// as is) when the last beat is under [timelineBeatSpacingSeconds] old: a
+  /// beat per turn would copy the whole transcript into the session record.
+  List<TimelineBeat>? _timelineWithBeat(
+    SessionRecord session,
+    List<TranscriptTurn> turns,
+    int offsetSeconds,
+  ) {
+    final last = session.timeline.isEmpty ? null : session.timeline.last;
+    if (last != null &&
+        offsetSeconds - last.offsetSeconds < timelineBeatSpacingSeconds) {
+      return null;
+    }
+    return [
+      ...session.timeline,
+      aiRouter.generateTimelineBeat(
+        recentTurns: turns,
+        offsetSeconds: offsetSeconds,
+      ),
+    ];
+  }
+
   Future<void> _ingestLivePipelineTurn(TranscriptTurn turn) async {
     final session = meetings.getSessionById(turn.sessionId);
     if (session == null) return;
+    await meetings.ensureTurnsLoaded([session.id]);
     await db.upsertTurn(turn);
     final list = List<TranscriptTurn>.from(
       meetings.turnsForSession(session.id),
@@ -236,16 +245,14 @@ class RecordingController extends WorkspaceDomain {
         ),
       );
     }
-    final beat = aiRouter.generateTimelineBeat(
-      recentTurns: list,
-      offsetSeconds: turn.startSeconds,
-    );
     await meetings.replaceSession(
       session.copyWith(
         durationSeconds: max(session.durationSeconds, turn.endSeconds),
         speakers: speakers,
-        timeline: [...session.timeline, beat],
+        timeline: _timelineWithBeat(session, list, turn.startSeconds),
       ),
+      // Re-indexed once when the recording stops.
+      reindex: false,
     );
 
     for (final card in knowledge.knowledgeCards.where(
@@ -255,6 +262,13 @@ class RecordingController extends WorkspaceDomain {
         live.mentionedCards = [card, ...live.mentionedCards];
       }
     }
+    if (session.translationTarget.isNotEmpty) {
+      unawaited(
+        meetings.translatePending(session.id).catchError((Object e) {
+          diagnostics.warn('cloud-ai', 'Live translation failed: $e');
+        }),
+      );
+    }
     unawaited(
       _saveRecoveryCheckpointForSession(
         meetings.getSessionById(session.id) ?? session,
@@ -263,18 +277,11 @@ class RecordingController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  String get liveTranscriptionBackend => liveTranscription.activeBackendLabel;
-
   SessionRecord? get activeLiveSession =>
       meetings.getSessionById(activeLiveSessionId);
 
   Future<void> refreshAudioDevices() async {
     audioDevices = await audioCapture.listDevices();
-    notifyListeners();
-  }
-
-  void dismissInactivityAlert() {
-    live.lastInactivityAlert = null;
     notifyListeners();
   }
 
@@ -285,7 +292,6 @@ class RecordingController extends WorkspaceDomain {
     required List<SessionSpeaker> speakers,
     String? projectId,
     String seriesName = '',
-    bool privateAiOnly = true,
     bool startImmediately = true,
     String prepNotes = '',
     DateTime? scheduledFor,
@@ -305,7 +311,8 @@ class RecordingController extends WorkspaceDomain {
           : (scheduledFor ?? now.add(const Duration(hours: 2))),
       projectId: projectId,
       seriesName: seriesName,
-      privateAiOnly: privateAiOnly,
+      // New notes follow Private AI mode.
+      privateAiOnly: settings.privateAiMode,
       speakers: speakers.isEmpty
           ? [
               SessionSpeaker(
@@ -343,7 +350,6 @@ class RecordingController extends WorkspaceDomain {
     } else {
       meetings.activePrepSessionId = session.id;
       meetings.selectedSessionId = null;
-      app.currentSection = AppSection.sessions;
       notifyListeners();
     }
     return session;
@@ -402,52 +408,65 @@ class RecordingController extends WorkspaceDomain {
       },
     );
 
+    if (Platform.isAndroid && live.systemStreamEnabled) {
+      final granted = await nativePlatform
+          .requestAndroidSystemAudioPermission();
+      if (!granted) {
+        live.systemStreamEnabled = false;
+        live.micStreamEnabled = true;
+        message(
+          tx(
+            'System audio needs screen-capture permission; recording the microphone only.',
+          ),
+        );
+      }
+    }
+    // The foreground service runs before capture starts: Android grants
+    // system-audio capture only to a running media-projection service.
+    await nativePlatform.startBackgroundRecordingService(
+      sessionTitle: session.title,
+      includeSystemAudio: live.systemStreamEnabled,
+    );
+
     final handle = await audioCapture.startCapture(
       sessionId: session.id,
       mode: session.audioMode,
       micEnabled: live.micStreamEnabled,
       systemEnabled: live.systemStreamEnabled,
-      micDeviceId: settings.selectedMicDeviceId,
+      micDeviceId: settings.preferredMicDeviceId,
       keepAudioLocally: settings.keepAudioLocally,
     );
-    live.audioEngine = handle.engine;
+    live.audioEngine = handle.message;
+    // Continuing an existing note appends to its transcript.
+    await meetings.ensureTurnsLoaded([session.id]);
     activeLiveSessionId = session.id;
+    liveCatchUp = null;
     meetings.activePrepSessionId = null;
     meetings.selectedSessionId = null;
-    app.currentSection = AppSection.sessions;
-    shell.compactBarVisible = settings.compactBarAutoShow;
+    shell.compactBarVisible = settings.compactBarEnabled;
     live.mentionedCards = [];
 
+    final speakers = await _speakerDirectoryFor(session);
     liveTranscription.start(
       sessionId: session.id,
       settings: settings,
       providers: providers,
+      audioMode: !live.systemStreamEnabled
+          ? AudioSourceMode.microphone
+          : !live.micStreamEnabled
+          ? AudioSourceMode.systemAudio
+          : session.audioMode,
+      speakers: speakers,
       language: session.language.isNotEmpty
           ? session.language
           : settings.transcriptionLanguage,
       sessionPrivateOnly: session.privateAiOnly,
-      translator:
-          settings.liveTranslationEnabled &&
-              settings.translationTargetLanguage.isNotEmpty
-          ? (text, lang) => aiRouter.translateText(
-              text: text,
-              targetLanguage: lang,
-              settings: settings,
-              providers: providers,
-            )
-          : null,
     );
 
     final withAudio = session.copyWith(audioFilePath: handle.filePath);
     await meetings.replaceSession(withAudio);
     unawaited(_saveRecoveryCheckpointForSession(withAudio));
     unawaited(nativePlatform.setKeepAwake(true));
-    unawaited(
-      nativePlatform.startBackgroundRecordingService(
-        sessionTitle: session.title,
-        includeSystemAudio: live.systemStreamEnabled,
-      ),
-    );
     if (system.trayConfigured) {
       unawaited(
         nativePlatform.configureSystemTray(
@@ -507,18 +526,6 @@ class RecordingController extends WorkspaceDomain {
   Future<void> toggleMicMute() async {
     live.isMicMuted = !live.isMicMuted;
     await audioCapture.setMicMuted(live.isMicMuted);
-    notifyListeners();
-  }
-
-  Future<void> setCaptureStreamEnabled({bool? mic, bool? system}) async {
-    if (mic != null) {
-      live.micStreamEnabled = mic;
-      await audioCapture.setCaptureStreamEnabled('mic', mic);
-    }
-    if (system != null) {
-      live.systemStreamEnabled = system;
-      await audioCapture.setCaptureStreamEnabled('system', system);
-    }
     notifyListeners();
   }
 
@@ -593,26 +600,23 @@ class RecordingController extends WorkspaceDomain {
           audioMode: AudioSourceMode.uploadedFile,
           createdAt: DateTime.now(),
           privateAiOnly: settings.privateAiMode,
-          speakers: [
-            SessionSpeaker(
-              id: 'sp_imported',
-              name: 'Speaker 1',
-              colorHex: '#2563EB',
-            ),
-          ],
+          speakers: const [],
         );
         await db.upsertSession(target);
         meetings.sessions = [target, ...meetings.sessions];
         meetings.turnsBySession[target.id] = [];
       }
 
+      final directory = await _speakerDirectoryFor(target);
       final importedTurns = await liveTranscription.importWavBytes(
         wavBytes: wavBytes,
         sessionId: target.id,
         settings: settings,
         providers: providers,
         sessionPrivateOnly: target.privateAiOnly,
+        speakers: directory,
       );
+      await meetings.ensureTurnsLoaded([target.id]);
       final merged = [...meetings.turnsForSession(target.id), ...importedTurns];
       for (final t in importedTurns) {
         await db.upsertTurn(t);
@@ -626,11 +630,11 @@ class RecordingController extends WorkspaceDomain {
         target.copyWith(
           durationSeconds: max(target.durationSeconds, totalDuration),
           status: SessionStatus.completed,
+          speakers: _pipelineSpeakers(target.speakers, merged, directory),
         ),
       );
       await meetings.regenerateSessionSummary(target.id);
       meetings.selectedSessionId = target.id;
-      app.currentSection = AppSection.sessions;
       message(
         txf('Imported {0} speech segment(s) from {1}.', [
           importedTurns.length,
@@ -647,89 +651,173 @@ class RecordingController extends WorkspaceDomain {
     }
   }
 
-  Future<void> appendLiveTurn({
-    required String speakerId,
-    required String text,
-  }) async {
-    final liveSession = activeLiveSession;
-    if (liveSession == null || text.trim().isEmpty) return;
+  // ---- Speakers (diarization and voice identity) ----
 
-    final speaker = liveSession.speakers.firstWhere(
-      (s) => s.id == speakerId,
-      orElse: () => liveSession.speakers.first,
-    );
-    final existingTurns = List<TranscriptTurn>.from(
-      meetings.turnsForSession(liveSession.id),
-    );
-    final start = liveSession.durationSeconds;
-    final correctedText = GlossaryService.applyReplacements(
-      text.trim(),
-      settings.glossaryReplacements,
-    );
-    final turnDuration = max(
-      4,
-      min(25, correctedText.split(' ').length ~/ 2 + 2),
-    );
-    final turn = TranscriptTurn(
-      id: 'turn_${uuid.v4().substring(0, 8)}',
-      sessionId: liveSession.id,
-      speakerId: speaker.id,
-      speakerName: speaker.name,
-      startSeconds: start,
-      endSeconds: start + turnDuration,
-      text: correctedText,
-    );
-    await db.upsertTurn(turn);
-    existingTurns.add(turn);
-    meetings.turnsBySession[liveSession.id] = existingTurns;
+  static const _speakerColors = [
+    '#2563EB',
+    '#16A34A',
+    '#9333EA',
+    '#DB2777',
+    '#0891B2',
+    '#CA8A04',
+    '#DC2626',
+    '#4F46E5',
+  ];
 
-    // Trigger asynchronous liveSession bilingual subtitle translation when enabled.
-    if (settings.liveTranslationEnabled &&
-        settings.liveTranslationTarget.trim().isNotEmpty) {
-      unawaited(translateLiveTurnInBackground(liveSession.id, turn.id));
+  /// Speakers the pipeline knows for [session]: its earlier speakers (when
+  /// recording continues) and the saved voices of named people.
+  Future<SpeakerDirectory> _speakerDirectoryFor(SessionRecord session) async =>
+      SpeakerDirectory(
+        sessionId: session.id,
+        youName: 'You',
+        savedVoices: await db.loadVoiceprints(),
+        existing: [
+          for (final s in session.speakers)
+            if (s.id.startsWith('sp_'))
+              SessionVoice(
+                id: s.id,
+                name: s.name,
+                contactId: s.contactId,
+                voiceprint: s.voiceprint.isEmpty
+                    ? null
+                    : Voiceprint(
+                        name: s.name,
+                        vector: s.voiceprint,
+                        contactId: s.contactId,
+                        isYou: s.id == SpeakerDirectory.youId,
+                      ),
+              ),
+        ],
+      );
+
+  /// [current] with the pipeline's speakers (ids `sp_…`) rebuilt from
+  /// [turns]: talk time, contact links and voiceprints. A name the user gave
+  /// a speaker wins over the pipeline's generic "Speaker N".
+  List<SessionSpeaker> _pipelineSpeakers(
+    List<SessionSpeaker> current,
+    List<TranscriptTurn> turns, [
+    SpeakerDirectory? directory,
+  ]) {
+    final talk = <String, int>{};
+    final names = <String, String>{};
+    for (final t in turns) {
+      talk[t.speakerId] =
+          (talk[t.speakerId] ?? 0) + max(1, t.endSeconds - t.startSeconds);
+      names[t.speakerId] = t.speakerName;
     }
-
-    // Update speaker talk time & rolling timeline beat.
-    final updatedSpeakers = [
-      for (final sp in liveSession.speakers)
-        sp.id == speaker.id
-            ? sp.copyWith(talkSeconds: sp.talkSeconds + turnDuration)
-            : sp,
+    final byId = {for (final s in current) s.id: s};
+    final result = <SessionSpeaker>[
+      for (final s in current)
+        if (!s.id.startsWith('sp_'))
+          s
+        else if (talk.containsKey(s.id))
+          s.copyWith(
+            talkSeconds: talk[s.id],
+            voiceprint: directory?.voices[s.id]?.voiceprint?.vector,
+            contactId: directory?.voices[s.id]?.contactId,
+          ),
     ];
-    final beat = aiRouter.generateTimelineBeat(
-      recentTurns: existingTurns,
-      offsetSeconds: start,
-    );
-    final updatedSession = liveSession.copyWith(
-      durationSeconds: max(liveSession.durationSeconds, start + turnDuration),
-      speakers: updatedSpeakers,
-      timeline: [...liveSession.timeline, beat],
-    );
-    await meetings.replaceSession(updatedSession);
+    var color = result.length;
+    for (final id in talk.keys) {
+      if (byId.containsKey(id) || !id.startsWith('sp_')) continue;
+      final voice = directory?.voices[id];
+      result.add(
+        SessionSpeaker(
+          id: id,
+          name: names[id] ?? voice?.name ?? id,
+          colorHex: id == SpeakerDirectory.youId
+              ? '#D98A1C'
+              : _speakerColors[color++ % _speakerColors.length],
+          talkSeconds: talk[id] ?? 0,
+          contactId: voice?.contactId,
+          voiceprint: voice?.voiceprint?.vector ?? const [],
+        ),
+      );
+    }
+    return result;
+  }
 
-    // Surface matching knowledge cards in real time.
-    final matched = knowledge.knowledgeCards.where(
-      (c) => c.matchesText(turn.text),
+  static bool _isGenericSpeakerName(String name) =>
+      name == 'Others' || RegExp(r'^Speaker \d+$').hasMatch(name);
+
+  /// Moves a turn to the speaker that diarization or voice identification
+  /// found for it.
+  Future<void> _applySpeakerUpdate(SpeakerUpdate update) async {
+    final session = meetings.getSessionById(update.sessionId);
+    if (session == null) return;
+    await meetings.ensureTurnsLoaded([session.id]);
+    final turns = List<TranscriptTurn>.from(
+      meetings.turnsForSession(session.id),
     );
-    for (final card in matched) {
-      if (!live.mentionedCards.any((e) => e.id == card.id)) {
-        live.mentionedCards = [card, ...live.mentionedCards];
+    final index = turns.indexWhere((t) => t.id == update.turnId);
+    if (index < 0) return;
+    final existing = session.speakers
+        .where((s) => s.id == update.speakerId)
+        .firstOrNull;
+    final name = existing != null && !_isGenericSpeakerName(existing.name)
+        ? existing.name
+        : update.speakerName;
+    final old = turns[index];
+    if (old.speakerId == update.speakerId && old.speakerName == name) return;
+    // An identified speaker's name applies to all of their turns.
+    for (var i = 0; i < turns.length; i++) {
+      final t = turns[i];
+      if (i == index ||
+          (t.speakerId == update.speakerId && t.speakerName != name)) {
+        turns[i] = t.copyWith(speakerId: update.speakerId, speakerName: name);
+        await db.upsertTurn(turns[i]);
       }
     }
+    meetings.turnsBySession[session.id] = turns;
+    final speakers = _pipelineSpeakers(session.speakers, turns);
+    await meetings.replaceSession(
+      session.copyWith(
+        speakers: [
+          for (final s in speakers)
+            s.id == update.speakerId
+                ? s.copyWith(name: name, contactId: update.contactId)
+                : s,
+        ],
+      ),
+      reindex: false,
+    );
     notifyListeners();
   }
 
-  Future<void> simulateNextDemoTurn() async {
-    final liveSession = activeLiveSession;
-    if (liveSession == null) return;
-    final entry = _demoLiveScript[_demoScriptCursor % _demoLiveScript.length];
-    _demoScriptCursor++;
-    final speaker = liveSession.speakers.firstWhere(
-      (s) => s.name.toLowerCase() == entry.$1.toLowerCase(),
-      orElse: () =>
-          liveSession.speakers[_demoScriptCursor % liveSession.speakers.length],
+  /// Stores voiceprints once every turn of [sessionId] has its final
+  /// speaker, and learns the user's own voice from their microphone.
+  Future<void> _saveSessionVoices(String sessionId) async {
+    await liveTranscription.speakersSettled;
+    await _speakerWork;
+    final directory = liveTranscription.speakerDirectory;
+    final session = meetings.getSessionById(sessionId);
+    if (directory == null ||
+        directory.sessionId != sessionId ||
+        session == null) {
+      return;
+    }
+    await meetings.replaceSession(
+      session.copyWith(
+        speakers: _pipelineSpeakers(
+          session.speakers,
+          meetings.turnsForSession(sessionId),
+          directory,
+        ),
+      ),
+      reindex: false,
     );
-    await appendLiveTurn(speakerId: speaker.id, text: entry.$2);
+    final you = directory.voices[SpeakerDirectory.youId]?.voiceprint;
+    if (you != null && you.count > 0) {
+      final saved = List<Voiceprint>.from(await db.loadVoiceprints());
+      final i = saved.indexWhere((v) => v.isYou);
+      if (i >= 0) {
+        saved[i] = saved[i].merge(you.vector, weight: you.count);
+      } else {
+        saved.add(you);
+      }
+      await db.saveVoiceprints(saved);
+    }
+    notifyListeners();
   }
 
   Future<void> stopLiveSession() async {
@@ -765,8 +853,8 @@ class RecordingController extends WorkspaceDomain {
       live.levels.value = const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
       shell.compactBarVisible = false;
       activeLiveSessionId = null;
+      liveCatchUp = null;
       meetings.selectedSessionId = liveSession.id;
-      app.currentSection = AppSection.sessions;
       uiUnlockMs = totalSw.elapsedMilliseconds;
       stepDurations['uiUnlock'] = uiUnlockMs;
       notifyListeners();
@@ -795,6 +883,7 @@ class RecordingController extends WorkspaceDomain {
         await liveTranscription
             .stop(flush: true, releaseModelsAsync: true)
             .timeout(const Duration(milliseconds: 3500));
+        unawaited(_saveSessionVoices(liveSession.id));
       } catch (e) {
         diagnostics.warn(
           'stop',
@@ -955,7 +1044,6 @@ class RecordingController extends WorkspaceDomain {
       );
 
       meetings.selectedSessionId = completed.id;
-      app.currentSection = AppSection.sessions;
       notifyListeners();
     } finally {
       _stoppingLiveSession = false;
@@ -980,6 +1068,7 @@ class RecordingController extends WorkspaceDomain {
     String sessionId, {
     bool replaceExisting = false,
   }) async {
+    await meetings.ensureTurnsLoaded([sessionId]);
     final s = meetings.getSessionById(sessionId);
     if (s == null) return 0;
     final audioPath = s.audioFilePath;
@@ -1006,15 +1095,16 @@ class RecordingController extends WorkspaceDomain {
     );
 
     final bytes = await file.readAsBytes();
+    // The saved recording is one stream: its speakers come from diarization
+    // and voice identity (which also recognizes "You").
+    final directory = await _speakerDirectoryFor(s);
     final recoveredTurns = await liveTranscription.importWavBytes(
       wavBytes: bytes,
       sessionId: sessionId,
       settings: settings,
       providers: providers,
       sessionPrivateOnly: s.privateAiOnly,
-      channel: s.audioMode == AudioSourceMode.systemAudio
-          ? AudioChannel.system
-          : AudioChannel.mic,
+      speakers: directory,
     );
 
     final mergedTurns = replaceExisting
@@ -1031,6 +1121,12 @@ class RecordingController extends WorkspaceDomain {
       }
     }
     meetings.turnsBySession[sessionId] = mergedTurns;
+    await meetings.replaceSession(
+      s.copyWith(
+        speakers: _pipelineSpeakers(s.speakers, mergedTurns, directory),
+      ),
+      reindex: false,
+    );
     notifyListeners();
 
     diagnostics.info(
@@ -1137,24 +1233,6 @@ class RecordingController extends WorkspaceDomain {
     await audioPlayback.seekTo(max(0, seconds) * 1000);
   }
 
-  Future<void> setAudioPlaybackSpeed(double speed) async {
-    await audioPlayback.setSpeed(speed);
-  }
-
-  TranscriptTurn? activePlaybackTurnForSession(String sessionId) {
-    final turns = meetings.turnsForSession(sessionId);
-    if (turns.isEmpty) return null;
-    if (!playbackState.isPlaying && playbackState.positionMs == 0) {
-      return null;
-    }
-    final idx = AudioPlaybackService.activeTurnIndexForPosition(
-      turns,
-      playbackState.positionMs,
-    );
-    if (idx < 0 || idx >= turns.length) return null;
-    return turns[idx];
-  }
-
   Future<SessionRecord?> importMultiFormatAudioFile({
     required String inputPath,
     String? title,
@@ -1221,344 +1299,32 @@ class RecordingController extends WorkspaceDomain {
     }
   }
 
-  Future<void> setLiveTranslationEnabled(bool enabled) async {
-    await settingsController.updateSettings(
-      settings.copyWith(liveTranslationEnabled: enabled),
-    );
-    if (enabled && activeLiveSessionId != null) {
-      unawaited(translateRecentUntranslatedLiveTurns(activeLiveSessionId!));
-    }
-  }
-
-  Future<void> setLiveTranslationTarget(String targetLanguage) async {
-    final cleaned = targetLanguage.trim();
-    if (cleaned.isEmpty) return;
-    await settingsController.updateSettings(
-      settings.copyWith(liveTranslationTarget: cleaned),
-    );
-  }
-
-  /// Translates one live transcript turn asynchronously and updates the turn
-  /// in SQLite and reactive memory.
-  Future<void> translateLiveTurnInBackground(
-    String sessionId,
-    String turnId,
-  ) async {
-    if (!settings.liveTranslationEnabled) return;
-    final target = settings.liveTranslationTarget.trim();
-    if (target.isEmpty) return;
-    final list = meetings.turnsForSession(sessionId);
-    final idx = list.indexWhere((t) => t.id == turnId);
-    if (idx < 0) return;
-    final turn = list[idx];
-    if (turn.text.trim().isEmpty || turn.translatedText.trim().isNotEmpty) {
-      return;
-    }
-
-    try {
-      final translated = await aiRouter.translateText(
-        text: turn.text,
-        targetLanguage: target,
-        settings: settings,
-        providers: providers,
-      );
-      if (isDisposed || translated == null) return;
-      final trimmed = translated.trim();
-      if (trimmed.isEmpty) return;
-      final latestList = List<TranscriptTurn>.from(
-        meetings.turnsForSession(sessionId),
-      );
-      final latestIdx = latestList.indexWhere((t) => t.id == turnId);
-      if (latestIdx < 0) return;
-      final updated = latestList[latestIdx].copyWith(translatedText: trimmed);
-      await db.upsertTurn(updated);
-      latestList[latestIdx] = updated;
-      meetings.turnsBySession[sessionId] = latestList;
-      notifyListeners();
-    } catch (_) {
-      // Best-effort live translation; never disrupt recording.
-    }
-  }
-
-  Future<void> translateRecentUntranslatedLiveTurns(
-    String sessionId, {
-    int maxTurns = 6,
-  }) async {
-    final list = meetings.turnsForSession(sessionId);
-    final candidates = list
-        .where(
-          (t) => t.translatedText.trim().isEmpty && t.text.trim().isNotEmpty,
-        )
-        .toList();
-    final slice = candidates.length > maxTurns
-        ? candidates.sublist(candidates.length - maxTurns)
-        : candidates;
-    for (final turn in slice) {
-      if (isDisposed || !settings.liveTranslationEnabled) break;
-      await translateLiveTurnInBackground(sessionId, turn.id);
-    }
-  }
-
-  /// Generates a 3-bullet "Catch-up" recap of the most recent live turns.
-  Future<LiveCatchUpResult?> requestLiveCatchUp({
-    int recentTurnCount = 8,
-  }) async {
-    final liveSession = activeLiveSession;
-    if (liveSession == null) return null;
-    isGeneratingLiveCatchUp = true;
+  /// "Catch me up": the cloud model recaps the last few minutes of the
+  /// live note. Throws [CloudAiException] when the model fails.
+  Future<LiveCatchUpResult?> catchUp() async {
+    final session = activeLiveSession;
+    final provider = settingsController.cloudAiFor(session);
+    if (session == null || provider == null || catchingUp) return null;
+    await meetings.ensureTurnsLoaded([session.id]);
+    final turns = meetings.turnsForSession(session.id);
+    if (turns.isEmpty) return null;
+    catchingUp = true;
     notifyListeners();
     try {
-      final result = await aiRouter.generateLiveCatchUp(
-        recentTurns: meetings.turnsForSession(liveSession.id),
-        settings: settings,
-        providers: providers,
-        maxTurns: recentTurnCount,
+      final result = await aiRouter.catchUp(
+        provider: provider,
+        turns: turns,
+        userName: settings.userName,
+        chinese: settings.uiLocale.startsWith('zh'),
       );
-      if (!isDisposed) {
-        liveCatchUpResult = result;
-      }
+      if (!isDisposed) liveCatchUp = result;
       return result;
     } finally {
       if (!isDisposed) {
-        isGeneratingLiveCatchUp = false;
+        catchingUp = false;
         notifyListeners();
       }
     }
-  }
-
-  /// Refreshes real-time coaching cues (questions, objections, memory references)
-  /// for the active live meeting.
-  Future<List<LiveCoachCue>> refreshLiveCoachCues() async {
-    final liveSession = activeLiveSession;
-    if (liveSession == null) return const [];
-    isGeneratingLiveCoach = true;
-    notifyListeners();
-    try {
-      final cues = await aiRouter.generateLiveCoachCues(
-        recentTurns: meetings.turnsForSession(liveSession.id),
-        cards: knowledge.knowledgeCards,
-        documents: knowledge.documents,
-        settings: settings,
-        providers: providers,
-      );
-      if (!isDisposed) {
-        liveCoachCues = cues;
-      }
-      return cues;
-    } finally {
-      if (!isDisposed) {
-        isGeneratingLiveCoach = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  void clearLiveAssistState() {
-    liveCatchUpResult = null;
-    liveCoachCues = [];
-    notifyListeners();
-  }
-
-  WavWaveformData? cachedWaveformForSession(String sessionId) =>
-      _waveformCache[sessionId];
-
-  void invalidateWaveformCache(String sessionId) {
-    _waveformCache.remove(sessionId);
-  }
-
-  Future<WavWaveformData> loadWaveformForSession(
-    String sessionId, {
-    int bucketCount = 88,
-    bool forceRefresh = false,
-  }) async {
-    if (!forceRefresh && _waveformCache.containsKey(sessionId)) {
-      return _waveformCache[sessionId]!;
-    }
-    final session = meetings.getSessionById(sessionId);
-    final turns = meetings.turnsForSession(sessionId);
-    WavWaveformData? env;
-    final audioPath = session?.audioFilePath;
-    if (audioPath != null && audioPath.isNotEmpty) {
-      env = await WavWaveformService.extractEnvelope(
-        audioPath,
-        bucketCount: bucketCount,
-      );
-    }
-    env ??= WavWaveformService.syntheticEnvelopeForTurns(
-      turns,
-      session?.durationSeconds ?? 0,
-      bucketCount: bucketCount,
-    );
-    _waveformCache[sessionId] = env;
-    if (!isDisposed) notifyListeners();
-    return env;
-  }
-
-  /// Exports a byte-accurate WAV highlight clip `[startSeconds, endSeconds]`
-  /// for a session into `voxbar_clips` inside application documents.
-  Future<WavClipExportResult?> exportSessionAudioClip({
-    required String sessionId,
-    required double startSeconds,
-    required double endSeconds,
-    String? clipLabel,
-    String? customOutputDirectory,
-  }) async {
-    final session = meetings.getSessionById(sessionId);
-    final audioPath = session?.audioFilePath;
-    if (session == null || audioPath == null || audioPath.isEmpty) {
-      message(
-        isZh
-            ? '该会话没有可导出的本地 WAV 音频文件'
-            : 'No local WAV audio file available for clip export.',
-      );
-      return null;
-    }
-
-    final dirPath =
-        customOutputDirectory ??
-        p.join((await getApplicationDocumentsDirectory()).path, 'voxbar_clips');
-    await Directory(dirPath).create(recursive: true);
-
-    final rawBase = (clipLabel?.trim().isNotEmpty == true)
-        ? clipLabel!.trim()
-        : '${session.title}_${startSeconds.round()}s_${endSeconds.round()}s';
-    var safeName = rawBase
-        .replaceAll(RegExp(r'[^a-zA-Z0-9\u4e00-\u9fff_-]+'), '_')
-        .replaceAll(RegExp(r'_+'), '_')
-        .replaceAll(RegExp(r'^_+|_+$'), '');
-    if (safeName.isEmpty) safeName = 'clip_${session.id}';
-    if (safeName.length > 64) safeName = safeName.substring(0, 64);
-
-    final outPath = p.join(dirPath, '$safeName.wav');
-    final clipSeconds = await WavWaveformService.exportWavClip(
-      sourcePath: audioPath,
-      outputPath: outPath,
-      startSeconds: startSeconds,
-      endSeconds: endSeconds,
-    );
-    if (clipSeconds == null) {
-      message(
-        isZh
-            ? '无法剪辑音频：源文件不是有效的 WAV 文件'
-            : 'Clip export failed: source audio is not a valid WAV file.',
-      );
-      return null;
-    }
-    final result = WavClipExportResult(
-      outputPath: outPath,
-      durationSeconds: clipSeconds,
-    );
-    message(
-      isZh
-          ? '已导出精彩音频片段：${p.basename(result.outputPath)} (${result.durationSeconds.toStringAsFixed(1)}s)'
-          : 'Exported highlight WAV clip: ${p.basename(result.outputPath)} (${result.durationSeconds.toStringAsFixed(1)}s)',
-    );
-    notifyListeners();
-    return result;
-  }
-
-  Future<void> enqueueBatchAudioFiles(List<String> filePaths) async {
-    final valid = filePaths
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    if (valid.isEmpty) return;
-    final newItems = [
-      for (final path in valid)
-        BatchImportItem(
-          id: 'batch_${uuid.v4().substring(0, 8)}',
-          filePath: path,
-          fileName: p.basename(path),
-        ),
-    ];
-    batchImportQueue = [...batchImportQueue, ...newItems];
-    notifyListeners();
-    if (!isBatchImporting) {
-      unawaited(_processBatchImportQueue());
-    }
-  }
-
-  Future<void> _processBatchImportQueue() async {
-    if (isBatchImporting) return;
-    isBatchImporting = true;
-    _cancelBatchImportRequested = false;
-    notifyListeners();
-
-    try {
-      while (!isDisposed && !_cancelBatchImportRequested) {
-        final nextIdx = batchImportQueue.indexWhere(
-          (item) => item.status == BatchImportStatus.queued,
-        );
-        if (nextIdx < 0) break;
-
-        final item = batchImportQueue[nextIdx];
-        batchImportQueue = [
-          for (var i = 0; i < batchImportQueue.length; i++)
-            i == nextIdx
-                ? item.copyWith(status: BatchImportStatus.processing)
-                : batchImportQueue[i],
-        ];
-        notifyListeners();
-
-        try {
-          final created = await importMultiFormatAudioFile(
-            inputPath: item.filePath,
-          );
-          if (isDisposed) break;
-          final doneItem = created != null
-              ? item.copyWith(
-                  status: BatchImportStatus.completed,
-                  sessionId: created.id,
-                )
-              : item.copyWith(
-                  status: BatchImportStatus.failed,
-                  error: 'Import returned no session',
-                );
-          batchImportQueue = [
-            for (final e in batchImportQueue) e.id == item.id ? doneItem : e,
-          ];
-        } catch (e) {
-          if (isDisposed) break;
-          final errItem = item.copyWith(
-            status: BatchImportStatus.failed,
-            error: e.toString(),
-          );
-          batchImportQueue = [
-            for (final e in batchImportQueue) e.id == item.id ? errItem : e,
-          ];
-        }
-        notifyListeners();
-      }
-
-      if (_cancelBatchImportRequested && !isDisposed) {
-        batchImportQueue = [
-          for (final e in batchImportQueue)
-            e.status == BatchImportStatus.queued
-                ? e.copyWith(status: BatchImportStatus.cancelled)
-                : e,
-        ];
-      }
-    } finally {
-      isBatchImporting = false;
-      _cancelBatchImportRequested = false;
-      if (!isDisposed) notifyListeners();
-    }
-  }
-
-  void cancelBatchImport() {
-    _cancelBatchImportRequested = true;
-    notifyListeners();
-  }
-
-  void clearFinishedBatchImports() {
-    batchImportQueue = batchImportQueue
-        .where(
-          (e) =>
-              e.status == BatchImportStatus.queued ||
-              e.status == BatchImportStatus.processing,
-        )
-        .toList();
-    notifyListeners();
   }
 
   void initMeetingDetectorLoop() {
@@ -1632,48 +1398,6 @@ class RecordingController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  Future<SessionRecord?> startRecordingForDetectedMeeting() async {
-    final meetingApp = detectedMeetingApp;
-    if (meetingApp == null) return null;
-    detectedMeetingApp = null;
-    final label = isZh ? meetingApp.nameZh : meetingApp.nameEn;
-    final title = isZh ? '$label 会议记录' : '$label Meeting';
-    return createSession(
-      title: title,
-      templateId: 'general',
-      audioMode: AudioSourceMode.micAndSystem,
-      speakers: const [],
-      startImmediately: true,
-    );
-  }
-
-  bool get isRecording =>
-      activeLiveSession != null &&
-      (activeLiveSession!.status == SessionStatus.recording ||
-          activeLiveSession!.status == SessionStatus.paused);
-
-  bool get isPaused => activeLiveSession?.status == SessionStatus.paused;
-
-  Duration get recordingDuration =>
-      Duration(seconds: activeLiveSession?.durationSeconds ?? 0);
-
-  Future<void> setLiveTranslation({
-    required bool enabled,
-    String? targetLanguage,
-  }) async {
-    final target = (targetLanguage != null && targetLanguage.trim().isNotEmpty)
-        ? targetLanguage.trim()
-        : (enabled && settings.liveTranslationTarget.trim().isEmpty
-              ? (isZh ? 'English' : 'Chinese')
-              : settings.liveTranslationTarget);
-    await settingsController.updateSettings(
-      settings.copyWith(
-        liveTranslationEnabled: enabled,
-        liveTranslationTarget: target,
-      ),
-    );
-  }
-
   /// Creates a new meeting note (optionally starting live audio capture
   /// immediately) and selects it as the active notepad document.
   Future<SessionRecord> startNewMeetingNote({
@@ -1707,7 +1431,6 @@ class RecordingController extends WorkspaceDomain {
         ),
       ],
       projectId: folderId ?? meetings.selectedProjectFilter,
-      privateAiOnly: settings.privateAiMode,
       startImmediately: startRecording,
     );
     meetings.selectedSessionId = session.id;
@@ -1737,8 +1460,6 @@ class RecordingController extends WorkspaceDomain {
   bool get liveAsrNeedsSetup =>
       !models.modelReadiness.sttReady ||
       liveTranscription.usedFallbackInSession;
-
-  String? get liveAsrFallbackReason => liveTranscription.lastFallbackReason;
 
   /// Starts or resumes live audio capture on an existing note.
   Future<void> startRecordingOnNote(String sessionId) async {
@@ -1783,101 +1504,90 @@ class RecordingController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  /// Recovers an interrupted live session from its saved checkpoint,
-  /// marking it completed and optionally regenerating its summary.
-  Future<SessionRecord?> recoverInterruptedSession(
-    String sessionId, {
-    bool resumeRecording = false,
-  }) async {
+  /// Interrupted recordings still waiting for the user's decision (not
+  /// deferred during this run).
+  List<RecoverableSessionCheckpoint> get pendingRecoveries => [
+    for (final cp in recoverableSessions)
+      if (!_deferredRecoveries.contains(cp.sessionId) &&
+          cp.sessionId != activeLiveSessionId)
+        cp,
+  ];
+
+  final Set<String> _deferredRecoveries = {};
+
+  /// Sessions a crash or force-quit left recording: everything transcribed
+  /// so far is kept, and the session is offered for recovery.
+  Future<void> _settleInterruptedRecordings() async {
+    for (final session in List<SessionRecord>.from(meetings.sessions)) {
+      if (session.id == activeLiveSessionId ||
+          (session.status != SessionStatus.recording &&
+              session.status != SessionStatus.paused)) {
+        continue;
+      }
+      final settled = session.copyWith(status: SessionStatus.completed);
+      await meetings.replaceSession(settled, reindex: false);
+      if (!recoverableSessions.any((cp) => cp.sessionId == session.id)) {
+        await _saveRecoveryCheckpointForSession(settled);
+      }
+    }
+    notifyListeners();
+  }
+
+  /// The interrupted session, recreated from its checkpoint when the crash
+  /// happened before the session row was saved.
+  Future<SessionRecord?> _interruptedSession(String sessionId) async {
+    final existing = meetings.getSessionById(sessionId);
+    if (existing != null) return existing;
     final cp = recoverableSessions
         .where((e) => e.sessionId == sessionId)
         .firstOrNull;
-    var session = meetings.getSessionById(sessionId);
-    if (session == null && cp != null) {
-      final parsedMode = AudioSourceMode.values.firstWhere(
+    if (cp == null) return null;
+    final session = SessionRecord(
+      id: cp.sessionId,
+      title: cp.title,
+      createdAt: cp.savedAt,
+      durationSeconds: cp.durationSeconds,
+      status: SessionStatus.completed,
+      audioMode: AudioSourceMode.values.firstWhere(
         (m) => m.name == cp.audioMode,
         orElse: () => AudioSourceMode.microphone,
-      );
-      session = SessionRecord(
-        id: cp.sessionId,
-        title: cp.title,
-        createdAt: cp.savedAt,
-        durationSeconds: cp.durationSeconds,
-        status: SessionStatus.completed,
-        audioMode: parsedMode,
-        templateId: 'general',
-        speakers: [
-          SessionSpeaker(
-            id: 'sp1',
-            name: settings.userName,
-            colorHex: '#D98A1C',
-          ),
-        ],
-        audioFilePath: (cp.audioPath == null || cp.audioPath!.isEmpty)
-            ? null
-            : cp.audioPath,
-      );
-      await db.upsertSession(session);
-      meetings.sessions = [session, ...meetings.sessions];
-    }
-    if (session == null) {
-      await clearRecoveryCheckpoint(sessionId);
-      return null;
-    }
-
-    if (resumeRecording) {
-      await clearRecoveryCheckpoint(sessionId);
-      await continueSessionRecording(session.id);
-      message(txf('Resumed interrupted session "{0}".', [session.title]));
-      return meetings.getSessionById(session.id);
-    }
-
-    final recovered = session.copyWith(
-      status: SessionStatus.completed,
-      durationSeconds: max(session.durationSeconds, cp?.durationSeconds ?? 0),
+      ),
+      templateId: 'general',
+      speakers: const [],
+      audioFilePath: (cp.audioPath ?? '').isEmpty ? null : cp.audioPath,
     );
-    await meetings.replaceSession(recovered);
+    await db.upsertSession(session);
+    meetings.sessions = [session, ...meetings.sessions];
+    return session;
+  }
+
+  /// Keeps recording an interrupted session.
+  Future<void> continueInterruptedSession(String sessionId) async {
+    final session = await _interruptedSession(sessionId);
     await clearRecoveryCheckpoint(sessionId);
-    meetings.selectedSessionId = recovered.id;
-    app.currentSection = AppSection.sessions;
-    message(txf('Recovered session "{0}".', [recovered.title]));
-    return recovered;
+    if (session != null) await continueSessionRecording(session.id);
   }
 
-  Future<void> discardRecoverableSession(String sessionId) async {
+  /// Closes an interrupted session with what was recorded; [summarize]
+  /// also generates its summary ("Complete") instead of leaving it to
+  /// continue later ("Stop for now").
+  Future<void> finishInterruptedSession(
+    String sessionId, {
+    required bool summarize,
+  }) async {
+    final session = await _interruptedSession(sessionId);
     await clearRecoveryCheckpoint(sessionId);
-    message(tx('Dismissed crash recovery notice.'));
+    if (session == null) return;
+    await meetings.replaceSession(
+      session.copyWith(status: SessionStatus.completed),
+    );
+    if (summarize) await meetings.regenerateSessionSummary(session.id);
   }
 
-  Future<SessionRecord?> pickAndImportAudioFile() async {
-    final picked = await nativePlatform.pickLocalFile(
-      title: 'Import Audio / Video Recording',
-      allowedExtensions: const [
-        'wav',
-        'mp3',
-        'm4a',
-        'aac',
-        'ogg',
-        'flac',
-        'opus',
-        'webm',
-        'mp4',
-        'mkv',
-        'mov',
-      ],
-    );
-    if (picked == null || picked.isEmpty) return null;
-    return importMultiFormatAudioFile(inputPath: picked);
-  }
-
-  Future<bool> requestAndroidSystemAudioCapture() async {
-    final granted = await nativePlatform.requestAndroidSystemAudioPermission();
-    message(
-      granted
-          ? 'Android system audio capture permission granted.'
-          : 'Android system audio capture requires MediaProjection approval.',
-    );
-    return granted;
+  /// "Decide later": asks again on the next launch.
+  void deferInterruptedSession(String sessionId) {
+    _deferredRecoveries.add(sessionId);
+    notifyListeners();
   }
 
   /// One-tap mobile pocket microphone recording: immediately creates a mic-only
@@ -1905,7 +1615,6 @@ class RecordingController extends WorkspaceDomain {
           role: isZh ? '本人' : 'Host',
         ),
       ],
-      privateAiOnly: settings.privateAiMode,
       startImmediately: true,
     );
   }
@@ -1950,44 +1659,5 @@ class RecordingController extends WorkspaceDomain {
     await meetings.replaceSession(session.copyWith(clearAudioFilePath: true));
     message(tx('Deleted audio file (transcript & summary preserved).'));
     return true;
-  }
-
-  /// Copies the session's recorded WAV audio to a destination path (or the
-  /// default `VoxBar/Exports` directory).
-  Future<String?> exportSessionAudioWav(
-    String sessionId, {
-    String? destinationPath,
-  }) async {
-    final session = meetings.getSessionById(sessionId);
-    if (session == null) return null;
-    final srcPath = session.audioFilePath;
-    if (srcPath == null || srcPath.isEmpty) {
-      message(tx('No recorded audio file available for this session.'));
-      return null;
-    }
-    final srcFile = File(srcPath);
-    if (!await srcFile.exists()) {
-      message(tx('Audio file no longer exists on disk.'));
-      return null;
-    }
-    final safeId = session.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
-    final targetPath =
-        destinationPath ??
-        p.join(
-          await app.defaultSubdir('Exports'),
-          '${safeId}_${DateTime.now().millisecondsSinceEpoch}.wav',
-        );
-    try {
-      final targetFile = File(targetPath);
-      await targetFile.parent.create(recursive: true);
-      final tmpFile = File('$targetPath.tmp');
-      await srcFile.copy(tmpFile.path);
-      await tmpFile.rename(targetFile.path);
-      message(txf('Exported WAV audio to {0}', [targetFile.path]));
-      return targetFile.path;
-    } catch (e) {
-      message(txf('WAV audio export failed: {0}', [e]));
-      return null;
-    }
   }
 }

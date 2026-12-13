@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -82,7 +84,7 @@ class _NotesListPaneState extends State<NotesListPane> {
       s.calendar.upcomingCalendarEvents,
       readiness.sttReady,
       s.recording.detectedMeetingApp?.appId,
-      if (_query.trim().isNotEmpty) s.meetings.turnsBySession,
+      if (_query.trim().isNotEmpty) s.meetings.transcriptSearchMatches,
     ];
   }
 
@@ -96,7 +98,7 @@ class _NotesListPaneState extends State<NotesListPane> {
   }
 
   Widget _buildPane(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final state = widget.state;
     final strings = VoxStrings.of(state.settings.uiLocale);
     final zh = strings.isChinese;
@@ -166,7 +168,10 @@ class _NotesListPaneState extends State<NotesListPane> {
             child: VbInput(
               controller: _search,
               focusNode: widget.searchFocusNode,
-              onChanged: (v) => setState(() => _query = v),
+              onChanged: (v) {
+                setState(() => _query = v);
+                unawaited(widget.state.meetings.searchTranscripts(v));
+              },
               hint: zh ? '搜索标题、要点和转写内容' : 'Search titles, notes & transcripts',
               prefixIcon: Icons.search_rounded,
               suffix: _query.isEmpty
@@ -470,7 +475,7 @@ class _MenuChip<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return PopupMenuButton<int>(
       tooltip: tooltip,
       position: PopupMenuPosition.under,
@@ -495,7 +500,7 @@ class _MenuChip<T> extends StatelessWidget {
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: active ? c.oliveSoft : c.paper,
+          color: active ? c.oliveSoft : c.surface,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: active ? c.oliveBorder : c.border),
         ),
@@ -544,7 +549,7 @@ class _NoticeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Container(
       margin: const EdgeInsets.fromLTRB(4, 6, 4, 4),
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -608,7 +613,7 @@ class _LiveReturnCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
       child: InkWell(
@@ -672,13 +677,13 @@ class _UpcomingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final time = DateFormat(zh ? 'HH:mm' : 'h:mm a').format(event.startsAt);
     return Container(
       margin: const EdgeInsets.fromLTRB(4, 6, 4, 4),
       padding: const EdgeInsets.fromLTRB(12, 9, 9, 9),
       decoration: BoxDecoration(
-        color: c.paper,
+        color: c.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.border),
       ),
@@ -737,7 +742,7 @@ class _TrashBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 4, 2),
       child: Row(
@@ -809,7 +814,7 @@ class NoteListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final preview = (note.summary?.overview ?? '').trim().isNotEmpty
         ? note.summary!.overview.trim()
         : note.liveNotes.trim();
@@ -817,7 +822,7 @@ class NoteListTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: selected ? c.paper : Colors.transparent,
+        color: selected ? c.surface : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: onTap,

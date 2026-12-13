@@ -193,7 +193,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final state = widget.state;
 
     return ListenableBuilder(
@@ -428,7 +428,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     StopSessionTrace? stopTrace,
     bool isZh,
   ) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final hasHttpBackoff = (t.localHttpBackoffSummary ?? '').isNotEmpty;
 
     return ListView(
@@ -739,7 +739,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
   }
 
   Widget _buildAudioTab(BuildContext context, AppState state, bool isZh) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final availableSessions = state.meetings.sessions
         .where((s) => !s.isTrashed)
         .toList(growable: false);
@@ -748,7 +748,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
         : (availableSessions.isNotEmpty ? availableSessions.first : null);
     final inspection = _wavInspection;
     final turns = selected != null
-        ? state.meetings.turnsForSession(selected.id)
+        ? state.meetings.visibleTurnsForSession(selected.id)
         : const <TranscriptTurn>[];
     final pb = state.live.playback.value;
     final isPlayingThis =
@@ -1085,7 +1085,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
     DiagnosticsService diag,
     bool isZh,
   ) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final all = diag.entries;
     final q = _logSearch.trim().toLowerCase();
     final filtered = all
@@ -1271,11 +1271,11 @@ class _DiagCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: colors.paper,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: colors.border),
       ),
@@ -1320,7 +1320,7 @@ class _KvGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return Wrap(
       spacing: 12,
       runSpacing: 8,
@@ -1375,7 +1375,7 @@ class _RmsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final norm = (current * 8.0).clamp(0.0, 1.0);
     final aboveGate = current >= threshold;
 
@@ -1428,7 +1428,7 @@ class _AlertStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final p = vbTonePalette(colors, tone);
     return Container(
       width: double.infinity,
@@ -1467,7 +1467,7 @@ class _FilterChipButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -1559,7 +1559,7 @@ class _WorkspaceSessionAudioStripState
   @override
   Widget build(BuildContext context) {
     if (!_fileExists) return const SizedBox.shrink();
-    final colors = context.voxColors;
+    final colors = context.vox;
     final state = widget.state;
     final session = widget.session;
     final isZh = widget.isZh;
@@ -1567,7 +1567,7 @@ class _WorkspaceSessionAudioStripState
     final isThisAudio =
         session.audioFilePath != null && pb.audioPath == session.audioFilePath;
     final isPlaying = isThisAudio && pb.isPlaying;
-    final turns = state.meetings.turnsForSession(session.id);
+    final turns = state.meetings.visibleTurnsForSession(session.id);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),

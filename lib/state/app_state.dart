@@ -66,19 +66,6 @@ export 'controllers/model_controller.dart';
 export 'controllers/settings_controller.dart';
 export 'controllers/shell_controller.dart';
 
-enum AppSection {
-  home,
-  sessions,
-  dictation,
-  tasks,
-  calendar,
-  knowledge,
-  chats,
-  notes,
-  workflows,
-  settings,
-}
-
 class AppState extends ChangeNotifier {
   AppState({
     required this.db,
@@ -144,7 +131,7 @@ class AppState extends ChangeNotifier {
         LiveTranscriptionService(
           audioCapture: this.audioCapture,
           ffiEngine: this.nativeFfi,
-          activeAsrModelPathResolver: _resolveInstalledLocalModelPath,
+          modelPathResolver: _resolveInstalledLocalModelPath,
           diagnostics: this.diagnostics,
         );
     settingsController = SettingsController(
@@ -199,7 +186,6 @@ class AppState extends ChangeNotifier {
   WorkspaceSettings get settings => settingsController.settings;
   set settings(WorkspaceSettings v) => settingsController.settings = v;
   List<AiProviderProfile> get providers => settingsController.providers;
-  set providers(List<AiProviderProfile> v) => settingsController.providers = v;
 
   /// Local models, downloads, readiness, benchmark, engines & runtimes.
   late final ModelController models;
@@ -257,7 +243,6 @@ class AppState extends ChangeNotifier {
 
   @override
   void notifyListeners() {
-    meetings.cachedWorkspaceAnalytics = null;
     if (_disposed) return;
     super.notifyListeners();
   }
@@ -300,10 +285,12 @@ class AppState extends ChangeNotifier {
     } else if (_busyCount > 0) {
       _busyCount--;
     }
+    busy.value = _busyCount > 0;
   }
 
-  /// Legacy section kept in sync by [navigateTo] for older callers.
-  AppSection currentSection = AppSection.home;
+  /// [isBusy] as a listenable, for widgets that listen to individual
+  /// controllers rather than the whole app.
+  final ValueNotifier<bool> busy = ValueNotifier(false);
 
   // ---- Lifecycle ----
 
@@ -327,6 +314,9 @@ class AppState extends ChangeNotifier {
     for (final domain in domains) {
       domain.start();
     }
+    models.startIdleModelUnloading(
+      isRecording: () => recording.activeLiveSessionId != null,
+    );
     isInitialized = true;
     notifyListeners();
 
@@ -413,21 +403,10 @@ class AppState extends ChangeNotifier {
 
   // ---- Navigation ----
 
-  void navigateTo(AppSection section) {
-    currentSection = section;
+  void navigateTo(AppDestination destination) {
     meetings.selectedSessionId = null;
     meetings.activePrepSessionId = null;
-    shell.goTo(switch (section) {
-      AppSection.home || AppSection.sessions => AppDestination.notes,
-      AppSection.dictation => AppDestination.dictation,
-      AppSection.tasks => AppDestination.tasks,
-      AppSection.calendar => AppDestination.calendar,
-      AppSection.knowledge => AppDestination.memory,
-      AppSection.chats => AppDestination.ask,
-      AppSection.notes => AppDestination.docs,
-      AppSection.workflows => AppDestination.workflows,
-      AppSection.settings => AppDestination.settings,
-    });
+    shell.goTo(destination);
     notifyListeners();
   }
 
@@ -446,7 +425,6 @@ class AppState extends ChangeNotifier {
       meetings.selectedSessionId = sessionId;
       meetings.activePrepSessionId = null;
     }
-    currentSection = AppSection.sessions;
     shell.openNote(sessionId);
     notifyListeners();
   }
@@ -455,37 +433,11 @@ class AppState extends ChangeNotifier {
     if (recording.activeLiveSessionId == null) return;
     meetings.selectedSessionId = null;
     meetings.activePrepSessionId = null;
-    currentSection = AppSection.sessions;
     shell.openNote(recording.activeLiveSessionId);
     notifyListeners();
   }
 
   // ---- Search (SQLite FTS5) ----
-
-  void openSearchHit(SearchHit hit) {
-    meetings.searchQuery = '';
-    meetings.searchHits = [];
-    switch (hit.entityType) {
-      case 'session':
-        openSessionDetail(hit.entityId);
-      case 'note':
-        docs.selectedNoteId = hit.entityId;
-        navigateTo(AppSection.notes);
-      case 'dictation':
-        navigateTo(AppSection.dictation);
-      case 'calendar_event':
-        navigateTo(AppSection.calendar);
-      case 'action_item':
-        navigateTo(AppSection.tasks);
-      case 'knowledge_card':
-      case 'document':
-      case 'contact':
-      case 'organization':
-        navigateTo(AppSection.knowledge);
-      default:
-        navigateTo(AppSection.home);
-    }
-  }
 
   Future<void> completeOnboardingTour() async {
     shell.setSetupWizardVisible(false);

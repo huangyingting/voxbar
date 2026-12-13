@@ -261,19 +261,6 @@ class AppCatalogs {
     'Voice memo',
   ];
 
-  static const List<String> supportedLanguages = [
-    'auto',
-    'en',
-    'es',
-    'fr',
-    'de',
-    'ja',
-    'zh',
-    'ko',
-    'pt',
-    'it',
-  ];
-
   static const List<BriefPreset> briefPresets = [
     BriefPreset(
       id: 'brief_daily',
@@ -625,11 +612,10 @@ class AppCatalogs {
     ),
   ];
 
-  /// TalkBar 0.3.7 21-model local catalog plus SenseVoice Small INT8 and
-  /// Cohere Transcribe 2.0 Nano (GGUF Q5_K/Q8_0 via CrispASR + INT4 ONNX via
-  /// sherpa-onnx), with pinned Hugging Face URLs, verified SHA-256 digests,
-  /// and exact byte sizes across all 5 runtime categories: 8 LLMs, 1 Embedding
-  /// (BGE-M3), 11 ASR engines, and 5 VAD & Diarization models.
+  /// Local model catalog with pinned Hugging Face URLs, verified SHA-256
+  /// digests, and exact byte sizes: 8 LLMs, 1 embedding model (BGE-M3), 4 ASR
+  /// models (Cohere Transcribe 2.0 Nano / full via CrispASR, SenseVoice and
+  /// GigaAM via sherpa-onnx), and 5 VAD & diarization models.
   static const List<LocalModelSpec> localModels = [
     // ---- Local LLMs (8 GGUF models, llama.cpp) ----
     LocalModelSpec(
@@ -779,150 +765,36 @@ class AppCatalogs {
       description: 'TalkBar BGE-M3 GGUF embedding model powering local vector RAG retrieval across sessions, docs, and knowledge.',
     ),
 
-    // ---- ASR / Speech-to-Text (7 models: 2 whisper.cpp + 5 ONNX ASR) ----
-    LocalModelSpec(
-      id: 'whisperSmall',
-      name: 'Whisper Small (GGML)',
-      family: 'Whisper.cpp',
-      kind: LocalModelKind.asr,
-      sizeLabel: '465 MB',
-      sizeBytes: 487601967,
-      ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/ggml-small.bin',
-      fileName: 'ggml-small.bin',
-      sha256:
-          '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
-      runtimeEngine: 'whisper.cpp',
-      languages: ['99 languages'],
-      description: 'Fast on-device multilingual Whisper Small GGML for real-time meetings and voice dictation.',
-    ),
-    LocalModelSpec(
-      id: 'whisperTurbo',
-      name: 'Whisper Large v3 Turbo (GGML)',
-      family: 'Whisper.cpp',
-      kind: LocalModelKind.asr,
-      sizeLabel: '1.51 GB',
-      sizeBytes: 1624555275,
-      ramRequirementGb: 4,
-      downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/ggml-large-v3-turbo.bin',
-      fileName: 'ggml-large-v3-turbo.bin',
-      sha256:
-          '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
-      runtimeEngine: 'whisper.cpp',
-      languages: ['99 languages'],
-      description: 'High-accuracy Whisper Large v3 Turbo GGML — TalkBar default multilingual meeting transcription engine.',
-    ),
-    LocalModelSpec(
-      id: 'parakeetV3',
-      name: 'Parakeet TDT v3 (INT8 ONNX)',
-      family: 'NVIDIA Parakeet',
-      kind: LocalModelKind.asr,
-      sizeLabel: '456 MB',
-      sizeBytes: 478517071,
-      ramRequirementGb: 4,
-      downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/parakeet-v3-int8.tar.gz',
-      fileName: 'parakeet-v3-int8.tar.gz',
-      sha256:
-          '43d37191602727524a7d8c6da0eef11c4ba24320f5b4730f1a2497befc2efa77',
-      isArchive: true,
-      runtimeEngine: 'onnx-asr',
-      languages: ['25 European languages'],
-      description: 'NVIDIA Parakeet TDT 0.6B v3 INT8 ONNX archive — ultra-fast CPU/GPU streaming ASR with native punctuation.',
-    ),
-    LocalModelSpec(
-      id: 'orukeet-int8',
-      name: 'Orukeet Combined v0.1.0 (INT8 ONNX)',
-      family: 'Orukeet',
-      kind: LocalModelKind.asr,
-      sizeLabel: '641 MB',
-      sizeBytes: 671619022,
-      ramRequirementGb: 4,
-      downloadUrl: 'https://huggingface.co/oruk/orukeet/resolve/b59c13a733fce5cf193230d0fa317ee7f145a108/onnx/combined-v0.1.0-int8/encoder-model.int8.onnx',
-      fileName: 'encoder-model.int8.onnx',
-      sha256:
-          '7b55f2a504a20a8e462899f5befd45f4a1784948d76ed0127902d9cf39405487',
-      runtimeEngine: 'onnx-asr',
-      languages: ['English', 'Russian', 'Multilingual'],
-      files: [
-        ModelFileArtifact(
-          fileName: 'encoder-model.int8.onnx',
-          downloadUrl: 'https://huggingface.co/oruk/orukeet/resolve/b59c13a733fce5cf193230d0fa317ee7f145a108/onnx/combined-v0.1.0-int8/encoder-model.int8.onnx',
-          sizeBytes: 653182378,
-          sha256: '7b55f2a504a20a8e462899f5befd45f4a1784948d76ed0127902d9cf39405487',
-        ),
-        ModelFileArtifact(
-          fileName: 'decoder_joint-model.int8.onnx',
-          downloadUrl: 'https://huggingface.co/oruk/orukeet/resolve/b59c13a733fce5cf193230d0fa317ee7f145a108/onnx/combined-v0.1.0-int8/decoder_joint-model.int8.onnx',
-          sizeBytes: 18202844,
-          sha256: '95d3b1f53f9aadc5ef58e63664a3681a2184ee228b5010e1ef975a1c4ea8318a',
-        ),
-        ModelFileArtifact(
-          fileName: 'nemo128.onnx',
-          downloadUrl: 'https://huggingface.co/oruk/orukeet/resolve/b59c13a733fce5cf193230d0fa317ee7f145a108/onnx/combined-v0.1.0-int8/nemo128.onnx',
-          sizeBytes: 139764,
-          sha256: 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f',
-        ),
-        ModelFileArtifact(
-          fileName: 'vocab.txt',
-          downloadUrl: 'https://huggingface.co/oruk/orukeet/resolve/b59c13a733fce5cf193230d0fa317ee7f145a108/onnx/combined-v0.1.0-int8/vocab.txt',
-          sizeBytes: 93939,
-          sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d',
-        ),
-        ModelFileArtifact(
-          fileName: 'config.json',
-          downloadUrl: 'https://huggingface.co/oruk/orukeet/resolve/b59c13a733fce5cf193230d0fa317ee7f145a108/onnx/combined-v0.1.0-int8/config.json',
-          sizeBytes: 97,
-          sha256: '666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466',
-        ),
-      ],
-      description: '5-file Orukeet NeMo-128 INT8 ONNX transducer bundle for accurate bilingual/mixed speech.',
-    ),
+    // ---- ASR / Speech-to-Text (CrispASR GGUF + sherpa-onnx ONNX models) ----
     LocalModelSpec(
       id: 'gigaamV3',
       name: 'GigaAM v3 (INT8 ONNX)',
       family: 'GigaAM',
       kind: LocalModelKind.asr,
-      sizeLabel: '214 MB',
-      sizeBytes: 224895354,
+      sizeLabel: '215 MB',
+      sizeBytes: 224895668,
       ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/giga-am-v3.int8.onnx',
-      fileName: 'giga-am-v3.int8.onnx',
+      downloadUrl: 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16/resolve/main/model.int8.onnx',
+      fileName: 'model.int8.onnx',
       sha256:
-          '2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e',
+          'd5fea8df94263c285e54b21e5774b707c707192d3bdbeffd7b1eb07fb6743b35',
       runtimeEngine: 'onnx-asr',
       languages: ['Russian'],
       files: [
         ModelFileArtifact(
-          fileName: 'giga-am-v3.int8.onnx',
-          downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/giga-am-v3.int8.onnx',
-          sizeBytes: 224893347,
-          sha256: '2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e',
+          fileName: 'model.int8.onnx',
+          downloadUrl: 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16/resolve/main/model.int8.onnx',
+          sizeBytes: 224893661,
+          sha256: 'd5fea8df94263c285e54b21e5774b707c707192d3bdbeffd7b1eb07fb6743b35',
         ),
         ModelFileArtifact(
           fileName: 'tokens.txt',
-          downloadUrl: 'https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main/v3_e2e_ctc_vocab.txt',
+          downloadUrl: 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16/resolve/main/tokens.txt',
           sizeBytes: 2007,
           sha256: '142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd',
         ),
       ],
-      description: 'Compact GigaAM v3 INT8 ONNX model specialized for high-accuracy Russian speech recognition.',
-    ),
-    LocalModelSpec(
-      id: 'canary-180m-flash',
-      name: 'Canary 180M Flash (ONNX)',
-      family: 'NVIDIA Canary',
-      kind: LocalModelKind.asr,
-      sizeLabel: '146 MB',
-      sizeBytes: 153194652,
-      ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/canary-180m-flash.tar.gz',
-      fileName: 'canary-180m-flash.tar.gz',
-      sha256:
-          '6d9cfca6118b296e196eaedc1c8fa9788305a7b0f1feafdb6dc91932ab6e53f7',
-      isArchive: true,
-      runtimeEngine: 'onnx-asr',
-      languages: ['EN', 'DE', 'ES', 'FR'],
-      description: 'NVIDIA Canary 180M Flash ONNX archive — ultra-low-latency EN/DE/ES/FR transcription & speech translation.',
+      description: 'GigaAM v3 CTC with punctuation, INT8 (sherpa-onnx export) — compact, high-accuracy Russian speech recognition.',
     ),
     LocalModelSpec(
       id: 'sensevoice-small-int8',
@@ -953,23 +825,6 @@ class AppCatalogs {
         ),
       ],
       description: 'Ultra-light 228 MB INT8 ONNX multilingual ASR tuned for Mandarin, Cantonese, English, Japanese, and Korean — ideal for pocket phone recording.',
-    ),
-    LocalModelSpec(
-      id: 'canary-1b-v2',
-      name: 'Canary 1B v2 (ONNX)',
-      family: 'NVIDIA Canary',
-      kind: LocalModelKind.asr,
-      sizeLabel: '692 MB',
-      sizeBytes: 725374161,
-      ramRequirementGb: 6,
-      downloadUrl: 'https://huggingface.co/TalkBar/voice-models/resolve/61367dbfbb3598f94cb50b3b05ca9f885e6398dd/canary-1b-v2.tar.gz',
-      fileName: 'canary-1b-v2.tar.gz',
-      sha256:
-          '02305b2a25f9cf3e7deaffa7f94df00efa44f442cd55c101c2cb9c000f904666',
-      isArchive: true,
-      runtimeEngine: 'onnx-asr',
-      languages: ['25 European languages'],
-      description: 'NVIDIA Canary 1B v2 ONNX archive — high-accuracy 25-language European ASR and speech-to-text translation.',
     ),
     LocalModelSpec(
       id: 'cohere-transcribe-2-nano-q5_k',
@@ -1003,17 +858,17 @@ class AppCatalogs {
       description: 'Apache-2.0 339 MB Q5_K GGUF of Cohere Transcribe 2.0 Nano (14 languages, high accuracy-to-size ratio) — runs via CrispASR HTTP server or libcrispasr FFI on desktop & Android.',
     ),
     LocalModelSpec(
-      id: 'cohere-transcribe-2-nano-q8_0',
-      name: 'Cohere Transcribe 2.0 Nano (Q8_0 GGUF)',
+      id: 'cohere-transcribe-2-q5_k',
+      name: 'Cohere Transcribe 2.0 (Q5_K GGUF · 高精度)',
       family: 'Cohere Transcribe',
       kind: LocalModelKind.asr,
-      sizeLabel: '504 MB',
-      sizeBytes: 504498240,
-      ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q8_0.gguf',
-      fileName: 'cohere-transcribe-2-nano-q8_0.gguf',
+      sizeLabel: '1.52 GB',
+      sizeBytes: 1517371360,
+      ramRequirementGb: 4,
+      downloadUrl: 'https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf',
+      fileName: 'cohere-transcribe-2-q5_k.gguf',
       sha256:
-          '190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037',
+          'f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41',
       runtimeEngine: 'crispasr',
       languages: [
         'English',
@@ -1031,70 +886,7 @@ class AppCatalogs {
         'العربية',
         'Tiếng Việt',
       ],
-      description: 'Apache-2.0 504 MB Q8_0 near-lossless GGUF of Cohere Transcribe 2.0 Nano (14 languages) — runs via CrispASR HTTP server or libcrispasr FFI.',
-    ),
-    LocalModelSpec(
-      id: 'cohere-transcribe-2-nano-int4',
-      name: 'Cohere Transcribe 2.0 Nano (INT4 ONNX · sherpa-onnx)',
-      family: 'Cohere Transcribe',
-      kind: LocalModelKind.asr,
-      sizeLabel: '480 MB',
-      sizeBytes: 479912093,
-      ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/encoder.onnx',
-      fileName: 'encoder.onnx',
-      sha256:
-          'fe9533c8ca1751a387f953dee23630b93af3a4200753e8c9adc024fb8d13f8c2',
-      runtimeEngine: 'onnx-asr',
-      languages: [
-        'English',
-        '中文 (zh)',
-        '日本語',
-        '한국어',
-        'Deutsch',
-        'Français',
-        'Español',
-        'Italiano',
-        'Português',
-        'Nederlands',
-        'Polski',
-        'Ελληνικά',
-        'العربية',
-        'Tiếng Việt',
-      ],
-      files: [
-        ModelFileArtifact(
-          fileName: 'encoder.onnx',
-          downloadUrl: 'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/encoder.onnx',
-          sizeBytes: 378953,
-          sha256: 'fe9533c8ca1751a387f953dee23630b93af3a4200753e8c9adc024fb8d13f8c2',
-        ),
-        ModelFileArtifact(
-          fileName: 'encoder.onnx.data',
-          downloadUrl: 'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/encoder.onnx.data',
-          sizeBytes: 375134208,
-          sha256: '11578f6b291907a062353bdd0fdfb96d68bf12283b007d9638e5fbd0ae24d984',
-        ),
-        ModelFileArtifact(
-          fileName: 'decoder.onnx',
-          downloadUrl: 'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/decoder.onnx',
-          sizeBytes: 329228,
-          sha256: 'f0db3d94f839be3df57a68ae9141d5581b9ce3925abc3af9a5ff1d7cdffaa8ba',
-        ),
-        ModelFileArtifact(
-          fileName: 'decoder.onnx.data',
-          downloadUrl: 'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/decoder.onnx.data',
-          sizeBytes: 103862272,
-          sha256: 'd920308c540eda9bbd5b704ceb0abfc4bc89c8621c86903418baf24c3a786369',
-        ),
-        ModelFileArtifact(
-          fileName: 'tokens.txt',
-          downloadUrl: 'https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int4/resolve/main/tokens.txt',
-          sizeBytes: 207432,
-          sha256: '21ab6cd6f8e45f78021764f2e904e66434ff3a82508463a7f0a218eada320899',
-        ),
-      ],
-      description: 'Apache-2.0 5-file INT4 sherpa-onnx bundle of Cohere Transcribe 2.0 Nano (14 languages) — runs via local ONNX Speech Worker or sherpa-onnx FFI on desktop & Android.',
+      description: 'Apache-2.0 2B-parameter Cohere Transcribe 2.0, Q5_K GGUF (14 languages) — the most accurate local model in our evaluation (Chinese 2.6% CER, English 3.2% WER) but ~3.5× slower than Nano; for fast desktops.',
     ),
 
     // ---- VAD & Speaker Diarization (5 ONNX models) ----
@@ -1112,13 +904,13 @@ class AppCatalogs {
           'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28',
       runtimeEngine: 'onnx-vad',
       languages: ['Language-agnostic'],
-      description: 'TalkBar pinned Silero VAD ONNX for low-latency dual-channel utterance detection and silence gating.',
+      description: 'Detects when someone is speaking and cuts live and imported audio into speech segments before transcription.',
     ),
     LocalModelSpec(
       id: 'wespeaker-voxceleb-resnet34-LM',
       name: 'WeSpeaker ResNet34-LM (ONNX)',
       family: 'WeSpeaker',
-      kind: LocalModelKind.diarizer,
+      kind: LocalModelKind.speaker,
       sizeLabel: '25.3 MB',
       sizeBytes: 26530309,
       ramRequirementGb: 1,
@@ -1128,7 +920,7 @@ class AppCatalogs {
           '7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068',
       runtimeEngine: 'onnx-diarizer',
       languages: ['Language-agnostic'],
-      description: 'Lightweight WeSpeaker VoxCeleb ResNet34-LM speaker embedding extractor for fast voice clustering.',
+      description: 'Recognizes voices: keeps speakers consistent across pauses and names people you have identified before.',
     ),
     LocalModelSpec(
       id: 'sortformer-4spk',
@@ -1144,7 +936,7 @@ class AppCatalogs {
           'f010a62654fd6d2adb70166265df2e53f5a766e354d2cce152b4c7966a04d02d',
       runtimeEngine: 'onnx-diarizer',
       languages: ['Language-agnostic'],
-      description: 'End-to-end streaming neural speaker diarizer supporting up to 4 concurrent meeting speakers.',
+      description: 'Separates up to 4 speakers live during recordings (NVIDIA Streaming Sortformer v2.1).',
     ),
     LocalModelSpec(
       id: 'ultra-sortformer-8spk',
@@ -1160,7 +952,7 @@ class AppCatalogs {
           'f8dda3268c0a7009446b44edea789b25e4a01aae921c28da712050c74b75a252',
       runtimeEngine: 'onnx-diarizer',
       languages: ['Language-agnostic'],
-      description: 'TalkBar Ultra Sortformer neural diarizer scaling to 8 speakers for large team calls.',
+      description: 'Separates up to 8 speakers live, for meetings with more than 4 voices.',
     ),
     LocalModelSpec(
       id: 'nemotron3-diarization',
@@ -1202,27 +994,50 @@ class AppCatalogs {
           sha256: 'd4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7',
         ),
       ],
-      description: '4-file compact INT8 Nemotron-3 streaming speaker diarizer for efficient real-time speaker tracking.',
+      description: 'Detects up to 8 speakers (NVIDIA Nemotron 3, INT8); Automatic mode uses it when a session expects more than 4 voices.',
     ),
   ];
 
+  /// Non-autoregressive ASR models (SenseVoice, GigaAM CTC) whose
+  /// decode cost is small and predictable, so interim captions can start
+  /// before the first speed measurement.
+  static const Set<String> fastAsrModels = {
+    'sensevoice-small-int8',
+    'gigaamV3',
+  };
+
   static LocalModelSpec? modelById(String id) {
-    final normalized = WorkspaceSettings.normalizeLegacyModelId(id);
     for (final m in localModels) {
-      if (m.id == normalized) return m;
+      if (m.id == id) return m;
     }
     return null;
   }
 
-  static SessionTemplate templateById(String id) => sessionTemplates.firstWhere(
-    (t) => t.id == id,
-    orElse: () => sessionTemplates[1],
-  );
-
-  static const String defaultDictationPolishPrompt =
-      'Clean up filler words (uh, um, like), fix punctuation, capitalization, '
-      'and grammar while preserving the speaker\'s exact meaning, technical terms, '
-      'and tone. Return only the polished text without commentary.';
+  /// [settings] with every active model that is no longer in the catalog
+  /// (removed in an update) replaced by that slot's default.
+  static WorkspaceSettings withKnownModels(WorkspaceSettings settings) {
+    const defaults = WorkspaceSettings();
+    String known(String id, String fallback) =>
+        modelById(id) != null ? id : fallback;
+    return settings.copyWith(
+      activeLocalModelId: known(
+        settings.activeLocalModelId,
+        defaults.activeLocalModelId,
+      ),
+      activeEmbeddingModelId: known(
+        settings.activeEmbeddingModelId,
+        defaults.activeEmbeddingModelId,
+      ),
+      activeAsrModelId: known(
+        settings.activeAsrModelId,
+        defaults.activeAsrModelId,
+      ),
+      activeVadModelId: known(
+        settings.activeVadModelId,
+        defaults.activeVadModelId,
+      ),
+    );
+  }
 
   static List<WorkspaceRecord> defaultWorkspaces(DateTime now) => [
     WorkspaceRecord(

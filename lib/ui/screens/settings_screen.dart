@@ -206,6 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     LocalModelKind.asr => 'ASR',
     LocalModelKind.vad => 'VAD',
     LocalModelKind.diarizer => tx('Diarization'),
+    LocalModelKind.speaker => tx('Speaker identity'),
   };
 
   Future<bool> _confirmAction(
@@ -232,11 +233,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _openRuntimeConfigDialog(BuildContext context) async {
     final s = widget.state.settings;
     final llmUrlCtrl = TextEditingController(text: s.llamaServerUrl);
-    final whisperUrlCtrl = TextEditingController(text: s.whisperServerUrl);
+    final asrUrlCtrl = TextEditingController(text: s.asrServerUrl);
     final embedUrlCtrl = TextEditingController(text: s.embeddingServerUrl);
     final onnxUrlCtrl = TextEditingController(text: s.onnxWorkerUrl);
     final llamaBinCtrl = TextEditingController(text: s.llamaServerPath);
-    final whisperBinCtrl = TextEditingController(text: s.whisperServerPath);
+    final asrBinCtrl = TextEditingController(text: s.asrServerPath);
     final ctxCtrl = TextEditingController(text: '${s.localContextSize}');
     final gpuCtrl = TextEditingController(text: '${s.localGpuLayers}');
 
@@ -257,8 +258,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 10),
               VbInput(
-                controller: whisperUrlCtrl,
-                label: tx('ASR Server URL (whisper-server / crispasr-server)'),
+                controller: asrUrlCtrl,
+                label: tx('Speech server URL (crispasr --server)'),
                 hint: 'http://127.0.0.1:8082',
               ),
               const SizedBox(height: 10),
@@ -270,7 +271,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 10),
               VbInput(
                 controller: onnxUrlCtrl,
-                label: tx('ONNX Speech Worker URL (VAD/Diarization/Parakeet)'),
+                label: tx('ONNX Speech Worker URL (SenseVoice/GigaAM)'),
                 hint: 'http://127.0.0.1:8084',
               ),
               const SizedBox(height: 12),
@@ -281,8 +282,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 10),
               VbInput(
-                controller: whisperBinCtrl,
-                label: tx('whisper-server binary path (optional override)'),
+                controller: asrBinCtrl,
+                label: tx('crispasr binary path (optional override)'),
                 hint: tx('Leave empty for auto-discovery'),
               ),
               const SizedBox(height: 10),
@@ -325,9 +326,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     llamaServerUrl: llmUrlCtrl.text.trim().isEmpty
                         ? s.llamaServerUrl
                         : llmUrlCtrl.text.trim(),
-                    whisperServerUrl: whisperUrlCtrl.text.trim().isEmpty
-                        ? s.whisperServerUrl
-                        : whisperUrlCtrl.text.trim(),
+                    asrServerUrl: asrUrlCtrl.text.trim().isEmpty
+                        ? s.asrServerUrl
+                        : asrUrlCtrl.text.trim(),
                     embeddingServerUrl: embedUrlCtrl.text.trim().isEmpty
                         ? s.embeddingServerUrl
                         : embedUrlCtrl.text.trim(),
@@ -335,7 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? s.onnxWorkerUrl
                         : onnxUrlCtrl.text.trim(),
                     llamaServerPath: llamaBinCtrl.text.trim(),
-                    whisperServerPath: whisperBinCtrl.text.trim(),
+                    asrServerPath: asrBinCtrl.text.trim(),
                     localContextSize: parsedCtx != null && parsedCtx >= 256
                         ? parsedCtx.clamp(256, 131072)
                         : s.localContextSize,
@@ -354,11 +355,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     } finally {
       llmUrlCtrl.dispose();
-      whisperUrlCtrl.dispose();
+      asrUrlCtrl.dispose();
       embedUrlCtrl.dispose();
       onnxUrlCtrl.dispose();
       llamaBinCtrl.dispose();
-      whisperBinCtrl.dispose();
+      asrBinCtrl.dispose();
       ctxCtrl.dispose();
       gpuCtrl.dispose();
     }
@@ -454,7 +455,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: ctx.vox.textSecondary,
+                    color: ctx.vox.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -769,7 +770,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: ctx.vox.textSecondary,
+                    color: ctx.vox.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -883,7 +884,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: ctx.vox.textSecondary,
+                    color: ctx.vox.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -907,7 +908,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: ctx.vox.textSecondary,
+                    color: ctx.vox.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -1092,7 +1093,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: ctx.vox.textSecondary,
+                    color: ctx.vox.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -1381,7 +1382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Icon(
                                   Icons.translate_rounded,
                                   size: 18,
-                                  color: c.textSecondary,
+                                  color: c.inkSecondary,
                                 ),
                                 const SizedBox(width: 10),
                                 Text(
@@ -1389,7 +1390,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w500,
-                                    color: c.textPrimary,
+                                    color: c.ink,
                                   ),
                                 ),
                               ],
@@ -1431,7 +1432,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Icon(
                                   Icons.contrast_rounded,
                                   size: 18,
-                                  color: c.textSecondary,
+                                  color: c.inkSecondary,
                                 ),
                                 const SizedBox(width: 10),
                                 Text(
@@ -1439,7 +1440,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w500,
-                                    color: c.textPrimary,
+                                    color: c.ink,
                                   ),
                                 ),
                               ],
@@ -1898,7 +1899,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _ModelQuickRow(
                         icon: Icons.mic_none_rounded,
                         title: strings.speechModelLabel,
-                        subtitle: readiness.sttSourceLabel,
+                        subtitle: readiness.sttModeLabel,
                         ready: readiness.sttReady,
                         strings: strings,
                         onTap: () => ModelSetupSheet.show(
@@ -1916,7 +1917,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _ModelQuickRow(
                         icon: Icons.auto_awesome_outlined,
                         title: strings.aiModelLabel,
-                        subtitle: readiness.llmSourceLabel,
+                        subtitle: readiness.llmModeLabel,
                         ready: readiness.llmReady,
                         strings: strings,
                         onTap: () => ModelSetupSheet.show(
@@ -1970,10 +1971,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             children: [
                               Text(
                                 txf('{0} · {1} cores · {2} GB RAM · tier {3}', [
-                                  hw.osLabel,
+                                  hw.platform,
                                   hw.cpuCores,
-                                  hw.ramGb,
-                                  _tierLabel(hw.tier),
+                                  hw.estimatedRamGb,
+                                  _tierLabel(hw.tierLabel),
                                 ]),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
@@ -2142,7 +2143,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           : model.kind == LocalModelKind.vad
                                           ? Icons.hearing_rounded
                                           : model.kind ==
-                                                LocalModelKind.diarizer
+                                                    LocalModelKind.diarizer ||
+                                                model.kind ==
+                                                    LocalModelKind.speaker
                                           ? Icons.groups_outlined
                                           : model.kind ==
                                                 LocalModelKind.embedding
@@ -2576,8 +2579,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         const SizedBox(height: 6),
                         Text(
                           strings.isChinese
-                              ? '管理本地 llama-server（LLM 与 BGE-M3 向量）、whisper-server / crispasr-server，以及 Python ONNX 语音服务（VAD、说话人分离、SenseVoice / Cohere / Parakeet ASR）。'
-                              : 'Manage local llama-server (LLM + BGE-M3 embeddings), whisper-server / crispasr-server, and the Python ONNX speech worker (VAD, Sortformer/WeSpeaker diarization, Cohere/Parakeet/SenseVoice ASR).',
+                              ? '管理本地 llama-server（LLM 与 BGE-M3 向量）、crispasr 语音识别服务，以及 Python ONNX 语音服务（SenseVoice / GigaAM 语音识别）。'
+                              : 'Manage local llama-server (LLM + BGE-M3 embeddings), the crispasr speech server, and the Python ONNX speech worker (SenseVoice/GigaAM ASR).',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 8),
@@ -2595,27 +2598,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : 'Context: ${settings.localContextSize} tokens · GPU layers: ${settings.localGpuLayers}',
                         ),
                         const SizedBox(height: 8),
-                        ...['llm', 'whisper', 'embedding', 'onnx'].map((role) {
+                        ...['llm', 'asr', 'embedding', 'onnx'].map((role) {
                           final st = state.models.runtimeStatuses[role];
                           final running = st?.running ?? false;
-                          final activeAsrSpec = AppCatalogs.modelById(
-                            settings.activeAsrModelId,
-                          );
-                          final isCrispAsr =
-                              activeAsrSpec?.runtimeEngine == 'crispasr';
                           final roleLabel = switch (role) {
                             'llm' =>
                               strings.isChinese
                                   ? '本地大模型 (llama-server)'
                                   : 'Local LLM (llama-server)',
-                            'whisper' =>
-                              isCrispAsr
-                                  ? (strings.isChinese
-                                        ? 'CrispASR / Cohere 语音识别 (crispasr)'
-                                        : 'CrispASR / Cohere Transcribe (crispasr)')
-                                  : (strings.isChinese
-                                        ? 'Whisper 语音识别 (whisper-server)'
-                                        : 'Whisper ASR (whisper-server)'),
+                            'asr' =>
+                              strings.isChinese
+                                  ? '本地语音识别服务 (crispasr)'
+                                  : 'Local speech recognition (crispasr)',
                             'embedding' =>
                               strings.isChinese
                                   ? 'BGE-M3 向量引擎 (llama-server)'
@@ -2741,24 +2735,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         const SizedBox(height: 10),
                         VbSwitchTile(
-                          value: settings.liveTranslationEnabled,
+                          value: settings.compactBarEnabled,
                           onChanged: (v) =>
                               state.settingsController.updateSettings(
-                                settings.copyWith(liveTranslationEnabled: v),
-                              ),
-                          title: strings.isChinese
-                              ? '实时字幕翻译'
-                              : 'Live Transcript Translation',
-                          subtitle: strings.isChinese
-                              ? '自动将实时转写结果翻译为 ${settings.translationTargetLanguage}。'
-                              : 'Automatically translate live turns into ${settings.translationTargetLanguage}.',
-                        ),
-                        const SizedBox(height: 6),
-                        VbSwitchTile(
-                          value: settings.compactBarAutoShow,
-                          onChanged: (v) =>
-                              state.settingsController.updateSettings(
-                                settings.copyWith(compactBarAutoShow: v),
+                                settings.copyWith(compactBarEnabled: v),
                               ),
                           title: strings.isChinese
                               ? '录音时自动显示迷你悬浮控制条'
@@ -2767,19 +2747,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ? '录音时悬浮展示实时字幕、音量电平与快捷控制。'
                               : 'Display floating live captions, meters, and quick controls whenever recording.',
                         ),
+                        const SizedBox(height: 10),
+                        VbSelect<String>(
+                          value: settings.speakerMode,
+                          fullWidth: true,
+                          title: tx('Speakers'),
+                          options: [
+                            VbSelectOption(
+                              value: 'solo',
+                              label: tx('Just me (no speaker separation)'),
+                            ),
+                            VbSelectOption(
+                              value: 'normal',
+                              label: tx('Up to 4 speakers'),
+                            ),
+                            VbSelectOption(
+                              value: 'large',
+                              label: tx('More than 4 speakers'),
+                            ),
+                          ],
+                          onChanged: (v) =>
+                              state.settingsController.updateSettings(
+                                settings.copyWith(speakerMode: v),
+                              ),
+                        ),
+                        const SizedBox(height: 8),
+                        VbSelect<String>(
+                          value: settings.diarizationModel,
+                          fullWidth: true,
+                          title: tx('Speaker detection model'),
+                          options: [
+                            VbSelectOption(
+                              value: 'auto',
+                              label: tx(
+                                'Automatic (Sortformer up to 4 speakers, Nemotron 3 for more)',
+                              ),
+                            ),
+                            VbSelectOption(
+                              value: 'sortformer',
+                              label: tx('Sortformer (4 or 8 speakers)'),
+                            ),
+                            VbSelectOption(
+                              value: 'nemotron3',
+                              label: tx('Nemotron 3 (up to 8 speakers)'),
+                            ),
+                          ],
+                          onChanged: (v) =>
+                              state.settingsController.updateSettings(
+                                settings.copyWith(diarizationModel: v),
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          settings.speakerMode == 'solo'
+                              ? tx('Speaker separation is off.')
+                              : switch (state.models.activeDiarizerModelId) {
+                                  final id? => txf('Using {0}.', [
+                                    state.models.liveLocalModelById(id)?.name ??
+                                        id,
+                                  ]),
+                                  null => tx(
+                                    'No speaker detection model is installed: download Sortformer or Nemotron 3 under Models to separate speakers.',
+                                  ),
+                                },
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                         Row(
                           children: [
                             Expanded(
                               child: Text(
                                 strings.isChinese
-                                    ? 'VAD 语音能量阈值：${settings.vadEnergyThreshold.toStringAsFixed(3)}'
-                                    : 'VAD Energy Threshold: ${settings.vadEnergyThreshold.toStringAsFixed(3)}',
+                                    ? 'VAD 语音能量阈值：${settings.vadSpeechThreshold.toStringAsFixed(3)}'
+                                    : 'VAD Energy Threshold: ${settings.vadSpeechThreshold.toStringAsFixed(3)}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
                             Expanded(
                               child: Slider(
-                                value: settings.vadEnergyThreshold.clamp(
+                                value: settings.vadSpeechThreshold.clamp(
                                   0.004,
                                   0.08,
                                 ),
@@ -2787,7 +2832,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 max: 0.08,
                                 onChanged: (v) =>
                                     state.settingsController.updateSettings(
-                                      settings.copyWith(vadEnergyThreshold: v),
+                                      settings.copyWith(vadSpeechThreshold: v),
                                     ),
                               ),
                             ),
@@ -3415,7 +3460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          '${tx(cap.platformName)} · ${tx(cap.explanation)}',
+                          '${tx(cap.platformLabel)} · ${tx(cap.disclosure)}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 8),
@@ -3441,7 +3486,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
-                                    color: c.textSecondary,
+                                    color: c.inkSecondary,
                                   ),
                                 ),
                                 const SizedBox(height: 6),
@@ -3498,7 +3543,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
-                                    color: c.textSecondary,
+                                    color: c.inkSecondary,
                                   ),
                                 ),
                                 const SizedBox(height: 6),
@@ -5021,7 +5066,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 6),
             Text(
               tx(
-                'Probes bundled native C libraries (voxbar_whisper, voxbar_llm, voxbar_sherpa, voxbar_crispasr) via dart:ffi for in-process offline inference.',
+                'Probes bundled native C libraries (voxbar_crispasr, voxbar_sherpa, voxbar_llm) via dart:ffi for in-process offline inference.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -5191,7 +5236,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: ctx.vox.textSecondary,
+                    color: ctx.vox.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -5383,7 +5428,7 @@ class _ModelQuickRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vox;
-    final badgeColor = ready ? c.success : c.warning;
+    final badgeColor = ready ? c.decisionGreen : c.followUpAmber;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
@@ -5402,7 +5447,7 @@ class _ModelQuickRow extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
+                      color: c.ink,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -5410,7 +5455,7 @@ class _ModelQuickRow extends StatelessWidget {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: c.textSecondary),
+                    style: TextStyle(fontSize: 12, color: c.inkSecondary),
                   ),
                 ],
               ),
@@ -5432,7 +5477,7 @@ class _ModelQuickRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
+            Icon(Icons.chevron_right_rounded, size: 18, color: c.inkMuted),
           ],
         ),
       ),

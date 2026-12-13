@@ -56,7 +56,6 @@ class DocsController extends WorkspaceDomain {
     await db.upsertNote(note);
     notes = [note, ...notes];
     selectedNoteId = note.id;
-    app.currentSection = AppSection.notes;
     notifyListeners();
     return note;
   }
@@ -145,7 +144,6 @@ class DocsController extends WorkspaceDomain {
     await db.upsertNote(note);
     notes = [note, ...notes];
     selectedNoteId = note.id;
-    app.currentSection = AppSection.notes;
     notifyListeners();
     return note;
   }

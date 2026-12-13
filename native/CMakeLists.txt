@@ -11,16 +11,15 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 # Select which isolated shared library to build in this CMake build directory:
-#   - whisper  : builds voxbar_whisper  (Whisper.cpp ASR, capability bit 1)
 #   - llm      : builds voxbar_llm      (Llama.cpp GGUF LLM, capability bit 4)
-#   - sherpa   : builds voxbar_sherpa   (sherpa-onnx multi-family ONNX ASR, capability bit 2)
-#   - crispasr : builds voxbar_crispasr (CrispASR Cohere Transcribe 2.0 Nano GGUF, capability bit 8)
+#   - sherpa   : builds voxbar_sherpa   (sherpa-onnx: SenseVoice, GigaAM ASR; Silero VAD,
+#                WeSpeaker and Sortformer/Nemotron diarization; capability bit 2)
+#   - crispasr : builds voxbar_crispasr (CrispASR GGUF ASR: Cohere Transcribe 2.0 / Nano, capability bit 8)
 # Keeping each engine in its own shared library prevents duplicate GGML symbols
-# (Whisper, Llama, and CrispASR use different GGML commits/configs such as
-# GGML_MAX_NAME=128) while letting Dart FFI load all 4 in-process across
+# (Llama and CrispASR use different GGML commits/configs such as
+# GGML_MAX_NAME=128) while letting Dart FFI load all 3 in-process across
 # Linux, Windows, Android, and iOS with zero external .exe sidecars.
-set(VOXBAR_TARGET "whisper" CACHE STRING "Target shared library to build: whisper, llm, sherpa, or crispasr")
-set(VOXBAR_WHISPER_DIR "" CACHE PATH "Path to whisper.cpp checkout to link statically into voxbar_whisper")
+set(VOXBAR_TARGET "crispasr" CACHE STRING "Target shared library to build: crispasr, sherpa, or llm")
 set(VOXBAR_LLAMA_DIR "" CACHE PATH "Path to llama.cpp checkout to link statically into voxbar_llm")
 set(VOXBAR_SHERPA_INCLUDE_DIR "" CACHE PATH "Path to sherpa-onnx include directory")
 set(VOXBAR_SHERPA_LIBS "" CACHE STRING "Semicolon-separated sherpa-onnx libraries")
@@ -67,26 +66,7 @@ function(voxbar_configure_common target_name output_name)
   endif()
 endfunction()
 
-if(VOXBAR_TARGET STREQUAL "whisper")
-  add_library(voxbar_whisper SHARED voxbar_ffi_shim.c)
-  voxbar_configure_common(voxbar_whisper "voxbar_whisper")
-
-  if(VOXBAR_WHISPER_DIR AND EXISTS "${VOXBAR_WHISPER_DIR}/CMakeLists.txt")
-    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
-    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
-    set(GGML_STATIC ON CACHE BOOL "" FORCE)
-
-    add_subdirectory("${VOXBAR_WHISPER_DIR}" "${CMAKE_BINARY_DIR}/whisper_build" EXCLUDE_FROM_ALL)
-
-    target_compile_definitions(voxbar_whisper PRIVATE VOXBAR_WITH_WHISPER=1)
-    target_link_libraries(voxbar_whisper PRIVATE whisper)
-    set_target_properties(voxbar_whisper PROPERTIES LINKER_LANGUAGE CXX)
-  endif()
-elseif(VOXBAR_TARGET STREQUAL "llm")
+if(VOXBAR_TARGET STREQUAL "llm")
   add_library(voxbar_llm SHARED voxbar_ffi_shim.c)
   voxbar_configure_common(voxbar_llm "voxbar_llm")
 
@@ -115,10 +95,12 @@ elseif(VOXBAR_TARGET STREQUAL "sherpa")
   if(VOXBAR_SHERPA_INCLUDE_DIR AND VOXBAR_SHERPA_LIBS)
     target_include_directories(voxbar_sherpa PRIVATE "${VOXBAR_SHERPA_INCLUDE_DIR}")
     target_link_libraries(voxbar_sherpa PRIVATE ${VOXBAR_SHERPA_LIBS})
-    target_compile_definitions(voxbar_sherpa PRIVATE
-      VOXBAR_WITH_SHERPA_ONNX=1
-      VOXBAR_WITH_SHERPA_COHERE=1
-    )
+    target_compile_definitions(voxbar_sherpa PRIVATE VOXBAR_WITH_SHERPA_ONNX=1)
+    # Silero VAD, WeSpeaker and Sortformer/Nemotron diarization run on the
+    # onnxruntime that sherpa-onnx loads (resolved at runtime).
+    target_sources(voxbar_sherpa PRIVATE voxbar_speech.c)
+    target_include_directories(voxbar_sherpa PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
     if(APPLE)
       target_link_libraries(voxbar_sherpa PRIVATE
         "-framework Foundation"
@@ -204,6 +186,6 @@ elseif(VOXBAR_TARGET STREQUAL "crispasr")
     endif()
   endif()
 else()
-  message(FATAL_ERROR "Unsupported VOXBAR_TARGET='${VOXBAR_TARGET}'. Expected 'whisper', 'llm', 'sherpa', or 'crispasr'.")
+  message(FATAL_ERROR "Unsupported VOXBAR_TARGET='${VOXBAR_TARGET}'. Expected 'crispasr', 'sherpa', or 'llm'.")
 endif()
 

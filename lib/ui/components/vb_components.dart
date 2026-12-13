@@ -10,7 +10,6 @@ export 'vb_device_benchmark_card.dart';
 export 'vb_layout.dart';
 export 'vb_meeting_detector_banner.dart';
 export 'vb_modal.dart';
-export 'vb_model_status_pill.dart';
 export 'vb_primitives.dart';
 export 'vb_session_controls.dart';
 export 'vb_tokens.dart';

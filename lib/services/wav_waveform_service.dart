@@ -26,17 +26,6 @@ class WavWaveformData {
   final String? filePath;
 }
 
-/// Result of exporting a byte-accurate WAV highlight clip.
-class WavClipExportResult {
-  const WavClipExportResult({
-    required this.outputPath,
-    required this.durationSeconds,
-  });
-
-  final String outputPath;
-  final double durationSeconds;
-}
-
 class _ParsedWavLayout {
   const _ParsedWavLayout({
     required this.audioFormat,
@@ -62,7 +51,11 @@ class _ParsedWavLayout {
 
 /// Pure-Dart RIFF/WAVE peak envelope extractor and highlight audio clip exporter.
 class WavWaveformService {
-  static _ParsedWavLayout? _parseLayout(Uint8List bytes) {
+  /// [fileLength] is the size of the whole file when [bytes] is only its
+  /// head. A recording cut off by a crash still has the placeholder data
+  /// size (0) in its header: its audio then runs to the end of the file.
+  static _ParsedWavLayout? _parseLayout(Uint8List bytes, {int? fileLength}) {
+    final total = fileLength ?? bytes.length;
     if (bytes.length < 44) return null;
     if (bytes[0] != 0x52 ||
         bytes[1] != 0x49 ||
@@ -89,23 +82,20 @@ class WavWaveformService {
       final chunkId = String.fromCharCodes(bytes.sublist(offset, offset + 4));
       final chunkSize = bd.getUint32(offset + 4, Endian.little);
       final bodyStart = offset + 8;
-      if (bodyStart + chunkSize > bytes.length) {
-        if (chunkId == 'data') {
-          dataOffset = bodyStart;
-          dataSize = bytes.length - bodyStart;
-        }
+      if (chunkId == 'data') {
+        dataOffset = bodyStart;
+        dataSize = chunkSize == 0 || bodyStart + chunkSize > total
+            ? total - bodyStart
+            : chunkSize;
         break;
       }
+      if (bodyStart + chunkSize > bytes.length) break;
       if (chunkId == 'fmt ' && chunkSize >= 16) {
         audioFormat = bd.getUint16(bodyStart, Endian.little);
         channels = bd.getUint16(bodyStart + 2, Endian.little);
         sampleRate = bd.getUint32(bodyStart + 4, Endian.little);
         blockAlign = bd.getUint16(bodyStart + 12, Endian.little);
         bitsPerSample = bd.getUint16(bodyStart + 14, Endian.little);
-      } else if (chunkId == 'data') {
-        dataOffset = bodyStart;
-        dataSize = chunkSize;
-        break;
       }
       offset = bodyStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
     }
@@ -150,54 +140,60 @@ class WavWaveformService {
       final file = File(filePath);
       if (!file.existsSync()) return null;
       try {
-        final bytes = file.readAsBytesSync();
-        return extractEnvelopeFromBytes(
-          bytes,
-          bucketCount: bucketCount,
-          filePath: filePath,
-        );
+        final raf = file.openSync();
+        try {
+          final length = raf.lengthSync();
+          // One short window per bucket: memory stays flat for hours of
+          // audio.
+          final layout = _parseLayout(
+            raf.readSync(min(length, 64 * 1024)),
+            fileLength: length,
+          );
+          if (layout == null || layout.totalFrames == 0) return null;
+          return _envelope(layout, bucketCount, filePath, (startFrame, frames) {
+            raf.setPositionSync(
+              layout.dataOffset + startFrame * layout.blockAlign,
+            );
+            return raf.readSync(frames * layout.blockAlign);
+          });
+        } finally {
+          raf.closeSync();
+        }
       } catch (_) {
         return null;
       }
     }, debugLabel: 'wav_extract_envelope');
   }
 
-  /// Extracts a normalized `[0.0, 1.0]` peak envelope from raw WAV bytes.
-  static WavWaveformData? extractEnvelopeFromBytes(
-    Uint8List bytes, {
-    int bucketCount = 96,
+  /// Peak envelope from [read] (`frames` frames from `startFrame`), sampling
+  /// at most 1024 frames per bucket.
+  static WavWaveformData _envelope(
+    _ParsedWavLayout layout,
+    int bucketCount,
     String? filePath,
-  }) {
-    final layout = _parseLayout(bytes);
-    if (layout == null || layout.totalFrames == 0) return null;
-
-    final bd = ByteData.sublistView(bytes);
+    Uint8List Function(int startFrame, int frames) read,
+  ) {
     final totalFrames = layout.totalFrames;
     final bytesPerSample = layout.bitsPerSample ~/ 8;
     final peaks = List<double>.filled(bucketCount, 0.0);
     final framesPerBucket = totalFrames / bucketCount;
-
     var maxPeak = 0.0;
     for (var b = 0; b < bucketCount; b++) {
       final startFrame = (b * framesPerBucket).floor();
-      final endFrame = max(
-        startFrame + 1,
-        ((b + 1) * framesPerBucket).floor().clamp(1, totalFrames),
-      );
-      final span = endFrame - startFrame;
-      // Sample at most 128 evenly spaced frames per bucket for instant UI responsiveness.
-      final step = max(1, span ~/ 128);
+      final span = max(1, ((b + 1) * framesPerBucket).floor() - startFrame);
+      final window = read(startFrame, min(span, 1024));
+      final bd = ByteData.sublistView(window);
       var bucketPeak = 0.0;
-
-      for (var f = startFrame; f < endFrame; f += step) {
-        final framePos = layout.dataOffset + f * layout.blockAlign;
-        if (framePos + layout.blockAlign > bytes.length) break;
+      for (
+        var pos = 0;
+        pos + layout.blockAlign <= window.length;
+        pos += layout.blockAlign
+      ) {
         for (var ch = 0; ch < layout.channels; ch++) {
-          final samplePos = framePos + ch * bytesPerSample;
           final amp = _readSampleAbs(
-            bytes,
+            window,
             bd,
-            samplePos,
+            pos + ch * bytesPerSample,
             layout.audioFormat,
             layout.bitsPerSample,
           );
@@ -207,15 +203,13 @@ class WavWaveformService {
       peaks[b] = bucketPeak;
       if (bucketPeak > maxPeak) maxPeak = bucketPeak;
     }
-
     if (maxPeak > 0.0001) {
       for (var i = 0; i < peaks.length; i++) {
-        // Gentle sqrt lift so conversational speech dynamics remain legible.
+        // Gentle lift so conversational speech dynamics remain legible.
         final norm = (peaks[i] / maxPeak).clamp(0.0, 1.0);
         peaks[i] = double.parse(pow(norm, 0.72).toDouble().toStringAsFixed(3));
       }
     }
-
     return WavWaveformData(
       peaks: peaks,
       durationSeconds: layout.durationSeconds,
@@ -297,82 +291,5 @@ class WavWaveformService {
       bitsPerSample: 16,
       isRealAudio: false,
     );
-  }
-
-  /// Extracts a standalone RIFF/WAVE highlight clip `[startSeconds, endSeconds]`
-  /// from [sourcePath] and writes it atomically to [outputPath] on a background
-  /// isolate.
-  ///
-  /// Returns the written clip duration in seconds, or `null` if invalid/missing.
-  static Future<double?> exportWavClip({
-    required String sourcePath,
-    required String outputPath,
-    required double startSeconds,
-    required double endSeconds,
-  }) async {
-    return BackgroundCompute.run<double?>(() {
-      final srcFile = File(sourcePath);
-      if (!srcFile.existsSync()) return null;
-      final bytes = srcFile.readAsBytesSync();
-      final clipped = sliceWavBytes(
-        bytes,
-        startSeconds: startSeconds,
-        endSeconds: endSeconds,
-      );
-      if (clipped == null) return null;
-
-      final outFile = File(outputPath);
-      outFile.parent.createSync(recursive: true);
-      outFile.writeAsBytesSync(clipped.$1, flush: true);
-      return clipped.$2;
-    }, debugLabel: 'wav_export_clip');
-  }
-
-  /// Pure byte-level WAV time-range slicer returning `(wavBytes, clipDurationSec)`.
-  static (Uint8List, double)? sliceWavBytes(
-    Uint8List bytes, {
-    required double startSeconds,
-    required double endSeconds,
-  }) {
-    final layout = _parseLayout(bytes);
-    if (layout == null || layout.totalFrames == 0) return null;
-
-    final clampedStart = startSeconds.clamp(0.0, layout.durationSeconds);
-    final clampedEnd = endSeconds.clamp(clampedStart, layout.durationSeconds);
-    final startFrame = (clampedStart * layout.sampleRate).floor();
-    final endFrame = min(
-      layout.totalFrames,
-      (clampedEnd * layout.sampleRate).ceil(),
-    );
-    final frameCount = endFrame - startFrame;
-    if (frameCount <= 0) return null;
-
-    final sliceStart = layout.dataOffset + startFrame * layout.blockAlign;
-    final sliceLength = frameCount * layout.blockAlign;
-    if (sliceStart + sliceLength > bytes.length) return null;
-
-    final out = Uint8List(44 + sliceLength);
-    final bd = ByteData.sublistView(out);
-    final byteRate = layout.sampleRate * layout.blockAlign;
-
-    // RIFF header
-    out.setRange(0, 4, 'RIFF'.codeUnits);
-    bd.setUint32(4, 36 + sliceLength, Endian.little);
-    out.setRange(8, 12, 'WAVE'.codeUnits);
-    // fmt  chunk
-    out.setRange(12, 16, 'fmt '.codeUnits);
-    bd.setUint32(16, 16, Endian.little);
-    bd.setUint16(20, layout.audioFormat, Endian.little);
-    bd.setUint16(22, layout.channels, Endian.little);
-    bd.setUint32(24, layout.sampleRate, Endian.little);
-    bd.setUint32(28, byteRate, Endian.little);
-    bd.setUint16(32, layout.blockAlign, Endian.little);
-    bd.setUint16(34, layout.bitsPerSample, Endian.little);
-    // data chunk
-    out.setRange(36, 40, 'data'.codeUnits);
-    bd.setUint32(40, sliceLength, Endian.little);
-    out.setRange(44, 44 + sliceLength, bytes, sliceStart);
-
-    return (out, frameCount / layout.sampleRate);
   }
 }

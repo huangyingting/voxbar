@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the 4 VoxBar in-process AI shims for Windows x64 and stages them
+  Builds the 3 VoxBar in-process AI shims (CrispASR, sherpa-onnx, llama.cpp) for Windows x64 and stages them
   (plus their runtime DLL dependencies and the MSVC CRT/OpenMP redistributables)
   in windows\native_libs\, which windows\CMakeLists.txt installs next to
   voxbar.exe on every `flutter run -d windows` / `flutter build windows`.
@@ -14,7 +14,6 @@
 #>
 param(
   [string]$WorkDir = "$env:TEMP\voxbar-native-win",
-  [string]$WhisperTag = "v1.8.3",
   [string]$LlamaTag = "b5092",
   [string]$SherpaVersion = "v1.12.40",
   [string]$CrispAsrVersion = "v0.8.59"
@@ -24,6 +23,11 @@ $ErrorActionPreference = "Stop"
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $OutDir = Join-Path $Root "windows\native_libs"
 New-Item -ItemType Directory -Force -Path $WorkDir, $OutDir | Out-Null
+# Whisper was removed; drop DLLs staged by older versions of this script so
+# windows\CMakeLists.txt does not keep bundling them.
+foreach ($stale in @("voxbar_whisper.dll", "whisper.dll")) {
+  Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $OutDir $stale)
+}
 
 function Invoke-Checked([scriptblock]$Command) {
   & $Command
@@ -38,21 +42,14 @@ function Build-Shim([string]$Target, [string[]]$CMakeArgs) {
   Copy-Item -Force (Join-Path $buildDir "Release\voxbar_$Target.dll") $OutDir
 }
 
-# 1) whisper.cpp -> voxbar_whisper.dll
-$whisperDir = Join-Path $WorkDir "whisper.cpp"
-if (-not (Test-Path $whisperDir)) {
-  Invoke-Checked { git clone --depth 1 --branch $WhisperTag https://github.com/ggml-org/whisper.cpp.git $whisperDir }
-}
-Build-Shim "whisper" @("-DVOXBAR_WHISPER_DIR=$whisperDir")
-
-# 2) llama.cpp -> voxbar_llm.dll
+# 1) llama.cpp -> voxbar_llm.dll
 $llamaDir = Join-Path $WorkDir "llama.cpp"
 if (-not (Test-Path $llamaDir)) {
   Invoke-Checked { git clone --depth 1 --branch $LlamaTag https://github.com/ggml-org/llama.cpp.git $llamaDir }
 }
 Build-Shim "llm" @("-DVOXBAR_LLAMA_DIR=$llamaDir")
 
-# 3) sherpa-onnx prebuilt shared libs -> voxbar_sherpa.dll (SenseVoice/Parakeet/...)
+# 2) sherpa-onnx prebuilt shared libs -> voxbar_sherpa.dll (SenseVoice, GigaAM)
 $sherpaRoot = Join-Path $WorkDir "sherpa-win"
 $sherpaInc = Join-Path $WorkDir "sherpa-inc"
 if (-not (Get-ChildItem -Path $sherpaRoot -Recurse -Filter "sherpa-onnx-c-api.lib" -ErrorAction SilentlyContinue)) {
@@ -70,7 +67,7 @@ foreach ($dll in @("sherpa-onnx-c-api.dll", "onnxruntime.dll", "onnxruntime_prov
   if (Test-Path $src) { Copy-Item -Force $src $OutDir }
 }
 
-# 4) CrispASR prebuilt SDK -> voxbar_crispasr.dll
+# 3) CrispASR prebuilt SDK -> voxbar_crispasr.dll (Cohere Transcribe 2.0)
 $crispRoot = Join-Path $WorkDir "crispasr-win"
 if (-not (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr.lib" -ErrorAction SilentlyContinue)) {
   New-Item -ItemType Directory -Force -Path $crispRoot | Out-Null
@@ -83,7 +80,8 @@ $crispLib = (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr.lib" | Se
 Build-Shim "crispasr" @("-DVOXBAR_CRISPASR_INCLUDE_DIR=$($crispHeader.DirectoryName)", "-DVOXBAR_CRISPASR_LIBS=$crispLib")
 $crispDllDir = (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr.dll" | Select-Object -First 1).DirectoryName
 foreach ($dll in Get-ChildItem -Path $crispDllDir -Filter "*.dll") {
-  # voxbar_whisper.dll links whisper.cpp statically; keep sherpa's onnxruntime.
+  # CrispASR's bundled whisper.dll is not used by crispasr.dll; keep
+  # sherpa's onnxruntime.
   if ($dll.Name -ieq "whisper.dll") { continue }
   $dest = Join-Path $OutDir $dll.Name
   if ($dll.Name -like "onnxruntime*.dll" -and (Test-Path $dest)) { continue }

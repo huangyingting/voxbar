@@ -41,7 +41,7 @@ class ModelDownloadProgressView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ValueListenableBuilder<ModelDownloadProgress?>(
       valueListenable: progress,
       builder: (context, p, _) {

@@ -67,53 +67,51 @@ class ModelFitAssessment {
 /// Snapshot of which local runtime engines are currently available on the host.
 class LocalEngineAvailability {
   const LocalEngineAvailability({
-    required this.whisperReady,
     required this.onnxAsrReady,
     required this.llamaReady,
+    bool? crispAsrReady,
     this.summary = '',
-  });
+  }) : crispAsrReady = crispAsrReady ?? onnxAsrReady;
 
   factory LocalEngineAvailability.fromStatus({
     NativeFfiStatusSnapshot? ffiStatus,
     Map<String, LocalRuntimeStatus> runtimeStatuses = const {},
   }) {
-    final whisper =
-        (ffiStatus?.isWhisperFfiReady ?? false) ||
-        (runtimeStatuses['whisper']?.running ?? false);
+    // sherpa-onnx (in-process or the ONNX worker) and CrispASR (in-process
+    // or `crispasr --server`) run different model formats.
     final onnx =
         (ffiStatus?.isSherpaFfiReady ?? false) ||
+        (runtimeStatuses['onnx']?.running ?? false);
+    final crisp =
         (ffiStatus?.isCrispAsrFfiReady ?? false) ||
-        (runtimeStatuses['onnx']?.running ?? false) ||
         (runtimeStatuses['asr']?.running ?? false);
     final llama =
         (ffiStatus?.isLlamaFfiReady ?? false) ||
         (runtimeStatuses['llm']?.running ?? false);
     final parts = <String>[
-      if (whisper) 'Whisper FFI',
       if (onnx) 'ONNX ASR',
+      if (crisp) 'CrispASR',
       if (llama) 'Llama FFI',
     ];
     return LocalEngineAvailability(
-      whisperReady: whisper,
       onnxAsrReady: onnx,
+      crispAsrReady: crisp,
       llamaReady: llama,
       summary: parts.isEmpty ? 'No local engine active' : parts.join(' · '),
     );
   }
 
-  final bool whisperReady;
   final bool onnxAsrReady;
+  final bool crispAsrReady;
   final bool llamaReady;
   final String summary;
 
-  bool get anyAsrReady => whisperReady || onnxAsrReady;
+  bool get anyAsrReady => onnxAsrReady || crispAsrReady;
 
   bool supportsEngine(String runtimeEngine) {
     final e = runtimeEngine.toLowerCase();
-    if (e.contains('whisper')) return whisperReady;
-    if (e.contains('onnx') || e.contains('sherpa') || e.contains('crisp')) {
-      return onnxAsrReady;
-    }
+    if (e.contains('crisp')) return crispAsrReady;
+    if (e.contains('onnx') || e.contains('sherpa')) return onnxAsrReady;
     if (e.contains('llama')) return llamaReady;
     return false;
   }
@@ -138,13 +136,40 @@ class HardwareProbeSnapshot {
   final double computeGflops;
   final int computeScore;
   final int benchmarkDurationMs;
+
+  Map<String, Object?> toJson() => {
+    'platform': platform,
+    'cpuCores': cpuCores,
+    'totalRamMb': totalRamMb,
+    'availableRamMb': availableRamMb,
+    'computeGflops': computeGflops,
+    'computeScore': computeScore,
+    'benchmarkDurationMs': benchmarkDurationMs,
+  };
+
+  static HardwareProbeSnapshot? fromJson(Object? json) {
+    if (json is! Map) return null;
+    try {
+      return HardwareProbeSnapshot(
+        platform: json['platform'] as String,
+        cpuCores: (json['cpuCores'] as num).toInt(),
+        totalRamMb: (json['totalRamMb'] as num).toInt(),
+        availableRamMb: (json['availableRamMb'] as num).toInt(),
+        computeGflops: (json['computeGflops'] as num).toDouble(),
+        computeScore: (json['computeScore'] as num).toInt(),
+        benchmarkDurationMs: (json['benchmarkDurationMs'] as num).toInt(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 /// Complete benchmark report & hybrid model recommendation for the current device.
 ///
 /// ASR and LLM are evaluated **independently**:
 /// - A modest machine (e.g. 6–8 GB RAM or low CPU score) often runs local
-///   Whisper/ONNX ASR smoothly while struggling with multi-GB local LLMs.
+///   local ASR smoothly while struggling with multi-GB local LLMs.
 /// - In that case [isHybridRecommended] is `true` (Local ASR + Cloud LLM).
 /// - LLM is **never permanently locked to remote**: users can re-benchmark at
 ///   any time or manually override with any local model (with a clear fit warning).
@@ -180,6 +205,17 @@ class DeviceBenchmarkReport {
   final double computeGflops;
   final int computeScore;
   final int benchmarkDurationMs;
+
+  /// The hardware measurements this report was evaluated from.
+  HardwareProbeSnapshot get probe => HardwareProbeSnapshot(
+    platform: platform,
+    cpuCores: cpuCores,
+    totalRamMb: totalRamMb,
+    availableRamMb: availableRamMb,
+    computeGflops: computeGflops,
+    computeScore: computeScore,
+    benchmarkDurationMs: benchmarkDurationMs,
+  );
   final LocalEngineAvailability engines;
 
   final ModelRunLocation recommendedAsrLocation;
@@ -212,7 +248,6 @@ class DeviceBenchmarkReport {
   bool get isLlmLockedRemoteForever => false;
 
   double get totalRamGb => totalRamMb / 1024.0;
-  double get availableRamGb => availableRamMb / 1024.0;
 
   ModelFitAssessment? fitFor(String modelId) => modelFits[modelId];
 
@@ -236,18 +271,6 @@ class DeviceBenchmarkReport {
     return isZh
         ? '推荐：云端加速模式（仍可随时手动切换回本地模型）'
         : 'Recommended: Cloud Mode (Local Override Always Available)';
-  }
-
-  String hardwareHeadline({required bool isZh}) {
-    final ramText = totalRamGb >= 1
-        ? '${totalRamGb.toStringAsFixed(totalRamGb >= 10 ? 0 : 1)} GB RAM'
-        : '$totalRamMb MB RAM';
-    final availText = availableRamGb >= 1
-        ? '${availableRamGb.toStringAsFixed(1)} GB'
-        : '$availableRamMb MB';
-    return isZh
-        ? '$cpuCores 核 CPU · $ramText (可用 $availText) · 算力评分 $computeScore/100'
-        : '$cpuCores cores · $ramText ($availText free) · Compute $computeScore/100';
   }
 }
 
@@ -301,16 +324,24 @@ class DeviceBenchmarkService {
   /// Returns `null` on non-Windows platforms or if the Win32 call fails.
   static (int, int)? detectWindowsMemoryMb() => _probeWindowsMemoryMb();
 
-  /// Measures current machine RAM, CPU cores, and float32 compute throughput,
-  /// then evaluates every model in [catalog] independently for ASR and LLM.
+  /// Measures current machine RAM, CPU cores, and float32 compute throughput
+  /// (or reuses [cachedProbe]), then evaluates every model in [catalog]
+  /// independently for ASR and LLM. The probe is the only costly part, so
+  /// callers cache [DeviceBenchmarkReport.probe] across launches.
   Future<DeviceBenchmarkReport> runBenchmark({
     required LocalEngineAvailability engines,
     List<LocalModelSpec> catalog = AppCatalogs.localModels,
     String uiLocale = 'en',
+    HardwareProbeSnapshot? cachedProbe,
   }) async {
-    final probe = probeOverride != null
-        ? await probeOverride!()
-        : await Isolate.run(_probeHardwareInIsolate);
+    final HardwareProbeSnapshot probe;
+    if (cachedProbe != null) {
+      probe = cachedProbe;
+    } else if (probeOverride != null) {
+      probe = await probeOverride!();
+    } else {
+      probe = await Isolate.run(_probeHardwareInIsolate);
+    }
 
     return evaluateHardware(
       probe: probe,
@@ -351,12 +382,21 @@ class DeviceBenchmarkService {
     String asrReasonZh;
 
     // Prefer an ASR model whose runtime engine is actually ready on this host.
+    // Measured on a 4-core laptop-class CPU: Cohere Transcribe Q5_K (CrispASR)
+    // decodes ~3-4× faster than real time with punctuation in 14 languages
+    // and ~370 MB RAM; SenseVoice is ~30× faster than real time for
+    // zh/en/ja/ko/yue.
+    // Weak machines (low compute score or RAM) get SenseVoice even when
+    // Cohere's engine is present: it is ~7× faster at similar zh/en accuracy.
+    // The full Cohere Transcribe 2.0 (2B) was the most accurate model but
+    // ~3.5× slower than Nano, so only fast desktops get it by default.
+    final roomy = totalMb >= 6144 && score >= 30;
+    final powerful = totalMb >= 16384 && availMb >= 6144 && score >= 65;
     final preferredAsrCandidates = <String>[
-      if (isZh && engines.onnxAsrReady) 'sensevoice-small-int8',
-      if (totalMb >= 8192 && availMb >= 3072 && score >= 45) 'whisperTurbo',
-      'whisperSmall',
-      'sensevoice-small-int8',
-      'canary-180m-flash',
+      if (engines.crispAsrReady && powerful) 'cohere-transcribe-2-q5_k',
+      if (engines.crispAsrReady && roomy) 'cohere-transcribe-2-nano-q5_k',
+      if (engines.onnxAsrReady) 'sensevoice-small-int8',
+      if (engines.crispAsrReady) 'cohere-transcribe-2-nano-q5_k',
     ];
 
     String? bestLocalAsr;
@@ -384,16 +424,18 @@ class DeviceBenchmarkService {
           '本机可流畅运行本地语音转写（$name 约需 ${bestAsrFit.estimatedRamMb} MB 内存，完全离线免费）。';
     } else if (!engines.anyAsrReady) {
       asrLocation = ModelRunLocation.cloud;
-      asrModelId = isZh ? 'sensevoice-small-int8' : 'whisperSmall';
+      asrModelId = isZh
+          ? 'sensevoice-small-int8'
+          : 'cohere-transcribe-2-nano-q5_k';
       asrReasonEn = 'No local ASR native engine detected; use Cloud STT (OpenAI / Azure) or install a bundled release.';
       asrReasonZh = '当前未检测到本地语音推理库，建议使用云端语音（OpenAI / Azure），或升级内置 FFI 发行版。';
     } else {
       asrLocation = ModelRunLocation.cloud;
-      asrModelId = 'whisperSmall';
+      asrModelId = 'sensevoice-small-int8';
       asrReasonEn =
-          'Available memory (${(availMb / 1024).toStringAsFixed(1)} GB free) is tight for real-time local ASR; Cloud STT is smoother, or try Whisper Small manually.';
+          'Available memory (${(availMb / 1024).toStringAsFixed(1)} GB free) is tight for real-time local ASR; Cloud STT is smoother, or try the light SenseVoice model manually.';
       asrReasonZh =
-          '当前可用内存偏紧（约 ${(availMb / 1024).toStringAsFixed(1)} GB），云端语音会更流畅；你仍可手动选择 Whisper Small 本地运行。';
+          '当前可用内存偏紧（约 ${(availMb / 1024).toStringAsFixed(1)} GB），云端语音会更流畅；你仍可手动选择轻量的 SenseVoice 本地运行。';
     }
 
     // 3. Choose LLM recommendation independently (explicit Hybrid Mode support).
@@ -513,13 +555,17 @@ class DeviceBenchmarkService {
       LocalModelKind.llm => (sizeMb * 1.45).round() + 600,
       LocalModelKind.asr => (sizeMb * 1.35).round() + 260,
       LocalModelKind.embedding => (sizeMb * 1.30).round() + 220,
-      LocalModelKind.vad || LocalModelKind.diarizer => sizeMb + 128,
+      LocalModelKind.vad ||
+      LocalModelKind.diarizer ||
+      LocalModelKind.speaker => sizeMb + 128,
     };
 
-    // VAD and diarizer run in lightweight Dart/ONNX helpers; check engine for
-    // ASR, LLM, and embedding models.
+    // VAD, diarizer and speaker models run in the sherpa-onnx shim; check the
+    // engine for ASR, LLM, and embedding models.
     final engineAvailable = switch (model.kind) {
-      LocalModelKind.vad || LocalModelKind.diarizer => true,
+      LocalModelKind.vad ||
+      LocalModelKind.diarizer ||
+      LocalModelKind.speaker => true,
       _ => engines.supportsEngine(model.runtimeEngine),
     };
 

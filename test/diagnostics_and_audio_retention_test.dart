@@ -199,8 +199,8 @@ void main() {
         // Point local STT to an unused loopback port so connection fails fast.
         final settings = WorkspaceSettings(
           sttBackendMode: 'local',
-          whisperServerUrl: 'http://127.0.0.1:19991',
-          activeAsrModelId: 'whisperSmall',
+          asrServerUrl: 'http://127.0.0.1:19991',
+          activeAsrModelId: 'cohere-transcribe-2-nano-q5_k',
         );
         final pcm = _makeSinePcm16Bytes(durationSec: 1.0, amplitude: 0.3);
         final seg = VadSegment(
@@ -210,7 +210,6 @@ void main() {
           startMs: 0,
           endMs: 1000,
           peakRms: 0.3,
-          zeroCrossingRate: 0.05,
           reason: VadTriggerReason.settled,
         );
 

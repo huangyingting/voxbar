@@ -137,7 +137,7 @@ class _GlobalChatDrawerOverlayState extends State<GlobalChatDrawerOverlay> {
                       if (widget.onOpenFullChats != null) {
                         widget.onOpenFullChats!();
                       } else {
-                        state.navigateTo(AppSection.chats);
+                        state.navigateTo(AppDestination.ask);
                       }
                     },
                   ),

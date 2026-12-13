@@ -77,17 +77,9 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
       ? Colors.black.withAlpha(80)
       : const Color(0xFF1A1A17).withAlpha(10);
 
-  Color get heroStart =>
-      isDark ? Color.alphaBlend(accent.withAlpha(20), surface) : surface;
-
-  Color get heroEnd => isDark
-      ? Color.alphaBlend(accent.withAlpha(10), elevated)
-      : Color.alphaBlend(accent.withAlpha(12), elevated);
-
   Color get pillSurface => isDark ? elevated : const Color(0xFFF1F1EA);
 
   // Paper-surface tokens
-  Color get paper => surface;
   Color get rail => isDark ? const Color(0xFF161613) : const Color(0xFFF2F2EC);
   Color get olive => isDark ? const Color(0xFFA7BE3B) : const Color(0xFF5B6F00);
   Color get oliveSoft =>
@@ -96,19 +88,8 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
       isDark ? const Color(0xFF47531E) : const Color(0xFFC5D383);
   Color get oatHighlight =>
       isDark ? const Color(0xFF5C4710) : const Color(0xFFFEBE29);
-  Color get hairline => border;
 
   // Semantic aliases
-  Color get textPrimary => ink;
-  Color get textSecondary => inkSecondary;
-  Color get textMuted => inkMuted;
-  Color get surfaceMuted => elevated;
-  Color get success => decisionGreen;
-  Color get privateGreen => decisionGreen;
-  Color get warning => followUpAmber;
-  Color get warningAmber => followUpAmber;
-  Color get danger => liveRed;
-  Color get accentHover => Color.alphaBlend(ink.withAlpha(18), accent);
 
   @override
   VoxbarColors copyWith({
@@ -173,8 +154,6 @@ extension VoxbarThemeContext on BuildContext {
             ? VoxbarColors.dark
             : VoxbarColors.light);
   }
-
-  VoxbarColors get voxColors => vox;
 }
 
 /// Bundled cross-platform typography tokens (SIL OFL 1.1).

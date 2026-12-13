@@ -101,21 +101,6 @@ class TasksController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  Future<void> toggleActionItemLabel(ActionItem item, String labelId) async {
-    final next = List<String>.from(item.labelIds);
-    if (next.contains(labelId)) {
-      next.remove(labelId);
-    } else {
-      next.add(labelId);
-    }
-    final updated = item.copyWith(labelIds: next);
-    await db.upsertActionItem(updated);
-    actionItems = [
-      for (final a in actionItems) a.id == updated.id ? updated : a,
-    ];
-    notifyListeners();
-  }
-
   Future<void> addTaskLabel({
     required String name,
     String colorHex = '#2563EB',
@@ -134,18 +119,6 @@ class TasksController extends WorkspaceDomain {
   Future<void> deleteTaskLabel(String id) async {
     await db.deleteTaskLabel(id);
     taskLabels = taskLabels.where((l) => l.id != id).toList();
-    notifyListeners();
-  }
-
-  Future<void> answerQuestionItem(ActionItem item, String answer) async {
-    final updated = item.copyWith(
-      answer: answer.trim(),
-      status: answer.trim().isNotEmpty ? ActionItemStatus.done : item.status,
-    );
-    await db.upsertActionItem(updated);
-    actionItems = [
-      for (final a in actionItems) a.id == updated.id ? updated : a,
-    ];
     notifyListeners();
   }
 

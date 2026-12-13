@@ -101,17 +101,11 @@ class NativePlatformBridge {
 
   StreamSubscription<dynamic>? _hotkeySub;
   final List<HotkeyRegistrationStatus> _registeredHotkeys = [];
-  bool _trayEnabled = false;
-  bool _keepAwakeEnabled = false;
-  bool _backgroundServiceRunning = false;
 
   Stream<String> get hotkeyActions => _hotkeyActionController.stream;
   Stream<String> get trayActions => _trayActionController.stream;
   List<HotkeyRegistrationStatus> get registeredHotkeys =>
       List.unmodifiable(_registeredHotkeys);
-  bool get isTrayEnabled => _trayEnabled;
-  bool get isKeepAwakeEnabled => _keepAwakeEnabled;
-  bool get isBackgroundServiceRunning => _backgroundServiceRunning;
 
   NativePlatformCapabilities getCapabilities() {
     if (Platform.isWindows) {
@@ -204,12 +198,13 @@ class NativePlatformBridge {
       // FlutterError.reportError rather than onError, which fails headless
       // Windows widget tests where no C++ runner is attached.
       await _desktopChannel.invokeMethod<dynamic>('ping');
-    } on MissingPluginException {
+    } on PlatformException {
+      // The handler exists but rejected the probe: still subscribe.
+    } catch (_) {
+      // MissingPluginException (no C++ runner) or no Flutter binding at all
+      // (plain unit tests that start AppState): nothing to listen to.
       _attachingEventListeners = false;
       return;
-    } catch (_) {
-      // Non-MissingPluginException (e.g. PlatformException) still indicates
-      // a native channel handler is registered.
     }
     if (_disposed || _hotkeySub != null) {
       _attachingEventListeners = false;
@@ -262,7 +257,6 @@ class NativePlatformBridge {
     String tooltip = 'VoxBar — Private Meeting Intelligence',
     bool isRecording = false,
   }) async {
-    _trayEnabled = enabled;
     if (Platform.isWindows) {
       try {
         final ok = await _desktopChannel.invokeMethod<bool>('configureTray', {
@@ -384,7 +378,6 @@ class NativePlatformBridge {
 
   /// Prevents system sleep during active recording (`SetThreadExecutionState` on Windows).
   Future<bool> setKeepAwake(bool enabled) async {
-    _keepAwakeEnabled = enabled;
     if (Platform.isWindows || Platform.isAndroid || Platform.isIOS) {
       try {
         final ok = await _desktopChannel.invokeMethod<bool>('setKeepAwake', {
@@ -398,37 +391,12 @@ class NativePlatformBridge {
     return true;
   }
 
-  /// Copies [text] to the clipboard and, on Windows when [autoPaste] is true,
-  /// invokes native `SendInput` Ctrl+V to paste directly into the active app.
-  Future<String> commitDictationText({
-    required String text,
-    bool autoPaste = false,
-  }) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-    } catch (_) {}
-
-    if (autoPaste && Platform.isWindows) {
-      try {
-        final pasted = await _desktopChannel.invokeMethod<bool>(
-          'pasteIntoActiveWindow',
-          {'text': text},
-        );
-        if (pasted == true) {
-          return 'Inserted directly into active window via Win32 SendInput.';
-        }
-      } catch (_) {}
-    }
-    return 'Copied to clipboard — ready to paste anywhere.';
-  }
-
   /// Starts OS background recording service (Android Foreground Service /
   /// iOS AVAudioSession background mode / Windows keep-awake).
   Future<bool> startBackgroundRecordingService({
     required String sessionTitle,
     bool includeSystemAudio = false,
   }) async {
-    _backgroundServiceRunning = true;
     await setKeepAwake(true);
     if (Platform.isAndroid || Platform.isIOS) {
       try {
@@ -445,7 +413,6 @@ class NativePlatformBridge {
   }
 
   Future<void> stopBackgroundRecordingService() async {
-    _backgroundServiceRunning = false;
     await setKeepAwake(false);
     if (Platform.isAndroid || Platform.isIOS) {
       try {
@@ -566,49 +533,8 @@ class NativePlatformBridge {
     return null;
   }
 
-  /// Opens the native OS Share Sheet (WeChat/DingTalk/Mail/AirDrop/Files) for a
-  /// file or text snippet, falling back to clipboard + file reveal on desktop.
-  Future<bool> shareFileOrText({
-    String? filePath,
-    String? text,
-    String subject = 'VoxBar Export',
-  }) async {
-    if (Platform.isAndroid || Platform.isIOS) {
-      try {
-        final ok = await _backgroundChannel.invokeMethod<bool>(
-          'shareFileOrText',
-          {'filePath': filePath ?? '', 'text': text ?? '', 'subject': subject},
-        );
-        if (ok == true) return true;
-      } catch (_) {}
-    }
-    if (Platform.isWindows) {
-      try {
-        final ok = await _desktopChannel.invokeMethod<bool>('shareFileOrText', {
-          'filePath': filePath ?? '',
-          'text': text ?? '',
-          'subject': subject,
-        });
-        if (ok == true) return true;
-      } catch (_) {}
-    }
-    if (text != null && text.isNotEmpty) {
-      try {
-        await Clipboard.setData(ClipboardData(text: text));
-      } catch (_) {}
-    }
-    if (Platform.isLinux && filePath != null && filePath.isNotEmpty) {
-      try {
-        await Process.start('xdg-open', [p.dirname(filePath)]);
-        return true;
-      } catch (_) {}
-    }
-    return (text != null && text.isNotEmpty) ||
-        (filePath != null && filePath.isNotEmpty);
-  }
-
-  /// Requests Android 10+ MediaProjection permission so `AudioPlaybackCapture`
-  /// can capture Zoom/Teams/WeChat/Google Meet system audio alongside mic.
+  /// Asks for Android's screen-capture consent, which system-audio capture
+  /// (AudioPlaybackCapture) needs for every recording.
   Future<bool> requestAndroidSystemAudioPermission() async {
     if (!Platform.isAndroid) return false;
     try {

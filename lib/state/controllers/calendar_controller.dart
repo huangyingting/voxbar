@@ -96,28 +96,6 @@ class CalendarController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  Future<CalendarSeries> addCalendarSeries({
-    required String name,
-    String cadence = 'Weekly',
-    String defaultTemplateId = 'weekly_sync',
-    String? projectId,
-    List<String> defaultAttendees = const [],
-  }) async {
-    final series = CalendarSeries(
-      id: 'ser_${uuid.v4().substring(0, 8)}',
-      name: name.trim(),
-      cadence: cadence,
-      defaultTemplateId: defaultTemplateId,
-      projectId: projectId,
-      defaultAttendees: defaultAttendees,
-      createdAt: DateTime.now(),
-    );
-    await db.upsertCalendarSeries(series);
-    calendarSeries = [...calendarSeries, series];
-    notifyListeners();
-    return series;
-  }
-
   Future<int> importIcsContent(String icsText) async {
     final parsed = ExportService.parseIcsEvents(icsText);
     for (final ev in parsed) {
@@ -166,9 +144,8 @@ class CalendarController extends WorkspaceDomain {
       templateId: series?.defaultTemplateId ?? 'general',
       audioMode: AudioSourceMode.micAndSystem,
       speakers: speakers,
-      projectId: ev.projectId ?? series?.projectId,
+      projectId: ev.projectId ?? series?.defaultProjectId,
       seriesName: series?.name ?? '',
-      privateAiOnly: settings.privateAiMode,
       startImmediately: startImmediately,
       prepNotes: ev.notes,
       scheduledFor: ev.startsAt,
@@ -192,15 +169,13 @@ class CalendarController extends WorkspaceDomain {
   Future<MeetingPrepRecord> generateMeetingPrepForEvent(
     CalendarEventRecord event,
   ) async {
-    final turnsMap = {
-      for (final s in meetings.activeSessions)
-        s.id: meetings.turnsForSession(s.id),
-    };
     final brief = await meetingPrep.generatePrepBrief(
       event: event,
       contacts: knowledge.contacts,
       sessions: meetings.activeSessions,
-      turnsBySession: turnsMap,
+      // Cached transcripts help matching; the chosen sessions load fully.
+      turnsBySession: meetings.turnsBySession,
+      loadTurns: meetings.transcriptsFor,
       actionItems: tasks.actionItems,
       knowledgeCards: knowledge.knowledgeCards,
       documents: knowledge.documents,

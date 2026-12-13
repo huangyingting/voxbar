@@ -158,7 +158,6 @@ void main() {
         var pickedHex = VbColorToken.palette.first.hex;
         var memoryMode = SessionMemoryMode.normal;
         var summaryLength = 'balanced';
-        var liveLayout = VbLiveLayoutMode.notes;
         var topicRemoved = false;
 
         await tester.pumpWidget(
@@ -188,13 +187,6 @@ void main() {
                           onChanged: (v) => setState(() => summaryLength = v),
                         ),
                         const SizedBox(height: 12),
-                        VbLiveLayoutTabs(
-                          active: liveLayout,
-                          transcriptCount: 12,
-                          taskCount: 3,
-                          onChanged: (m) => setState(() => liveLayout = m),
-                        ),
-                        const SizedBox(height: 12),
                         VbTopicChip(
                           label: 'Design Review',
                           colorHex: '#0EA5E9',
@@ -218,11 +210,6 @@ void main() {
         await tester.tap(find.text('Detailed'));
         await tester.pumpAndSettle();
         expect(summaryLength, 'detailed');
-
-        // Tap Split in VbLiveLayoutTabs.
-        await tester.tap(find.text('Split'));
-        await tester.pumpAndSettle();
-        expect(liveLayout, VbLiveLayoutMode.split);
 
         // Tap remove icon on VbTopicChip.
         await tester.tap(find.byIcon(Icons.close_rounded));

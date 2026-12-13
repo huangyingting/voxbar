@@ -48,10 +48,6 @@ class AutomationController extends WorkspaceDomain {
 
   List<NotificationChannel> notificationChannels = [];
 
-  bool get mcpServerRunning => mcpServer.isRunning;
-
-  int get mcpServerPort => mcpServer.port;
-
   List<SkillDefinition> skills = [];
 
   List<WorkflowRule> workflows = [];
@@ -91,6 +87,7 @@ class AutomationController extends WorkspaceDomain {
   }
 
   Future<String> runSkillOnSession(String skillId, String sessionId) async {
+    await meetings.ensureTurnsLoaded([sessionId]);
     final skill =
         skills.where((s) => s.id == skillId).firstOrNull ?? skills.firstOrNull;
     if (skill == null) {
@@ -281,6 +278,7 @@ class AutomationController extends WorkspaceDomain {
     required ExternalConnectorRecord connector,
     required SessionRecord session,
   }) async {
+    await meetings.ensureTurnsLoaded([session.id]);
     isBusy = true;
     notifyListeners();
     try {
@@ -432,7 +430,12 @@ class AutomationController extends WorkspaceDomain {
       final result = await aiRouter.answerGroundedQuestion(
         question: prompt,
         sessions: scopedSessions,
-        turnsBySession: meetings.turnsBySession,
+        turnsBySession: await meetings.transcriptsFor(
+          (await meetings.relevantSessions(
+            scopedSessions,
+            prompt,
+          )).map((s) => s.id),
+        ),
         documents: knowledge.documents,
         notes: docs.activeNotes,
         cards: knowledge.knowledgeCards,
@@ -550,6 +553,7 @@ class AutomationController extends WorkspaceDomain {
     required ExportRule rule,
     required String sessionId,
   }) async {
+    await meetings.ensureTurnsLoaded([sessionId]);
     final session = meetings.getSessionById(sessionId);
     final dest = exportDestinations
         .where((d) => d.id == rule.destinationId)
@@ -647,6 +651,7 @@ class AutomationController extends WorkspaceDomain {
     bool? anonymizeOverride,
     String? shareDirOverride,
   }) async {
+    await meetings.ensureTurnsLoaded([sessionId]);
     final preview = previewBrandedShareForSession(
       sessionId: sessionId,
       format: format,

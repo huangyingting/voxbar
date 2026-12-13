@@ -274,10 +274,10 @@ class CalendarScreen extends StatelessWidget {
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: c.inkSecondary),
                         ),
-                        if (ser.defaultAttendees.isNotEmpty) ...[
+                        if (ser.participantIds.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text(
-                            ser.defaultAttendees.join(', '),
+                            ser.participantIds.join(', '),
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: c.inkMuted),
                             maxLines: 1,

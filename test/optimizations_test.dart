@@ -121,7 +121,7 @@ void main() {
         service.start(
           sessionId: 'sess-fifo',
           settings: const WorkspaceSettings(
-            whisperServerUrl: 'http://127.0.0.1:8082',
+            asrServerUrl: 'http://127.0.0.1:8082',
           ),
           providers: const [],
         );
@@ -184,7 +184,7 @@ void main() {
         service.start(
           sessionId: 'sess-cap',
           settings: const WorkspaceSettings(
-            whisperServerUrl: 'http://127.0.0.1:8082',
+            asrServerUrl: 'http://127.0.0.1:8082',
           ),
           providers: const [],
         );
@@ -235,7 +235,7 @@ void main() {
         service.start(
           sessionId: 'sess-abort',
           settings: const WorkspaceSettings(
-            whisperServerUrl: 'http://127.0.0.1:8082',
+            asrServerUrl: 'http://127.0.0.1:8082',
           ),
           providers: const [],
         );

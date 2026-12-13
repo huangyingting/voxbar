@@ -38,9 +38,6 @@ class KnowledgeController extends WorkspaceDomain {
 
   List<KnowledgeSuggestion> suggestions = [];
 
-  List<DocumentRecord> documentsForSession(String sessionId) =>
-      documents.where((d) => d.sessionId == sessionId).toList();
-
   List<KnowledgeSuggestion> get pendingSuggestions {
     final now = DateTime.now();
     return suggestions.where((s) {
@@ -55,6 +52,7 @@ class KnowledgeController extends WorkspaceDomain {
   }
 
   Future<int> runKnowledgeScan(String sessionId) async {
+    await meetings.ensureTurnsLoaded([sessionId]);
     final session = meetings.getSessionById(sessionId);
     if (session == null) return 0;
 
@@ -220,27 +218,6 @@ class KnowledgeController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  Future<void> addDocument({
-    required String title,
-    required String content,
-    String fileType = 'md',
-    String? projectId,
-    String? sessionId,
-  }) async {
-    final doc = DocumentRecord(
-      id: 'doc_${uuid.v4().substring(0, 8)}',
-      title: title.trim(),
-      fileType: fileType,
-      content: content.trim(),
-      projectId: projectId,
-      sessionId: sessionId,
-      createdAt: DateTime.now(),
-    );
-    await db.upsertDocument(doc);
-    documents = [doc, ...documents];
-    notifyListeners();
-  }
-
   Future<void> addContact({
     required String name,
     String role = '',
@@ -262,35 +239,12 @@ class KnowledgeController extends WorkspaceDomain {
     notifyListeners();
   }
 
-  Future<void> addOrganization({
-    required String name,
-    String industry = '',
-    String website = '',
-    String notes = '',
-  }) async {
-    final org = OrganizationRecord(
-      id: 'org_${uuid.v4().substring(0, 8)}',
-      name: name.trim(),
-      industry: industry.trim(),
-      website: website.trim(),
-      notes: notes.trim(),
-      createdAt: DateTime.now(),
-    );
-    await db.upsertOrganization(org);
-    organizations = [...organizations, org]
-      ..sort((a, b) => a.name.compareTo(b.name));
-    notifyListeners();
-  }
-
   ContactTimelineSummary timelineForContact(ContactRecord contact) {
-    final turnsMap = {
-      for (final s in meetings.activeSessions)
-        s.id: meetings.turnsForSession(s.id),
-    };
     return meetingPrep.buildContactTimeline(
       contact: contact,
       sessions: meetings.activeSessions,
-      turnsBySession: turnsMap,
+      // Speakers are matched via session records; cached turns add detail.
+      turnsBySession: meetings.turnsBySession,
       actionItems: tasks.actionItems,
       knowledgeCards: knowledgeCards,
       calendarEvents: calendar.calendarEvents,
@@ -298,13 +252,25 @@ class KnowledgeController extends WorkspaceDomain {
   }
 
   Future<int> discoverContactsFromHistory() async {
-    final allTurns = <TranscriptTurn>[
-      for (final s in meetings.activeSessions)
-        ...meetings.turnsForSession(s.id),
+    // Only speaker names matter here; read them straight from SQLite rather
+    // than loading every transcript.
+    final speakerTurns = [
+      for (final name in await db.listDistinctSpeakerNames(
+        meetings.activeSessions.map((s) => s.id),
+      ))
+        TranscriptTurn(
+          id: '',
+          sessionId: '',
+          speakerId: '',
+          speakerName: name,
+          startSeconds: 0,
+          endSeconds: 0,
+          text: '',
+        ),
     ];
     final discovered = meetingPrep.discoverNewContacts(
       existingContacts: contacts,
-      turns: allTurns,
+      turns: speakerTurns,
       calendarEvents: calendar.calendarEvents,
     );
     for (final c in discovered) {
@@ -323,12 +289,6 @@ class KnowledgeController extends WorkspaceDomain {
       );
     }
     return discovered.length;
-  }
-
-  Future<void> updateContact(ContactRecord updated) async {
-    await db.upsertContact(updated);
-    contacts = [for (final c in contacts) c.id == updated.id ? updated : c];
-    notifyListeners();
   }
 
   Future<DocumentRecord?> ingestDocumentFromPath({

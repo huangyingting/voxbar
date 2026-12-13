@@ -41,20 +41,6 @@ class LiveCaptureStore {
   InactivityAlert? lastInactivityAlert;
   List<KnowledgeCard> mentionedCards = [];
 
-  /// Clears per-session values when a recording starts.
-  void resetForNewSession({required bool mic, required bool system}) {
-    isMicMuted = false;
-    micStreamEnabled = mic;
-    systemStreamEnabled = system;
-    lastInactivityAlert = null;
-    partialText = '';
-    partialSpeaker = '';
-    partialIsInterim = false;
-    partial.value = null;
-    levels.value = const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
-    mentionedCards = [];
-  }
-
   void dispose() {
     levels.dispose();
     partial.dispose();

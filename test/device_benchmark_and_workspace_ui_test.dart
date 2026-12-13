@@ -49,7 +49,7 @@ Future<void> _disposeEnv(
 void main() {
   group('v9 DeviceBenchmarkService & Hybrid ASR/LLM Advisor', () {
     test('mid-tier hardware recommends Hybrid (Local ASR + Cloud LLM) and never locks LLM remote forever', () {
-      // 4 GB RAM / 1.25 GB available: local Whisper Small fits smoothly,
+      // 4 GB RAM / 1.25 GB available: local SenseVoice fits smoothly,
       // while local LLM is above comfortable memory budget -> Hybrid Mode.
       const hybridProbe = HardwareProbeSnapshot(
         platform: 'windows',
@@ -61,7 +61,6 @@ void main() {
         benchmarkDurationMs: 42,
       );
       const engines = LocalEngineAvailability(
-        whisperReady: true,
         onnxAsrReady: true,
         llamaReady: true,
       );
@@ -99,7 +98,6 @@ void main() {
         benchmarkDurationMs: 18,
       );
       const engines = LocalEngineAvailability(
-        whisperReady: true,
         onnxAsrReady: true,
         llamaReady: true,
       );
@@ -129,7 +127,6 @@ void main() {
         benchmarkDurationMs: 95,
       );
       const noEngines = LocalEngineAvailability(
-        whisperReady: false,
         onnxAsrReady: false,
         llamaReady: false,
       );
@@ -143,10 +140,10 @@ void main() {
       expect(report.recommendedLlmLocation, equals(ModelRunLocation.cloud));
       expect(report.isLlmLockedRemoteForever, isFalse);
 
-      final whisperFit = report.fitFor('whisperSmall');
-      expect(whisperFit, isNotNull);
-      expect(whisperFit!.tier, equals(ModelFitTier.engineMissing));
-      expect(whisperFit.canRunLocally, isFalse);
+      final asrFit = report.fitFor('cohere-transcribe-2-nano-q5_k');
+      expect(asrFit, isNotNull);
+      expect(asrFit!.tier, equals(ModelFitTier.engineMissing));
+      expect(asrFit.canRunLocally, isFalse);
     });
 
     test(
@@ -154,7 +151,6 @@ void main() {
       () async {
         final service = DeviceBenchmarkService();
         const engines = LocalEngineAvailability(
-          whisperReady: true,
           onnxAsrReady: false,
           llamaReady: true,
         );
@@ -170,12 +166,11 @@ void main() {
 
   group('Unified Local Model Activation & Quad-FFI Snapshot', () {
     test(
-      'NativeFfiEngineService exposes 4 voxbar shims + 4 upstream statuses',
+      'NativeFfiEngineService exposes 3 voxbar shims + 3 upstream statuses',
       () {
         final service = NativeFfiEngineService(additionalSearchPaths: const []);
         final snap = service.probeAllEngines();
-        expect(snap.all.length, equals(8));
-        expect(snap.voxbarWhisperShim, isNotNull);
+        expect(snap.all.length, equals(6));
         expect(snap.voxbarLlmShim, isNotNull);
         expect(snap.voxbarSherpaShim, isNotNull);
         expect(snap.voxbarCrispAsrShim, isNotNull);
@@ -186,13 +181,16 @@ void main() {
     test('AppState.activateLocalModel switches ASR and LLM cleanly and persists settings', () async {
       final env = await _createEnv();
       try {
-        // Activate a local Whisper ASR model.
+        // Activate a local ASR model.
         await env.state.models.activateLocalModel(
-          'whisperSmall',
+          'sensevoice-small-int8',
           warmUp: false,
         );
         expect(env.state.settings.sttBackendMode, equals('local'));
-        expect(env.state.settings.activeAsrModelId, equals('whisperSmall'));
+        expect(
+          env.state.settings.activeAsrModelId,
+          equals('sensevoice-small-int8'),
+        );
 
         // Activate a local GGUF LLM model — even if benchmark prefers cloud,
         // manual override is always honored (never locked remote forever).
@@ -255,7 +253,6 @@ void main() {
             benchmarkDurationMs: 35,
           ),
           engines: const LocalEngineAvailability(
-            whisperReady: true,
             onnxAsrReady: true,
             llamaReady: true,
           ),
@@ -341,17 +338,12 @@ void main() {
           ffi.probeAllEnginesAsync(),
           ffi.probeAllEnginesAsync(),
         ]);
-        expect(results[0].all.length, 8);
-        expect(results[1].all.length, 8);
+        expect(results[0].all.length, 6);
+        expect(results[1].all.length, 6);
         expect(ffi.lastSnapshot, isNotNull);
         expect(
           results[0].all.map((e) => e.engineName).join(' '),
-          allOf(
-            contains('whisper'),
-            contains('sherpa'),
-            contains('CrispASR'),
-            contains('llama'),
-          ),
+          allOf(contains('sherpa'), contains('CrispASR'), contains('llama')),
         );
       },
     );

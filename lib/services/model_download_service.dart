@@ -62,7 +62,7 @@ class ModelVerificationResult {
   final String? localPath;
 }
 
-/// Manages local GGUF LLM, BGE-M3 embedding, Whisper GGML, and ONNX
+/// Manages local GGUF LLM, BGE-M3 embedding, GGUF speech, and ONNX
 /// ASR/VAD/Diarizer model files with HTTP Range resume, streaming SHA-256
 /// verification, multi-file bundle support, and safe `.tar.gz` extraction.
 class ModelDownloadService {
@@ -372,21 +372,6 @@ class ModelDownloadService {
       localPath: await resolveRuntimePath(spec),
       message: 'SHA-256 verified (${spec.artifacts.length} file(s))',
     );
-  }
-
-  /// Re-verifies every currently installed model from [catalog] and returns
-  /// per-model verification outcomes.
-  Future<Map<String, ModelVerificationResult>> verifyAllInstalledModels(
-    List<LocalModelSpec> catalog,
-  ) async {
-    final results = <String, ModelVerificationResult>{};
-    for (final spec in catalog) {
-      final quick = await _inspectSingleModel(spec);
-      if (quick.installed) {
-        results[spec.id] = await verifyModel(spec);
-      }
-    }
-    return results;
   }
 
   static const Duration _requestTimeout = Duration(seconds: 45);

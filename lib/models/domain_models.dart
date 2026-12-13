@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'workspace_models.dart';
 
@@ -117,12 +118,6 @@ extension SessionMemoryModeX on SessionMemoryMode {
           ? '完全隔离：禁止记忆召回、建议与全局搜索'
           : 'Isolated: excluded from recall, suggestions, and global search',
   };
-
-  bool get allowsLiveRecall => this == SessionMemoryMode.normal;
-  bool get allowsAskAiMemory =>
-      this == SessionMemoryMode.normal || this == SessionMemoryMode.manualOnly;
-  bool get allowsKnowledgeSuggestions => this == SessionMemoryMode.normal;
-  bool get allowsWorkspaceSearch => this != SessionMemoryMode.sensitive;
 }
 
 enum KnowledgeCategory {
@@ -170,24 +165,6 @@ extension KnowledgeCategoryX on KnowledgeCategory {
     KnowledgeCategory.pricingDetail => '定价细节',
     KnowledgeCategory.technicalDetail => '技术细节',
   };
-
-  String localizedLabel({required bool isChinese}) =>
-      isChinese ? labelZh : label;
-
-  String get colorHex => switch (this) {
-    KnowledgeCategory.fact => '#0EA5E9',
-    KnowledgeCategory.preference => '#A855F7',
-    KnowledgeCategory.decision => '#10B981',
-    KnowledgeCategory.commitment => '#6366F1',
-    KnowledgeCategory.risk => '#F43F5E',
-    KnowledgeCategory.openQuestion => '#F59E0B',
-    KnowledgeCategory.relationshipContext => '#EC4899',
-    KnowledgeCategory.instruction => '#14B8A6',
-    KnowledgeCategory.keyMoment => '#EAB308',
-    KnowledgeCategory.contractTerm => '#78716C',
-    KnowledgeCategory.pricingDetail => '#22C55E',
-    KnowledgeCategory.technicalDetail => '#3B82F6',
-  };
 }
 
 enum SuggestionStatus { pending, approved, dismissed, snoozed }
@@ -210,7 +187,6 @@ enum AiOperation {
   transcription,
   dictationPolish,
   notesAi,
-  translation,
   briefing,
   skillRun,
   briefGeneration,
@@ -225,7 +201,6 @@ extension AiOperationX on AiOperation {
     AiOperation.transcription => 'Transcription',
     AiOperation.dictationPolish => 'Dictation Polish',
     AiOperation.notesAi => 'Notes AI',
-    AiOperation.translation => 'Live Translation',
     AiOperation.briefing => 'Pre-Meeting Briefs',
     AiOperation.skillRun => 'Skills Runner',
     AiOperation.briefGeneration => 'Workspace Briefs',
@@ -233,13 +208,6 @@ extension AiOperationX on AiOperation {
 }
 
 enum AudioChannel { mic, system }
-
-extension AudioChannelX on AudioChannel {
-  String get label => switch (this) {
-    AudioChannel.mic => 'Mic',
-    AudioChannel.system => 'System',
-  };
-}
 
 enum DictationStyle { clean, concise, formal, bulletPoints, email, raw }
 
@@ -289,19 +257,7 @@ extension WorkflowTriggerX on WorkflowTrigger {
   };
 }
 
-enum LocalModelKind { llm, embedding, asr, vad, diarizer }
-
-extension LocalModelKindX on LocalModelKind {
-  String get label => switch (this) {
-    LocalModelKind.llm => 'Local LLM',
-    LocalModelKind.asr => 'Speech-to-Text (ASR)',
-    LocalModelKind.vad => 'Voice Activity (VAD)',
-    LocalModelKind.diarizer => 'Speaker Diarization',
-    LocalModelKind.embedding => 'Embeddings',
-  };
-}
-
-enum LivePauseMode { running, manual, autoInactivity }
+enum LocalModelKind { llm, embedding, asr, vad, diarizer, speaker }
 
 enum ActionItemPriority { low, medium, high, urgent }
 
@@ -388,12 +344,6 @@ class SessionMarker {
   final String kind;
   final String colorHex;
 
-  String get timestampLabel {
-    final m = (offsetSeconds ~/ 60).toString().padLeft(2, '0');
-    final s = (offsetSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
   Map<String, dynamic> toJson() => {
     'id': id,
     'offsetSeconds': offsetSeconds,
@@ -422,12 +372,6 @@ class AgendaItem {
   final String text;
   final bool checked;
 
-  AgendaItem copyWith({String? text, bool? checked}) => AgendaItem(
-    id: id,
-    text: text ?? this.text,
-    checked: checked ?? this.checked,
-  );
-
   Map<String, dynamic> toJson() => {'id': id, 'text': text, 'checked': checked};
 
   static AgendaItem fromJson(Map<String, dynamic> json) => AgendaItem(
@@ -454,8 +398,6 @@ class TranscriptEnhancementCandidate {
   final DateTime createdAt;
   final String notes;
 
-  List<TranscriptTurn> get proposedTurns => turns;
-
   Map<String, dynamic> toJson() => {
     'id': id,
     'engineLabel': engineLabel,
@@ -470,8 +412,7 @@ class TranscriptEnhancementCandidate {
     if (json == null) return null;
     return TranscriptEnhancementCandidate(
       id: (json['id'] as String?) ?? 'enh',
-      engineLabel:
-          (json['engineLabel'] as String?) ?? 'Local Whisper + Diarizer',
+      engineLabel: (json['engineLabel'] as String?) ?? 'Local ASR + Diarizer',
       turns: ((json['turns'] as List?) ?? const [])
           .map(
             (e) => TranscriptTurn.fromMap(Map<String, Object?>.from(e as Map)),
@@ -579,6 +520,7 @@ class SessionSpeaker {
     this.talkSeconds = 0,
     this.contactId,
     this.isExcluded = false,
+    this.voiceprint = const [],
   });
 
   final String id;
@@ -589,16 +531,8 @@ class SessionSpeaker {
   final String? contactId;
   final bool isExcluded;
 
-  String get initials {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return 'SP';
-    if (parts.length == 1) {
-      return parts.first
-          .substring(0, parts.first.length >= 2 ? 2 : 1)
-          .toUpperCase();
-    }
-    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-  }
+  /// Normalized WeSpeaker embedding of this speaker's voice (empty if none).
+  final List<double> voiceprint;
 
   SessionSpeaker copyWith({
     String? name,
@@ -608,6 +542,7 @@ class SessionSpeaker {
     String? contactId,
     bool clearContact = false,
     bool? isExcluded,
+    List<double>? voiceprint,
   }) => SessionSpeaker(
     id: id,
     name: name ?? this.name,
@@ -616,6 +551,7 @@ class SessionSpeaker {
     talkSeconds: talkSeconds ?? this.talkSeconds,
     contactId: clearContact ? null : (contactId ?? this.contactId),
     isExcluded: isExcluded ?? this.isExcluded,
+    voiceprint: voiceprint ?? this.voiceprint,
   );
 
   Map<String, dynamic> toJson() => {
@@ -626,6 +562,10 @@ class SessionSpeaker {
     'talkSeconds': talkSeconds,
     'contactId': contactId,
     'isExcluded': isExcluded,
+    if (voiceprint.isNotEmpty)
+      'voiceprint': [
+        for (final v in voiceprint) double.parse(v.toStringAsFixed(5)),
+      ],
   };
 
   static SessionSpeaker fromJson(Map<String, dynamic> json) => SessionSpeaker(
@@ -636,7 +576,79 @@ class SessionSpeaker {
     talkSeconds: (json['talkSeconds'] as int?) ?? 0,
     contactId: json['contactId'] as String?,
     isExcluded: (json['isExcluded'] as bool?) ?? false,
+    voiceprint: [
+      for (final v in (json['voiceprint'] as List? ?? const []))
+        (v as num).toDouble(),
+    ],
   );
+}
+
+/// A speaker's voice: the normalized mean of their speech embeddings.
+class Voiceprint {
+  const Voiceprint({
+    required this.name,
+    required this.vector,
+    this.count = 1,
+    this.contactId,
+    this.isYou = false,
+  });
+
+  factory Voiceprint.fromJson(Map<String, dynamic> json) => Voiceprint(
+    name: json['name'] as String? ?? '',
+    vector: [
+      for (final v in (json['vector'] as List? ?? const []))
+        (v as num).toDouble(),
+    ],
+    count: json['count'] as int? ?? 1,
+    contactId: json['contactId'] as String?,
+    isYou: json['isYou'] as bool? ?? false,
+  );
+
+  /// Weight cap, so long-known voices still adapt to new recordings.
+  static const int maxCount = 50;
+
+  final String name;
+  final List<double> vector;
+  final int count;
+  final String? contactId;
+  final bool isYou;
+
+  /// This voiceprint with [other] (weighted by [weight] embeddings) averaged in.
+  Voiceprint merge(List<double> other, {int weight = 1}) {
+    if (vector.length != other.length) {
+      return copyWith(vector: List<double>.from(other), count: weight);
+    }
+    final w = math.min(count, maxCount);
+    final mixed = [
+      for (var i = 0; i < vector.length; i++) vector[i] * w + other[i] * weight,
+    ];
+    final norm = math.sqrt(mixed.fold<double>(0, (s, v) => s + v * v));
+    return copyWith(
+      vector: [for (final v in mixed) norm > 0 ? v / norm : 0.0],
+      count: math.min(count + weight, maxCount),
+    );
+  }
+
+  Voiceprint copyWith({
+    String? name,
+    List<double>? vector,
+    int? count,
+    String? contactId,
+  }) => Voiceprint(
+    name: name ?? this.name,
+    vector: vector ?? this.vector,
+    count: count ?? this.count,
+    contactId: contactId ?? this.contactId,
+    isYou: isYou,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'vector': [for (final v in vector) double.parse(v.toStringAsFixed(5))],
+    'count': count,
+    if (contactId != null) 'contactId': contactId,
+    if (isYou) 'isYou': true,
+  };
 }
 
 class SessionSummary {
@@ -727,12 +739,6 @@ class TimelineBeat {
   final String id;
   final int offsetSeconds;
   final String text;
-
-  String get timestampLabel {
-    final m = (offsetSeconds ~/ 60).toString().padLeft(2, '0');
-    final s = (offsetSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -1046,8 +1052,6 @@ class TranscriptTurn {
   final bool isExcluded;
   final bool isInterim;
   final double confidence;
-
-  String get sourceChannel => channel;
 
   String get timestampLabel {
     final m = (startSeconds ~/ 60).toString().padLeft(2, '0');
@@ -1364,8 +1368,6 @@ class NoteRecord {
   final List<NoteAttachment> attachments;
 
   bool get isDeleted => isTrashed || deletedAt != null;
-  String? get audioPath => voiceMemoPath;
-  int get audioDurationSeconds => voiceMemoDurationSeconds;
 
   NoteRecord copyWith({
     String? title,
@@ -1682,28 +1684,6 @@ class ContactRecord {
   final bool isArchived;
   final DateTime createdAt;
 
-  ContactRecord copyWith({
-    String? name,
-    String? role,
-    String? company,
-    String? email,
-    String? notes,
-    List<String>? speakerAliases,
-    List<String>? tags,
-    bool? isArchived,
-  }) => ContactRecord(
-    id: id,
-    name: name ?? this.name,
-    role: role ?? this.role,
-    company: company ?? this.company,
-    email: email ?? this.email,
-    notes: notes ?? this.notes,
-    speakerAliases: speakerAliases ?? this.speakerAliases,
-    tags: tags ?? this.tags,
-    isArchived: isArchived ?? this.isArchived,
-    createdAt: createdAt,
-  );
-
   bool matchesSpeaker(String speakerName) {
     final norm = speakerName.trim().toLowerCase();
     if (norm.isEmpty) return false;
@@ -1922,17 +1902,6 @@ class Citation {
   final bool isDisputed;
   final String disputeNote;
 
-  Citation copyWith({bool? isDisputed, String? disputeNote}) => Citation(
-    index: index,
-    sourceType: sourceType,
-    sourceId: sourceId,
-    sourceTitle: sourceTitle,
-    excerpt: excerpt,
-    speaker: speaker,
-    isDisputed: isDisputed ?? this.isDisputed,
-    disputeNote: disputeNote ?? this.disputeNote,
-  );
-
   Map<String, dynamic> toJson() => {
     'index': index,
     'sourceType': sourceType,
@@ -2041,9 +2010,6 @@ class ChatThread {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  String? get modelOverrideId => modelOverrideProviderId;
-  String? get activeSkillId => skillId;
-
   ChatThread copyWith({
     String? title,
     List<String>? attachedSessionIds,
@@ -2151,8 +2117,6 @@ class ChatMessage {
   final List<ChatActionProposal> proposals;
   final String modelLabel;
   final DateTime createdAt;
-
-  List<ChatActionProposal> get actionProposals => proposals;
 
   ChatMessage copyWith({
     String? content,
@@ -2340,7 +2304,7 @@ class LocalRuntimeStatus {
     this.recentLogs = const [],
   });
 
-  final String role; // llm | embedding | whisper | onnx
+  final String role; // llm | embedding | asr | onnx
   final String endpointUrl;
   final bool running;
   final bool managedByApp;
@@ -2490,23 +2454,23 @@ class WorkspaceSettings {
     this.keepAudioLocally = true,
     this.activeLocalModelId = 'qwen3.5-4b',
     this.activeEmbeddingModelId = 'bge-m3-q4-k-m',
-    this.activeAsrModelId = 'whisperTurbo',
+    this.activeAsrModelId = 'cohere-transcribe-2-nano-q5_k',
     this.activeVadModelId = 'silero-vad',
-    this.activeDiarizerModelId = 'sortformer-4spk',
+    this.diarizationModel = 'auto',
+    this.speakerMode = 'normal',
     this.llamaServerUrl = 'http://127.0.0.1:8081',
-    this.whisperServerUrl = 'http://127.0.0.1:8082',
+    this.asrServerUrl = 'http://127.0.0.1:8082',
     this.embeddingServerUrl = 'http://127.0.0.1:8083',
     this.onnxWorkerUrl = 'http://127.0.0.1:8084',
     this.llamaServerPath = '',
-    this.whisperServerPath = '',
-    this.whisperCliPath = '',
+    this.asrServerPath = '',
     this.onnxWorkerScriptPath = '',
     this.autoStartLocalRuntime = false,
     this.localGpuLayers = 99,
     this.localContextSize = 4096,
     this.transcriptionLanguage = 'auto',
-    this.liveTranslationEnabled = false,
-    this.liveTranslationTarget = '',
+    this.translationLanguage = '',
+    this.cloudAiProviderId = '',
     this.vadSpeechThreshold = 0.015,
     this.vadSilenceTailMs = 1100,
     this.vadMaxSegmentMs = 14000,
@@ -2527,7 +2491,6 @@ class WorkspaceSettings {
       'transcription': 'builtin-local',
       'dictationPolish': 'builtin-local',
       'notesAi': 'builtin-local',
-      'translation': 'builtin-local',
       'briefing': 'builtin-local',
       'skillRun': 'builtin-local',
       'briefGeneration': 'builtin-local',
@@ -2539,7 +2502,7 @@ class WorkspaceSettings {
       'Qwen3.5',
       'GGUF',
       'Silero VAD',
-      'Whisper',
+      'Cohere Transcribe',
     ],
     this.activeWorkspaceId = 'ws_default',
     this.uiLocale = 'en',
@@ -2562,6 +2525,8 @@ class WorkspaceSettings {
     this.huggingFaceMirror = 'official',
     this.glossaryReplacements = const {},
     this.meetingDetectorEnabled = true,
+    this.lowPowerMode = false,
+    this.modelIdleUnloadMinutes = 5,
     this.sttBackendMode =
         'local', // local | openai | azure | groq | deepgram | custom
     this.cloudSttApiKey = '',
@@ -2585,21 +2550,34 @@ class WorkspaceSettings {
   final String activeEmbeddingModelId;
   final String activeAsrModelId;
   final String activeVadModelId;
-  final String activeDiarizerModelId;
+
+  /// TalkBar's diarizer choice: `auto` (Sortformer for up to four speakers,
+  /// Nemotron 3 for more), `sortformer`, or `nemotron3`.
+  final String diarizationModel;
+
+  /// Expected speakers: `solo` (no speaker separation), `normal` (up to
+  /// four) or `large` (more than four).
+  final String speakerMode;
   final String llamaServerUrl;
-  final String whisperServerUrl;
+
+  /// Local speech-recognition HTTP server (e.g. `crispasr --server`).
+  final String asrServerUrl;
   final String embeddingServerUrl;
   final String onnxWorkerUrl;
   final String llamaServerPath;
-  final String whisperServerPath;
-  final String whisperCliPath;
+  final String asrServerPath;
   final String onnxWorkerScriptPath;
   final bool autoStartLocalRuntime;
   final int localGpuLayers;
   final int localContextSize;
   final String transcriptionLanguage;
-  final bool liveTranslationEnabled;
-  final String liveTranslationTarget;
+
+  /// The language transcripts were last translated into (Cloud AI).
+  final String translationLanguage;
+
+  /// The cloud model behind the Cloud AI features; empty picks the first
+  /// connected one.
+  final String cloudAiProviderId;
   final double vadSpeechThreshold;
   final int vadSilenceTailMs;
   final int vadMaxSegmentMs;
@@ -2645,6 +2623,14 @@ class WorkspaceSettings {
   /// Auto-detect active desktop conferencing apps (Zoom, Teams, WeMeet, Feishu).
   final bool meetingDetectorEnabled;
 
+  /// Saves CPU/battery while recording: no interim captions, fewer ASR
+  /// threads.
+  final bool lowPowerMode;
+
+  /// Frees local AI models from memory after this many idle minutes
+  /// (0 keeps them loaded until recording stops or the app exits).
+  final int modelIdleUnloadMinutes;
+
   /// Speech-to-text backend selection: `'local'` (default on-device),
   /// `'openai'`, `'azure'` (Azure AI Speech), `'groq'`, `'deepgram'`, or
   /// `'custom'` (OpenAI-compatible).
@@ -2658,35 +2644,8 @@ class WorkspaceSettings {
   final AudioSourceMode defaultAudioMode;
   final String defaultTemplateId;
 
-  String get selectedMicDeviceId => preferredMicDeviceId;
-  bool get compactBarAutoShow => compactBarEnabled;
-  String get translationTargetLanguage =>
-      liveTranslationTarget.isEmpty ? 'Spanish' : liveTranslationTarget;
-  double get vadEnergyThreshold => vadSpeechThreshold;
-
   bool isUrlTrustedLocal(String url) =>
       AiProviderProfile.isUrlTrustedLocal(url, trustedLocalHosts);
-
-  static String normalizeLegacyModelId(String id) => switch (id) {
-    'qwen3-0.6b-q4' => 'qwen3-0.6b',
-    'qwen3.5-2b-q4' || 'qwen3.5-2b-q4km' => 'qwen3.5-2b',
-    'qwen3.5-4b-q4' || 'qwen3.5-4b-q4km' => 'qwen3.5-4b',
-    'qwen3.5-9b-q4' || 'qwen3.5-9b-q4km' => 'qwen3.5-9b',
-    'gemma4-e4b-q4' => 'gemma4-e4b',
-    'bge-m3-q4' || 'bge-m3-q8' => 'bge-m3-q4-k-m',
-    'whisper-small-q5' => 'whisperSmall',
-    'whisper-large-v3-turbo' || 'whisper-large-v3-turbo-q5' => 'whisperTurbo',
-    'cohere-transcribe-2.0-nano' ||
-    'CohereLabs/cohere-transcribe-2.0-nano' => 'cohere-transcribe-2-nano-q5_k',
-    'parakeet-tdt-0.6b' => 'parakeetV3',
-    'moonshine-base-en' || 'moonshine-tiny-onnx' => 'canary-180m-flash',
-    'sensevoice-small' => 'sensevoice-small-int8',
-    'silero-vad-v5' => 'silero-vad',
-    'speaker-diarizer-3dspeaker' ||
-    '3dspeaker-eres2net-onnx' ||
-    'pyannote-diarization-3' => 'sortformer-4spk',
-    _ => id,
-  };
 
   WorkspaceSettings copyWith({
     String? workspaceName,
@@ -2700,36 +2659,32 @@ class WorkspaceSettings {
     String? activeEmbeddingModelId,
     String? activeAsrModelId,
     String? activeVadModelId,
-    String? activeDiarizerModelId,
+    String? diarizationModel,
+    String? speakerMode,
     String? llamaServerUrl,
-    String? whisperServerUrl,
+    String? asrServerUrl,
     String? embeddingServerUrl,
     String? onnxWorkerUrl,
     String? llamaServerPath,
-    String? whisperServerPath,
-    String? whisperCliPath,
+    String? asrServerPath,
     String? onnxWorkerScriptPath,
     bool? autoStartLocalRuntime,
     int? localGpuLayers,
     int? localContextSize,
     String? transcriptionLanguage,
-    bool? liveTranslationEnabled,
-    String? liveTranslationTarget,
-    String? translationTargetLanguage,
+    String? translationLanguage,
+    String? cloudAiProviderId,
     double? vadSpeechThreshold,
-    double? vadEnergyThreshold,
     int? vadSilenceTailMs,
     int? vadMaxSegmentMs,
     int? inactivityAutoPauseSec,
     int? inactivityAutoStopSec,
     bool? compactBarEnabled,
-    bool? compactBarAutoShow,
     DictationStyle? dictationStyle,
     bool? dictationAutoPolish,
     bool? dictationPolishOnInsert,
     bool? anonymizeSharesByDefault,
     String? preferredMicDeviceId,
-    String? selectedMicDeviceId,
     String? preferredSystemDeviceId,
     Map<String, String>? operationProviderMap,
     List<String>? customVocabulary,
@@ -2754,6 +2709,8 @@ class WorkspaceSettings {
     String? huggingFaceMirror,
     Map<String, String>? glossaryReplacements,
     bool? meetingDetectorEnabled,
+    bool? lowPowerMode,
+    int? modelIdleUnloadMinutes,
     String? sttBackendMode,
     String? cloudSttApiKey,
     String? cloudSttModel,
@@ -2776,44 +2733,35 @@ class WorkspaceSettings {
         activeEmbeddingModelId ?? this.activeEmbeddingModelId,
     activeAsrModelId: activeAsrModelId ?? this.activeAsrModelId,
     activeVadModelId: activeVadModelId ?? this.activeVadModelId,
-    activeDiarizerModelId: activeDiarizerModelId ?? this.activeDiarizerModelId,
+    diarizationModel: diarizationModel ?? this.diarizationModel,
+    speakerMode: speakerMode ?? this.speakerMode,
     llamaServerUrl: llamaServerUrl ?? this.llamaServerUrl,
-    whisperServerUrl: whisperServerUrl ?? this.whisperServerUrl,
+    asrServerUrl: asrServerUrl ?? this.asrServerUrl,
     embeddingServerUrl: embeddingServerUrl ?? this.embeddingServerUrl,
     onnxWorkerUrl: onnxWorkerUrl ?? this.onnxWorkerUrl,
     llamaServerPath: llamaServerPath ?? this.llamaServerPath,
-    whisperServerPath: whisperServerPath ?? this.whisperServerPath,
-    whisperCliPath: whisperCliPath ?? this.whisperCliPath,
+    asrServerPath: asrServerPath ?? this.asrServerPath,
     onnxWorkerScriptPath: onnxWorkerScriptPath ?? this.onnxWorkerScriptPath,
     autoStartLocalRuntime: autoStartLocalRuntime ?? this.autoStartLocalRuntime,
     localGpuLayers: localGpuLayers ?? this.localGpuLayers,
     localContextSize: localContextSize ?? this.localContextSize,
     transcriptionLanguage: transcriptionLanguage ?? this.transcriptionLanguage,
-    liveTranslationEnabled:
-        liveTranslationEnabled ?? this.liveTranslationEnabled,
-    liveTranslationTarget:
-        translationTargetLanguage ??
-        liveTranslationTarget ??
-        this.liveTranslationTarget,
-    vadSpeechThreshold:
-        vadEnergyThreshold ?? vadSpeechThreshold ?? this.vadSpeechThreshold,
+    translationLanguage: translationLanguage ?? this.translationLanguage,
+    cloudAiProviderId: cloudAiProviderId ?? this.cloudAiProviderId,
+    vadSpeechThreshold: vadSpeechThreshold ?? this.vadSpeechThreshold,
     vadSilenceTailMs: vadSilenceTailMs ?? this.vadSilenceTailMs,
     vadMaxSegmentMs: vadMaxSegmentMs ?? this.vadMaxSegmentMs,
     inactivityAutoPauseSec:
         inactivityAutoPauseSec ?? this.inactivityAutoPauseSec,
     inactivityAutoStopSec: inactivityAutoStopSec ?? this.inactivityAutoStopSec,
-    compactBarEnabled:
-        compactBarAutoShow ?? compactBarEnabled ?? this.compactBarEnabled,
+    compactBarEnabled: compactBarEnabled ?? this.compactBarEnabled,
     dictationStyle: dictationStyle ?? this.dictationStyle,
     dictationAutoPolish: dictationAutoPolish ?? this.dictationAutoPolish,
     dictationPolishOnInsert:
         dictationPolishOnInsert ?? this.dictationPolishOnInsert,
     anonymizeSharesByDefault:
         anonymizeSharesByDefault ?? this.anonymizeSharesByDefault,
-    preferredMicDeviceId:
-        selectedMicDeviceId ??
-        preferredMicDeviceId ??
-        this.preferredMicDeviceId,
+    preferredMicDeviceId: preferredMicDeviceId ?? this.preferredMicDeviceId,
     preferredSystemDeviceId:
         preferredSystemDeviceId ?? this.preferredSystemDeviceId,
     operationProviderMap: operationProviderMap ?? this.operationProviderMap,
@@ -2843,6 +2791,9 @@ class WorkspaceSettings {
     glossaryReplacements: glossaryReplacements ?? this.glossaryReplacements,
     meetingDetectorEnabled:
         meetingDetectorEnabled ?? this.meetingDetectorEnabled,
+    lowPowerMode: lowPowerMode ?? this.lowPowerMode,
+    modelIdleUnloadMinutes:
+        modelIdleUnloadMinutes ?? this.modelIdleUnloadMinutes,
     sttBackendMode: sttBackendMode ?? this.sttBackendMode,
     cloudSttApiKey: cloudSttApiKey ?? this.cloudSttApiKey,
     cloudSttModel: cloudSttModel ?? this.cloudSttModel,
@@ -2866,21 +2817,21 @@ class WorkspaceSettings {
     'activeEmbeddingModelId': activeEmbeddingModelId,
     'activeAsrModelId': activeAsrModelId,
     'activeVadModelId': activeVadModelId,
-    'activeDiarizerModelId': activeDiarizerModelId,
+    'diarizationModel': diarizationModel,
+    'speakerMode': speakerMode,
     'llamaServerUrl': llamaServerUrl,
-    'whisperServerUrl': whisperServerUrl,
+    'asrServerUrl': asrServerUrl,
     'embeddingServerUrl': embeddingServerUrl,
     'onnxWorkerUrl': onnxWorkerUrl,
     'llamaServerPath': llamaServerPath,
-    'whisperServerPath': whisperServerPath,
-    'whisperCliPath': whisperCliPath,
+    'asrServerPath': asrServerPath,
     'onnxWorkerScriptPath': onnxWorkerScriptPath,
     'autoStartLocalRuntime': autoStartLocalRuntime,
     'localGpuLayers': localGpuLayers,
     'localContextSize': localContextSize,
     'transcriptionLanguage': transcriptionLanguage,
-    'liveTranslationEnabled': liveTranslationEnabled,
-    'liveTranslationTarget': liveTranslationTarget,
+    'translationLanguage': translationLanguage,
+    'cloudAiProviderId': cloudAiProviderId,
     'vadSpeechThreshold': vadSpeechThreshold,
     'vadSilenceTailMs': vadSilenceTailMs,
     'vadMaxSegmentMs': vadMaxSegmentMs,
@@ -2916,6 +2867,8 @@ class WorkspaceSettings {
     'huggingFaceMirror': huggingFaceMirror,
     'glossaryReplacements': glossaryReplacements,
     'meetingDetectorEnabled': meetingDetectorEnabled,
+    'lowPowerMode': lowPowerMode,
+    'modelIdleUnloadMinutes': modelIdleUnloadMinutes,
     'sttBackendMode': sttBackendMode,
     'cloudSttApiKey': cloudSttApiKey,
     'cloudSttModel': cloudSttModel,
@@ -2942,41 +2895,31 @@ class WorkspaceSettings {
       (json['trustedLocalHosts'] as List?) ?? const ['127.0.0.1', 'localhost'],
     ),
     keepAudioLocally: (json['keepAudioLocally'] as bool?) ?? true,
-    activeLocalModelId: normalizeLegacyModelId(
-      (json['activeLocalModelId'] as String?) ?? 'qwen3.5-4b',
-    ),
-    activeEmbeddingModelId: normalizeLegacyModelId(
-      (json['activeEmbeddingModelId'] as String?) ?? 'bge-m3-q4-k-m',
-    ),
-    activeAsrModelId: normalizeLegacyModelId(
-      (json['activeAsrModelId'] as String?) ?? 'whisperTurbo',
-    ),
-    activeVadModelId: normalizeLegacyModelId(
-      (json['activeVadModelId'] as String?) ?? 'silero-vad',
-    ),
-    activeDiarizerModelId: normalizeLegacyModelId(
-      (json['activeDiarizerModelId'] as String?) ?? 'sortformer-4spk',
-    ),
+    activeLocalModelId: (json['activeLocalModelId'] as String?) ?? 'qwen3.5-4b',
+    activeEmbeddingModelId:
+        (json['activeEmbeddingModelId'] as String?) ?? 'bge-m3-q4-k-m',
+    activeAsrModelId:
+        (json['activeAsrModelId'] as String?) ??
+        'cohere-transcribe-2-nano-q5_k',
+    activeVadModelId: (json['activeVadModelId'] as String?) ?? 'silero-vad',
+    diarizationModel: (json['diarizationModel'] as String?) ?? 'auto',
+    speakerMode: (json['speakerMode'] as String?) ?? 'normal',
     llamaServerUrl:
         (json['llamaServerUrl'] as String?) ?? 'http://127.0.0.1:8081',
-    whisperServerUrl:
-        (json['whisperServerUrl'] as String?) ?? 'http://127.0.0.1:8082',
+    asrServerUrl: (json['asrServerUrl'] as String?) ?? 'http://127.0.0.1:8082',
     embeddingServerUrl:
         (json['embeddingServerUrl'] as String?) ?? 'http://127.0.0.1:8083',
     onnxWorkerUrl:
         (json['onnxWorkerUrl'] as String?) ?? 'http://127.0.0.1:8084',
     llamaServerPath: (json['llamaServerPath'] as String?) ?? '',
-    whisperServerPath: (json['whisperServerPath'] as String?) ?? '',
-    whisperCliPath: (json['whisperCliPath'] as String?) ?? '',
+    asrServerPath: (json['asrServerPath'] as String?) ?? '',
     onnxWorkerScriptPath: (json['onnxWorkerScriptPath'] as String?) ?? '',
     autoStartLocalRuntime: (json['autoStartLocalRuntime'] as bool?) ?? false,
     localGpuLayers: (json['localGpuLayers'] as int?) ?? 99,
     localContextSize: (json['localContextSize'] as int?) ?? 4096,
     transcriptionLanguage: (json['transcriptionLanguage'] as String?) ?? 'auto',
-    liveTranslationEnabled:
-        (json['liveTranslationEnabled'] as bool?) ??
-        ((json['liveTranslationTarget'] as String?)?.isNotEmpty ?? false),
-    liveTranslationTarget: (json['liveTranslationTarget'] as String?) ?? '',
+    translationLanguage: (json['translationLanguage'] as String?) ?? '',
+    cloudAiProviderId: (json['cloudAiProviderId'] as String?) ?? '',
     vadSpeechThreshold: ((json['vadSpeechThreshold'] as num?) ?? 0.015)
         .toDouble(),
     vadSilenceTailMs: (json['vadSilenceTailMs'] as int?) ?? 1100,
@@ -3007,7 +2950,6 @@ class WorkspaceSettings {
             'transcription': 'builtin-local',
             'dictationPolish': 'builtin-local',
             'notesAi': 'builtin-local',
-            'translation': 'builtin-local',
             'briefing': 'builtin-local',
             'skillRun': 'builtin-local',
             'briefGeneration': 'builtin-local',
@@ -3050,6 +2992,9 @@ class WorkspaceSettings {
           )
         : const {},
     meetingDetectorEnabled: (json['meetingDetectorEnabled'] as bool?) ?? true,
+    lowPowerMode: (json['lowPowerMode'] as bool?) ?? false,
+    modelIdleUnloadMinutes:
+        ((json['modelIdleUnloadMinutes'] as num?)?.toInt() ?? 5).clamp(0, 240),
     sttBackendMode: (json['sttBackendMode'] as String?) ?? 'local',
     cloudSttApiKey: (json['cloudSttApiKey'] as String?) ?? '',
     cloudSttModel:
@@ -3216,37 +3161,6 @@ class CalendarSeries {
   final List<String> participantIds;
   final String colorHex;
   final DateTime createdAt;
-
-  String? get projectId => defaultProjectId;
-  List<String> get participants => participantIds;
-  List<String> get defaultAttendees => participantIds;
-
-  CalendarSeries copyWith({
-    String? name,
-    String? description,
-    String? cadence,
-    String? defaultTemplateId,
-    String? defaultProjectId,
-    String? projectId,
-    List<String>? participantIds,
-    List<String>? participants,
-    List<String>? defaultAttendees,
-    String? colorHex,
-  }) => CalendarSeries(
-    id: id,
-    name: name ?? this.name,
-    description: description ?? this.description,
-    cadence: cadence ?? this.cadence,
-    defaultTemplateId: defaultTemplateId ?? this.defaultTemplateId,
-    defaultProjectId: projectId ?? defaultProjectId ?? this.defaultProjectId,
-    participantIds:
-        defaultAttendees ??
-        participants ??
-        participantIds ??
-        this.participantIds,
-    colorHex: colorHex ?? this.colorHex,
-    createdAt: createdAt,
-  );
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -3424,23 +3338,6 @@ class SkillDefinition {
   final bool enabled;
   final DateTime createdAt;
 
-  SkillDefinition copyWith({
-    String? name,
-    String? description,
-    String? category,
-    String? promptTemplate,
-    bool? enabled,
-  }) => SkillDefinition(
-    id: id,
-    name: name ?? this.name,
-    description: description ?? this.description,
-    category: category ?? this.category,
-    promptTemplate: promptTemplate ?? this.promptTemplate,
-    isBuiltIn: isBuiltIn,
-    enabled: enabled ?? this.enabled,
-    createdAt: createdAt,
-  );
-
   Map<String, Object?> toMap() => {
     'id': id,
     'name': name,
@@ -3617,10 +3514,6 @@ class HardwareProfile {
   final int cpuCores;
   final int estimatedRamGb;
   final String tierLabel;
-
-  String get osLabel => platform;
-  int get ramGb => estimatedRamGb;
-  String get tier => tierLabel;
 }
 
 class ModelRecommendation {

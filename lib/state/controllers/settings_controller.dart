@@ -1,8 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/app_catalogs.dart';
 import '../../data/local_database.dart';
 import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
+
+/// Why the Cloud AI features are unavailable.
+enum CloudAiBlock {
+  /// No cloud chat model is connected.
+  noModel,
+
+  /// Private AI mode blocks every cloud call.
+  privateMode,
+
+  /// The note is limited to on-device AI.
+  privateNote,
+}
 
 /// Owns workspace preferences and AI provider profiles: theme, language,
 /// privacy, trusted hosts, per-operation provider routing, first-run guidance
@@ -51,12 +64,6 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> setThemeMode(String mode) =>
       _save(settings.copyWith(themeMode: mode));
-
-  Future<void> cycleThemeMode() => setThemeMode(switch (settings.themeMode) {
-    'light' => 'dark',
-    'dark' => 'light',
-    _ => 'dark',
-  });
 
   Future<void> setAccentPreset(AccentPreset preset) =>
       _save(settings.copyWith(accentPreset: preset));
@@ -119,10 +126,6 @@ class SettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateProvider(AiProviderProfile updated) => saveProviders([
-    for (final p in providers) p.id == updated.id ? updated : p,
-  ]);
-
   Future<void> upsertProvider(AiProviderProfile provider) async {
     final exists = providers.any((p) => p.id == provider.id);
     await saveProviders(
@@ -157,6 +160,82 @@ class SettingsController extends ChangeNotifier {
     }
     await saveProviders(providers.where((p) => p.id != providerId).toList());
     onMessage('Removed provider $providerId.');
+  }
+
+  // ---- Cloud AI: advanced features that need a cloud model ----
+
+  /// Connected cloud chat models that can run the Cloud AI features.
+  List<AiProviderProfile> get cloudAiProviders => [
+    for (final p in providers)
+      if (p.enabled &&
+          p.apiKey.trim().isNotEmpty &&
+          p.modelId.trim().isNotEmpty &&
+          // Speech-to-text only.
+          p.id != 'cohere-transcribe-byok' &&
+          const {
+            AiProviderType.openAiCompatible,
+            AiProviderType.anthropic,
+            AiProviderType.azureOpenAi,
+          }.contains(p.type) &&
+          !p.isTrustedWithHosts(settings.trustedLocalHosts))
+        p,
+  ];
+
+  /// The cloud model the Cloud AI features use, if one is connected.
+  AiProviderProfile? get cloudAiProvider {
+    final all = cloudAiProviders;
+    return all.where((p) => p.id == settings.cloudAiProviderId).firstOrNull ??
+        all.firstOrNull;
+  }
+
+  /// What keeps the Cloud AI features off for [session] (or in general),
+  /// or `null` when they are available.
+  CloudAiBlock? cloudAiBlock([SessionRecord? session]) {
+    if (cloudAiProvider == null) return CloudAiBlock.noModel;
+    if (settings.privateAiMode) return CloudAiBlock.privateMode;
+    if (session?.privateAiOnly ?? false) return CloudAiBlock.privateNote;
+    return null;
+  }
+
+  /// The cloud model for [session]'s Cloud AI features, or `null` when
+  /// they are unavailable.
+  AiProviderProfile? cloudAiFor(SessionRecord? session) =>
+      cloudAiBlock(session) == null ? cloudAiProvider : null;
+
+  Future<void> setCloudAiProvider(String providerId) =>
+      _save(settings.copyWith(cloudAiProviderId: providerId));
+
+  /// Connects a cloud model for the Cloud AI features and turns Private AI
+  /// mode off so they can reach it. Other AI features keep their providers.
+  /// Returns `null` (and saves nothing) when [verify] finds that the model
+  /// does not answer.
+  Future<AiProviderProfile?> connectCloudAi({
+    required CloudLlmPreset preset,
+    required String apiKey,
+    String baseUrl = '',
+    String modelId = '',
+    bool verify = true,
+  }) async {
+    final profile = AiProviderProfile(
+      id: preset.id,
+      name: preset.name,
+      type: preset.providerType,
+      baseUrl: baseUrl.trim().isEmpty ? preset.defaultBaseUrl : baseUrl.trim(),
+      modelId: modelId.trim().isEmpty ? preset.defaultModelId : modelId.trim(),
+      apiKey: apiKey.trim(),
+      isLocal: false,
+    );
+    if (verify && !await aiRouter.checkCloud(profile)) return null;
+    final exists = providers.any((p) => p.id == profile.id);
+    await saveProviders(
+      exists
+          ? [for (final p in providers) p.id == profile.id ? profile : p]
+          : [...providers, profile],
+    );
+    await _save(
+      settings.copyWith(cloudAiProviderId: profile.id, privateAiMode: false),
+    );
+    return profile;
   }
 
   Future<ProviderProbeResult> probeProvider(AiProviderProfile provider) async {

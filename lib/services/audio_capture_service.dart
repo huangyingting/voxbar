@@ -26,10 +26,6 @@ class PlatformAudioCapabilities {
   final bool supportsDualChannel;
   final String captureEngineLabel;
   final String disclosure;
-
-  String get platformName => platformLabel;
-  String get engineLabel => captureEngineLabel;
-  String get explanation => disclosure;
 }
 
 class AudioDeviceInfo {
@@ -72,8 +68,6 @@ class AudioLevelsSnapshot {
 
   final double mic;
   final double system;
-  double get micRms => mic;
-  double get systemRms => system;
   double get combined => max(mic, system);
 }
 
@@ -87,8 +81,6 @@ class AudioCaptureSessionResult {
   final String? filePath;
   final bool usedNativeChannel;
   final String message;
-
-  String get engine => message;
 }
 
 /// Cross-platform dual-channel audio capture bridge backed by native
@@ -139,19 +131,9 @@ class AudioCaptureService {
   int _capturedFrameCount = 0;
   int _capturedDurationMs = 0;
 
-  Stream<double> get audioLevels => _levelController.stream;
   Stream<AudioLevelsSnapshot> get channelLevels => _levelsController.stream;
   Stream<AudioPcmFrame> get pcmFrames => _pcmController.stream;
 
-  bool get isCapturing => _isCapturing;
-  bool get isPaused => _isPaused;
-  bool get isMicMuted => _isMicMuted;
-  bool get micStreamEnabled => _micStreamEnabled;
-  bool get systemStreamEnabled => _systemStreamEnabled;
-  bool get usingNativeCapture => _usingNative;
-  String? get currentOutputPath => _currentOutputPath;
-  int get capturedFrameCount => _capturedFrameCount;
-  int get capturedDurationMs => _capturedDurationMs;
   PlatformAudioCapabilities get capability => capabilitiesForCurrentPlatform();
 
   void _safeEmitLevels(AudioLevelsSnapshot snap) {
@@ -238,21 +220,6 @@ class AudioCaptureService {
     return sqrt(sumSq / samples).clamp(0.0, 1.0);
   }
 
-  /// Injects a synthetic PCM frame (used by unit tests and offline pipelines).
-  void emitPcmFrameForTesting(AudioPcmFrame frame) {
-    if (_disposed) return;
-    final rms = frame.rms > 0 ? frame.rms : _computePcm16Rms(frame.pcm16);
-    if (frame.channel == AudioChannel.system) {
-      _lastSystemLevel = rms.clamp(0.0, 1.0);
-    } else {
-      _lastMicLevel = rms.clamp(0.0, 1.0);
-    }
-    _safeEmitPcm(frame);
-    _safeEmitLevels(
-      AudioLevelsSnapshot(mic: _lastMicLevel, system: _lastSystemLevel),
-    );
-  }
-
   Future<List<AudioDeviceInfo>> listDevices() async {
     try {
       final raw = await _channel.invokeListMethod<dynamic>('listDevices');
@@ -290,24 +257,6 @@ class AudioCaptureService {
     if (_usingNative) {
       try {
         await _channel.invokeMethod<void>('setMicMuted', {'muted': muted});
-      } catch (_) {}
-    }
-  }
-
-  Future<void> setCaptureStreamEnabled(String channel, bool enabled) async {
-    if (channel == 'mic') {
-      _micStreamEnabled = enabled;
-      if (!enabled) _lastMicLevel = 0.0;
-    } else if (channel == 'system') {
-      _systemStreamEnabled = enabled;
-      if (!enabled) _lastSystemLevel = 0.0;
-    }
-    if (_usingNative) {
-      try {
-        await _channel.invokeMethod<void>('setCaptureStreamEnabled', {
-          'channel': channel,
-          'enabled': enabled,
-        });
       } catch (_) {}
     }
   }

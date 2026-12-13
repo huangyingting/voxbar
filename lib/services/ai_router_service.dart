@@ -17,36 +17,37 @@ class AiStreamCancelToken {
   }
 }
 
-/// Real-time coaching card surfaced during a live meeting.
-class LiveCoachCue {
-  const LiveCoachCue({
-    required this.kind, // question | objection | reference
-    required this.headline,
-    required this.suggestion,
-    this.sourceTitle = '',
-  });
-
-  final String kind;
-  final String headline;
-  final String suggestion;
-  final String sourceTitle;
-}
-
-/// Instant catch-up recap of the most recent live meeting turns.
+/// "Catch me up": what was said in the last few minutes of a recording.
 class LiveCatchUpResult {
   const LiveCatchUpResult({
     required this.summary,
     required this.bullets,
-    required this.turnCount,
-    required this.usedLlm,
+    required this.forYou,
+    required this.minutes,
+    required this.providerName,
     required this.generatedAt,
   });
 
   final String summary;
   final List<String> bullets;
-  final int turnCount;
-  final bool usedLlm;
+
+  /// A question or request that waits on the user, or empty.
+  final String forYou;
+
+  /// How many minutes of conversation the recap covers.
+  final int minutes;
+  final String providerName;
   final DateTime generatedAt;
+}
+
+/// A Cloud AI request the cloud model did not answer.
+class CloudAiException implements Exception {
+  const CloudAiException(this.providerName);
+
+  final String providerName;
+
+  @override
+  String toString() => '$providerName did not answer';
 }
 
 class PrivateAiBlockedException implements Exception {
@@ -141,8 +142,6 @@ class AiRouterService {
   static const int _maxEmbeddingCacheEntries = 256;
   static const int _maxPromptChars = 24000;
   final Map<String, List<double>> _embeddingCache = {};
-
-  void clearEmbeddingCache() => _embeddingCache.clear();
 
   static String _truncatePromptContext(
     String text, {
@@ -449,6 +448,8 @@ class AiRouterService {
     required String userPrompt,
     required bool privateMode,
     List<String> trustedLocalHosts = const [],
+    int maxTokens = 1024,
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     final isTrusted = provider.isTrustedWithHosts(trustedLocalHosts);
     if (privateMode && !isTrusted) {
@@ -492,7 +493,7 @@ class AiRouterService {
               {'role': 'user', 'content': safeUser},
             ],
           }),
-          timeout: const Duration(seconds: 25),
+          timeout: timeout,
         );
         if (resp != null && resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -514,13 +515,13 @@ class AiRouterService {
           },
           body: jsonEncode({
             'model': provider.modelId,
-            'max_tokens': 1024,
+            'max_tokens': maxTokens,
             'system': safeSystem,
             'messages': [
               {'role': 'user', 'content': safeUser},
             ],
           }),
-          timeout: const Duration(seconds: 25),
+          timeout: timeout,
         );
         if (resp != null && resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -553,7 +554,7 @@ class AiRouterService {
               {'role': 'user', 'content': safeUser},
             ],
           }),
-          timeout: const Duration(seconds: 25),
+          timeout: timeout,
         );
         if (resp != null && resp.statusCode == 200) {
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -588,7 +589,7 @@ class AiRouterService {
             {'role': 'user', 'content': safeUser},
           ],
         }),
-        timeout: const Duration(seconds: 25),
+        timeout: timeout,
       );
       if (resp != null && resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -1916,35 +1917,6 @@ class AiRouterService {
     return out.toString().trim();
   }
 
-  /// Translates a transcript turn or snippet into [targetLanguage].
-  Future<String?> translateText({
-    required String text,
-    required String targetLanguage,
-    required WorkspaceSettings settings,
-    required List<AiProviderProfile> providers,
-  }) async {
-    if (text.trim().isEmpty || targetLanguage.trim().isEmpty) return null;
-    try {
-      final provider = resolveProvider(
-        settings: settings,
-        providers: providers,
-        operation: AiOperation.translation,
-      );
-      final llm = await _tryChatCompletion(
-        provider: provider,
-        privateMode: settings.privateAiMode,
-        trustedLocalHosts: settings.trustedLocalHosts,
-        systemPrompt:
-            'Translate the text faithfully into $targetLanguage. Return only the translation.',
-        userPrompt: text.trim(),
-      );
-      if (llm != null && llm.trim().isNotEmpty) return llm.trim();
-      return '[$targetLanguage] ${text.trim()}';
-    } on PrivateAiBlockedException {
-      return null;
-    }
-  }
-
   /// Streams tokens from the resolved LLM provider using OpenAI-compatible SSE
   /// or Ollama NDJSON streaming, with graceful chunked fallback for FFI or
   /// non-streaming endpoints. Returns an empty stream if no live provider is
@@ -2392,242 +2364,181 @@ class AiRouterService {
     );
   }
 
-  /// Live "Catch me up" ("我刚才走神了") recap of the most recent live turns.
-  Future<LiveCatchUpResult> generateLiveCatchUp({
-    required List<TranscriptTurn> recentTurns,
-    required WorkspaceSettings settings,
-    required List<AiProviderProfile> providers,
-    int maxTurns = 12,
+  // ---- Cloud AI: advanced features that need a cloud model ----
+
+  /// Asks the cloud [provider]; throws [CloudAiException] without an answer.
+  Future<String> _askCloud(
+    AiProviderProfile provider, {
+    required String system,
+    required String user,
+    Duration timeout = const Duration(seconds: 90),
   }) async {
-    final now = DateTime.now();
-    final slice = recentTurns.length > maxTurns
-        ? recentTurns.sublist(recentTurns.length - maxTurns)
-        : recentTurns;
-    final isZh =
-        settings.uiLocale.toLowerCase().startsWith('zh') ||
-        slice.any((t) => RegExp(r'[\u4E00-\u9FFF]').hasMatch(t.text));
-
-    if (slice.isEmpty) {
-      return LiveCatchUpResult(
-        summary: isZh ? '当前还没有实时发言记录，开始说话后可随时点击“刚才说了啥”获取速览。' : 'No live transcript turns yet. Once speakers start talking, tap Catch Up for an instant recap.',
-        bullets: const [],
-        turnCount: 0,
-        usedLlm: false,
-        generatedAt: now,
-      );
+    final text = await _tryChatCompletion(
+      provider: provider,
+      privateMode: false,
+      systemPrompt: system,
+      userPrompt: user,
+      maxTokens: 4096,
+      timeout: timeout,
+    );
+    if (text == null || text.trim().isEmpty) {
+      throw CloudAiException(provider.name);
     }
+    return text;
+  }
 
-    final transcriptBlock = slice
-        .map((t) => '[${t.timestampLabel}] ${t.speakerName}: ${t.text}')
-        .join('\n');
-
+  /// Whether the cloud [provider] answers with its key and model.
+  Future<bool> checkCloud(AiProviderProfile provider) async {
     try {
-      final provider = resolveProvider(
-        settings: settings,
-        providers: providers,
-        operation: AiOperation.summary,
+      await _askCloud(
+        provider,
+        system: 'Reply with OK.',
+        user: 'ping',
+        timeout: const Duration(seconds: 20),
       );
-      final llm = await _tryChatCompletion(
-        provider: provider,
-        privateMode: settings.privateAiMode,
-        trustedLocalHosts: settings.trustedLocalHosts,
-        systemPrompt: isZh
-            ? '你是实时会议速记助手。用简明中文总结最近几分钟的核心讨论，返回 JSON：{"summary":"一句话总览","bullets":["要点1","要点2","要点3"]}，不超过4条要点。'
-            : 'You are a live meeting catch-up assistant. Summarize the recent discussion concisely as JSON: {"summary":"one-sentence overview","bullets":["point 1","point 2","point 3"]} (max 4 bullets).',
-        userPrompt: transcriptBlock,
-      );
-      if (llm != null) {
-        final parsed = _extractJsonMap(llm);
-        if (parsed != null) {
-          final summary = (parsed['summary'] as String?)?.trim() ?? '';
-          final bullets = ((parsed['bullets'] as List?) ?? const [])
-              .map((e) => e.toString().trim())
-              .where((e) => e.isNotEmpty)
-              .take(4)
-              .toList();
-          if (summary.isNotEmpty || bullets.isNotEmpty) {
-            return LiveCatchUpResult(
-              summary: summary.isNotEmpty ? summary : bullets.first,
-              bullets: bullets,
-              turnCount: slice.length,
-              usedLlm: true,
-              generatedAt: now,
-            );
-          }
-        }
-      }
-    } on PrivateAiBlockedException {
-      // Fall through to deterministic local recap.
+      return true;
+    } on CloudAiException {
+      return false;
     }
+  }
 
-    // Deterministic offline instant recap.
-    final speakers = slice
-        .map((t) => t.speakerName)
-        .toSet()
-        .join(isZh ? '、' : ', ');
-    final bullets = <String>[];
-    for (final t in slice.reversed) {
-      if (t.text.trim().length < 6) continue;
-      bullets.add(
-        '[${t.timestampLabel}] ${t.speakerName}: ${_shortenSentence(t.text, 88)}',
-      );
-      if (bullets.length >= 4) break;
-    }
-    final summary = isZh
-        ? '最近 ${slice.length} 条发言（参与人：$speakers），核心聚焦以下要点：'
-        : 'Last ${slice.length} turns ($speakers) focused on:';
+  /// "Catch me up": a recap of the last [minutes] of [turns].
+  Future<LiveCatchUpResult> catchUp({
+    required AiProviderProfile provider,
+    required List<TranscriptTurn> turns,
+    required String userName,
+    required bool chinese,
+    int minutes = 5,
+  }) async {
+    final end = turns.isEmpty ? 0 : turns.last.endSeconds;
+    final recent = turns
+        .where((t) => t.endSeconds >= end - minutes * 60)
+        .toList();
+    final reply = await _askCloud(
+      provider,
+      system:
+          'You help someone who lost focus during a live conversation catch '
+          'up. The transcript lines are "[mm:ss] Speaker: text"; the speaker '
+          '"You" is $userName. Reply with only JSON: {"summary": "one '
+          'sentence", "bullets": ["at most 4 short points"], "for_you": "a '
+          'question or request still waiting on $userName, or empty"}. '
+          '${chinese ? 'Write in Simplified Chinese.' : 'Write in the language of the conversation.'}',
+      user: [
+        for (final t in recent)
+          '[${t.timestampLabel}] ${t.speakerName}: ${t.text}',
+      ].join('\n'),
+    );
+    final json = _extractJsonMap(reply);
+    final bullets = [
+      for (final b in (json?['bullets'] as List?) ?? const [])
+        if (b.toString().trim().isNotEmpty) b.toString().trim(),
+    ].take(4).toList();
+    final summary = (json?['summary'] as String?)?.trim() ?? reply.trim();
     return LiveCatchUpResult(
       summary: summary,
-      bullets: bullets.reversed.toList(),
-      turnCount: slice.length,
-      usedLlm: false,
-      generatedAt: now,
+      bullets: bullets,
+      forYou: (json?['for_you'] as String?)?.trim() ?? '',
+      minutes: max(
+        1,
+        ((end - (recent.firstOrNull?.startSeconds ?? end)) / 60).ceil(),
+      ),
+      providerName: provider.name,
+      generatedAt: DateTime.now(),
     );
   }
 
-  /// Live Meeting Coach: inspects recent transcript turns for direct questions,
-  /// objections, and topic matches against local Knowledge Cards & Documents.
-  Future<List<LiveCoachCue>> generateLiveCoachCues({
-    required List<TranscriptTurn> recentTurns,
-    required List<KnowledgeCard> cards,
-    required List<DocumentRecord> documents,
-    required WorkspaceSettings settings,
-    required List<AiProviderProfile> providers,
+  /// Translates each of [lines] into [language], keeping their order.
+  Future<List<String>> translateLines({
+    required AiProviderProfile provider,
+    required List<String> lines,
+    required String language,
+    void Function(int done)? onProgress,
+  }) => _mapLines(
+    provider,
+    lines,
+    system:
+        'You translate lines of a meeting transcript into $language. Keep '
+        'names, numbers and technical terms. Translate each line on its own: '
+        'never merge, split, skip or explain lines.',
+    fallback: (_) => '',
+    onProgress: onProgress,
+  );
+
+  /// Fixes speech-recognition errors in each of [lines], keeping their
+  /// meaning, wording and language.
+  Future<List<String>> polishLines({
+    required AiProviderProfile provider,
+    required List<String> lines,
+    List<String> vocabulary = const [],
+    void Function(int done)? onProgress,
+  }) => _mapLines(
+    provider,
+    lines,
+    system:
+        'You proofread lines of a speech-recognition transcript. In each line '
+        'fix misheard words (using the context${vocabulary.isEmpty ? '' : ' and these terms: ${vocabulary.join(', ')}'}), '
+        'punctuation and capitalization, and remove filler words (um, uh, '
+        '嗯, 呃) and false starts. Keep the speaker\'s meaning, wording and '
+        'language: never summarize, translate, add content, or merge, split '
+        'or skip lines. Return a line unchanged when it is already right.',
+    fallback: (line) => line,
+    onProgress: onProgress,
+  );
+
+  /// Sends [lines] to the cloud model in batches and returns one answer
+  /// per line. A batch whose answer has the wrong number of lines is split
+  /// in half and retried; a single line that still fails gets [fallback].
+  Future<List<String>> _mapLines(
+    AiProviderProfile provider,
+    List<String> lines, {
+    required String system,
+    required String Function(String line) fallback,
+    void Function(int done)? onProgress,
   }) async {
-    final slice = recentTurns.length > 6
-        ? recentTurns.sublist(recentTurns.length - 6)
-        : recentTurns;
-    if (slice.isEmpty) return const [];
+    const maxBatchChars = 3000;
+    const maxBatchLines = 40;
+    final out = <String>[];
 
-    final combined = slice.map((t) => t.text).join(' ');
-    final queryTokens = _tokenize(combined);
-    final isZh =
-        settings.uiLocale.toLowerCase().startsWith('zh') ||
-        RegExp(r'[\u4E00-\u9FFF]').hasMatch(combined);
-    final cues = <LiveCoachCue>[];
-
-    // 1. Detect recent questions or objections in the last 3 turns.
-    for (final turn in slice.reversed.take(3)) {
-      final text = turn.text.trim();
-      final lower = text.toLowerCase();
-      final isQuestion =
-          text.contains('?') ||
-          text.contains('？') ||
-          lower.startsWith('how ') ||
-          lower.startsWith('why ') ||
-          lower.startsWith('what ') ||
-          text.contains('怎么') ||
-          text.contains('为什么') ||
-          text.contains('是否');
-      final isObjection =
-          lower.contains('concern') ||
-          lower.contains('too expensive') ||
-          lower.contains('risk') ||
-          lower.contains('blocker') ||
-          text.contains('担心') ||
-          text.contains('风险') ||
-          text.contains('成本太高') ||
-          text.contains('阻塞');
-
-      if (isQuestion || isObjection) {
-        cues.add(
-          LiveCoachCue(
-            kind: isObjection ? 'objection' : 'question',
-            headline: isObjection
-                ? (isZh ? '检测到疑虑/风险点' : 'Potential objection detected')
-                : (isZh ? '实时待回应问题' : 'Open question raised'),
-            suggestion:
-                '${turn.speakerName}: "${_shortenSentence(text, 96)}" — ${isZh ? '建议先复述确认边界，再给出明确时间点或数据依据。' : 'Clarify constraints first, then anchor with concrete metrics or a target owner/date.'}',
-            sourceTitle: '${turn.speakerName} · ${turn.timestampLabel}',
-          ),
-        );
-        break;
-      }
-    }
-
-    // 2. Match local Knowledge Cards by keyword/token overlap.
-    final rankedCards = <(KnowledgeCard, double)>[];
-    for (final card in cards) {
-      var score = _overlapScore(
-        queryTokens,
-        '${card.title} ${card.body} ${card.keywords.join(" ")}',
+    Future<void> run(List<String> batch) async {
+      final reply = await _askCloud(
+        provider,
+        system:
+            '$system Input is JSON {"lines": [...]}. Reply with only JSON '
+            '{"lines": [...]} holding exactly ${batch.length} strings, in '
+            'the same order.',
+        user: jsonEncode({'lines': batch}),
       );
-      for (final kw in card.keywords) {
-        if (kw.trim().isNotEmpty &&
-            combined.toLowerCase().contains(kw.trim().toLowerCase())) {
-          score += 0.5;
-        }
+      final answer = (_extractJsonMap(reply)?['lines'] as List?)
+          ?.map((e) => e.toString())
+          .toList();
+      if (answer != null && answer.length == batch.length) {
+        out.addAll(answer);
+      } else if (batch.length == 1) {
+        out.add(fallback(batch.single));
+      } else {
+        final half = batch.length ~/ 2;
+        await run(batch.sublist(0, half));
+        await run(batch.sublist(half));
+        return;
       }
-      if (score > 0.12) rankedCards.add((card, score));
-    }
-    rankedCards.sort((a, b) => b.$2.compareTo(a.$2));
-    for (final entry in rankedCards.take(2)) {
-      cues.add(
-        LiveCoachCue(
-          kind: 'reference',
-          headline: entry.$1.title,
-          suggestion: _shortenSentence(entry.$1.body, 150),
-          sourceTitle: isZh ? '知识卡' : 'Knowledge Card',
-        ),
-      );
+      onProgress?.call(out.length);
     }
 
-    // 3. Match Documents if we still have room.
-    if (cues.length < 3) {
-      final rankedDocs = <(DocumentRecord, double)>[];
-      for (final doc in documents) {
-        final score = _overlapScore(queryTokens, '${doc.title} ${doc.content}');
-        if (score > 0.15) rankedDocs.add((doc, score));
+    var batch = <String>[];
+    var chars = 0;
+    for (final line in lines) {
+      if (batch.isNotEmpty &&
+          (chars + line.length > maxBatchChars ||
+              batch.length >= maxBatchLines)) {
+        await run(batch);
+        batch = [];
+        chars = 0;
       }
-      rankedDocs.sort((a, b) => b.$2.compareTo(a.$2));
-      for (final entry in rankedDocs.take(3 - cues.length)) {
-        cues.add(
-          LiveCoachCue(
-            kind: 'reference',
-            headline: entry.$1.title,
-            suggestion: _shortenSentence(entry.$1.content, 150),
-            sourceTitle: isZh ? '本地文档' : 'Workspace Doc',
-          ),
-        );
-      }
+      batch.add(line);
+      chars += line.length;
     }
-
-    // 4. Optional LLM refinement when a local/permitted model is live and we have a question.
-    if (cues.isNotEmpty && cues.first.kind != 'reference') {
-      try {
-        final provider = resolveProvider(
-          settings: settings,
-          providers: providers,
-          operation: AiOperation.groundedChat,
-        );
-        final refText = cues
-            .where((c) => c.kind == 'reference')
-            .map((c) => '${c.headline}: ${c.suggestion}')
-            .join('\n');
-        final llm = await _tryChatCompletion(
-          provider: provider,
-          privateMode: settings.privateAiMode,
-          trustedLocalHosts: settings.trustedLocalHosts,
-          systemPrompt: isZh
-              ? '你是实时会议发言教练。基于最近对话和参考资料，给出1条不超过45字的直接回应建议，不要废话。'
-              : 'You are a live meeting coach. Give one crisp, actionable reply tip (<= 30 words) based on the latest question and references.',
-          userPrompt:
-              'Recent:\n${slice.map((t) => '${t.speakerName}: ${t.text}').join('\n')}\n\nReferences:\n$refText',
-        );
-        if (llm != null && llm.trim().isNotEmpty) {
-          cues[0] = LiveCoachCue(
-            kind: cues[0].kind,
-            headline: cues[0].headline,
-            suggestion: llm.trim(),
-            sourceTitle: provider.name,
-          );
-        }
-      } on PrivateAiBlockedException {
-        // Keep deterministic cue.
-      }
-    }
-
-    return cues.take(3).toList();
+    if (batch.isNotEmpty) await run(batch);
+    return out;
   }
 
   Map<String, dynamic>? _extractJsonMap(String raw) {
@@ -2682,40 +2593,42 @@ class AiRouterService {
     if (isMobile) {
       return ModelRecommendation(
         llmModelId: hw.estimatedRamGb >= 12 ? 'qwen3.5-2b' : 'qwen3-0.6b',
-        asrModelId: isChinese ? 'sensevoice-small-int8' : 'whisperSmall',
+        asrModelId: 'sensevoice-small-int8',
         vadModelId: 'silero-vad',
-        diarizerModelId: 'wespeaker-voxceleb-resnet34-LM',
+        diarizerModelId: 'nemotron3-diarization',
         rationale: isChinese
-            ? '手机随身模式：采用轻量本地模型（Qwen3 + SenseVoice Small 228MB + Silero VAD + WeSpeaker），兼顾中文/中英混说识别与省电内存占用。'
-            : 'Pocket mobile envelope: Qwen3 + SenseVoice/Whisper Small + Silero VAD + WeSpeaker keeps phone memory & battery footprint ultra-lean.',
+            ? '手机随身模式：采用轻量本地模型（Qwen3 + SenseVoice Small 228MB + Silero VAD + Nemotron 3），兼顾中文/中英混说识别与省电内存占用。'
+            : 'Pocket mobile envelope: Qwen3 + SenseVoice Small + Silero VAD + Nemotron 3 keeps phone memory & battery footprint ultra-lean.',
       );
     }
     if (hw.estimatedRamGb >= 24) {
       return const ModelRecommendation(
         llmModelId: 'qwen3.5-9b',
-        asrModelId: 'whisperTurbo',
+        asrModelId: 'cohere-transcribe-2-nano-q5_k',
         vadModelId: 'silero-vad',
         diarizerModelId: 'sortformer-4spk',
-        rationale: '24+ GB RAM supports Qwen3.5 9B alongside Whisper Large v3 Turbo, BGE-M3 embeddings, Silero VAD, and Sortformer 4-speaker diarization.',
+        rationale: '24+ GB RAM supports Qwen3.5 9B alongside Cohere Transcribe, BGE-M3 embeddings, Silero VAD, and Sortformer 4-speaker diarization.',
       );
     }
     if (hw.estimatedRamGb >= 12) {
       return const ModelRecommendation(
         llmModelId: 'qwen3.5-4b',
-        asrModelId: 'whisperTurbo',
+        asrModelId: 'cohere-transcribe-2-nano-q5_k',
         vadModelId: 'silero-vad',
         diarizerModelId: 'sortformer-4spk',
-        rationale: '16 GB tier matches TalkBar 0.3.7 default: Qwen3.5 4B Q4_K_M + Whisper Large v3 Turbo + BGE-M3 + Silero VAD + Sortformer.',
+        rationale: '16 GB tier: Qwen3.5 4B Q4_K_M + Cohere Transcribe + BGE-M3 + Silero VAD + Sortformer.',
       );
     }
     return ModelRecommendation(
       llmModelId: 'qwen3.5-2b',
-      asrModelId: isChinese ? 'sensevoice-small-int8' : 'whisperSmall',
+      asrModelId: isChinese
+          ? 'sensevoice-small-int8'
+          : 'cohere-transcribe-2-nano-q5_k',
       vadModelId: 'silero-vad',
-      diarizerModelId: 'wespeaker-voxceleb-resnet34-LM',
+      diarizerModelId: 'nemotron3-diarization',
       rationale: isChinese
-          ? '轻量内存档位：Qwen3.5 2B + SenseVoice Small (228MB) + Silero VAD + WeSpeaker，低内存设备流畅运行。'
-          : 'Compact/mobile memory envelope: Qwen3.5 2B + Whisper Small + Silero VAD + WeSpeaker keeps local memory footprint lean.',
+          ? '轻量内存档位：Qwen3.5 2B + SenseVoice Small (228MB) + Silero VAD + Nemotron 3，低内存设备流畅运行。'
+          : 'Compact memory envelope: Qwen3.5 2B + Cohere Transcribe + Silero VAD + Nemotron 3 keeps local memory footprint lean.',
     );
   }
 

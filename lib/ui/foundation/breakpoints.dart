@@ -1,5 +1,3 @@
-import 'package:material_ui/material_ui.dart';
-
 /// Window size classes driving the responsive shell.
 enum WindowSize {
   /// Phones and narrow windows: bottom navigation, one pane at a time.
@@ -26,8 +24,4 @@ class Breakpoints {
       : width >= medium
       ? WindowSize.medium
       : WindowSize.compact;
-}
-
-extension WindowSizeContext on BuildContext {
-  WindowSize get windowSize => Breakpoints.of(MediaQuery.sizeOf(this).width);
 }

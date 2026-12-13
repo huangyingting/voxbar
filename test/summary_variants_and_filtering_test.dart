@@ -175,56 +175,12 @@ void main() {
           ),
           isFalse,
         );
-
-        // Re-enable speaker and exclude a single turn instead
-        await state.meetings.setSpeakerExcludedFromAi(
-          session.id,
-          targetSpeaker.id,
-          false,
-        );
-        final firstTurn = turns.first;
-        await state.meetings.editTranscriptTurn(
-          session.id,
-          firstTurn.id,
-          isExcluded: true,
-        );
-        final afterTurnExcl = state.meetings.aiIncludedTurnsForSession(
-          session.id,
-        );
-        expect(afterTurnExcl.any((t) => t.id == firstTurn.id), isFalse);
       });
 
-      test('translates transcript, clears translations, exports & deletes audio while keeping transcript', () async {
+      test('deletes audio while keeping the transcript', () async {
         final session = state.meetings.sessions.first;
 
-        await state.meetings.translateSessionTranscript(session.id, 'Spanish');
-        final translatedTurns = state.meetings.turnsForSession(session.id);
-        expect(
-          translatedTurns.every((t) => t.translatedText.isNotEmpty),
-          isTrue,
-        );
-        expect(
-          state.meetings.sessions
-              .firstWhere((s) => s.id == session.id)
-              .translationTarget,
-          equals('Spanish'),
-        );
-
-        await state.meetings.clearSessionTranslations(session.id);
-        expect(
-          state.meetings
-              .turnsForSession(session.id)
-              .every((t) => t.translatedText.isEmpty),
-          isTrue,
-        );
-        expect(
-          state.meetings.sessions
-              .firstWhere((s) => s.id == session.id)
-              .translationTarget,
-          isEmpty,
-        );
-
-        // Attach a dummy WAV file to test Export WAV & Delete Audio
+        // Attach a dummy WAV file to delete.
         final wavPath = p.join(tempDir.path, 'session_recording.wav');
         await File(wavPath).writeAsBytes(const [82, 73, 70, 70, 0, 0, 0, 0]);
         final withAudio = state.meetings.sessions
@@ -235,14 +191,6 @@ void main() {
           for (final s in state.meetings.sessions)
             s.id == session.id ? withAudio : s,
         ];
-
-        final exportDest = p.join(tempDir.path, 'exported.wav');
-        final exportedPath = await state.recording.exportSessionAudioWav(
-          session.id,
-          destinationPath: exportDest,
-        );
-        expect(exportedPath, equals(exportDest));
-        expect(await File(exportDest).exists(), isTrue);
 
         final turnCountBefore = state.meetings
             .turnsForSession(session.id)
@@ -267,7 +215,6 @@ void main() {
 
         await state.recording.continueSessionRecording(session.id);
         expect(state.recording.activeLiveSessionId, equals(session.id));
-        expect(state.currentSection, equals(AppSection.sessions));
         expect(
           state.meetings.turnsForSession(session.id).length,
           equals(initialTurns),
@@ -278,91 +225,24 @@ void main() {
     },
   );
 
-  group('Keywords, Promote-to-Topic & Series Navigation', () {
-    test(
-      'extracts keywords, promotes to topic, and dismisses keyword',
-      () async {
-        final session = state.meetings.sessions.first;
-        final keywords = await state.meetings.extractSessionKeywords(
-          session.id,
-        );
-        expect(keywords, isNotEmpty);
+  group('Keywords & Promote-to-Topic', () {
+    test('extracts keywords and promotes one to a topic', () async {
+      final session = state.meetings.sessions.first;
+      final keywords = await state.meetings.extractSessionKeywords(session.id);
+      expect(keywords, isNotEmpty);
 
-        final firstKw = keywords.first;
-        final topic = await state.meetings.convertSessionKeywordToTopic(
-          session.id,
-          firstKw.id,
-        );
-        expect(topic, isNotNull);
-        expect(state.meetings.topics.any((t) => t.id == topic!.id), isTrue);
-        expect(
-          state.meetings.sessions.firstWhere((s) => s.id == session.id).topics,
-          contains(topic!.id),
-        );
-
-        if (keywords.length >= 2) {
-          final secondKw = keywords[1];
-          await state.meetings.dismissSessionKeyword(session.id, secondKw.id);
-          expect(
-            state.meetings
-                .keywordsForSession(session.id)
-                .any((k) => k.id == secondKw.id),
-            isFalse,
-          );
-        }
-      },
-    );
-
-    test(
-      'computes previous/next navigation across a recurring session series',
-      () async {
-        final now = DateTime.now();
-        final s1 = SessionRecord(
-          id: 'ser_1',
-          title: 'Weekly Sync #1',
-          createdAt: now.subtract(const Duration(days: 14)),
-          durationSeconds: 1800,
-          status: SessionStatus.completed,
-          audioMode: AudioSourceMode.micAndSystem,
-          templateId: 'general',
-          seriesId: 'series_weekly',
-          seriesName: 'Weekly Sync',
-        );
-        final s2 = SessionRecord(
-          id: 'ser_2',
-          title: 'Weekly Sync #2',
-          createdAt: now.subtract(const Duration(days: 7)),
-          durationSeconds: 1800,
-          status: SessionStatus.completed,
-          audioMode: AudioSourceMode.micAndSystem,
-          templateId: 'general',
-          seriesId: 'series_weekly',
-          seriesName: 'Weekly Sync',
-        );
-        final s3 = SessionRecord(
-          id: 'ser_3',
-          title: 'Weekly Sync #3',
-          createdAt: now.subtract(const Duration(days: 1)),
-          durationSeconds: 1800,
-          status: SessionStatus.completed,
-          audioMode: AudioSourceMode.micAndSystem,
-          templateId: 'general',
-          seriesId: 'series_weekly',
-          seriesName: 'Weekly Sync',
-        );
-        for (final s in [s1, s2, s3]) {
-          await db.upsertSession(s);
-        }
-        state.meetings.sessions = [s3, s2, s1, ...state.meetings.sessions];
-
-        final navMid = state.meetings.seriesNavigationFor('ser_2');
-        expect(navMid, isNotNull);
-        expect(navMid!.index, equals(1));
-        expect(navMid.total, equals(3));
-        expect(navMid.previous?.id, equals('ser_1'));
-        expect(navMid.next?.id, equals('ser_3'));
-      },
-    );
+      final firstKw = keywords.first;
+      final topic = await state.meetings.convertSessionKeywordToTopic(
+        session.id,
+        firstKw.id,
+      );
+      expect(topic, isNotNull);
+      expect(state.meetings.topics.any((t) => t.id == topic!.id), isTrue);
+      expect(
+        state.meetings.sessions.firstWhere((s) => s.id == session.id).topics,
+        contains(topic!.id),
+      );
+    });
   });
 
   group(
@@ -386,7 +266,11 @@ void main() {
           title: 'Secret Launch Codeword',
           content: 'The launch codeword for Q4 is ORION-99.',
         );
-        await state.chat.toggleChatAttachedNote(thread.id, note.id);
+        await state.chat.updateChatAttachments(
+          state.chat.chatThreads
+              .firstWhere((t) => t.id == thread.id)
+              .copyWith(attachedNoteIds: [note.id]),
+        );
         expect(
           state.chat.chatThreads
               .firstWhere((t) => t.id == thread.id)
@@ -477,19 +361,19 @@ void main() {
     });
 
     test('VoxStrings supports all 16 TalkBar UI locales with fallback normalization', () {
-      for (final code in VoxStrings.supportedLocales) {
-        final s = VoxStrings.of(code);
-        expect(s.navHome, isNotEmpty);
-        expect(s.navSettings, isNotEmpty);
-        expect(s.commandPalette, isNotEmpty);
+      for (final locale in SupportedLocaleInfo.all) {
+        final s = VoxStrings.of(locale.code);
+        expect(s.locale, locale.code);
+        expect(s.settingsTitle, isNotEmpty);
+        expect(s.newNote, isNotEmpty);
       }
       expect(
-        VoxStrings.of('zh_Hans').navHome,
-        equals(VoxStrings.of('zh-CN').navHome),
+        VoxStrings.of('zh_Hans').settingsTitle,
+        equals(VoxStrings.of('zh-CN').settingsTitle),
       );
       expect(
-        VoxStrings.of('unknown-xx').navHome,
-        equals(VoxStrings.of('en').navHome),
+        VoxStrings.of('unknown-xx').settingsTitle,
+        equals(VoxStrings.of('en').settingsTitle),
       );
     });
 

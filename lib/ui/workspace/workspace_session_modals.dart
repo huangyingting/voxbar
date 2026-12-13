@@ -74,7 +74,7 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
@@ -286,7 +286,7 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
@@ -663,7 +663,7 @@ class _SectionHeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return Row(
       children: [
         Expanded(
@@ -740,7 +740,7 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
@@ -976,6 +976,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
 
   Future<void> _copyExport(SessionRecord session) async {
     final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
+    await widget.state.meetings.ensureTurnsLoaded([session.id]);
     final content = ExportService.exportSession(
       session: session,
       turns: widget.state.meetings.turnsForSession(session.id),
@@ -1040,15 +1041,48 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
     }
   }
 
+  Future<void> _sendTo(
+    ExternalConnectorRecord connector,
+    SessionRecord session,
+  ) async {
+    setState(() => _busy = true);
+    try {
+      final result = await widget.state.automation.publishSessionToConnector(
+        connector: connector,
+        session: session,
+      );
+      if (!mounted) return;
+      VbToast.show(
+        context,
+        result.message,
+        tone: result.success ? VbTone.success : VbTone.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static IconData _connectorIcon(ExternalConnectorKind kind) => switch (kind) {
+    ExternalConnectorKind.notion => Icons.article_outlined,
+    ExternalConnectorKind.obsidian => Icons.folder_special_outlined,
+    ExternalConnectorKind.slack ||
+    ExternalConnectorKind.teams => Icons.forum_outlined,
+    ExternalConnectorKind.telegram => Icons.send_rounded,
+    ExternalConnectorKind.webhook => Icons.webhook_rounded,
+  };
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
         final session = widget.state.meetings.getSessionById(widget.sessionId);
         if (session == null) return const SizedBox.shrink();
+        final connectors = widget.state.automation.externalConnectorsList
+            .where((c) => c.enabled)
+            .toList();
         final shares = widget.state.automation.shareLinks
             .where((s) => s.entityId == session.id && !s.revoked)
             .toList();
@@ -1144,6 +1178,34 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                     ),
                   ],
                 ),
+                if (connectors.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    tx('Send to'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colors.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final connector in connectors)
+                        VbButton(
+                          label: connector.name,
+                          icon: _connectorIcon(connector.kind),
+                          variant: VbButtonVariant.outline,
+                          size: VbButtonSize.sm,
+                          onPressed: _busy
+                              ? null
+                              : () => _sendTo(connector, session),
+                        ),
+                    ],
+                  ),
+                ],
                 if (shares.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   Divider(height: 1, color: colors.border),

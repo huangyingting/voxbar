@@ -269,20 +269,6 @@ class AudioPlaybackService {
     }
   }
 
-  Future<void> togglePlayPause() async {
-    if (_state.isPlaying) {
-      await pause();
-    } else {
-      await play();
-    }
-  }
-
-  Future<void> skipForward([int deltaMs = 15000]) =>
-      seekTo(_state.positionMs + deltaMs);
-
-  Future<void> skipBackward([int deltaMs = 15000]) =>
-      seekTo(_state.positionMs - deltaMs);
-
   Future<void> pause() async {
     _tickTimer?.cancel();
     _tickTimer = null;
@@ -322,23 +308,6 @@ class AudioPlaybackService {
         _state.audioPath!,
         positionMs: clamped,
         speed: _state.speed,
-      );
-    }
-  }
-
-  Future<void> setSpeed(double speed) async {
-    final clamped = speed.clamp(0.5, 2.5);
-    final wasPlaying = _state.isPlaying;
-    _emit(_state.copyWith(speed: clamped));
-    if (_usedNativeChannel) {
-      try {
-        await _channel.invokeMethod<void>('setSpeed', {'speed': clamped});
-      } catch (_) {}
-    } else if (wasPlaying && Platform.isLinux && _state.audioPath != null) {
-      await _tryStartLinuxPlayback(
-        _state.audioPath!,
-        positionMs: _state.positionMs,
-        speed: clamped,
       );
     }
   }

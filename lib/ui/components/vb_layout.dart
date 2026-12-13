@@ -54,7 +54,7 @@ class VbPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -258,7 +258,7 @@ class VbCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final hasHeader = title != null || trailing != null;
     // A header-only card (body is `SizedBox.shrink()`) skips the empty body
     // and its divider instead of rendering a blank strip.
@@ -425,7 +425,7 @@ class VbEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
@@ -505,7 +505,7 @@ class VbToast {
   }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    final c = context.voxColors;
+    final c = context.vox;
     final hasAction = actionLabel != null && onAction != null;
     final effectiveDuration = duration ?? Duration(seconds: hasAction ? 5 : 3);
     final viewportWidth = MediaQuery.maybeSizeOf(context)?.width ?? 0;
@@ -527,7 +527,7 @@ class VbToast {
       VbTone.danger => c.liveRed,
       VbTone.info => c.questionBlue,
       VbTone.accent => c.olive,
-      VbTone.neutral => c.paper,
+      VbTone.neutral => c.surface,
     };
 
     messenger
@@ -559,7 +559,7 @@ class VbToast {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: c.paper,
+                    color: c.surface,
                   ),
                 ),
               ),
@@ -574,7 +574,7 @@ class VbToast {
                     child: Icon(
                       Icons.close_rounded,
                       size: 15,
-                      color: c.paper.withValues(alpha: 0.72),
+                      color: c.surface.withValues(alpha: 0.72),
                     ),
                   ),
                 ),

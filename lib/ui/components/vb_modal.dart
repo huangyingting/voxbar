@@ -77,7 +77,7 @@ class _VbCenteredModalHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final mq = MediaQuery.of(context);
     final isCompact = mq.size.width < 600;
     final resolvedMargin =
@@ -98,7 +98,7 @@ class _VbCenteredModalHost extends StatelessWidget {
     final inner = rawContent
         ? child
         : Material(
-            color: c.paper,
+            color: c.surface,
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
@@ -107,7 +107,7 @@ class _VbCenteredModalHost extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: c.paper,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(18),
                 boxShadow: [
                   BoxShadow(
@@ -179,7 +179,7 @@ class VbModalFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final palette = vbTonePalette(c, iconTone);
 
     return Column(
@@ -315,7 +315,7 @@ class VbConfirmModal {
           message,
           style: TextStyle(
             fontSize: 13.5,
-            color: ctx.voxColors.inkSecondary,
+            color: ctx.vox.inkSecondary,
             height: 1.5,
           ),
         ),
@@ -411,7 +411,7 @@ class _VbPickerModalState<T> extends State<VbPickerModal<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final q = _query.trim().toLowerCase();
     final filtered = q.isEmpty
         ? widget.options
@@ -497,7 +497,7 @@ class _VbPickerRowState<T> extends State<_VbPickerRow<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final opt = widget.option;
     return MouseRegion(
       cursor: SystemMouseCursors.click,

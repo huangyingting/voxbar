@@ -49,7 +49,7 @@ class _VbButtonState extends State<VbButton> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final enabled = widget.onPressed != null && !widget.loading;
 
     final ({
@@ -106,7 +106,7 @@ class _VbButtonState extends State<VbButton> {
             hoverBg: c.isDark
                 ? Color.alphaBlend(Colors.black.withAlpha(24), c.ink)
                 : Color.alphaBlend(Colors.white.withAlpha(28), c.ink),
-            fg: c.paper,
+            fg: c.surface,
             border: null,
           ),
           VbButtonVariant.accent => (
@@ -122,7 +122,7 @@ class _VbButtonState extends State<VbButton> {
             border: c.border,
           ),
           VbButtonVariant.outline => (
-            bg: c.paper,
+            bg: c.surface,
             hoverBg: c.elevated,
             fg: c.ink,
             border: c.border,
@@ -293,7 +293,7 @@ class _VbIconButtonState extends State<VbIconButton> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final enabled = widget.onPressed != null;
     final palette = widget.tone != null ? vbTonePalette(c, widget.tone!) : null;
 
@@ -312,7 +312,7 @@ class _VbIconButtonState extends State<VbIconButton> {
     } else {
       bg = _hovered && enabled
           ? c.elevated
-          : (widget.outlined ? c.paper : Colors.transparent);
+          : (widget.outlined ? c.surface : Colors.transparent);
       fg =
           widget.color ??
           (enabled ? c.inkSecondary : c.inkMuted.withAlpha(120));
@@ -379,7 +379,7 @@ class _VbSwitchState extends State<VbSwitch> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final enabled = widget.onChanged != null;
     final knobSize = widget.height - 6;
 
@@ -427,7 +427,7 @@ class _VbSwitchState extends State<VbSwitch> {
                         ? (c.olive.computeLuminance() > 0.42
                               ? const Color(0xFF161907)
                               : Colors.white)
-                        : c.paper,
+                        : c.surface,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
@@ -468,7 +468,7 @@ class VbSwitchTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return InkWell(
       onTap: onChanged != null ? () => onChanged!(!value) : null,
       borderRadius: BorderRadius.circular(10),
@@ -566,7 +566,7 @@ class VbSegmentedControl<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final items = options.map((opt) {
       final selected = opt.value == value;
       final child = _VbSegmentItem(
@@ -615,7 +615,7 @@ class _VbSegmentItemState<T> extends State<_VbSegmentItem<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -632,8 +632,8 @@ class _VbSegmentItemState<T> extends State<_VbSegmentItem<T>> {
           ),
           decoration: BoxDecoration(
             color: widget.selected
-                ? c.paper
-                : (_hovered ? c.paper.withAlpha(110) : Colors.transparent),
+                ? c.surface
+                : (_hovered ? c.surface.withAlpha(110) : Colors.transparent),
             borderRadius: BorderRadius.circular(widget.compact ? 6.5 : 8),
             border: widget.selected
                 ? Border.all(color: c.border.withAlpha(190))
@@ -738,7 +738,7 @@ class _VbChipState extends State<VbChip> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final palette = widget.tone != null ? vbTonePalette(c, widget.tone!) : null;
 
     final Color bg;
@@ -750,11 +750,11 @@ class _VbChipState extends State<VbChip> {
       border = palette?.border ?? c.oliveBorder;
       fg = palette?.fg ?? c.olive;
     } else if (palette != null) {
-      bg = _hovered ? palette.bg : c.paper;
+      bg = _hovered ? palette.bg : c.surface;
       border = palette.border;
       fg = palette.fg;
     } else {
-      bg = _hovered ? c.elevated : c.paper;
+      bg = _hovered ? c.elevated : c.surface;
       border = c.border;
       fg = c.inkSecondary;
     }
@@ -897,7 +897,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     VbSelectOption<T>? current;
     for (final opt in widget.options) {
       if (opt.value == widget.value) {
@@ -937,7 +937,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
               vertical: widget.compact ? 6 : 8,
             ),
             decoration: BoxDecoration(
-              color: _hovered ? c.elevated : c.paper,
+              color: _hovered ? c.elevated : c.surface,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: _hovered
@@ -1056,7 +1056,7 @@ class VbMenuButton<T> extends StatelessWidget {
   final Widget? child;
 
   Future<void> _openMenu(BuildContext context) async {
-    final c = context.voxColors;
+    final c = context.vox;
     final box = context.findRenderObject() as RenderBox?;
     final overlayBox =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
@@ -1128,7 +1128,7 @@ class VbMenuButton<T> extends StatelessWidget {
     final selected = await showMenu<T>(
       context: context,
       position: position,
-      color: c.paper,
+      color: c.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 8,
       shadowColor: Colors.black.withAlpha(c.isDark ? 120 : 34),
@@ -1231,7 +1231,7 @@ class _VbInputState extends State<VbInput> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final hasText = (widget.controller?.text ?? '').isNotEmpty;
 
     Widget? suffixWidget = widget.suffix;
@@ -1367,7 +1367,7 @@ class VbProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final p = vbTonePalette(c, tone);
     final clamped = value?.clamp(0.0, 1.0);
 
@@ -1432,6 +1432,133 @@ class VbProgressBar extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Compact tappable card for a secondary choice: icon, title and a one-line
+/// caption, with hover lift and a busy spinner.
+class VbChoiceCard extends StatefulWidget {
+  const VbChoiceCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onPressed,
+    this.caption,
+    this.tone = VbTone.neutral,
+    this.busy = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? caption;
+  final VoidCallback? onPressed;
+  final VbTone tone;
+  final bool busy;
+
+  @override
+  State<VbChoiceCard> createState() => _VbChoiceCardState();
+}
+
+class _VbChoiceCardState extends State<VbChoiceCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final tone = vbTonePalette(c, widget.tone);
+    final enabled = widget.onPressed != null && !widget.busy;
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        transform: Matrix4.translationValues(
+          0,
+          _hovered && enabled ? -1.5 : 0,
+          0,
+        ),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: _hovered && enabled ? tone.border : c.border,
+          ),
+          boxShadow: _hovered && enabled
+              ? [
+                  BoxShadow(
+                    color: c.cardShadow,
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : const [],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: enabled ? widget.onPressed : null,
+            child: Opacity(
+              opacity: widget.onPressed == null && !widget.busy ? 0.5 : 1,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: tone.bg,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: widget.busy
+                          ? Padding(
+                              padding: const EdgeInsets.all(9),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tone.fg,
+                              ),
+                            )
+                          : Icon(widget.icon, size: 16, color: tone.fg),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: c.ink,
+                            ),
+                          ),
+                          if (widget.caption != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.caption!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.3,
+                                color: c.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

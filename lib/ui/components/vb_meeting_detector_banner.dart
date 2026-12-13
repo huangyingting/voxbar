@@ -27,7 +27,7 @@ class VbMeetingDetectorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return VbSurface(
       tone: VbTone.accent,
       radius: 12,

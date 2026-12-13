@@ -175,6 +175,11 @@ class _VoxBarAppState extends State<VoxBarApp> with WidgetsBindingObserver {
     if (lifecycleState == AppLifecycleState.resumed) {
       widget.state.security.recordUserActivity();
     }
+    // Interim captions only help someone looking at them; skip that work
+    // while the window is minimized or the app is in the background.
+    widget.state.liveTranscription.captionsVisible =
+        lifecycleState == AppLifecycleState.resumed ||
+        lifecycleState == AppLifecycleState.inactive;
   }
 
   @override

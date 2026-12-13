@@ -8,7 +8,7 @@
 
 1. **Single Modern UI Framework (`Vb*`)**: All new and updated UI surfaces use `lib/ui/components/` (`VbSurface`, `VbCard`, `VbButton`, `VbIconButton`, `VbSwitch`, `VbSwitchTile`, `VbSegmentedControl`, `VbChip`, `VbSelect`, `VbMenuButton`, `VbInput`, `VbProgressBar`, `VbPageHeader`, `VbEmptyState`, `VbToast`, `VbModal`, `VbModalFrame`, `VbConfirmModal`, `VbPickerModal`, `VbWorkspaceNavItem`, `VbWorkspaceRailSwitcher`) plus focused `Vb*` extensions. No raw `AlertDialog`, `showDialog`, or `showModalBottomSheet`.
 2. **Clean Implementation (Zero Legacy / Zero Fallback)**: Consolidate onto `WorkspaceShell` as the sole application shell. Remove unused legacy shell and superseded screen files (`app_shell.dart`, `home_screen.dart`, `sessions_list_screen.dart`, `live_session_screen.dart`, `session_detail_screen.dart`, `session_prep_screen.dart`) after ensuring all capabilities live cleanly in `WorkspaceShell` and its module views.
-3. **Pure VoxBar Identity**: Zero legacy third-party naming anywhere; omit upstream paywall, licensing, telemetry, and proprietary account sync while keeping full local-first + BYOK (Bring Your Own Key / Ollama / local FFI Whisper & LLM) support.
+3. **Pure VoxBar Identity**: Zero legacy third-party naming anywhere; omit upstream paywall, licensing, telemetry, and proprietary account sync while keeping full local-first + BYOK (Bring Your Own Key / Ollama / local FFI speech & LLM) support.
 4. **Desktop & Mobile Responsive**: Every view adapts smoothly across Windows/Linux/macOS desktop split layouts and narrow Android/iOS widths with zero horizontal overflow and centered floating `VbModal` dialogs.
 
 ---

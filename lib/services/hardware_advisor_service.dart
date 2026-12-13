@@ -64,31 +64,30 @@ class HardwareAdvisorService {
         recommendedAsrId = preferChinese
             ? 'sensevoice-small-int8'
             : 'cohere-transcribe-2-nano-q5_k';
-        recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
+        recommendedDiarizerId = 'nemotron3-diarization';
       } else {
         tierLabel = preferChinese
             ? '手机随身 / 轻量化省电模式'
             : 'Mobile Pocket / Ultra-Light';
         recommendedComputeMode = 'low_power';
         recommendedLlmId = 'qwen3-0.6b';
-        recommendedAsrId = preferChinese
-            ? 'sensevoice-small-int8'
-            : 'whisperSmall';
-        recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
+        // SenseVoice: zh/en/ja/ko/yue at ~30× real time in ~370 MB.
+        recommendedAsrId = 'sensevoice-small-int8';
+        recommendedDiarizerId = 'nemotron3-diarization';
       }
     } else if (totalRamGb >= 24 && (hasDedicatedGpu || cpuCores >= 10)) {
       tierLabel = 'Workstation / High-RAM';
       recommendedComputeMode = hasDedicatedGpu ? 'gpu_accelerated' : 'balanced';
       recommendedLlmId = 'qwen3.5-9b';
-      recommendedAsrId = preferChinese ? 'whisperTurbo' : 'parakeetV3';
-      recommendedDiarizerId = 'ultra-sortformer-8spk';
+      // Full Cohere Transcribe 2.0 was the most accurate local model in our
+      // FLEURS evaluation (zh/en/ja/ko/de/fr); workstations run it in real time.
+      recommendedAsrId = 'cohere-transcribe-2-q5_k';
+      recommendedDiarizerId = 'sortformer-4spk';
     } else if (totalRamGb >= 12 && cpuCores >= 6) {
       tierLabel = 'Standard Laptop / Balanced';
       recommendedComputeMode = hasDedicatedGpu ? 'gpu_accelerated' : 'balanced';
       recommendedLlmId = 'qwen3.5-4b';
-      recommendedAsrId = preferChinese
-          ? 'whisperTurbo'
-          : 'cohere-transcribe-2-nano-q5_k';
+      recommendedAsrId = 'cohere-transcribe-2-nano-q5_k';
       recommendedDiarizerId = 'sortformer-4spk';
     } else if (totalRamGb >= 8) {
       tierLabel = 'Compact / 8 GB RAM';
@@ -97,26 +96,24 @@ class HardwareAdvisorService {
       recommendedAsrId = preferChinese
           ? 'sensevoice-small-int8'
           : 'cohere-transcribe-2-nano-q5_k';
-      recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
+      recommendedDiarizerId = 'nemotron3-diarization';
     } else {
       tierLabel = 'Ultra-Light / Low-RAM';
       recommendedComputeMode = 'low_power';
       recommendedLlmId = 'qwen3-0.6b';
-      recommendedAsrId = preferChinese
-          ? 'sensevoice-small-int8'
-          : 'whisperSmall';
-      recommendedDiarizerId = 'wespeaker-voxceleb-resnet34-LM';
+      recommendedAsrId = 'sensevoice-small-int8';
+      recommendedDiarizerId = 'nemotron3-diarization';
     }
 
     final summary = preferChinese
         ? '${Platform.operatingSystem}（$cpuCores 核，${totalRamGb}GB 内存，$gpu）'
               '基准约 ${(opsPerSec / 1000).toStringAsFixed(0)}k ops/s → '
               '$tierLabel。推荐组合：$recommendedLlmId + $recommendedAsrId + '
-              'bge-m3-q4-k-m + silero-vad + $recommendedDiarizerId（$recommendedComputeMode）。'
+              'bge-m3-q4-k-m + silero-vad + wespeaker + $recommendedDiarizerId（$recommendedComputeMode）。'
         : '${Platform.operatingSystem} ($cpuCores cores, ${totalRamGb}GB RAM, $gpu) '
               'scored ~${(opsPerSec / 1000).toStringAsFixed(0)}k ops/s → '
               '$tierLabel tier. Recommended: $recommendedLlmId + $recommendedAsrId + '
-              'bge-m3-q4-k-m + silero-vad + $recommendedDiarizerId ($recommendedComputeMode).';
+              'bge-m3-q4-k-m + silero-vad + wespeaker + $recommendedDiarizerId ($recommendedComputeMode).';
 
     return HardwareBenchmarkResult(
       platform: Platform.operatingSystem,

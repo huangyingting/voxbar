@@ -36,13 +36,9 @@ class EncryptedSyncService {
   static const Duration _authLockoutDuration = Duration(seconds: 60);
 
   HttpServer? _lanServer;
-  String? _activePairingCode;
-  int _activePort = 0;
   final Map<String, ({int failures, DateTime? lockedUntil})> _authAttempts = {};
 
   bool get isLanServerRunning => _lanServer != null;
-  String? get activePairingCode => _activePairingCode;
-  int get activeLanPort => _activePort;
 
   static bool _constantTimeEquals(String a, String b) {
     final aBytes = utf8.encode(a);
@@ -320,25 +316,6 @@ class EncryptedSyncService {
     }
   }
 
-  /// Pings a LAN peer running [startLanServer] and returns its metadata map,
-  /// or `null` if unreachable.
-  Future<Map<String, dynamic>?> pingLanPeer({
-    required String peerHost,
-    required int peerPort,
-  }) async {
-    try {
-      final uri = Uri.parse(
-        'http://${peerHost.trim()}:$peerPort/voxbar/sync/ping',
-      );
-      final resp = await _http.get(uri).timeout(const Duration(seconds: 5));
-      if (resp.statusCode != 200) return null;
-      final decoded = jsonDecode(resp.body);
-      return decoded is Map<String, dynamic> ? decoded : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   // =========================================================================
   // 2. LAN Wi-Fi Peer Sync Server & Client
   // =========================================================================
@@ -368,8 +345,6 @@ class EncryptedSyncService {
       shared: true,
     );
     _lanServer = server;
-    _activePairingCode = code;
-    _activePort = server.port;
     _authAttempts.clear();
 
     unawaited(
@@ -492,8 +467,6 @@ class EncryptedSyncService {
   Future<void> stopLanServer() async {
     final s = _lanServer;
     _lanServer = null;
-    _activePairingCode = null;
-    _activePort = 0;
     _authAttempts.clear();
     if (s != null) {
       await s.close(force: true);

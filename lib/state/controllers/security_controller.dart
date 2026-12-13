@@ -149,20 +149,6 @@ class SecurityController extends WorkspaceDomain {
     return ok;
   }
 
-  /// Non-blocking Isolate-backed unlock for UI lock screen.
-  Future<bool> unlockVaultWithPassphraseAsync(String passphrase) async {
-    final ok = await vaultSecurity.verifyPasscodeAsync(
-      config: vaultConfig,
-      candidate: passphrase,
-    );
-    if (ok) {
-      isVaultLocked = false;
-      _lastUserActivity = DateTime.now();
-      notifyListeners();
-    }
-    return ok;
-  }
-
   Future<bool> unlockVaultWithBiometric() async {
     final res = await nativePlatform.authenticateWithBiometrics(
       reason: 'Unlock your local VoxBar meeting vault',
@@ -272,13 +258,6 @@ class SecurityController extends WorkspaceDomain {
       message(txf('Failed to enable OS Keystore Vault Sealing: {0}', [e]));
       return false;
     }
-  }
-
-  Future<void> disableKeystoreVaultSealing() async {
-    await vaultSecurity.clearKeystoreMasterKey(nativePlatform);
-    vaultConfig = vaultConfig.copyWith(keystoreSealed: false);
-    await db.saveVaultSecurity(vaultConfig);
-    message(tx('Disabled OS Keystore Vault Sealing.'));
   }
 
   Future<File?> sealDatabaseNow() async {

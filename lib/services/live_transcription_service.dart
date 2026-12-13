@@ -15,6 +15,7 @@ import 'background_compute.dart';
 import 'diagnostics_service.dart';
 import 'glossary_service.dart';
 import 'native_ffi_engine_service.dart';
+import 'speaker_pipeline.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
 
@@ -26,9 +27,9 @@ class VadSegment {
     required this.startMs,
     required this.endMs,
     required this.peakRms,
-    required this.zeroCrossingRate,
     required this.reason,
-    this.diarizedSpeakerHint,
+    this.startSample = 0,
+    this.endSample = 0,
   });
 
   final AudioChannel channel;
@@ -37,9 +38,11 @@ class VadSegment {
   final int startMs;
   final int endMs;
   final double peakRms;
-  final double zeroCrossingRate;
   final VadTriggerReason reason;
-  final String? diarizedSpeakerHint;
+
+  /// Position in the channel's audio, in 16 kHz samples (for diarization).
+  final int startSample;
+  final int endSample;
 
   int get durationMs => math.max(0, endMs - startMs);
 }
@@ -112,10 +115,6 @@ class InactivityAlert {
   final int silentSeconds;
   final bool shouldAutoPause;
   final bool shouldAutoStop;
-
-  String get message => shouldAutoStop
-      ? 'Auto-stopped after ${silentSeconds}s of silence'
-      : 'Auto-paused after ${silentSeconds}s of silence';
 }
 
 /// Encodes and decodes 16-bit PCM WAV files and resamples to 16 kHz mono.
@@ -302,8 +301,9 @@ class WavCodec {
   }
 }
 
-/// Per-channel energy + zero-crossing VAD state machine modeled after TalkBar's
-/// `voice:segment` settled / overflow / flush cadence.
+/// Per-channel speech segmenter modeled after TalkBar's `voice:segment`
+/// settled / overflow / flush cadence. Speech frames come from Silero VAD
+/// when [silero] is set, otherwise from an energy + zero-crossing gate.
 class ChannelVadBuffer {
   ChannelVadBuffer({
     required this.channel,
@@ -312,7 +312,7 @@ class ChannelVadBuffer {
     this.maxSegmentMs = 12000,
     this.minSegmentMs = 300,
     this.sampleRate = 16000,
-    this.diarizationEnabled = true,
+    this.silero,
   });
 
   final AudioChannel channel;
@@ -321,50 +321,55 @@ class ChannelVadBuffer {
   int maxSegmentMs;
   int minSegmentMs;
   final int sampleRate;
-  bool diarizationEnabled;
+
+  /// Streaming Silero VAD (owned by the caller).
+  final SileroVad? silero;
+
+  /// Silero probability above which a 32 ms window is speech.
+  static const double sileroSpeechProbability = 0.5;
 
   static const int maxActiveBufferBytes = 16 * 1024 * 1024; // 16 MiB OOM guard
 
-  final List<Uint8List> _preRoll = [];
+  final List<(Uint8List, int)> _preRoll = []; // (pcm, 16 kHz samples)
   final BytesBuilder _activeBytes = BytesBuilder(copy: false);
   bool _inSpeech = false;
   int _segmentStartMs = 0;
   int _lastSpeechMs = 0;
   int _currentEndMs = 0;
   double _peakRms = 0;
-  double _zcrSum = 0;
-  int _zcrCount = 0;
-  double _noiseFloorRms = 0.0;
-  int _noiseSamples = 0;
-  int maxDiarizedSpeakers = 4;
-  final List<List<double>> _speakerCentroids = [];
-  final List<int> _speakerCounts = [];
+  int _samples = 0; // 16 kHz samples seen on this channel
+  int _segmentStartSample = 0;
+  double _sileroProbability = 0;
 
   bool get isSpeaking => _inSpeech;
   int get activeDurationMs =>
       _inSpeech ? math.max(0, _currentEndMs - _segmentStartMs) : 0;
-  double get estimatedNoiseFloorRms => _noiseFloorRms;
-
-  void resetSpeakerClusters() {
-    _speakerCentroids.clear();
-    _speakerCounts.clear();
-  }
 
   /// Processes one PCM16 frame and returns a finalized [VadSegment] when a
   /// settled silence tail or overflow duration boundary is reached.
-  VadSegment? ingestFrame(AudioPcmFrame frame) {
+  /// [samples16k] is the frame as 16 kHz floats, when the caller has it.
+  VadSegment? ingestFrame(AudioPcmFrame frame, {Float32List? samples16k}) {
     final frameMs = frame.durationMs > 0 ? frame.durationMs : 100;
     final endMs = frame.timestampMs + frameMs;
     final rms = frame.rms > 0 ? frame.rms : computeRms(frame.pcm16);
-    final zcr = computeZeroCrossingRate(frame.pcm16);
-    // Speech typically exhibits energy above threshold and moderate zero-crossing.
-    final isSpeechFrame = rms >= speechThreshold && zcr >= 0.005 && zcr <= 0.45;
-    if (!isSpeechFrame) {
-      _noiseSamples++;
-      _noiseFloorRms = _noiseSamples == 1
-          ? rms
-          : (_noiseFloorRms * 0.9 + rms * 0.1);
+    final frameSamples =
+        samples16k?.length ??
+        (frame.pcm16.length ~/ 2) * 16000 ~/ math.max(1, frame.sampleRate);
+    final vad = silero;
+    final bool isSpeechFrame;
+    if (vad != null) {
+      final probs = vad.accept(
+        samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate),
+      );
+      if (probs.isNotEmpty) _sileroProbability = probs.reduce(math.max);
+      isSpeechFrame = _sileroProbability >= sileroSpeechProbability;
+    } else {
+      final zcr = computeZeroCrossingRate(frame.pcm16);
+      // Speech: energy above threshold with a moderate zero-crossing rate.
+      isSpeechFrame = rms >= speechThreshold && zcr >= 0.005 && zcr <= 0.45;
     }
+    final frameStartSample = _samples;
+    _samples += frameSamples;
 
     if (!_inSpeech) {
       if (isSpeechFrame) {
@@ -373,19 +378,19 @@ class ChannelVadBuffer {
           0,
           frame.timestampMs - (_preRoll.length * frameMs),
         );
+        _segmentStartSample = frameStartSample;
         _lastSpeechMs = endMs;
         _currentEndMs = endMs;
         _peakRms = rms;
-        _zcrSum = zcr;
-        _zcrCount = 1;
         _activeBytes.clear();
-        for (final pre in _preRoll) {
-          _activeBytes.add(pre);
+        for (final (pcm, n) in _preRoll) {
+          _activeBytes.add(pcm);
+          _segmentStartSample -= n;
         }
         _preRoll.clear();
         _activeBytes.add(frame.pcm16);
       } else {
-        _preRoll.add(frame.pcm16);
+        _preRoll.add((frame.pcm16, frameSamples));
         if (_preRoll.length > 2) {
           _preRoll.removeAt(0);
         }
@@ -399,8 +404,6 @@ class ChannelVadBuffer {
     if (rms > _peakRms) _peakRms = rms;
     if (isSpeechFrame) {
       _lastSpeechMs = endMs;
-      _zcrSum += zcr;
-      _zcrCount += 1;
     }
 
     final segmentDuration = _currentEndMs - _segmentStartMs;
@@ -433,9 +436,9 @@ class ChannelVadBuffer {
       startMs: _segmentStartMs,
       endMs: _currentEndMs,
       peakRms: _peakRms,
-      zeroCrossingRate: _zcrCount > 0 ? _zcrSum / _zcrCount : 0.0,
       reason: VadTriggerReason.settled,
-      diarizedSpeakerHint: channel == AudioChannel.mic ? 'You' : 'Others',
+      startSample: _segmentStartSample,
+      endSample: _samples,
     );
   }
 
@@ -456,8 +459,6 @@ class ChannelVadBuffer {
     _lastSpeechMs = 0;
     _currentEndMs = 0;
     _peakRms = 0;
-    _zcrSum = 0;
-    _zcrCount = 0;
   }
 
   VadSegment? _finalize(VadTriggerReason reason) {
@@ -465,7 +466,6 @@ class ChannelVadBuffer {
     final start = _segmentStartMs;
     final end = _currentEndMs;
     final peak = _peakRms;
-    final avgZcr = _zcrCount > 0 ? _zcrSum / _zcrCount : 0.0;
     final duration = end - start;
 
     _inSpeech = false;
@@ -473,27 +473,10 @@ class ChannelVadBuffer {
     _lastSpeechMs = 0;
     _currentEndMs = 0;
     _peakRms = 0;
-    _zcrSum = 0;
-    _zcrCount = 0;
 
     if (duration < minSegmentMs || bytes.isEmpty) {
       return null;
     }
-
-    String? speakerHint;
-    if (channel == AudioChannel.mic) {
-      speakerHint = 'You';
-    } else if (diarizationEnabled) {
-      // Multi-feature acoustic centroid clustering (RMS energy, zero-crossing
-      // rate, spectral centroid proxy, and low/high band ratio) supporting up
-      // to 8 speakers offline when no external ONNX diarizer server is running.
-      final features = extractAcousticFeatures(bytes, peak, avgZcr);
-      final speakerIdx = _assignSpeakerCluster(features);
-      speakerHint = 'Speaker ${speakerIdx + 1}';
-    } else {
-      speakerHint = 'Others';
-    }
-
     return VadSegment(
       channel: channel,
       pcm16: bytes,
@@ -501,95 +484,10 @@ class ChannelVadBuffer {
       startMs: start,
       endMs: end,
       peakRms: peak,
-      zeroCrossingRate: avgZcr,
       reason: reason,
-      diarizedSpeakerHint: speakerHint,
+      startSample: _segmentStartSample,
+      endSample: _samples,
     );
-  }
-
-  /// Extracts a normalized 4-dimensional acoustic voice signature:
-  /// `[energyLog, zeroCrossingRate, spectralDeltaRatio, lowHighBandRatio]`.
-  static List<double> extractAcousticFeatures(
-    Uint8List pcm16,
-    double peakRms,
-    double avgZcr,
-  ) {
-    final samples = pcm16.length ~/ 2;
-    if (samples < 8) {
-      return [peakRms.clamp(0.0, 1.0), avgZcr.clamp(0.0, 1.0), 0.1, 0.5];
-    }
-    final bd = ByteData.sublistView(pcm16);
-    var deltaSum = 0.0;
-    var lowEnergy = 0.0;
-    var highEnergy = 0.0;
-    var prev = bd.getInt16(0, Endian.little) / 32768.0;
-    var lpState = prev;
-    const alpha = 0.18; // ~500 Hz 1st-order low-pass separator at 16 kHz
-    final step = math.max(1, samples ~/ 4000);
-    var count = 0;
-    for (var i = step; i < samples; i += step) {
-      final cur = bd.getInt16(i * 2, Endian.little) / 32768.0;
-      deltaSum += (cur - prev).abs();
-      lpState = lpState + alpha * (cur - lpState);
-      final hp = cur - lpState;
-      lowEnergy += lpState * lpState;
-      highEnergy += hp * hp;
-      prev = cur;
-      count++;
-    }
-    final avgDelta = count > 0 ? (deltaSum / count).clamp(0.0, 1.0) : 0.1;
-    final totalBand = lowEnergy + highEnergy + 1e-9;
-    final lowRatio = (lowEnergy / totalBand).clamp(0.0, 1.0);
-    final energyLog = (math.log(1.0 + peakRms * 15.0) / math.log(16.0)).clamp(
-      0.0,
-      1.0,
-    );
-    return [
-      energyLog,
-      (avgZcr * 2.5).clamp(0.0, 1.0),
-      (avgDelta * 2.5).clamp(0.0, 1.0),
-      lowRatio,
-    ];
-  }
-
-  int _assignSpeakerCluster(List<double> feat) {
-    if (_speakerCentroids.isEmpty) {
-      _speakerCentroids.add(List<double>.from(feat));
-      _speakerCounts.add(1);
-      return 0;
-    }
-    var bestIdx = 0;
-    var bestDist = double.infinity;
-    for (var i = 0; i < _speakerCentroids.length; i++) {
-      final c = _speakerCentroids[i];
-      var d2 = 0.0;
-      for (var k = 0; k < feat.length; k++) {
-        final diff = feat[k] - c[k];
-        // Weight pitch/spectral cues (ZCR, delta, band ratio) higher than volume
-        final w = k == 0 ? 0.5 : 1.3;
-        d2 += diff * diff * w;
-      }
-      final dist = math.sqrt(d2);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestIdx = i;
-      }
-    }
-    const newSpeakerThreshold = 0.36;
-    if (bestDist > newSpeakerThreshold &&
-        _speakerCentroids.length < maxDiarizedSpeakers.clamp(2, 8)) {
-      _speakerCentroids.add(List<double>.from(feat));
-      _speakerCounts.add(1);
-      return _speakerCentroids.length - 1;
-    }
-    // Online running centroid mean update
-    final n = _speakerCounts[bestIdx] + 1;
-    _speakerCounts[bestIdx] = n;
-    final c = _speakerCentroids[bestIdx];
-    for (var k = 0; k < feat.length; k++) {
-      c[k] = c[k] + (feat[k] - c[k]) / n;
-    }
-    return bestIdx;
   }
 
   static double computeRms(Uint8List pcm16) {
@@ -621,11 +519,6 @@ class ChannelVadBuffer {
   }
 }
 
-typedef LiveTranslationFn = Future<String?> Function(
-  String text,
-  String targetLanguage,
-);
-
 /// Dual-channel live transcription engine replicating TalkBar's VAD -> ASR ->
 class _QueuedSegment {
   const _QueuedSegment({required this.segment, required this.sessionId});
@@ -640,7 +533,7 @@ class LiveTranscriptionService {
     required this.audioCapture,
     http.Client? httpClient,
     this.ffiEngine,
-    this.activeAsrModelPathResolver,
+    this.modelPathResolver,
     this.diagnostics,
     int maxPendingSegments = 8,
     this.partialUpdateIntervalMs = 1400,
@@ -651,7 +544,9 @@ class LiveTranscriptionService {
   final AudioCaptureService audioCapture;
   final http.Client _client;
   final NativeFfiEngineService? ffiEngine;
-  final String? Function(String modelId)? activeAsrModelPathResolver;
+
+  /// Installed path of a catalog model (ASR, VAD, diarizer, speaker), or null.
+  final String? Function(String modelId)? modelPathResolver;
   final DiagnosticsService? diagnostics;
   final int maxPendingSegments;
 
@@ -742,6 +637,24 @@ class LiveTranscriptionService {
 
   late ChannelVadBuffer _micVad;
   late ChannelVadBuffer _systemVad;
+  final List<SileroVad> _sileroVads = [];
+  ChannelSpeakerTracker? _micSpeakers;
+  ChannelSpeakerTracker? _systemSpeakers;
+  SpeakerDirectory? _speakerDirectory;
+  Future<void> _speakersSettled = Future.value();
+
+  final StreamController<SpeakerUpdate> _speakerUpdatesController =
+      StreamController<SpeakerUpdate>.broadcast();
+
+  /// Speakers that diarization or voice identification assigned to turns
+  /// after they were emitted.
+  Stream<SpeakerUpdate> get speakerUpdates => _speakerUpdatesController.stream;
+
+  /// Speakers (with voiceprints) of the current or last live session.
+  SpeakerDirectory? get speakerDirectory => _speakerDirectory;
+
+  /// Completes once every turn of the last session has its final speaker.
+  Future<void> get speakersSettled => _speakersSettled;
 
   final Queue<_QueuedSegment> _pendingSegments = Queue<_QueuedSegment>();
   Future<void>? _drainTask;
@@ -769,34 +682,49 @@ class LiveTranscriptionService {
   /// current session's backend; `null` until the first successful decode.
   double? _measuredRealtimeFactor;
 
-  /// whisper.cpp pads every call to a 30 s window, so short interim passes
-  /// cost as much as a full window; wait for a real measurement first.
+  /// Autoregressive models can cost more per interim pass than real time on
+  /// slow machines; wait for a real measurement first.
   bool _interimRequiresMeasurement = false;
 
   double? get measuredRealtimeFactor => _measuredRealtimeFactor;
 
+  /// Whether anyone can see live captions (false while the app is hidden or
+  /// minimized); interim passes are skipped when nobody is watching.
+  bool captionsVisible = true;
+
+  /// Latency of the last interim pass; the next pass waits at least three
+  /// times as long, capping interim work at ~1/3 of one ASR worker.
+  int _lastInterimLatencyMs = 0;
+
   bool get interimCaptionsEnabled {
+    if (_settings.lowPowerMode || !captionsVisible) return false;
     final rtf = _measuredRealtimeFactor;
     if (rtf != null) return rtf <= maxInterimRealtimeFactor;
     return !_interimRequiresMeasurement;
   }
 
+  /// ASR threads: the engine default, or at most 4 (half the cores) in
+  /// low-power mode.
+  static int? _asrThreads(WorkspaceSettings settings) => settings.lowPowerMode
+      ? (Platform.numberOfProcessors ~/ 2).clamp(1, 4)
+      : null;
+
+  /// Records the speed of a final (not interim) decode.
   void _recordDecodeSpeed(int latencyMs, int audioMs) {
     if (audioMs <= 0 || latencyMs <= 0) return;
     final rtf = latencyMs / audioMs;
     final prev = _measuredRealtimeFactor;
-    _measuredRealtimeFactor = prev == null ? rtf : prev * 0.6 + rtf * 0.4;
+    final next = prev == null ? rtf : prev * 0.6 + rtf * 0.4;
+    _measuredRealtimeFactor = next;
   }
 
   String? _activeSessionId;
   WorkspaceSettings _settings = const WorkspaceSettings();
   List<AiProviderProfile> _providers = const [];
-  LiveTranslationFn? _translateFn;
   DateTime? _lastSpeechAt;
   bool _running = false;
   bool _paused = false;
   int _inFlightTranscriptions = 0;
-  String _activeBackendLabel = 'Idle';
   bool _usedFallbackInSession = false;
   String? _lastFallbackReason;
 
@@ -812,14 +740,10 @@ class LiveTranscriptionService {
       _partialsController.stream;
   Stream<InactivityAlert> get inactivityAlerts => _inactivityController.stream;
 
-  bool get isRunning => _running;
-  bool get isPaused => _paused;
   int get inFlightTranscriptions => _inFlightTranscriptions;
   int get queuedSegments => _pendingSegments.length;
   int get droppedSegments => _droppedSegments;
-  String get activeBackendLabel => _activeBackendLabel;
   bool get usedFallbackInSession => _usedFallbackInSession;
-  String? get lastFallbackReason => _lastFallbackReason;
 
   void _resetInterimState({AudioChannel? channel}) {
     if (channel != null) {
@@ -844,8 +768,8 @@ class LiveTranscriptionService {
     required List<AiProviderProfile> providers,
     String? language,
     bool? sessionPrivateOnly,
-    LiveTranslationFn? translateFn,
-    LiveTranslationFn? translator,
+    AudioSourceMode audioMode = AudioSourceMode.micAndSystem,
+    SpeakerDirectory? speakers,
   }) {
     final prevSub = _pcmSub;
     _pcmSub = null;
@@ -861,10 +785,14 @@ class LiveTranscriptionService {
     _unreachableHttpBackoffUntil.clear();
     _resetInterimState();
     _measuredRealtimeFactor = null;
-    _interimRequiresMeasurement =
-        AppCatalogs.modelById(settings.activeAsrModelId)?.runtimeEngine ==
-            'whisper.cpp' &&
-        (ffiEngine?.isWhisperFfiReady ?? false);
+    _lastInterimLatencyMs = 0;
+    // Autoregressive engines (Cohere Transcribe) can cost more per
+    // interim pass than real time on slow machines: measure a final segment
+    // first. SenseVoice/GigaAM (CTC) are cheap enough to start right away.
+    _interimRequiresMeasurement = !AppCatalogs.fastAsrModels.contains(
+      AppCatalogs.modelById(settings.activeAsrModelId)?.id ??
+          settings.activeAsrModelId,
+    );
 
     _activeSessionId = sessionId;
     var effectiveSettings = settings;
@@ -878,12 +806,11 @@ class LiveTranscriptionService {
     }
     _settings = effectiveSettings;
     _providers = providers;
-    _translateFn = translator ?? translateFn;
     _running = true;
     _paused = false;
     _lastSpeechAt = DateTime.now();
 
-    final resolvedModelPath = activeAsrModelPathResolver?.call(
+    final resolvedModelPath = modelPathResolver?.call(
       effectiveSettings.activeAsrModelId,
     );
     diagnostics?.info(
@@ -895,7 +822,7 @@ class LiveTranscriptionService {
         'activeAsrModelId': effectiveSettings.activeAsrModelId,
         'resolvedModelPath': resolvedModelPath ?? '(missing)',
         'vadThreshold': effectiveSettings.vadSpeechThreshold,
-        'whisperServerUrl': effectiveSettings.whisperServerUrl,
+        'asrServerUrl': effectiveSettings.asrServerUrl,
         'onnxWorkerUrl': effectiveSettings.onnxWorkerUrl,
         'privateAiMode': effectiveSettings.privateAiMode,
       },
@@ -922,24 +849,49 @@ class LiveTranscriptionService {
       immediate: true,
     );
 
+    _closeSileroVads();
+    final sileroPath = modelPathResolver?.call(
+      effectiveSettings.activeVadModelId,
+    );
+    SileroVad? openSilero() {
+      final vad = sileroPath == null
+          ? null
+          : ffiEngine?.openSileroVad(sileroPath);
+      if (vad != null) _sileroVads.add(vad);
+      return vad;
+    }
+
     _micVad = ChannelVadBuffer(
       channel: AudioChannel.mic,
       speechThreshold: effectiveSettings.vadSpeechThreshold,
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
-      diarizationEnabled: effectiveSettings.activeDiarizerModelId.isNotEmpty,
+      silero: openSilero(),
     );
-    _systemVad =
-        ChannelVadBuffer(
-            channel: AudioChannel.system,
-            speechThreshold: effectiveSettings.vadSpeechThreshold,
-            silenceTailMs: effectiveSettings.vadSilenceTailMs,
-            maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
-            diarizationEnabled:
-                effectiveSettings.activeDiarizerModelId.isNotEmpty,
-          )
-          ..maxDiarizedSpeakers =
-              effectiveSettings.activeDiarizerModelId.contains('8spk') ? 8 : 4;
+    _systemVad = ChannelVadBuffer(
+      channel: AudioChannel.system,
+      speechThreshold: effectiveSettings.vadSpeechThreshold,
+      silenceTailMs: effectiveSettings.vadSilenceTailMs,
+      maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
+      silero: openSilero(),
+    );
+    final directory =
+        speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You');
+    _speakerDirectory = directory;
+    _micSpeakers = _speakerTracker(
+      directory,
+      effectiveSettings,
+      // A microphone-only recording can hold a whole room; with system audio
+      // the microphone is the user.
+      diarize: audioMode == AudioSourceMode.microphone,
+      fixed: audioMode == AudioSourceMode.microphone ? null : directory.you,
+    );
+    _systemSpeakers = _speakerTracker(
+      directory,
+      effectiveSettings,
+      diarize: true,
+      fixed: null,
+    );
 
     _pcmSub = audioCapture.pcmFrames.listen(_handlePcmFrame);
     _inactivityTimer = Timer.periodic(
@@ -948,20 +900,78 @@ class LiveTranscriptionService {
     );
   }
 
-  void updateConfig({
-    required WorkspaceSettings settings,
-    required List<AiProviderProfile> providers,
+  /// Speaker assignment for one channel. Without a diarizer, every turn
+  /// goes to [fixed], or else to one [undiarizedName] speaker.
+  ChannelSpeakerTracker _speakerTracker(
+    SpeakerDirectory directory,
+    WorkspaceSettings settings, {
+    required bool diarize,
+    required SessionVoice? fixed,
+    String undiarizedId = 'sp_others',
+    String undiarizedName = 'Others',
+    void Function(SpeakerUpdate update)? onUpdate,
   }) {
-    _settings = settings;
-    _providers = providers;
-    if (_running) {
-      for (final vad in [_micVad, _systemVad]) {
-        vad.speechThreshold = settings.vadSpeechThreshold;
-        vad.silenceTailMs = settings.vadSilenceTailMs;
-        vad.maxSegmentMs = settings.vadMaxSegmentMs;
-        vad.diarizationEnabled = settings.activeDiarizerModelId.isNotEmpty;
-      }
+    final resolve = modelPathResolver;
+    final ffi = ffiEngine;
+    final speechReady =
+        ffi != null && resolve != null && ffi.isSpeechModelsReady;
+    final diarizerId = diarize && speechReady
+        ? pickDiarizerModel(
+            choice: settings.diarizationModel,
+            speakerMode: settings.speakerMode,
+            isInstalled: (id) => resolve(id) != null,
+          )
+        : null;
+    return ChannelSpeakerTracker(
+      ffi: ffi,
+      directory: directory,
+      onUpdate: onUpdate ?? _safeEmitSpeakerUpdate,
+      diarizerModelPath: diarizerId == null ? null : resolve!(diarizerId),
+      embeddingModelPath: speechReady ? resolve(speakerEmbeddingModelId) : null,
+      fixedSpeaker:
+          fixed ??
+          (diarizerId == null
+              ? directory.voices.putIfAbsent(
+                  undiarizedId,
+                  () => SessionVoice(id: undiarizedId, name: undiarizedName),
+                )
+              : null),
+    );
+  }
+
+  ChannelSpeakerTracker? _trackerFor(AudioChannel channel) =>
+      channel == AudioChannel.mic ? _micSpeakers : _systemSpeakers;
+
+  void _safeEmitSpeakerUpdate(SpeakerUpdate update) {
+    if (!_speakerUpdatesController.isClosed) {
+      _speakerUpdatesController.add(update);
     }
+  }
+
+  void _closeSileroVads() {
+    for (final vad in _sileroVads) {
+      vad.close();
+    }
+    _sileroVads.clear();
+  }
+
+  /// Ends the diarizer streams so every turn gets its final speaker.
+  Future<void> _finishSpeakerStreams() {
+    final done = Future.wait([
+      ?_micSpeakers?.finishStream(),
+      ?_systemSpeakers?.finishStream(),
+    ]).then((_) {});
+    _speakersSettled = done.catchError((Object e) {
+      diagnostics?.warn('diarization', 'Speaker assignment failed: $e');
+    });
+    return _speakersSettled;
+  }
+
+  /// Switches low-power mode for the running session, keeping its other
+  /// per-session overrides (language, private mode).
+  void setLowPowerMode(bool enabled) {
+    if (_settings.lowPowerMode == enabled) return;
+    _settings = _settings.copyWith(lowPowerMode: enabled);
   }
 
   Future<void> pause() async {
@@ -969,6 +979,7 @@ class LiveTranscriptionService {
     _paused = true;
     _resetInterimState();
     await _flushBothChannels();
+    unawaited(_finishSpeakerStreams());
   }
 
   void resume() {
@@ -1005,7 +1016,8 @@ class LiveTranscriptionService {
     _running = false;
     _paused = false;
     _activeSessionId = null;
-    _activeBackendLabel = 'Idle';
+    _closeSileroVads();
+    unawaited(_finishSpeakerStreams());
     if (ffiEngine != null) {
       if (releaseModelsAsync) {
         unawaited(
@@ -1135,11 +1147,20 @@ class LiveTranscriptionService {
     }
   }
 
+  String _speakerLabel(AudioChannel channel) =>
+      _trackerFor(channel)?.currentSpeakerName ??
+      (channel == AudioChannel.mic ? 'You' : 'Others');
+
   void _handlePcmFrame(AudioPcmFrame frame) {
     if (!_running || _paused) return;
     final vad = frame.channel == AudioChannel.mic ? _micVad : _systemVad;
+    final speakers = _trackerFor(frame.channel);
+    final samples = vad.silero != null || (speakers?.isDiarized ?? false)
+        ? pcm16To16kFloat(frame.pcm16, frame.sampleRate)
+        : null;
+    if (samples != null) speakers?.addAudio(samples);
     final wasSpeaking = vad.isSpeaking;
-    final completed = vad.ingestFrame(frame);
+    final completed = vad.ingestFrame(frame, samples16k: samples);
     if (vad.isSpeaking != wasSpeaking) {
       diagnostics?.updateTelemetry(
         (cur) => cur.copyWith(
@@ -1161,7 +1182,7 @@ class LiveTranscriptionService {
       _safeEmitPartial(
         LivePartialTranscript(
           channel: frame.channel,
-          speakerLabel: frame.channel == AudioChannel.mic ? 'You' : 'Others',
+          speakerLabel: _speakerLabel(frame.channel),
           text: hasInterim
               ? interim
               : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'} (${(vad.activeDurationMs / 1000).toStringAsFixed(1)}s)...',
@@ -1178,7 +1199,7 @@ class LiveTranscriptionService {
       final intervalReady =
           lastDispatched == null ||
           now.difference(lastDispatched).inMilliseconds >=
-              partialUpdateIntervalMs;
+              math.max(partialUpdateIntervalMs, _lastInterimLatencyMs * 3);
       if (!inBackoff &&
           intervalReady &&
           interimCaptionsEnabled &&
@@ -1210,9 +1231,7 @@ class LiveTranscriptionService {
       _safeEmitPartial(
         LivePartialTranscript(
           channel: frame.channel,
-          speakerLabel:
-              completed.diarizedSpeakerHint ??
-              (frame.channel == AudioChannel.mic ? 'You' : 'Others'),
+          speakerLabel: _speakerLabel(frame.channel),
           text: '',
           rms: 0,
           durationMs: 0,
@@ -1238,9 +1257,7 @@ class LiveTranscriptionService {
         providers: _providers,
         interim: true,
       );
-      if (result.backend != 'offline-vad-fallback') {
-        _recordDecodeSpeed(sw.elapsedMilliseconds, segment.durationMs);
-      }
+      _lastInterimLatencyMs = sw.elapsedMilliseconds;
       if (!_running ||
           _paused ||
           _activeSessionId != sessionId ||
@@ -1257,7 +1274,6 @@ class LiveTranscriptionService {
         );
         return;
       }
-      _activeBackendLabel = result.backend;
       final normalized = GlossaryService.applyReplacements(
         applyCustomVocabulary(result.text.trim(), _settings.customVocabulary),
         _settings.glossaryReplacements,
@@ -1308,7 +1324,6 @@ class LiveTranscriptionService {
       );
       sw.stop();
       if (_activeSessionId != sessionId) return;
-      _activeBackendLabel = result.backend;
       if (result.backend == 'offline-vad-fallback') {
         _usedFallbackInSession = true;
         _lastFallbackReason = result.blockedByPrivateAi
@@ -1359,36 +1374,14 @@ class LiveTranscriptionService {
       );
       if (normalizedText.isEmpty) return;
 
-      String translated = '';
-      final targetLang = _settings.liveTranslationTarget.trim();
-      if (_settings.liveTranslationEnabled &&
-          targetLang.isNotEmpty &&
-          _translateFn != null) {
-        translated = (await _translateFn!(normalizedText, targetLang)) ?? '';
-      }
-
-      String? onnxSpeaker;
-      if (segment.channel == AudioChannel.system &&
-          _settings.activeDiarizerModelId.isNotEmpty &&
-          _settings.onnxWorkerUrl.trim().isNotEmpty) {
-        final wavBytes = WavCodec.encodePcm16ToWav(
-          segment.pcm16,
-          sampleRate: segment.sampleRate,
-        );
-        onnxSpeaker = await diarizeWithOnnxWorker(
-          wavBytes: wavBytes,
-          settings: _settings,
-          maxSpeakers: _settings.activeDiarizerModelId.contains('8spk') ? 8 : 4,
-        );
-      }
-
+      final speakers = _trackerFor(segment.channel);
+      final voice = speakers?.provisionalSpeaker();
       final speakerName =
-          onnxSpeaker ??
-          segment.diarizedSpeakerHint ??
+          voice?.name ??
           (segment.channel == AudioChannel.mic ? 'You' : 'Others');
-      final speakerId = segment.channel == AudioChannel.mic
-          ? 'sp_you'
-          : 'sp_${speakerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
+      final speakerId =
+          voice?.id ??
+          (segment.channel == AudioChannel.mic ? 'sp_you' : 'sp_others');
 
       final turn = TranscriptTurn(
         id: 'turn_${_uuid.v4().substring(0, 8)}',
@@ -1402,11 +1395,21 @@ class LiveTranscriptionService {
         ),
         text: normalizedText,
         channel: segment.channel.name,
-        translatedText: translated,
         confidence: result.confidence,
       );
       if (_activeSessionId != sessionId) return;
       _safeEmitTurn(turn);
+      if (speakers != null && voice != null) {
+        speakers.track(
+          turnId: turn.id,
+          provisional: voice,
+          start: segment.startSample,
+          end: segment.endSample,
+          audio: speakers.wantsAudio
+              ? pcm16To16kFloat(segment.pcm16, segment.sampleRate)
+              : null,
+        );
+      }
     } catch (e) {
       // One failing segment must never break the drain loop (or surface as an
       // unhandled async error); record it and continue with the next one.
@@ -1467,7 +1470,9 @@ class LiveTranscriptionService {
     String? languageOverride,
     bool interim = false,
   }) async {
-    final wavBytes = WavCodec.encodePcm16ToWav(
+    // Only cloud/HTTP backends need a WAV container; in-process engines take
+    // raw PCM, so build it lazily.
+    late final wavBytes = WavCodec.encodePcm16ToWav(
       segment.pcm16,
       sampleRate: segment.sampleRate,
     );
@@ -1493,7 +1498,7 @@ class LiveTranscriptionService {
       }
     }
 
-    // -1. In-process Native FFI (sherpa-onnx, CrispASR, or whisper.cpp) on the
+    // -1. In-process Native FFI (sherpa-onnx or CrispASR) on the
     // background ASR worker isolate.
     final activeAsrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
     final attemptNotes = <String>[];
@@ -1502,14 +1507,12 @@ class LiveTranscriptionService {
       if (ffi.lastSnapshot == null) {
         await ffi.probeAllEnginesAsync();
       }
-      final modelPath = activeAsrModelPathResolver?.call(
-        settings.activeAsrModelId,
-      );
+      final modelPath = modelPathResolver?.call(settings.activeAsrModelId);
       if (modelPath == null || modelPath.isEmpty) {
         attemptNotes.add('ffi:no-local-model(${settings.activeAsrModelId})');
       } else {
         final samples = pcm16SamplesView(segment.pcm16);
-        final engine = activeAsrSpec?.runtimeEngine ?? 'whisper.cpp';
+        final engine = activeAsrSpec?.runtimeEngine ?? 'crispasr';
         final priority = interim
             ? EngineJobPriority.background
             : EngineJobPriority.normal;
@@ -1517,7 +1520,7 @@ class LiveTranscriptionService {
         FfiTranscriptionOutput? ffiOut;
         String? unavailable;
         var attempted = false;
-        String errorKey = 'whisper';
+        String errorKey = 'crispasr';
         if (engine == 'onnx-asr') {
           errorKey = 'sherpa';
           if (ffi.isSherpaFfiReady) {
@@ -1527,6 +1530,7 @@ class LiveTranscriptionService {
               pcm16: samples,
               sampleRate: segment.sampleRate,
               language: language,
+              threads: _asrThreads(settings),
               priority: priority,
               skipIfBusy: interim,
             );
@@ -1544,6 +1548,7 @@ class LiveTranscriptionService {
               pcm16: samples,
               sampleRate: segment.sampleRate,
               language: language,
+              threads: _asrThreads(settings),
               priority: priority,
               skipIfBusy: interim,
             );
@@ -1552,26 +1557,12 @@ class LiveTranscriptionService {
               snapshot?.voxbarCrispAsrShim ?? snapshot?.crispAsr,
             );
           }
-        } else if (engine == 'whisper.cpp') {
-          if (ffi.isWhisperFfiReady) {
-            attempted = true;
-            ffiOut = await ffi.transcribeWhisperPcm16(
-              modelPath: modelPath,
-              pcm16: samples,
-              sampleRate: segment.sampleRate,
-              language: language,
-              priority: priority,
-              skipIfBusy: interim,
-            );
-          } else {
-            unavailable = _engineUnavailableReason(snapshot?.voxbarWhisperShim);
-          }
         }
         if (ffiOut != null && ffiOut.text.trim().isNotEmpty) {
           return TranscriptionResult(
             text: ffiOut.text,
             language: ffiOut.language,
-            confidence: engine == 'whisper.cpp' ? 0.93 : 0.94,
+            confidence: 0.94,
             backend: ffiOut.engine,
           );
         }
@@ -1596,7 +1587,7 @@ class LiveTranscriptionService {
       }
     }
 
-    // 0. Local ONNX ASR worker (Parakeet v3, Orukeet, GigaAM v3, Canary 180M/1B, Cohere Transcribe 2.0 Nano INT4)
+    // 0. Local ONNX speech worker (SenseVoice, GigaAM v3)
     final onnxUrl = settings.onnxWorkerUrl.trim();
     if (activeAsrSpec?.runtimeEngine == 'onnx-asr' && onnxUrl.isNotEmpty) {
       final allowed =
@@ -1614,8 +1605,8 @@ class LiveTranscriptionService {
       }
     }
 
-    // 1. Local Whisper / CrispASR HTTP server (whisper.cpp server, crispasr --server, or local OpenAI ASR)
-    final localUrl = settings.whisperServerUrl.trim();
+    // 1. Local ASR HTTP server (crispasr --server or a local OpenAI-style ASR)
+    final localUrl = settings.asrServerUrl.trim();
     if (localUrl.isNotEmpty) {
       final allowed =
           !settings.privateAiMode || settings.isUrlTrustedLocal(localUrl);
@@ -1628,7 +1619,7 @@ class LiveTranscriptionService {
             : localUrl;
         final localBackendName = activeAsrSpec?.runtimeEngine == 'crispasr'
             ? 'local-crispasr-http'
-            : 'local-whisper-http';
+            : 'local-asr-http';
         final localResult = await _transcribeViaHttp(
           endpointUrl: resolvedLocalUrl,
           wavBytes: wavBytes,
@@ -1642,20 +1633,7 @@ class LiveTranscriptionService {
       }
     }
 
-    // 2. Local whisper-cli binary if explicitly configured
-    final cliPath = settings.whisperCliPath.trim();
-    if (cliPath.isNotEmpty && File(cliPath).existsSync()) {
-      final cliResult = await _transcribeViaCli(
-        cliPath: cliPath,
-        wavBytes: wavBytes,
-        language: language,
-      );
-      if (cliResult != null && cliResult.text.trim().isNotEmpty) {
-        return cliResult;
-      }
-    }
-
-    // 3. Cloud OpenAI-compatible & Cohere v2 Transcribe API (blocked if Private
+    // 2. Cloud OpenAI-compatible & Cohere v2 Transcribe API (blocked if Private
     //    AI Mode is ON and provider host is not loopback or in Trusted Local Hosts)
     final cloudAsrProvider = providers.where(
       (p) =>
@@ -1713,7 +1691,7 @@ class LiveTranscriptionService {
     );
     return TranscriptionResult(
       text:
-          '[Captured ${sec}s speech on $channelLabel · VAD $reasonTag · start whisper-server at ${localUrl.isEmpty ? '127.0.0.1:8178' : localUrl} for live ASR]$privacyNote',
+          '[Captured ${sec}s speech on $channelLabel · VAD $reasonTag · download a speech model in Settings › Speech & models for live ASR]$privacyNote',
       language: language == 'auto' ? 'en' : language,
       confidence: 0.65,
       backend: 'offline-vad-fallback',
@@ -1995,8 +1973,8 @@ class LiveTranscriptionService {
     }
   }
 
-  /// Calls the local Python ONNX speech worker (`/transcribe`) for non-Whisper
-  /// TalkBar ASR models (Parakeet v3, Orukeet, GigaAM v3, Canary).
+  /// Calls the local Python ONNX speech worker (`/transcribe`) for the
+  /// sherpa-onnx ASR models (SenseVoice, GigaAM v3).
   Future<TranscriptionResult?> _transcribeViaOnnxWorker({
     required String workerBaseUrl,
     required Uint8List wavBytes,
@@ -2041,55 +2019,6 @@ class LiveTranscriptionService {
         confidence: (decoded['confidence'] as num?)?.toDouble() ?? 0.90,
         backend: (decoded['backend'] as String?) ?? 'local-onnx-asr',
       );
-    } catch (e) {
-      _markEndpointUnreachable(uri, e);
-      return null;
-    }
-  }
-
-  /// Calls the local Python ONNX speech worker (`/diarize`) to identify the
-  /// dominant speaker label for a system-channel audio segment (Sortformer,
-  /// WeSpeaker, or Nemotron diarization).
-  Future<String?> diarizeWithOnnxWorker({
-    required Uint8List wavBytes,
-    required WorkspaceSettings settings,
-    int maxSpeakers = 4,
-  }) async {
-    final workerUrl = settings.onnxWorkerUrl.trim();
-    if (workerUrl.isEmpty) return null;
-    if (settings.privateAiMode && !settings.isUrlTrustedLocal(workerUrl)) {
-      return null;
-    }
-    final base = workerUrl.replaceAll(RegExp(r'/+$'), '');
-    final uri = Uri.parse(base.endsWith('/diarize') ? base : '$base/diarize');
-    if (_isEndpointBackedOff(uri)) {
-      return null;
-    }
-    try {
-      final resp = await _client
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'audio/wav',
-              'X-VoxBar-Model-Id': settings.activeDiarizerModelId,
-              'X-VoxBar-Max-Speakers': '$maxSpeakers',
-            },
-            body: wavBytes,
-          )
-          .timeout(const Duration(seconds: 3));
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-      final direct = (decoded['speaker'] as String?)?.trim();
-      if (direct != null && direct.isNotEmpty) return direct;
-      final segments = decoded['segments'] as List?;
-      if (segments != null && segments.isNotEmpty) {
-        final first = segments.first;
-        if (first is Map<String, dynamic>) {
-          final sp = (first['speaker'] as String?)?.trim();
-          if (sp != null && sp.isNotEmpty) return sp;
-        }
-      }
-      return null;
     } catch (e) {
       _markEndpointUnreachable(uri, e);
       return null;
@@ -2232,66 +2161,6 @@ class LiveTranscriptionService {
     }
   }
 
-  Future<TranscriptionResult?> _transcribeViaCli({
-    required String cliPath,
-    required Uint8List wavBytes,
-    required String language,
-  }) async {
-    File? tmp;
-    try {
-      tmp = File(
-        '${Directory.systemTemp.path}/voxbar_seg_${DateTime.now().microsecondsSinceEpoch}.wav',
-      );
-      await tmp.writeAsBytes(wavBytes, flush: true);
-      final args = <String>[
-        '-f',
-        tmp.path,
-        '-nt',
-        if (language != 'auto' && language.isNotEmpty) ...['-l', language],
-      ];
-      final res = await Process.run(
-        cliPath,
-        args,
-      ).timeout(const Duration(seconds: 25));
-      if (res.exitCode != 0) return null;
-      final out = (res.stdout as String).trim();
-      if (out.isEmpty) return null;
-      return TranscriptionResult(
-        text: out,
-        language: language == 'auto' ? 'en' : language,
-        confidence: 0.91,
-        backend: 'local-whisper-cli',
-      );
-    } catch (_) {
-      return null;
-    } finally {
-      if (tmp != null && tmp.existsSync()) {
-        try {
-          tmp.deleteSync();
-        } catch (_) {}
-      }
-    }
-  }
-
-  /// Imports a 16-bit PCM WAV file from disk, slices it through the exact same
-  /// VAD engine, and transcribes every detected speech segment.
-  Future<List<TranscriptTurn>> importWavFile({
-    required String filePath,
-    required String sessionId,
-    required WorkspaceSettings settings,
-    required List<AiProviderProfile> providers,
-    AudioChannel channel = AudioChannel.system,
-  }) async {
-    final bytes = await File(filePath).readAsBytes();
-    return importWavBytes(
-      wavBytes: bytes,
-      sessionId: sessionId,
-      settings: settings,
-      providers: providers,
-      channel: channel,
-    );
-  }
-
   Future<List<TranscriptTurn>> importWavBytes({
     required Uint8List wavBytes,
     required String sessionId,
@@ -2299,6 +2168,7 @@ class LiveTranscriptionService {
     required List<AiProviderProfile> providers,
     bool? sessionPrivateOnly,
     AudioChannel channel = AudioChannel.system,
+    SpeakerDirectory? speakers,
   }) async {
     resetHttpBackoff();
     final effectiveSettings =
@@ -2309,12 +2179,56 @@ class LiveTranscriptionService {
       () => WavCodec.decodeWavTo16kMono(wavBytes),
       debugLabel: 'wav_decode_16k_mono',
     );
+    final sileroPath = modelPathResolver?.call(
+      effectiveSettings.activeVadModelId,
+    );
+    final silero = sileroPath == null
+        ? null
+        : ffiEngine?.openSileroVad(sileroPath);
+    try {
+      return await _importDecoded(
+        decoded: decoded,
+        silero: silero,
+        sessionId: sessionId,
+        settings: effectiveSettings,
+        providers: providers,
+        channel: channel,
+        directory:
+            speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You'),
+      );
+    } finally {
+      silero?.close();
+    }
+  }
+
+  Future<List<TranscriptTurn>> _importDecoded({
+    required DecodedWavAudio decoded,
+    required SileroVad? silero,
+    required String sessionId,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+    required AudioChannel channel,
+    required SpeakerDirectory directory,
+  }) async {
+    final effectiveSettings = settings;
+    final assigned = <String, SpeakerUpdate>{};
+    // A recording is one stream that can hold any number of voices; the
+    // microphone channel is the user.
+    final speakers = _speakerTracker(
+      directory,
+      effectiveSettings,
+      diarize: channel != AudioChannel.mic,
+      fixed: channel == AudioChannel.mic ? directory.you : null,
+      undiarizedId: 'sp_speaker_1',
+      undiarizedName: 'Speaker 1',
+      onUpdate: (u) => assigned[u.turnId] = u,
+    );
     final vad = ChannelVadBuffer(
       channel: channel,
       speechThreshold: effectiveSettings.vadSpeechThreshold,
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
-      diarizationEnabled: effectiveSettings.activeDiarizerModelId.isNotEmpty,
+      silero: silero,
     );
 
     const bytesPer100ms = 16000 ~/ 10 * 2; // 3200 bytes
@@ -2338,7 +2252,11 @@ class LiveTranscriptionService {
         rms: rms,
         timestampMs: timestampMs,
       );
-      final seg = vad.ingestFrame(frame);
+      final samples = silero != null || speakers.isDiarized
+          ? pcm16To16kFloat(slice, decoded.sampleRate)
+          : null;
+      if (samples != null) speakers.addAudio(samples);
+      final seg = vad.ingestFrame(frame, samples16k: samples);
       if (seg != null) segments.add(seg);
       timestampMs += frame.durationMs > 0 ? frame.durationMs : 100;
     }
@@ -2365,8 +2283,9 @@ class LiveTranscriptionService {
             startMs: cursorMs,
             endMs: cursorMs + math.max(100, chunkMs),
             peakRms: ChannelVadBuffer.computeRms(chunk),
-            zeroCrossingRate: 0.0,
             reason: VadTriggerReason.flush,
+            startSample: off ~/ 2,
+            endSample: end ~/ 2,
           ),
         );
         cursorMs += chunkMs;
@@ -2397,18 +2316,23 @@ class LiveTranscriptionService {
         providers: providers,
       );
       if (res.text.trim().isEmpty) continue;
-      final speakerName =
-          seg.diarizedSpeakerHint ??
-          (channel == AudioChannel.mic ? 'You' : 'Speaker 1');
-      final speakerId = channel == AudioChannel.mic
-          ? 'sp_you'
-          : 'sp_${speakerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
+      final voice = speakers.provisionalSpeaker();
+      final turnId = 'turn_${_uuid.v4().substring(0, 8)}';
+      speakers.track(
+        turnId: turnId,
+        provisional: voice,
+        start: seg.startSample,
+        end: seg.endSample,
+        audio: speakers.wantsAudio
+            ? pcm16To16kFloat(seg.pcm16, seg.sampleRate)
+            : null,
+      );
       turns.add(
         TranscriptTurn(
-          id: 'turn_${_uuid.v4().substring(0, 8)}',
+          id: turnId,
           sessionId: sessionId,
-          speakerId: speakerId,
-          speakerName: speakerName,
+          speakerId: voice.id,
+          speakerName: voice.name,
           startSeconds: seg.startMs ~/ 1000,
           endSeconds: math.max(
             (seg.startMs ~/ 1000) + 1,
@@ -2420,7 +2344,14 @@ class LiveTranscriptionService {
         ),
       );
     }
-    return turns;
+    await speakers.finishStream();
+    return [
+      for (final t in turns)
+        if (assigned[t.id] case final u?)
+          t.copyWith(speakerId: u.speakerId, speakerName: u.speakerName)
+        else
+          t,
+    ];
   }
 
   /// Applies custom vocabulary terms (canonical casing for ASCII terms or
@@ -2451,95 +2382,10 @@ class LiveTranscriptionService {
     return out;
   }
 
-  /// Generates a TalkBar-style post-recording [TranscriptEnhancementCandidate]
-  /// (English & Chinese filler removal, capitalization/punctuation polish,
-  /// custom vocabulary normalization & speaker consolidation) without mutating
-  /// stored turns until the user approves it.
-  TranscriptEnhancementCandidate? generateEnhancementCandidate(
-    List<TranscriptTurn> turns, {
-    String engineLabel = 'Local Whisper + 3D-Speaker Enhancement',
-    List<String> customVocabulary = const [],
-  }) {
-    final englishFillerPattern = RegExp(
-      r'\b(um+|uh+|like,|you know,|sort of|kind of)\b\s*',
-      caseSensitive: false,
-    );
-    final cjkFillerPattern = RegExp(r'(?:嗯+|呃+|啊+|那个[，,]?|就是说[，,]?|然后呢[，,]?)');
-    final cjkCharPattern = RegExp(r'[\u4e00-\u9fff]');
-    final enhancedTurns = <TranscriptTurn>[];
-    final speakerDurations = <String, int>{};
-    final speakerNames = <String, String>{};
-    var changedCount = 0;
-
-    for (final turn in turns) {
-      var cleaned = turn.text
-          .replaceAll(englishFillerPattern, '')
-          .replaceAll(cjkFillerPattern, '')
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
-      cleaned = applyCustomVocabulary(cleaned, customVocabulary);
-      if (cleaned.isNotEmpty) {
-        final isCjk = cjkCharPattern.hasMatch(cleaned);
-        if (!isCjk) {
-          cleaned = cleaned[0].toUpperCase() + cleaned.substring(1);
-        }
-        if (!RegExp(r'[.!?。！？…]$').hasMatch(cleaned)) {
-          cleaned = isCjk ? '$cleaned。' : '$cleaned.';
-        }
-      }
-      final suggestedName = turn.speakerName == 'Others'
-          ? 'Speaker 1'
-          : turn.speakerName;
-      final suggestedId = turn.speakerName == 'Others'
-          ? 'sp_speaker_1'
-          : turn.speakerId;
-
-      if (cleaned != turn.text || suggestedName != turn.speakerName) {
-        changedCount++;
-      }
-
-      final updated = turn.copyWith(
-        speakerId: suggestedId,
-        speakerName: suggestedName,
-        text: cleaned.isEmpty ? turn.text : cleaned,
-      );
-      enhancedTurns.add(updated);
-      speakerNames[suggestedId] = suggestedName;
-      speakerDurations[suggestedId] =
-          (speakerDurations[suggestedId] ?? 0) +
-          math.max(1, updated.endSeconds - updated.startSeconds);
-    }
-
-    if (changedCount == 0 && turns.isNotEmpty) {
-      return null;
-    }
-
-    const palette = ['#D97706', '#2563EB', '#059669', '#7C3AED', '#DB2777'];
-    var idx = 0;
-    final speakers = speakerNames.entries.map((e) {
-      final color = palette[idx % palette.length];
-      idx++;
-      return SessionSpeaker(
-        id: e.key,
-        name: e.value,
-        colorHex: color,
-        talkSeconds: speakerDurations[e.key] ?? 0,
-      );
-    }).toList();
-
-    return TranscriptEnhancementCandidate(
-      id: 'enh_${_uuid.v4().substring(0, 8)}',
-      engineLabel: engineLabel,
-      turns: enhancedTurns,
-      speakers: speakers,
-      createdAt: DateTime.now(),
-      notes:
-          'Refined $changedCount of ${turns.length} turn(s): filler removal, punctuation polish & speaker consolidation.',
-    );
-  }
-
   Future<void> dispose() async {
     await stop(flush: false);
+    await _speakersSettled;
+    await _speakerUpdatesController.close();
     await _finalTurnsController.close();
     await _partialsController.close();
     await _inactivityController.close();

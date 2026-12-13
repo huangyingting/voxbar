@@ -1,9 +1,8 @@
 /*
- * VoxBar Native AI FFI C Shim (libvoxbar_whisper / libvoxbar_llm / libvoxbar_sherpa / libvoxbar_crispasr)
+ * VoxBar Native AI FFI C Shim (libvoxbar_crispasr / libvoxbar_sherpa / libvoxbar_llm)
  *
  * Exposes ABI-stable C entrypoints consumed by Dart's NativeFfiEngineService:
  *   - voxbar_shim_capabilities()
- *   - voxbar_whisper_transcribe_pcm16(...)
  *   - voxbar_crispasr_transcribe_pcm16(...)
  *   - voxbar_sherpa_transcribe_pcm16(...)
  *   - voxbar_llama_generate(...)
@@ -15,9 +14,9 @@
  * weights on every call. Call voxbar_release_cached_models() when a recording
  * session ends or under memory pressure to reclaim native RAM.
  *
- * Compile with scripts/build_native_runtimes.sh against whisper.cpp,
- * CrispASR (libcrispasr for Cohere Transcribe 2.0 Nano GGUF), sherpa-onnx,
- * and llama.cpp headers/libraries for Android (arm64-v8a), iOS (arm64
+ * Compile with scripts/build_native_runtimes.sh against CrispASR (Cohere
+ * Transcribe 2.0 GGUF), sherpa-onnx (SenseVoice, GigaAM), and llama.cpp
+ * headers/libraries for Android (arm64-v8a), iOS (arm64
  * XCFramework), Windows (x64 DLL), and Linux (x64 .so).
  */
 
@@ -25,6 +24,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
+#include <ctype.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -32,15 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(_WIN32)
-#define VOXBAR_EXPORT __declspec(dllexport)
-#else
-#define VOXBAR_EXPORT __attribute__((visibility("default")))
-#endif
-
-#ifdef VOXBAR_WITH_WHISPER
-#include "whisper.h"
-#endif
+#include "voxbar_internal.h"
 
 #ifdef VOXBAR_WITH_CRISPASR
 #include "crispasr_session.h"
@@ -58,8 +50,8 @@
 #include "llama.h"
 #endif
 
-#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_CRISPASR) || \
-    defined(VOXBAR_WITH_SHERPA_ONNX) || defined(VOXBAR_WITH_LLAMA)
+#if defined(VOXBAR_WITH_CRISPASR) || defined(VOXBAR_WITH_SHERPA_ONNX) || \
+    defined(VOXBAR_WITH_LLAMA)
 #define VOXBAR_HAS_ANY_ENGINE 1
 #endif
 
@@ -70,13 +62,13 @@
 #endif
 #include <windows.h>
 static SRWLOCK g_voxbar_cache_lock = SRWLOCK_INIT;
-static void voxbar_lock(void) { AcquireSRWLockExclusive(&g_voxbar_cache_lock); }
-static void voxbar_unlock(void) { ReleaseSRWLockExclusive(&g_voxbar_cache_lock); }
+void voxbar_lock(void) { AcquireSRWLockExclusive(&g_voxbar_cache_lock); }
+void voxbar_unlock(void) { ReleaseSRWLockExclusive(&g_voxbar_cache_lock); }
 #else
 #include <pthread.h>
 static pthread_mutex_t g_voxbar_cache_lock = PTHREAD_MUTEX_INITIALIZER;
-static void voxbar_lock(void) { pthread_mutex_lock(&g_voxbar_cache_lock); }
-static void voxbar_unlock(void) { pthread_mutex_unlock(&g_voxbar_cache_lock); }
+void voxbar_lock(void) { pthread_mutex_lock(&g_voxbar_cache_lock); }
+void voxbar_unlock(void) { pthread_mutex_unlock(&g_voxbar_cache_lock); }
 #endif
 
 static char* voxbar_strdup(const char* src) {
@@ -106,15 +98,14 @@ static int voxbar_str_eq(const char* a, const char* b) {
 #endif
 static VOXBAR_THREAD_LOCAL char g_voxbar_last_error[512];
 
-static void voxbar_clear_error(void) { g_voxbar_last_error[0] = '\0'; }
+void voxbar_clear_error(void) { g_voxbar_last_error[0] = '\0'; }
 
-static void voxbar_set_error(const char* stage, const char* detail) {
+void voxbar_set_error(const char* stage, const char* detail) {
   snprintf(g_voxbar_last_error, sizeof(g_voxbar_last_error), "%s%s%s",
            stage ? stage : "error", detail ? ": " : "", detail ? detail : "");
 }
 
-#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_CRISPASR) || \
-    defined(VOXBAR_WITH_SHERPA_ONNX)
+#if defined(VOXBAR_WITH_CRISPASR) || defined(VOXBAR_WITH_SHERPA_ONNX)
 static const char* voxbar_normalize_lang_code(
     const char* raw,
     char* out,
@@ -146,88 +137,6 @@ static const char* voxbar_normalize_lang_code(
 }
 #endif
 
-#ifdef VOXBAR_WITH_WHISPER
-static struct whisper_context* g_whisper_ctx = NULL;
-static char* g_whisper_path = NULL;
-
-static const char* voxbar_normalize_whisper_lang(
-    const char* raw,
-    char* out,
-    size_t out_size) {
-  return voxbar_normalize_lang_code(raw, out, out_size, "auto");
-}
-
-static struct whisper_context* voxbar_whisper_load_locked(
-    const char* model_path) {
-  if (!model_path || !model_path[0]) {
-    return NULL;
-  }
-  if (g_whisper_ctx && voxbar_str_eq(g_whisper_path, model_path)) {
-    return g_whisper_ctx;
-  }
-  if (g_whisper_ctx) {
-    whisper_free(g_whisper_ctx);
-    g_whisper_ctx = NULL;
-  }
-  free(g_whisper_path);
-  g_whisper_path = NULL;
-
-  struct whisper_context_params cparams = whisper_context_default_params();
-  struct whisper_context* ctx =
-      whisper_init_from_file_with_params(model_path, cparams);
-
-#if defined(_WIN32)
-  /* Windows fopen() uses the active ANSI code page, so non-ASCII user paths
-   * (e.g. C:\Users\张三\...) can fail in whisper_init_from_file_with_params.
-   * Fall back to UTF-8 -> UTF-16 _wfopen() and load from memory buffer. */
-  if (!ctx) {
-    int wlen = MultiByteToWideChar(CP_UTF8, 0, model_path, -1, NULL, 0);
-    if (wlen > 0) {
-      wchar_t* wpath = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
-      if (wpath) {
-        if (MultiByteToWideChar(CP_UTF8, 0, model_path, -1, wpath, wlen) > 0) {
-          FILE* f = _wfopen(wpath, L"rb");
-          if (f) {
-            if (_fseeki64(f, 0, SEEK_END) == 0) {
-              __int64 fsize = _ftelli64(f);
-              if (fsize > 0 && _fseeki64(f, 0, SEEK_SET) == 0) {
-                size_t byte_len = (size_t)fsize;
-                void* buf = malloc(byte_len);
-                if (buf) {
-                  size_t got = fread(buf, 1, byte_len, f);
-                  if (got == byte_len) {
-                    ctx = whisper_init_from_buffer_with_params(
-                        buf, byte_len, cparams);
-                  }
-                  free(buf);
-                }
-              }
-            }
-            fclose(f);
-          }
-        }
-        free(wpath);
-      }
-    }
-  }
-#endif
-
-  if (!ctx) {
-    voxbar_set_error("whisper model load failed", model_path);
-    return NULL;
-  }
-  char* path_copy = voxbar_strdup(model_path);
-  if (!path_copy) {
-    whisper_free(ctx);
-    voxbar_set_error("out of memory", "whisper model path");
-    return NULL;
-  }
-  g_whisper_ctx = ctx;
-  g_whisper_path = path_copy;
-  return g_whisper_ctx;
-}
-#endif
-
 #ifdef VOXBAR_WITH_CRISPASR
 static crispasr_session* g_crispasr_session = NULL;
 static char* g_crispasr_path = NULL;
@@ -247,12 +156,12 @@ static char* g_llama_path = NULL;
 #endif
 
 /* Bitmask returned by voxbar_shim_capabilities(). */
-#define VOXBAR_CAP_WHISPER  1
+/* 1 was Whisper (removed). */
 #define VOXBAR_CAP_SHERPA   2
 #define VOXBAR_CAP_LLAMA    4
 #define VOXBAR_CAP_CRISPASR 8
 
-#if defined(VOXBAR_WITH_WHISPER) || defined(VOXBAR_WITH_LLAMA) || defined(VOXBAR_WITH_CRISPASR)
+#if defined(VOXBAR_WITH_LLAMA) || defined(VOXBAR_WITH_CRISPASR)
 /* Safe growable UTF-8 string builder to eliminate unbounded strcat/stack overflows. */
 typedef struct {
   char* data;
@@ -429,24 +338,18 @@ static int voxbar_path_is_file(const char* path) {
 typedef struct {
   char resolved_dir[2048];
   char tokens[2048];
-  char encoder[2048];
-  char decoder[2048];
-  char joiner[2048];
   char single_model[2048];
   int tokens_rank;
-  int encoder_is_int8;
-  int decoder_is_int8;
-  int joiner_is_int8;
   int single_is_int8;
-  int has_decoder_joint;
   int onnx_count;
+  /* Multi-file models (encoder/decoder/joiner) or onnx-asr exports
+   * (*-model.onnx, nemo128.onnx): neither SenseVoice nor NeMo CTC, and
+   * sherpa-onnx terminates the process on models it cannot read. */
+  int unsupported_layout;
 } voxbar_sherpa_files;
 
 static int voxbar_sherpa_is_aux_onnx(const char* name) {
-  return voxbar_strcasestr(name, "nemo128") ||
-         voxbar_strcasestr(name, "preprocessor") ||
-         voxbar_strcasestr(name, "feature_extractor") ||
-         voxbar_strcasestr(name, "silero_vad") ||
+  return voxbar_strcasestr(name, "silero_vad") ||
          voxbar_strcasestr(name, "ten-vad") ||
          voxbar_strcasestr(name, "ten_vad");
 }
@@ -479,12 +382,8 @@ static void voxbar_sherpa_consider_file(
   if (voxbar_ends_with_ci(name, ".txt")) {
     int rank = 0;
     if (voxbar_starts_with_ci(name, "tokens.txt") && strlen(name) == 10) {
-      rank = 4;
-    } else if (voxbar_starts_with_ci(name, "vocab.txt") && strlen(name) == 9) {
-      rank = 3;
-    } else if (voxbar_strcasestr(name, "tokens")) {
       rank = 2;
-    } else if (voxbar_strcasestr(name, "vocab")) {
+    } else if (voxbar_strcasestr(name, "tokens")) {
       rank = 1;
     }
     if (rank > out->tokens_rank) {
@@ -498,37 +397,17 @@ static void voxbar_sherpa_consider_file(
   if (voxbar_sherpa_is_aux_onnx(name)) return;
 
   out->onnx_count++;
+  if (voxbar_starts_with_ci(name, "encoder") ||
+      voxbar_starts_with_ci(name, "decoder") ||
+      voxbar_starts_with_ci(name, "joiner") ||
+      voxbar_strcasestr(name, "nemo128") ||
+      voxbar_strcasestr(name, "-model.")) {
+    out->unsupported_layout = 1;
+    return;
+  }
   int is_int8 = voxbar_strcasestr(name, ".int8.onnx") ||
                 voxbar_strcasestr(name, "-int8.onnx") ||
                 voxbar_strcasestr(name, "_int8.onnx");
-
-  if (voxbar_strcasestr(name, "decoder_joint") ||
-      voxbar_strcasestr(name, "decoder-joint")) {
-    out->has_decoder_joint = 1;
-    return;
-  }
-  if (voxbar_starts_with_ci(name, "encoder")) {
-    if (!out->encoder[0] || (is_int8 && !out->encoder_is_int8)) {
-      snprintf(out->encoder, sizeof(out->encoder), "%s", full);
-      out->encoder_is_int8 = is_int8;
-    }
-    return;
-  }
-  if (voxbar_starts_with_ci(name, "decoder")) {
-    if (!out->decoder[0] || (is_int8 && !out->decoder_is_int8)) {
-      snprintf(out->decoder, sizeof(out->decoder), "%s", full);
-      out->decoder_is_int8 = is_int8;
-    }
-    return;
-  }
-  if (voxbar_starts_with_ci(name, "joiner")) {
-    if (!out->joiner[0] || (is_int8 && !out->joiner_is_int8)) {
-      snprintf(out->joiner, sizeof(out->joiner), "%s", full);
-      out->joiner_is_int8 = is_int8;
-    }
-    return;
-  }
-
   int is_preferred = (preferred_file && preferred_file[0] &&
                       voxbar_paths_equal(preferred_file, full));
   if (!out->single_model[0] || is_preferred ||
@@ -640,7 +519,7 @@ static int voxbar_sherpa_discover(
   }
 
   /* Unwrap up to 2 levels of single nested archive subdirectories
-   * (e.g. parakeetV3/parakeet-tdt-0.6b-v3-int8/encoder.onnx). */
+   * (e.g. gigaamV3/sherpa-onnx-nemo-ctc-giga-am-v3/model.int8.onnx). */
   char cur_dir[2048];
   snprintf(cur_dir, sizeof(cur_dir), "%s", base_dir);
   for (int depth = 0; depth < 3; depth++) {
@@ -665,9 +544,6 @@ static int voxbar_sherpa_discover(
 
 VOXBAR_EXPORT int32_t voxbar_shim_capabilities(void) {
   int32_t caps = 0;
-#ifdef VOXBAR_WITH_WHISPER
-  caps |= VOXBAR_CAP_WHISPER;
-#endif
 #ifdef VOXBAR_WITH_SHERPA_ONNX
   caps |= VOXBAR_CAP_SHERPA;
 #endif
@@ -683,14 +559,6 @@ VOXBAR_EXPORT int32_t voxbar_shim_capabilities(void) {
 VOXBAR_EXPORT void voxbar_release_cached_models(void) {
 #ifdef VOXBAR_HAS_ANY_ENGINE
   voxbar_lock();
-#ifdef VOXBAR_WITH_WHISPER
-  if (g_whisper_ctx) {
-    whisper_free(g_whisper_ctx);
-    g_whisper_ctx = NULL;
-  }
-  free(g_whisper_path);
-  g_whisper_path = NULL;
-#endif
 #ifdef VOXBAR_WITH_CRISPASR
   if (g_crispasr_session) {
     crispasr_session_close(g_crispasr_session);
@@ -732,92 +600,6 @@ VOXBAR_EXPORT void voxbar_free_string(char* ptr) {
  * pointer stays owned by the shim; do not free it. */
 VOXBAR_EXPORT const char* voxbar_last_error(void) {
   return g_voxbar_last_error;
-}
-
-VOXBAR_EXPORT int32_t voxbar_whisper_warmup(const char* model_path) {
-  voxbar_clear_error();
-#ifdef VOXBAR_WITH_WHISPER
-  if (!model_path || !model_path[0]) {
-    voxbar_set_error("invalid argument", "empty model path");
-    return 0;
-  }
-  voxbar_lock();
-  struct whisper_context* ctx = voxbar_whisper_load_locked(model_path);
-  voxbar_unlock();
-  return ctx != NULL ? 1 : 0;
-#else
-  (void)model_path;
-  voxbar_set_error("whisper backend not compiled into this shim", NULL);
-  return 0;
-#endif
-}
-
-VOXBAR_EXPORT char* voxbar_whisper_transcribe_pcm16(
-    const char* model_path,
-    const float* pcm_float,
-    int32_t sample_count,
-    const char* language,
-    int32_t threads) {
-  voxbar_clear_error();
-#ifdef VOXBAR_WITH_WHISPER
-  if (!model_path || !model_path[0] || !pcm_float || sample_count <= 0) {
-    voxbar_set_error("invalid argument", "empty model path or audio");
-    return NULL;
-  }
-  voxbar_lock();
-  if (!voxbar_whisper_load_locked(model_path)) {
-    voxbar_unlock();
-    return NULL;
-  }
-
-  struct whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-  wparams.n_threads = (threads > 0 && threads <= 32) ? threads : 4;
-  wparams.print_progress = false;
-  wparams.print_realtime = false;
-  wparams.print_timestamps = false;
-  wparams.print_special = false;
-  wparams.no_timestamps = true;
-  /* Each VAD segment is independent; never condition on the previous call's
-   * text (the context is cached across calls and would leak/loop text). */
-  wparams.no_context = true;
-  wparams.suppress_blank = true;
-
-  char lang_buf[16];
-  wparams.language = voxbar_normalize_whisper_lang(
-      language, lang_buf, sizeof(lang_buf));
-
-  int rc = whisper_full(g_whisper_ctx, wparams, pcm_float, sample_count);
-  if (rc != 0) {
-    char rc_buf[32];
-    snprintf(rc_buf, sizeof(rc_buf), "rc=%d", rc);
-    voxbar_set_error("whisper_full failed", rc_buf);
-    voxbar_unlock();
-    return NULL;
-  }
-
-  int n_segments = whisper_full_n_segments(g_whisper_ctx);
-  voxbar_strbuf sb = {NULL, 0, 0};
-  for (int i = 0; i < n_segments; i++) {
-    const char* seg = whisper_full_get_segment_text(g_whisper_ctx, i);
-    if (seg && seg[0]) {
-      if (!voxbar_strbuf_append(&sb, seg, strlen(seg))) {
-        free(sb.data);
-        voxbar_unlock();
-        return NULL;
-      }
-    }
-  }
-  voxbar_unlock();
-  return sb.data;
-#else
-  (void)model_path;
-  (void)pcm_float;
-  (void)sample_count;
-  (void)language;
-  (void)threads;
-  voxbar_set_error("whisper backend not compiled into this shim", NULL);
-  return NULL;
-#endif
 }
 
 VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
@@ -936,12 +718,51 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
 #endif
 }
 
+#ifdef VOXBAR_WITH_SHERPA_ONNX
+/* Kept alive with the recognizer so a language switch can update it in
+ * place (SherpaOnnxOfflineRecognizerSetConfig) instead of reloading the
+ * model, which takes seconds and briefly doubles its memory. */
+static voxbar_sherpa_files g_sherpa_files;
+static SherpaOnnxOfflineRecognizerConfig g_sherpa_cfg;
+static char g_sherpa_cfg_lang[16];
+static int g_sherpa_family = 0;
+static int g_sherpa_threads = 0;
+
+enum {
+  VOXBAR_SHERPA_SENSEVOICE = 1, /* SenseVoice: zh/en/ja/ko/yue or auto */
+  VOXBAR_SHERPA_CTC = 2         /* NeMo CTC (GigaAM): language-free */
+};
+
+/* SenseVoice accepts zh/en/ja/ko/yue; any other language falls back to
+ * auto-detection instead of failing recognizer creation (which would leave
+ * the recording without any transcript). NeMo CTC takes no language. */
+static const char* voxbar_sherpa_lang_for(int family, const char* lang) {
+  static const char* const sensevoice[] = {"zh", "en", "ja", "ko", "yue", NULL};
+  if (family != VOXBAR_SHERPA_SENSEVOICE || !lang) return "";
+  for (const char* const* l = sensevoice; *l; ++l) {
+    if (voxbar_str_eq(lang, *l)) return lang;
+  }
+  return "";
+}
+
+static void voxbar_sherpa_apply_lang(int family, const char* lang) {
+  snprintf(g_sherpa_cfg_lang, sizeof(g_sherpa_cfg_lang), "%s",
+           voxbar_sherpa_lang_for(family, lang));
+  if (family == VOXBAR_SHERPA_SENSEVOICE) {
+    g_sherpa_cfg.model_config.sense_voice.language = g_sherpa_cfg_lang;
+  }
+}
+#endif
+/* Transcribes mono float PCM with a SenseVoice or GigaAM model (threads:
+ * 0 = 4). The recognizer is cached per model directory and thread count; a
+ * language change only updates its configuration. */
 VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     const char* model_dir,
     const float* pcm_float,
     int32_t sample_count,
     int32_t sample_rate,
-    const char* language) {
+    const char* language,
+    int32_t threads) {
   voxbar_clear_error();
 #ifdef VOXBAR_WITH_SHERPA_ONNX
   if (!model_dir || !model_dir[0] || !pcm_float || sample_count <= 0) {
@@ -951,14 +772,20 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
   if (sample_rate <= 0 || sample_rate > 192000) {
     sample_rate = 16000;
   }
+  int n_threads = (threads > 0 && threads <= 32) ? threads : 4;
   char lang_buf[16];
   const char* lang_key =
       voxbar_normalize_lang_code(language, lang_buf, sizeof(lang_buf), "");
 
   voxbar_lock();
-  if (!g_sherpa_rec ||
-      !voxbar_str_eq(g_sherpa_dir, model_dir) ||
-      !voxbar_str_eq(g_sherpa_lang, lang_key)) {
+  if (g_sherpa_rec && voxbar_str_eq(g_sherpa_dir, model_dir) &&
+      g_sherpa_threads == n_threads) {
+    const char* want = voxbar_sherpa_lang_for(g_sherpa_family, lang_key);
+    if (!voxbar_str_eq(g_sherpa_cfg_lang, want)) {
+      voxbar_sherpa_apply_lang(g_sherpa_family, lang_key);
+      SherpaOnnxOfflineRecognizerSetConfig(g_sherpa_rec, &g_sherpa_cfg);
+    }
+  } else {
     if (g_sherpa_rec) {
       SherpaOnnxDestroyOfflineRecognizer(g_sherpa_rec);
       g_sherpa_rec = NULL;
@@ -968,83 +795,52 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     free(g_sherpa_lang);
     g_sherpa_lang = NULL;
 
-    voxbar_sherpa_files files;
-    if (!voxbar_sherpa_discover(model_dir, &files)) {
+    memset(&g_sherpa_files, 0, sizeof(g_sherpa_files));
+    voxbar_sherpa_files* files = &g_sherpa_files;
+    if (!voxbar_sherpa_discover(model_dir, files)) {
       voxbar_set_error("sherpa model files not found (need *.onnx + tokens.txt)", model_dir);
       voxbar_unlock();
       return NULL;
     }
-
-    SherpaOnnxOfflineRecognizerConfig cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.feat_config.sample_rate = 16000;
-    cfg.feat_config.feature_dim = 80;
-    cfg.model_config.tokens = files.tokens;
-    cfg.model_config.num_threads = 4;
-    cfg.model_config.provider = "cpu";
-    cfg.model_config.debug = 0;
-
-    int configured = 0;
-    if (files.encoder[0] && files.decoder[0] && files.joiner[0]) {
-      /* 3-file Transducer (e.g. NVIDIA Parakeet TDT v3 / NeMo Transducer). */
-      cfg.model_config.transducer.encoder = files.encoder;
-      cfg.model_config.transducer.decoder = files.decoder;
-      cfg.model_config.transducer.joiner = files.joiner;
-      if (voxbar_strcasestr(files.resolved_dir, "parakeet") ||
-          voxbar_strcasestr(files.resolved_dir, "nemo") ||
-          voxbar_strcasestr(files.resolved_dir, "tdt")) {
-        cfg.model_config.model_type = "nemo_transducer";
-      }
-      cfg.decoding_method = "greedy_search";
-      configured = 1;
-    } else if (files.encoder[0] && files.decoder[0] && !files.has_decoder_joint) {
-      /* 2-file Encoder-Decoder: NVIDIA Canary or Cohere Transcribe ONNX. */
-      if (voxbar_strcasestr(files.resolved_dir, "canary")) {
-        const char* canary_lang = lang_key[0] ? lang_key : "en";
-        cfg.model_config.canary.encoder = files.encoder;
-        cfg.model_config.canary.decoder = files.decoder;
-        cfg.model_config.canary.src_lang = canary_lang;
-        cfg.model_config.canary.tgt_lang = canary_lang;
-        cfg.model_config.canary.use_pnc = 1;
-        configured = 1;
-      } else {
-#ifdef VOXBAR_WITH_SHERPA_COHERE
-        cfg.model_config.cohere_transcribe.encoder = files.encoder;
-        cfg.model_config.cohere_transcribe.decoder = files.decoder;
-        cfg.model_config.cohere_transcribe.language = lang_key[0] ? lang_key : "en";
-        cfg.model_config.cohere_transcribe.use_punct = 1;
-        cfg.model_config.cohere_transcribe.use_itn = 1;
-        configured = 1;
-#endif
-      }
-    } else if (files.single_model[0] && !files.has_decoder_joint) {
-      /* Single-file ONNX: SenseVoice or NeMo CTC (GigaAM v3). */
-      if (voxbar_strcasestr(files.resolved_dir, "sensevoice") ||
-          voxbar_strcasestr(files.resolved_dir, "sense-voice") ||
-          voxbar_strcasestr(files.resolved_dir, "sense_voice") ||
-          voxbar_strcasestr(files.single_model, "sensevoice") ||
-          voxbar_strcasestr(files.single_model, "sense-voice") ||
-          voxbar_strcasestr(files.single_model, "sense_voice")) {
-        cfg.model_config.sense_voice.model = files.single_model;
-        cfg.model_config.sense_voice.language = lang_key;
-        cfg.model_config.sense_voice.use_itn = 1;
-        configured = 1;
-      } else {
-        cfg.model_config.nemo_ctc.model = files.single_model;
-        cfg.decoding_method = "greedy_search";
-        configured = 1;
-      }
-    }
-
-    if (!configured) {
-      voxbar_set_error("unsupported sherpa model layout", files.resolved_dir);
+    /* sherpa-onnx terminates the process on models it cannot read. */
+    if (files->unsupported_layout || !files->single_model[0]) {
+      voxbar_set_error(
+          "unsupported speech model: voxbar_sherpa runs SenseVoice and "
+          "GigaAM (NeMo CTC) sherpa-onnx exports only",
+          files->resolved_dir);
       voxbar_unlock();
       return NULL;
     }
 
-    const SherpaOnnxOfflineRecognizer* rec = SherpaOnnxCreateOfflineRecognizer(&cfg);
+    SherpaOnnxOfflineRecognizerConfig* cfg = &g_sherpa_cfg;
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->feat_config.sample_rate = 16000;
+    cfg->feat_config.feature_dim = 80;
+    cfg->model_config.tokens = files->tokens;
+    cfg->model_config.num_threads = n_threads;
+    cfg->model_config.provider = "cpu";
+    cfg->model_config.debug = 0;
+
+    int family;
+    if (voxbar_strcasestr(files->resolved_dir, "sensevoice") ||
+        voxbar_strcasestr(files->resolved_dir, "sense-voice") ||
+        voxbar_strcasestr(files->resolved_dir, "sense_voice") ||
+        voxbar_strcasestr(files->single_model, "sensevoice") ||
+        voxbar_strcasestr(files->single_model, "sense-voice") ||
+        voxbar_strcasestr(files->single_model, "sense_voice")) {
+      cfg->model_config.sense_voice.model = files->single_model;
+      cfg->model_config.sense_voice.use_itn = 1;
+      family = VOXBAR_SHERPA_SENSEVOICE;
+    } else {
+      cfg->model_config.nemo_ctc.model = files->single_model;
+      cfg->decoding_method = "greedy_search";
+      family = VOXBAR_SHERPA_CTC;
+    }
+    voxbar_sherpa_apply_lang(family, lang_key);
+
+    const SherpaOnnxOfflineRecognizer* rec = SherpaOnnxCreateOfflineRecognizer(cfg);
     if (!rec) {
-      voxbar_set_error("sherpa recognizer creation failed", files.resolved_dir);
+      voxbar_set_error("sherpa recognizer creation failed", files->resolved_dir);
       voxbar_unlock();
       return NULL;
     }
@@ -1060,6 +856,8 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     g_sherpa_rec = rec;
     g_sherpa_dir = dir_copy;
     g_sherpa_lang = lang_copy;
+    g_sherpa_family = family;
+    g_sherpa_threads = n_threads;
   }
 
   const SherpaOnnxOfflineStream* stream = SherpaOnnxCreateOfflineStream(g_sherpa_rec);
@@ -1084,6 +882,7 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
   (void)sample_count;
   (void)sample_rate;
   (void)language;
+  (void)threads;
   voxbar_set_error("sherpa-onnx backend not compiled into this shim", NULL);
   return NULL;
 #endif

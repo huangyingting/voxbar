@@ -3,21 +3,15 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:voxbar/data/local_database.dart';
-import 'package:voxbar/l10n/vox_strings.dart';
 import 'package:voxbar/models/domain_models.dart';
-import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/export_service.dart';
 import 'package:voxbar/services/glossary_service.dart';
-import 'package:voxbar/services/meeting_analytics_service.dart';
 import 'package:voxbar/services/meeting_detector_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/services/wav_waveform_service.dart';
 import 'package:voxbar/state/app_state.dart';
-import 'package:voxbar/theme/voxbar_theme.dart';
-import 'package:voxbar/ui/widgets/vox_design_kit.dart';
 
 /// Generates a valid mono PCM16 RIFF/WAVE buffer with a 440Hz tone burst in the
 /// middle half and near-silence at the edges so peak extraction & clipping can
@@ -125,12 +119,11 @@ ignored line without separator
   });
 
   group('v7 Track 4: WavWaveformService', () {
-    test('extracts real PCM16 peak envelope and exports byte-accurate WAV highlight clip', () async {
+    test('extracts real PCM16 peak envelope', () async {
       final tmpDir = await Directory.systemTemp.createTemp('voxbar_wav_test_');
       try {
         final wavBytes = _buildTestPcm16Wav(durationSeconds: 2.0);
         final srcPath = p.join(tmpDir.path, 'meeting.wav');
-        final clipPath = p.join(tmpDir.path, 'clip.wav');
         await File(srcPath).writeAsBytes(wavBytes);
 
         final env = await WavWaveformService.extractEnvelope(
@@ -145,23 +138,6 @@ ignored line without separator
         expect(env.channels, equals(1));
         // Middle buckets should be noticeably louder than quiet edge buckets.
         expect(env.peaks[16], greaterThan(env.peaks[0] * 3));
-
-        final exportedDuration = await WavWaveformService.exportWavClip(
-          sourcePath: srcPath,
-          outputPath: clipPath,
-          startSeconds: 0.5,
-          endSeconds: 1.5,
-        );
-        expect(exportedDuration, isNotNull);
-        expect(exportedDuration!, closeTo(1.0, 0.02));
-        expect(await File(clipPath).exists(), isTrue);
-
-        final clipEnv = await WavWaveformService.extractEnvelope(
-          clipPath,
-          bucketCount: 16,
-        );
-        expect(clipEnv, isNotNull);
-        expect(clipEnv!.durationSeconds, closeTo(1.0, 0.02));
       } finally {
         await tmpDir.delete(recursive: true);
       }
@@ -190,8 +166,8 @@ ignored line without separator
     });
   });
 
-  group('v7 Track 5: MeetingAnalyticsService & ExportService', () {
-    test('computes speaker ratios, bilingual speaking pace, balance score, and 7-day insights', () {
+  group('v7 Track 5: ExportService', () {
+    test('exports a Mermaid mindmap and a task CSV', () {
       final now = DateTime(2026, 4, 15, 14, 0);
       final session = SessionRecord(
         id: 'sess-analytics',
@@ -257,43 +233,6 @@ ignored line without separator
         ),
       ];
 
-      final analytics = MeetingAnalyticsService.analyzeSession(
-        session: session,
-        turns: turns,
-        actionItems: tasks,
-      );
-      expect(analytics.speakers.length, equals(2));
-      expect(analytics.balanceScore, equals(100)); // equal 60s / 60s talk split
-      expect(analytics.questionCount, equals(1));
-      expect(
-        analytics.decisionCount,
-        equals(2),
-      ); // 1 summary decision + 1 task decision
-      expect(analytics.actionItemCount, equals(2));
-      expect(analytics.completedActionItems, equals(1));
-      expect(analytics.totalUnits, greaterThan(20));
-
-      final prevSession = SessionRecord(
-        id: 'sess-prev',
-        title: 'Previous Review',
-        templateId: 'general',
-        status: SessionStatus.completed,
-        createdAt: now.subtract(const Duration(days: 8)),
-        durationSeconds: 300,
-        audioMode: AudioSourceMode.micAndSystem,
-      );
-      final workspace = MeetingAnalyticsService.analyzeWorkspace(
-        sessions: [session, prevSession],
-        actionItems: tasks,
-        now: now,
-      );
-      expect(workspace.totalSessions, equals(2));
-      expect(workspace.thisWeekMinutes, closeTo(3.0, 0.01));
-      expect(workspace.lastWeekMinutes, closeTo(5.0, 0.01));
-      expect(workspace.dailyLoadLast7Days.length, equals(7));
-      expect(workspace.taskCompletionRate, closeTo(0.5, 0.01));
-      expect(workspace.topTopics.first.$1, anyOf('Launch', 'Mobile'));
-
       // Mermaid mindmap & CSV export
       final mermaid = ExportService.exportSession(
         session: session,
@@ -335,274 +274,58 @@ ignored line without separator
   });
 
   group('AppStateLiveCoach End-to-End Flows', () {
-    test('glossary CRUD + apply, live bilingual/catch-up/coach, and detector controls work', () async {
-      final detector = MeetingDetectorService(
-        processLister: () async => ['WeMeetApp', 'zoom.us'],
-      );
-      final (state, tmpDir) = await _createTestState(meetingDetector: detector);
-      try {
-        // Meeting detector detects mocked Tencent Meeting
-        await state.recording.setMeetingDetectorEnabled(true);
-        final found = await state.recording.pollMeetingDetectorNow();
-        expect(found, isNotNull);
-        expect(found!.appId, equals('wemeet'));
-        state.recording.dismissDetectedMeeting();
-        expect(state.recording.detectedMeetingApp, isNull);
-
-        // Glossary upsert & apply to existing session turns
-        await state.meetings.upsertGlossaryReplacement('非书', '飞书');
-        expect(state.settings.glossaryReplacements['非书'], equals('飞书'));
-
-        final session = await state.recording.createSession(
-          title: 'v7 联调测试',
-          templateId: 'general',
-          audioMode: AudioSourceMode.microphone,
-          speakers: const [
-            SessionSpeaker(id: 'sp-me', name: '我', colorHex: '#D98A1C'),
-          ],
-          startImmediately: true,
+    test(
+      'glossary, meeting detector and task export work on a live note',
+      () async {
+        final detector = MeetingDetectorService(
+          processLister: () async => ['WeMeetApp', 'zoom.us'],
         );
-        await state.recording.appendLiveTurn(
-          speakerId: 'sp-me',
-          text: '我们在非书上同步一下进度，明天发版可以吗？',
+        final (state, tmpDir) = await _createTestState(
+          meetingDetector: detector,
         );
-        final turns = state.meetings.turnsForSession(session.id);
-        expect(turns.last.text, contains('飞书'));
+        try {
+          // Meeting detector detects mocked Tencent Meeting
+          await state.recording.setMeetingDetectorEnabled(true);
+          final found = await state.recording.pollMeetingDetectorNow();
+          expect(found, isNotNull);
+          expect(found!.appId, equals('wemeet'));
+          state.recording.dismissDetectedMeeting();
+          expect(state.recording.detectedMeetingApp, isNull);
 
-        // Live bilingual toggle + catch-up + real-time coach
-        await state.recording.setLiveTranslationEnabled(true);
-        expect(state.settings.liveTranslationEnabled, isTrue);
+          // Glossary upsert & apply to existing session turns
+          await state.meetings.upsertGlossaryReplacement('非书', '飞书');
+          expect(state.settings.glossaryReplacements['非书'], equals('飞书'));
 
-        final catchUp = await state.recording.requestLiveCatchUp();
-        expect(catchUp, isNotNull);
-        expect(catchUp!.bullets, isNotEmpty);
-
-        final cues = await state.recording.refreshLiveCoachCues();
-        expect(cues, isNotEmpty);
-
-        // Export Mermaid + CSV from AppStateLiveCoach
-        final mermaid = state.meetings.exportSessionAsMermaid(session.id);
-        expect(mermaid, startsWith('mindmap'));
-        final csv = state.tasks.exportActionItemsCsv();
-        expect(csv, contains('Title,Status'));
-
-        // End live session cleanly
-        await state.recording.stopLiveSession();
-        expect(state.recording.activeLiveSessionId, isNull);
-      } finally {
-        state.dispose();
-        await state.db.close();
-        if (await tmpDir.exists()) {
-          await tmpDir.delete(recursive: true);
-        }
-      }
-    });
-  });
-
-  group('v7 Visual Design Kit: Desktop & Mobile Responsive Rendering', () {
-    testWidgets(
-      'renders all VoxDesignKit components cleanly on 390px mobile and 1280px desktop',
-      (tester) async {
-        final sZh = VoxStrings.of('zh-CN');
-        final now = DateTime(2026, 4, 15, 10, 0);
-        final workspaceAnalytics = WorkspaceAnalytics(
-          totalSessions: 6,
-          totalDurationSeconds: 5400,
-          thisWeekMinutes: 65,
-          lastWeekMinutes: 40,
-          averageSessionMinutes: 15,
-          totalActionItems: 10,
-          completedActionItems: 7,
-          taskCompletionRate: 0.7,
-          topTopics: const [('移动端', 4), ('语音模型', 2)],
-          dailyLoadLast7Days: [
-            for (var i = 0; i < 7; i++)
-              DailyMeetingLoad(
-                day: now.subtract(Duration(days: 6 - i)),
-                minutes: (i + 1) * 8.0,
-                sessionCount: i.isEven ? 1 : 2,
-              ),
-          ],
-          activeStreakDays: 4,
-        );
-        const sessionAnalytics = SessionAnalytics(
-          sessionId: 's1',
-          totalDurationSeconds: 180,
-          activeSpeechSeconds: 140,
-          totalTurns: 4,
-          totalUnits: 210,
-          overallUnitsPerMinute: 90,
-          speakers: [
-            SpeakerMetrics(
-              speakerId: 'sp1',
-              speakerName: '林经理',
-              colorHex: '#D98A1C',
-              turnCount: 2,
-              talkSeconds: 80,
-              talkRatio: 0.57,
-              unitCount: 120,
-              unitsPerMinute: 90,
-              questionCount: 2,
-            ),
-            SpeakerMetrics(
-              speakerId: 'sp2',
-              speakerName: '张工',
-              colorHex: '#2563EB',
-              turnCount: 2,
-              talkSeconds: 60,
-              talkRatio: 0.43,
-              unitCount: 90,
-              unitsPerMinute: 90,
-              questionCount: 1,
-            ),
-          ],
-          balanceScore: 98,
-          actionItemCount: 3,
-          completedActionItems: 2,
-          questionCount: 3,
-          decisionCount: 2,
-        );
-        final wavEnv = WavWaveformData(
-          peaks: List<double>.generate(32, (i) => 0.25 + (i % 5) * 0.15),
-          durationSeconds: 90,
-          sampleRate: 16000,
-          channels: 1,
-          bitsPerSample: 16,
-          isRealAudio: true,
-        );
-
-        for (final size in const [Size(390, 844), Size(1280, 820)]) {
-          tester.view.physicalSize = size;
-          tester.view.devicePixelRatio = 1.0;
-
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: VoxbarTheme.build(Brightness.dark),
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      VoxHeroBanner(
-                        eyebrow: '本地优先 · 离线优先 · 随身对话智能工作室',
-                        title: '随时开录，沉淀每一场高价值对话',
-                        subtitle: '支持实时双语字幕、智能术语纠错与本地大模型洞察。',
-                        badge: const VoxStatusPill(
-                          label: '本地就绪',
-                          color: Colors.green,
-                        ),
-                        actions: [
-                          FilledButton(
-                            onPressed: () {},
-                            child: const Text('开始录制'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      VoxStudioCard(
-                        onTap: () {},
-                        child: const ListTile(
-                          leading: Icon(Icons.graphic_eq),
-                          title: Text('ListTile inside VoxStudioCard'),
-                          subtitle: Text('Verifies Material ancestor'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      VoxMeetingDetectorBanner(
-                        detected: DetectedMeetingApp(
-                          appId: 'wemeet',
-                          nameEn: 'Tencent Meeting',
-                          nameZh: '腾讯会议',
-                          matchedProcess: 'WeMeetApp',
-                          detectedAt: now,
-                        ),
-                        s: sZh,
-                        onRecord: () {},
-                        onDismiss: () {},
-                      ),
-                      const SizedBox(height: 12),
-                      VoxWeeklyInsightsCard(
-                        analytics: workspaceAnalytics,
-                        s: sZh,
-                      ),
-                      const SizedBox(height: 12),
-                      VoxSpeakerBalanceCard(
-                        analytics: sessionAnalytics,
-                        s: sZh,
-                      ),
-                      const SizedBox(height: 12),
-                      VoxWaveformScrubber(
-                        waveform: wavEnv,
-                        positionSeconds: 30,
-                        totalSeconds: 90,
-                        onSeek: (_) {},
-                        canExportClip: true,
-                        onExportClip: (_, _) async {},
-                        isZh: true,
-                      ),
-                      const SizedBox(height: 12),
-                      VoxBatchImportQueueCard(
-                        items: const [
-                          BatchImportItem(
-                            id: 'b1',
-                            filePath: '/tmp/a.wav',
-                            fileName: 'a.wav',
-                            status: BatchImportStatus.completed,
-                            sessionId: 's1',
-                          ),
-                          BatchImportItem(
-                            id: 'b2',
-                            filePath: '/tmp/b.wav',
-                            fileName: 'b.wav',
-                            status: BatchImportStatus.processing,
-                          ),
-                        ],
-                        isRunning: true,
-                        s: sZh,
-                        onCancel: () {},
-                        onClearFinished: () {},
-                        onOpenSession: (_) {},
-                      ),
-                      const SizedBox(height: 12),
-                      VoxLiveCoachPanel(
-                        s: sZh,
-                        catchUp: LiveCatchUpResult(
-                          summary: '讨论了发布计划与质量门禁。',
-                          bullets: const ['98 项基础测试已全部通过'],
-                          turnCount: 4,
-                          usedLlm: false,
-                          generatedAt: now,
-                        ),
-                        cues: const [
-                          LiveCoachCue(
-                            kind: 'question',
-                            headline: '确认 iOS 离线模型体积',
-                            suggestion: '建议明确是否默认使用量化 INT8 权重。',
-                          ),
-                        ],
-                        isGeneratingCatchUp: false,
-                        isGeneratingCoach: false,
-                        onRequestCatchUp: () {},
-                        onRefreshCoach: () {},
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          await state.recording.createSession(
+            title: 'v7 联调测试',
+            templateId: 'general',
+            audioMode: AudioSourceMode.microphone,
+            speakers: const [
+              SessionSpeaker(id: 'sp-me', name: '我', colorHex: '#D98A1C'),
+            ],
+            startImmediately: true,
           );
-          await tester.pump(const Duration(milliseconds: 250));
+          expect(
+            GlossaryService.applyReplacements(
+              '我们在非书上同步一下进度',
+              state.settings.glossaryReplacements,
+            ),
+            contains('飞书'),
+          );
 
-          expect(tester.takeException(), isNull);
-          expect(find.text('ListTile inside VoxStudioCard'), findsOneWidget);
-          expect(find.text('确认 iOS 离线模型体积'), findsOneWidget);
+          final csv = state.tasks.exportActionItemsCsv();
+          expect(csv, contains('Title,Status'));
+
+          // End live session cleanly
+          await state.recording.stopLiveSession();
+          expect(state.recording.activeLiveSessionId, isNull);
+        } finally {
+          state.dispose();
+          await state.db.close();
+          if (await tmpDir.exists()) {
+            await tmpDir.delete(recursive: true);
+          }
         }
-
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
       },
     );
   });

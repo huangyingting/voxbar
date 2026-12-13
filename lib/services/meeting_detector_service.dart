@@ -4,44 +4,6 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart' show calloc;
 
-/// Status of an individual file inside a multi-file batch transcription queue.
-enum BatchImportStatus { queued, processing, completed, failed, cancelled }
-
-class BatchImportItem {
-  const BatchImportItem({
-    required this.id,
-    required this.filePath,
-    required this.fileName,
-    this.status = BatchImportStatus.queued,
-    this.sessionId,
-    this.turnCount = 0,
-    this.error,
-  });
-
-  final String id;
-  final String filePath;
-  final String fileName;
-  final BatchImportStatus status;
-  final String? sessionId;
-  final int turnCount;
-  final String? error;
-
-  BatchImportItem copyWith({
-    BatchImportStatus? status,
-    String? sessionId,
-    int? turnCount,
-    String? error,
-  }) => BatchImportItem(
-    id: id,
-    filePath: filePath,
-    fileName: fileName,
-    status: status ?? this.status,
-    sessionId: sessionId ?? this.sessionId,
-    turnCount: turnCount ?? this.turnCount,
-    error: error ?? this.error,
-  );
-}
-
 /// Detected active desktop conferencing application.
 class DetectedMeetingApp {
   const DetectedMeetingApp({

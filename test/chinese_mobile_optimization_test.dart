@@ -29,35 +29,38 @@ void main() {
 
       expect(cn.isChinese, isTrue);
       expect(cn.locale, equals('zh-CN'));
-      expect(cn.navHome, equals('主页'));
+      expect(cn.settingsTitle, equals('设置'));
       expect(cn.pocketCardTitle, contains('手机随身'));
 
       expect(tw.isChinese, isTrue);
       expect(tw.locale, equals('zh-TW'));
-      expect(tw.navHome, equals('首頁'));
+      expect(tw.settingsTitle, equals('設定'));
       expect(tw.pocketCardTitle, contains('手機隨身'));
 
       expect(en.isChinese, isFalse);
-      expect(en.navHome, equals('Home'));
+      expect(en.settingsTitle, equals('Settings'));
     });
 
-    test('WorkspaceSettings persists pocket preferences and normalizes SenseVoice ID', () {
-      final original = const WorkspaceSettings().copyWith(
-        uiLocale: 'zh-CN',
-        transcriptionLanguage: 'zh',
-        activeAsrModelId: 'sensevoice-small',
-        pocketMode: true,
-        wifiOnlyModelDownloads: false,
-        keepScreenAwakeWhileRecording: false,
-      );
-      final roundTrip = WorkspaceSettings.fromJson(original.toJson());
-      expect(roundTrip.uiLocale, equals('zh-CN'));
-      expect(roundTrip.transcriptionLanguage, equals('zh'));
-      expect(roundTrip.activeAsrModelId, equals('sensevoice-small-int8'));
-      expect(roundTrip.pocketMode, isTrue);
-      expect(roundTrip.wifiOnlyModelDownloads, isFalse);
-      expect(roundTrip.keepScreenAwakeWhileRecording, isFalse);
-    });
+    test(
+      'WorkspaceSettings persists pocket preferences and the SenseVoice model',
+      () {
+        final original = const WorkspaceSettings().copyWith(
+          uiLocale: 'zh-CN',
+          transcriptionLanguage: 'zh',
+          activeAsrModelId: 'sensevoice-small-int8',
+          pocketMode: true,
+          wifiOnlyModelDownloads: false,
+          keepScreenAwakeWhileRecording: false,
+        );
+        final roundTrip = WorkspaceSettings.fromJson(original.toJson());
+        expect(roundTrip.uiLocale, equals('zh-CN'));
+        expect(roundTrip.transcriptionLanguage, equals('zh'));
+        expect(roundTrip.activeAsrModelId, equals('sensevoice-small-int8'));
+        expect(roundTrip.pocketMode, isTrue);
+        expect(roundTrip.wifiOnlyModelDownloads, isFalse);
+        expect(roundTrip.keepScreenAwakeWhileRecording, isFalse);
+      },
+    );
 
     test('HardwareAdvisorService & AiRouterService recommend mobile Chinese models', () async {
       final advisor = HardwareAdvisorService();
@@ -70,10 +73,7 @@ void main() {
       );
       expect(phone8Gb.recommendedLlmId, equals('qwen3-0.6b'));
       expect(phone8Gb.recommendedAsrId, equals('sensevoice-small-int8'));
-      expect(
-        phone8Gb.recommendedDiarizerId,
-        equals('wespeaker-voxceleb-resnet34-LM'),
-      );
+      expect(phone8Gb.recommendedDiarizerId, equals('nemotron3-diarization'));
       expect(phone8Gb.recommendedComputeMode, equals('low_power'));
 
       final phone12Gb = await advisor.runBenchmark(

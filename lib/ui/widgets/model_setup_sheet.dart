@@ -181,7 +181,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
       builder: (context, _) {
         final readiness = state.models.modelReadiness;
         return Container(
-          color: c.paper,
+          color: c.surface,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -357,7 +357,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
 
     final showStt = widget.focus != ModelSetupFocus.llm;
     final showLlm = widget.focus != ModelSetupFocus.stt;
-    final colors = context.voxColors;
+    final colors = context.vox;
 
     // The download runs on a background worker isolate. This dialog can be
     // closed at any time; the download keeps going (with progress in
@@ -480,7 +480,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
               title: zh
                   ? '更多本地语音模型 (${extraAsr.length})'
                   : 'More local speech models (${extraAsr.length})',
-              subtitle: zh ? 'Whisper / SenseVoice / 离线语音识别，所有平台统一引擎' : 'Whisper / SenseVoice on-device models (unified cross-platform FFI)',
+              subtitle: zh ? 'Cohere / SenseVoice 等离线语音识别，所有平台统一引擎' : 'Cohere / SenseVoice on-device models (unified cross-platform FFI)',
               leadingIcon: Icons.graphic_eq_rounded,
               child: Column(
                 children: [
@@ -593,7 +593,7 @@ class _ModelSetupSheetState extends State<ModelSetupSheet> {
     VoxStrings strings,
     bool zh,
   ) {
-    final c = context.voxColors;
+    final c = context.vox;
     final tt = Theme.of(context).textTheme;
     final showStt = widget.focus != ModelSetupFocus.llm;
     final showLlm = widget.focus != ModelSetupFocus.stt;
@@ -874,7 +874,7 @@ class _OnDeviceModelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final colors = context.voxColors;
+    final colors = context.vox;
     final downloaded = spec.isInstalled;
     final downloading = spec.downloadProgress != null && !downloaded;
 

@@ -78,12 +78,6 @@ class ShellController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void clearMessage() {
-    if (statusBanner == null) return;
-    statusBanner = null;
-    notifyListeners();
-  }
-
   void setCompactBarVisible(bool visible) {
     if (compactBarVisible == visible) return;
     compactBarVisible = visible;

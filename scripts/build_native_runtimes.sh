@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Builds the 4 isolated ABI-stable native FFI shims via native/CMakeLists.txt:
-#   - voxbar_whisper  (whisper.cpp)
+# Builds the 3 isolated ABI-stable native FFI shims via native/CMakeLists.txt:
 #   - voxbar_llm      (llama.cpp)
-#   - voxbar_sherpa   (sherpa-onnx: Parakeet/Canary/SenseVoice/GigaAM/Cohere)
-#   - voxbar_crispasr (CrispASR: Qwen3-ASR / FireRedASR / Cohere / GLM-ASR)
+#   - voxbar_sherpa   (sherpa-onnx: SenseVoice, GigaAM)
+#   - voxbar_crispasr (CrispASR: Cohere Transcribe 2.0 / Nano)
 #
 # Optional environment variables to enable specific native backends:
-#   WHISPER_DIR=/path/to/whisper.cpp
 #   LLAMA_DIR=/path/to/llama.cpp
 #   SHERPA_INCLUDE_DIR=/path/to/sherpa-inc  SHERPA_LIBS=/path/to/libsherpa-onnx-c-api.so
 #   CRISPASR_DIR=/path/to/CrispASR          (static build from source)
@@ -72,9 +70,6 @@ build_target() {
   echo "[VoxBar] Built $OUT_DIR/${PREFIX}voxbar_${target}.${EXT}"
 }
 
-WHISPER_ARGS=()
-[[ -n "${WHISPER_DIR:-}" ]] && WHISPER_ARGS+=(-DVOXBAR_WHISPER_DIR="$WHISPER_DIR")
-build_target whisper "${WHISPER_ARGS[@]}"
 
 LLM_ARGS=()
 [[ -n "${LLAMA_DIR:-}" ]] && LLM_ARGS+=(-DVOXBAR_LLAMA_DIR="$LLAMA_DIR")

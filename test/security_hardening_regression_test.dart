@@ -457,13 +457,11 @@ END:VCALENDAR
       () {
         for (final locale in const ['en', 'zh-CN', 'zh-TW']) {
           final s = VoxStrings.of(locale);
-          expect(s.navHome, isNotEmpty);
-          expect(s.navNotes, isNotEmpty);
-          expect(s.navTasks, isNotEmpty);
+          expect(s.newNote, isNotEmpty);
+          expect(s.settingsTitle, isNotEmpty);
           expect(s.cancel, isNotEmpty);
           expect(s.save, isNotEmpty);
           expect(s.close, isNotEmpty);
-          expect(s.deleteAudio, isNotEmpty);
           expect(s.deleteForever, isNotEmpty);
         }
       },

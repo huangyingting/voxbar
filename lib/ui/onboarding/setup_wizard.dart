@@ -57,7 +57,7 @@ class _SetupWizardState extends State<SetupWizard> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) => Column(
@@ -149,7 +149,7 @@ class _SetupWizardState extends State<SetupWizard> {
   }
 
   Widget _title(BuildContext context, String title, String subtitle) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -173,7 +173,7 @@ class _SetupWizardState extends State<SetupWizard> {
   }
 
   Widget _welcomeStep(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final features = zh
         ? const [
             (Icons.mic_rounded, '录音并实时转写', '会议、访谈、课堂，说话的同时就能看到文字'),
@@ -277,7 +277,7 @@ class _SetupWizardState extends State<SetupWizard> {
   }
 
   Widget _speechStep(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final readiness = state.models.modelReadiness;
     final spec = state.models.liveLocalModelById(
       readiness.recommendedAsrModelId,
@@ -302,8 +302,8 @@ class _SetupWizardState extends State<SetupWizard> {
           body: spec == null
               ? (zh ? '正在评估设备…' : 'Checking this device…')
               : zh
-              ? '为这台设备推荐：${spec.name}（${spec.sizeLabel}）。下载在后台进行，可以先继续。'
-              : 'Recommended for this device: ${spec.name} (${spec.sizeLabel}). It downloads in the background — you can continue.',
+              ? '为这台设备推荐：${spec.name}（${spec.sizeLabel}），另加语音检测与声纹识别模型（27 MB）。下载在后台进行，可以先继续。'
+              : 'Recommended for this device: ${spec.name} (${spec.sizeLabel}), plus speech detection and voice recognition (27 MB). It downloads in the background — you can continue.',
           footer: spec == null
               ? null
               : installed
@@ -351,6 +351,7 @@ class _SetupWizardState extends State<SetupWizard> {
                             warmUp: false,
                           );
                         }
+                        await state.models.downloadSpeechHelpers();
                       },
                     ),
                     VbButton(
@@ -453,7 +454,7 @@ class _SetupWizardState extends State<SetupWizard> {
   }
 
   Widget _doneStep(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final readiness = state.models.modelReadiness;
     final asrSpec = state.models.liveLocalModelById(
       readiness.recommendedAsrModelId,
@@ -603,7 +604,7 @@ class _SetupWizardState extends State<SetupWizard> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: c.paper,
+                            color: c.surface,
                             borderRadius: BorderRadius.circular(5),
                             border: Border.all(color: c.border),
                           ),
@@ -655,7 +656,7 @@ class _StepDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final active = state != _DotState.upcoming;
     return Tooltip(
       message: label,
@@ -706,9 +707,9 @@ class _OptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Material(
-      color: selected ? c.oliveSoft.withAlpha(120) : c.paper,
+      color: selected ? c.oliveSoft.withAlpha(120) : c.surface,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,

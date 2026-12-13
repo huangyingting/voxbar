@@ -173,7 +173,7 @@ class VbColorSwatchPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final current = selectedHex.trim().toLowerCase();
     return Wrap(
       spacing: 8,

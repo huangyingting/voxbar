@@ -30,7 +30,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -67,7 +66,6 @@ class MainActivity : FlutterActivity() {
     private val isPaused = AtomicBoolean(false)
     private val isMicMuted = AtomicBoolean(false)
     private val micEnabled = AtomicBoolean(true)
-    private val systemAudioEnabled = AtomicBoolean(true)
     @Volatile private var currentLevel: Double = 0.0
     @Volatile private var currentSystemLevel: Double = 0.0
     @Volatile private var currentOutputPath: String = ""
@@ -79,6 +77,12 @@ class MainActivity : FlutterActivity() {
     private var mediaProjection: MediaProjection? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingProjectionResult: MethodChannel.Result? = null
+
+    // Screen-capture consent, redeemed for a MediaProjection only once the
+    // recording service runs as a mediaProjection foreground service
+    // (Android 14 rejects getMediaProjection() before that).
+    private var projectionGrantCode = 0
+    private var projectionGrant: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -179,18 +183,6 @@ class MainActivity : FlutterActivity() {
                         if (muted) currentLevel = 0.0
                         result.success(muted)
                     }
-                    "setCaptureStreamEnabled" -> {
-                        val ch = call.argument<String>("channel") ?: "mic"
-                        val en = call.argument<Boolean>("enabled") ?: true
-                        if (ch == "mic") {
-                            micEnabled.set(en)
-                            if (!en) currentLevel = 0.0
-                        } else if (ch == "system") {
-                            systemAudioEnabled.set(en)
-                            if (!en) currentSystemLevel = 0.0
-                        }
-                        result.success(en)
-                    }
                     "listDevices" -> {
                         result.success(listAudioDevices())
                     }
@@ -218,15 +210,6 @@ class MainActivity : FlutterActivity() {
                     "seek" -> {
                         val posMs = call.argument<Int>("positionMs") ?: 0
                         mediaPlayer?.seekTo(posMs)
-                        result.success(true)
-                    }
-                    "setSpeed" -> {
-                        val speed = (call.argument<Double>("speed") ?: 1.0).toFloat()
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            mediaPlayer?.let { mp ->
-                                mp.playbackParams = PlaybackParams().setSpeed(speed.coerceIn(0.5f, 2.5f))
-                            }
-                        }
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -268,12 +251,6 @@ class MainActivity : FlutterActivity() {
                         }
                         @Suppress("DEPRECATION")
                         startActivityForResult(pickIntent, REQ_PICK_FILE)
-                    }
-                    "shareFileOrText" -> {
-                        val filePath = call.argument<String>("filePath") ?: ""
-                        val text = call.argument<String>("text") ?: ""
-                        val subject = call.argument<String>("subject") ?: "VoxBar Export"
-                        result.success(shareNativeAndroid(filePath, text, subject))
                     }
                     "requestMediaProjection" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -340,9 +317,9 @@ class MainActivity : FlutterActivity() {
             val cb = pendingProjectionResult
             pendingProjectionResult = null
             if (resultCode == Activity.RESULT_OK && data != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-                mediaProjection = mpm?.getMediaProjection(resultCode, data)
-                cb?.success(mediaProjection != null)
+                projectionGrantCode = resultCode
+                projectionGrant = data
+                cb?.success(true)
             } else {
                 cb?.success(false)
             }
@@ -376,28 +353,6 @@ class MainActivity : FlutterActivity() {
             dest
         } catch (_: Exception) {
             null
-        }
-    }
-
-    private fun shareNativeAndroid(filePath: String, text: String, subject: String): Boolean {
-        return try {
-            val shareIntent = Intent(Intent.ACTION_SEND)
-            if (filePath.isNotBlank() && File(filePath).exists()) {
-                val f = File(filePath)
-                val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
-                shareIntent.type = "*/*"
-                shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
-                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (text.isNotBlank()) shareIntent.putExtra(Intent.EXTRA_TEXT, text)
-            } else {
-                shareIntent.type = "text/plain"
-                shareIntent.putExtra(Intent.EXTRA_TEXT, text)
-            }
-            shareIntent.putExtra(Intent.EXTRA_SUBJECT, subject)
-            startActivity(Intent.createChooser(shareIntent, subject))
-            true
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -687,11 +642,35 @@ class MainActivity : FlutterActivity() {
         }.also { it.start() }
 
         // Android 10+ MediaProjection AudioPlaybackCapture for Zoom/Teams/WeChat/Meet system audio
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
-            startAndroidSystemAudioCapture(sampleRate)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && projectionGrant != null) {
+            if (redeemProjectionGrant()) {
+                startAndroidSystemAudioCapture(sampleRate)
+            } else {
+                // The recording service may not have entered the foreground yet.
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (isRecording.get() && redeemProjectionGrant()) {
+                        startAndroidSystemAudioCapture(sampleRate)
+                    }
+                }, 500)
+            }
         }
 
         return true
+    }
+
+    /** Turns the stored consent into a MediaProjection; false to retry later. */
+    private fun redeemProjectionGrant(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val grant = projectionGrant ?: return mediaProjection != null
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+            ?: return false
+        return try {
+            mediaProjection = mpm.getMediaProjection(projectionGrantCode, grant)
+            projectionGrant = null
+            mediaProjection != null
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     private fun startAndroidSystemAudioCapture(sampleRate: Int) {
@@ -729,7 +708,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     while (isRecording.get()) {
                         val read = sysRecorder.read(buf, 0, buf.size)
-                        val active = !isPaused.get() && systemAudioEnabled.get()
+                        val active = !isPaused.get()
                         if (read > 0 && active) {
                             var sumSq = 0.0
                             val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -776,6 +755,12 @@ class MainActivity : FlutterActivity() {
         systemCaptureThread = null
         currentLevel = 0.0
         currentSystemLevel = 0.0
+        // Each recording asks for screen-capture consent again (Android 14+).
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {}
+        mediaProjection = null
+        projectionGrant = null
         return currentOutputPath
     }
 

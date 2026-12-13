@@ -22,63 +22,36 @@ VadSegment _dummySpeechSegment() {
     startMs: 0,
     endMs: 500,
     peakRms: 0.35,
-    zeroCrossingRate: 0.1,
     reason: VadTriggerReason.settled,
-    diarizedSpeakerHint: 'You',
   );
 }
 
 void main() {
   group('Cohere Transcribe 2.0 Nano catalog & legacy normalization', () {
-    test('catalog includes Q5_K GGUF, Q8_0 GGUF, INT4 ONNX 5-file bundle, and Cohere BYOK provider', () {
-      final q5 = AppCatalogs.modelById('cohere-transcribe-2-nano-q5_k');
-      final q8 = AppCatalogs.modelById('cohere-transcribe-2-nano-q8_0');
-      final onnx = AppCatalogs.modelById('cohere-transcribe-2-nano-int4');
+    test(
+      'catalog includes Nano Q5_K, full 2.0 Q5_K, and the Cohere BYOK provider',
+      () {
+        for (final id in [
+          'cohere-transcribe-2-nano-q5_k',
+          'cohere-transcribe-2-q5_k',
+        ]) {
+          final spec = AppCatalogs.modelById(id);
+          expect(spec, isNotNull, reason: id);
+          expect(spec!.kind, equals(LocalModelKind.asr));
+          expect(spec.runtimeEngine, equals('crispasr'));
+          expect(spec.artifacts.length, equals(1));
+          expect(spec.artifacts.first.fileName, endsWith('.gguf'));
+          expect(spec.sha256, hasLength(64));
+        }
 
-      expect(q5, isNotNull);
-      expect(q5!.kind, equals(LocalModelKind.asr));
-      expect(q5.runtimeEngine, equals('crispasr'));
-      expect(q5.artifacts.length, equals(1));
-      expect(q5.artifacts.first.fileName, endsWith('.gguf'));
-
-      expect(q8, isNotNull);
-      expect(q8!.kind, equals(LocalModelKind.asr));
-      expect(q8.runtimeEngine, equals('crispasr'));
-      expect(q8.artifacts.length, equals(1));
-      expect(q8.artifacts.first.fileName, endsWith('.gguf'));
-
-      expect(onnx, isNotNull);
-      expect(onnx!.kind, equals(LocalModelKind.asr));
-      expect(onnx.runtimeEngine, equals('onnx-asr'));
-      expect(
-        onnx.artifacts.map((a) => a.fileName).toList(),
-        equals([
-          'encoder.onnx',
-          'encoder.onnx.data',
-          'decoder.onnx',
-          'decoder.onnx.data',
-          'tokens.txt',
-        ]),
-      );
-
-      final cohereProvider = AppCatalogs.defaultProviders.firstWhere(
-        (p) => p.id == 'cohere-transcribe-byok',
-      );
-      expect(cohereProvider.baseUrl, equals('https://api.cohere.com/v2'));
-      expect(cohereProvider.modelId, equals('cohere-transcribe-2.0-nano'));
-      expect(cohereProvider.enabled, isFalse);
-
-      expect(
-        WorkspaceSettings.normalizeLegacyModelId('cohere-transcribe-2.0-nano'),
-        equals('cohere-transcribe-2-nano-q5_k'),
-      );
-      expect(
-        WorkspaceSettings.normalizeLegacyModelId(
-          'CohereLabs/cohere-transcribe-2.0-nano',
-        ),
-        equals('cohere-transcribe-2-nano-q5_k'),
-      );
-    });
+        final cohereProvider = AppCatalogs.defaultProviders.firstWhere(
+          (p) => p.id == 'cohere-transcribe-byok',
+        );
+        expect(cohereProvider.baseUrl, equals('https://api.cohere.com/v2'));
+        expect(cohereProvider.modelId, equals('cohere-transcribe-2.0-nano'));
+        expect(cohereProvider.enabled, isFalse);
+      },
+    );
   });
 
   group('CrispASR desktop CLI helper', () {
@@ -236,7 +209,7 @@ void main() {
       const settings = WorkspaceSettings(
         privateAiMode: false,
         transcriptionLanguage: 'zh-CN',
-        whisperServerUrl: 'http://127.0.0.1:1',
+        asrServerUrl: 'http://127.0.0.1:1',
         onnxWorkerUrl: '',
       );
 
@@ -276,7 +249,7 @@ void main() {
         final settings = WorkspaceSettings(
           privateAiMode: true,
           activeAsrModelId: 'cohere-transcribe-2-nano-q5_k',
-          whisperServerUrl: 'http://127.0.0.1:${server.port}',
+          asrServerUrl: 'http://127.0.0.1:${server.port}',
           onnxWorkerUrl: '',
         );
 

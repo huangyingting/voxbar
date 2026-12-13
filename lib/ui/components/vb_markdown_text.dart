@@ -21,7 +21,7 @@ class VbMarkdownText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final base = TextStyle(
       fontSize: fontSize,
       height: 1.55,

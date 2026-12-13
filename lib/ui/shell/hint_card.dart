@@ -33,7 +33,7 @@ class HintCard extends StatelessWidget {
       selector: () => settings.isHintDismissed(hintId),
       builder: (context, dismissed, _) {
         if (dismissed) return const SizedBox.shrink();
-        final c = context.voxColors;
+        final c = context.vox;
         final zh = settings.isChinese;
         return Padding(
           padding: margin,

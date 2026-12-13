@@ -102,7 +102,7 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
@@ -335,7 +335,7 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
             Container(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               decoration: BoxDecoration(
-                color: colors.paper,
+                color: colors.surface,
                 border: Border(top: BorderSide(color: colors.border)),
               ),
               child: Row(

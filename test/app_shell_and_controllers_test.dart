@@ -77,43 +77,47 @@ void main() {
   });
 
   group('First launch locale', () {
-    test('Chinese systems get the Chinese UI and Chinese sample content',
-        () async {
-      final dir = await Directory.systemTemp.createTemp('voxbar_locale_');
-      final db = await LocalDatabase.open(
-        customPath: p.join(dir.path, 'zh.db'),
-        systemLocale: 'zh-Hans-CN',
-      );
-      try {
-        expect((await db.loadSettings()).uiLocale, 'zh-CN');
-        final sessions = await db.listSessions();
-        expect(
-          sessions.map((s) => s.title),
-          contains('本地 AI 与跨平台录音架构评审'),
+    test(
+      'Chinese systems get the Chinese UI and Chinese sample content',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('voxbar_locale_');
+        final db = await LocalDatabase.open(
+          customPath: p.join(dir.path, 'zh.db'),
+          systemLocale: 'zh-Hans-CN',
         );
-        expect(await db.hasSampleData(), isTrue);
-      } finally {
-        await db.close();
-        await dir.delete(recursive: true);
-      }
-    });
+        try {
+          expect((await db.loadSettings()).uiLocale, 'zh-CN');
+          final sessions = await db.listSessions();
+          expect(sessions.map((s) => s.title), contains('本地 AI 与跨平台录音架构评审'));
+          expect(await db.hasSampleData(), isTrue);
+        } finally {
+          await db.close();
+          await dir.delete(recursive: true);
+        }
+      },
+    );
 
-    test('other systems keep English and an existing choice is respected',
-        () async {
-      final dir = await Directory.systemTemp.createTemp('voxbar_locale_');
-      final path = p.join(dir.path, 'en.db');
-      var db = await LocalDatabase.open(customPath: path, systemLocale: 'en-US');
-      expect((await db.loadSettings()).uiLocale, 'en');
-      await db.close();
-      // A later launch on a Chinese system must not override the saved UI.
-      db = await LocalDatabase.open(customPath: path, systemLocale: 'zh-CN');
-      try {
-        expect((await db.loadSettings()).uiLocale, isNot('zh-CN'));
-      } finally {
+    test(
+      'other systems keep English and an existing choice is respected',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('voxbar_locale_');
+        final path = p.join(dir.path, 'en.db');
+        var db = await LocalDatabase.open(
+          customPath: path,
+          systemLocale: 'en-US',
+        );
+        expect((await db.loadSettings()).uiLocale, 'en');
         await db.close();
-        await dir.delete(recursive: true);
-      }
-    });
+        // A later launch on a Chinese system must not override the saved UI.
+        db = await LocalDatabase.open(customPath: path, systemLocale: 'zh-CN');
+        try {
+          expect((await db.loadSettings()).uiLocale, isNot('zh-CN'));
+        } finally {
+          await db.close();
+          await dir.delete(recursive: true);
+        }
+      },
+    );
   });
 
   group('Controllers and shell', () {
@@ -205,10 +209,10 @@ void main() {
       await state.initialize();
     });
 
-    test('legacy navigation maps onto shell destinations', () {
-      state.navigateTo(AppSection.tasks);
+    test('navigation and opening a note update the shell', () {
+      state.navigateTo(AppDestination.tasks);
       expect(state.shell.destination, AppDestination.tasks);
-      state.navigateTo(AppSection.knowledge);
+      state.navigateTo(AppDestination.memory);
       expect(state.shell.destination, AppDestination.memory);
       final note = state.meetings.sessions.first;
       state.openSessionDetail(note.id);

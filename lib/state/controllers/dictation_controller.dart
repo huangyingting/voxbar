@@ -43,7 +43,7 @@ class DictationController extends WorkspaceDomain {
         mode: AudioSourceMode.microphone,
         micEnabled: true,
         systemEnabled: false,
-        micDeviceId: settings.selectedMicDeviceId,
+        micDeviceId: settings.preferredMicDeviceId,
       );
       isDictating = true;
       notifyListeners();
@@ -169,17 +169,6 @@ class DictationController extends WorkspaceDomain {
       templateName: 'Blank note',
       content: entry.displayText,
     );
-  }
-
-  Future<String> pasteDictationIntoActiveWindow({String? text}) async {
-    final payload =
-        text ?? (dictations.isNotEmpty ? dictations.first.polishedText : '');
-    final msg = await nativePlatform.commitDictationText(
-      text: payload,
-      autoPaste: true,
-    );
-    message(msg);
-    return msg;
   }
 
   Future<void> updateDictationPreferences({

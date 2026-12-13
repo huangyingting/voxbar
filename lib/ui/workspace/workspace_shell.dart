@@ -19,6 +19,7 @@ import '../screens/workflows_screen.dart';
 import '../settings/settings_page.dart';
 import '../shell/app_navigation.dart';
 import '../shell/destinations.dart';
+import 'interrupted_recording_dialog.dart';
 import '../shell/hint_card.dart';
 import '../widgets/compact_session_bar.dart';
 import '../widgets/dictation_overlay_hud.dart';
@@ -49,6 +50,7 @@ class WorkspaceShell extends StatefulWidget {
 class _WorkspaceShellState extends State<WorkspaceShell> {
   final FocusNode _searchFocusNode = FocusNode();
   bool _wizardOpen = false;
+  bool _recoveryOpen = false;
   int _shownBannerSerial = 0;
 
   AppState get state => widget.state;
@@ -59,6 +61,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     super.initState();
     _shownBannerSerial = shell.statusBannerSerial;
     shell.addListener(_handleShellEvents);
+    state.recording.addListener(_offerRecovery);
     WidgetsBinding.instance.addPostFrameCallback((_) => _handleShellEvents());
   }
 
@@ -67,13 +70,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.state, widget.state)) {
       oldWidget.state.shell.removeListener(_handleShellEvents);
+      oldWidget.state.recording.removeListener(_offerRecovery);
       shell.addListener(_handleShellEvents);
+      state.recording.addListener(_offerRecovery);
     }
   }
 
   @override
   void dispose() {
     shell.removeListener(_handleShellEvents);
+    state.recording.removeListener(_offerRecovery);
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -97,6 +103,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       // The request can arrive while idle; make sure a frame runs the callback.
       WidgetsBinding.instance.ensureVisualUpdate();
     }
+    _offerRecovery();
     final message = shell.statusBanner;
     if (message != null && shell.statusBannerSerial != _shownBannerSerial) {
       _shownBannerSerial = shell.statusBannerSerial;
@@ -114,6 +121,28 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
         );
     }
+  }
+
+  /// Asks what to do with each recording a crash interrupted, one at a time.
+  void _offerRecovery() {
+    if (!mounted ||
+        _recoveryOpen ||
+        _wizardOpen ||
+        shell.setupWizardVisible ||
+        state.security.isVaultLocked ||
+        state.recording.pendingRecoveries.isEmpty) {
+      return;
+    }
+    _recoveryOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final pending = state.recording.pendingRecoveries;
+      if (mounted && pending.isNotEmpty) {
+        await InterruptedRecordingDialog.show(context, state, pending.first);
+      }
+      _recoveryOpen = false;
+      _offerRecovery();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   bool get _zh => state.settings.uiLocale.startsWith('zh');
@@ -226,7 +255,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return CallbackShortcuts(
       bindings: _shortcuts,
       child: Focus(
@@ -252,7 +281,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   Widget _buildFrame(BuildContext context, double width) {
-    final c = context.voxColors;
+    final c = context.vox;
     final size = Breakpoints.of(width);
     final zh = _zh;
     final destination = shell.destination;
@@ -302,7 +331,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             ? FloatingActionButton.extended(
                 onPressed: _createNewNote,
                 backgroundColor: c.ink,
-                foregroundColor: c.paper,
+                foregroundColor: c.surface,
                 icon: const Icon(Icons.mic_rounded),
                 label: Text(VoxStrings.of(state.settings.uiLocale).gNewNote),
               )
@@ -382,11 +411,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(width: listWidth, child: list),
-        VerticalDivider(
-          width: 1,
-          thickness: 1,
-          color: context.voxColors.border,
-        ),
+        VerticalDivider(width: 1, thickness: 1, color: context.vox.border),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -417,12 +442,41 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     );
   }
 
+  /// What a module screen reads: its controllers plus settings and the busy
+  /// flag. Changes elsewhere in the app do not rebuild it.
+  Listenable _moduleListenable(AppDestination destination) {
+    final s = state;
+    final controllers = <Listenable>[
+      s.settingsController,
+      s.busy,
+      ...switch (destination) {
+        AppDestination.docs => [s.docs, s.meetings],
+        AppDestination.ask => [
+          s.chat,
+          s.meetings,
+          s.docs,
+          s.knowledge,
+          s.automation,
+          s.models,
+          s.shell,
+        ],
+        AppDestination.calendar => [s.calendar, s.meetings, s.tasks],
+        AppDestination.tasks => [s.tasks, s.meetings],
+        AppDestination.dictation => [s.dictation, s.shell],
+        AppDestination.memory => [s.knowledge, s.tasks, s.automation],
+        AppDestination.workflows => [s.automation, s.meetings],
+        AppDestination.notes || AppDestination.settings => const <Listenable>[],
+      },
+    ];
+    return Listenable.merge(controllers);
+  }
+
   Widget _buildModule(BuildContext context, AppDestination destination) {
     final info = Destinations.of(destination);
     // Module screens read AppState directly; scope their rebuilds to the
     // visible module instead of the whole shell.
     final screen = ListenableBuilder(
-      listenable: state,
+      listenable: _moduleListenable(destination),
       builder: (context, _) => switch (destination) {
         AppDestination.docs => NotesScreen(state: state),
         AppDestination.ask => ChatsScreen(state: state),
@@ -501,7 +555,7 @@ class _EmptyNoteDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final steps = zh
         ? const [
             (Icons.mic_rounded, '新建笔记', '开始录音，实时看到转写'),
@@ -526,7 +580,7 @@ class _EmptyNoteDetail extends StatelessWidget {
             ),
           ];
     return Container(
-      color: c.paper,
+      color: c.surface,
       child: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(28),
@@ -643,7 +697,7 @@ class _VaultLockViewState extends State<_VaultLockView> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final isZh = widget.state.settings.uiLocale.startsWith('zh');
     return Center(
       child: ConstrainedBox(

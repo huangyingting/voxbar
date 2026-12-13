@@ -128,7 +128,6 @@ class SystemController extends WorkspaceDomain {
                 colorHex: '#2563EB',
               ),
             ],
-            privateAiOnly: settings.privateAiMode,
           ),
         );
       }
@@ -255,7 +254,6 @@ class SystemController extends WorkspaceDomain {
         activeAsrModelId: result.recommendedAsrId,
         activeEmbeddingModelId: result.recommendedEmbeddingId,
         activeVadModelId: result.recommendedVadId,
-        activeDiarizerModelId: result.recommendedDiarizerId,
       );
       await db.saveSettings(settings);
       message(
@@ -299,7 +297,6 @@ class SystemController extends WorkspaceDomain {
           ? 'qwen3.5-2b'
           : 'qwen3-0.6b',
       activeVadModelId: 'silero-vad',
-      activeDiarizerModelId: 'wespeaker-voxceleb-resnet34-LM',
       computeMode: 'low_power',
       modelBudgetProfile: 'compact',
       pocketMode: true,

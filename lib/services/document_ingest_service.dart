@@ -39,21 +39,6 @@ class DocumentIngestService {
 
   static const _uuid = Uuid();
 
-  static const supportedExtensions = <String>{
-    '.pdf',
-    '.docx',
-    '.md',
-    '.markdown',
-    '.txt',
-    '.csv',
-    '.json',
-    '.html',
-    '.htm',
-    '.xml',
-    '.rtf',
-    '.log',
-  };
-
   static const int maxIngestBytes = 50 * 1024 * 1024; // 50 MiB file guard
   static const int maxDocxExpandedBytes = 32 * 1024 * 1024; // 32 MiB ZIP guard
   static const int maxPdfStreamBytes = 16 * 1024 * 1024; // 16 MiB stream guard

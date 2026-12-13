@@ -7,12 +7,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/app_catalogs.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
+import '../../services/ai_router_service.dart';
 import '../../services/audio_capture_service.dart';
 import '../../services/live_transcription_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../foundation/state_selector.dart';
 import '../widgets/model_setup_sheet.dart';
+import 'cloud_ai.dart';
 import 'workspace_ask_sheet.dart';
 import 'workspace_diagnostics_sheet.dart';
 import 'workspace_session_modals.dart';
@@ -71,6 +74,8 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
   VbLiveLayoutMode _layoutMode = VbLiveLayoutMode.notes;
   bool _enhancing = false;
   bool _extractingKeywords = false;
+  bool _catchUpOpen = false;
+  String? _catchUpError;
 
   @override
   void initState() {
@@ -146,6 +151,28 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
     _notesDebounce = Timer(const Duration(milliseconds: 450), () {
       widget.state.meetings.updateSessionLiveNotes(id, value);
     });
+  }
+
+  Future<void> _handleCatchUp(SessionRecord session) async {
+    final provider = await CloudAi.ensure(
+      context,
+      widget.state,
+      feature: CloudAiFeature.catchUp,
+      sessionId: session.id,
+    );
+    if (provider == null || !mounted) return;
+    setState(() {
+      _catchUpOpen = true;
+      _catchUpError = null;
+    });
+    try {
+      final recap = await widget.state.recording.catchUp();
+      if (recap == null && mounted) {
+        setState(() => _catchUpError = tx('Nothing has been said yet.'));
+      }
+    } catch (e) {
+      if (mounted) setState(() => _catchUpError = CloudAi.errorText(e));
+    }
   }
 
   Future<void> _handleEnhance(SessionRecord session) async {
@@ -308,12 +335,38 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
     }
   }
 
+  /// Everything this page renders. The page rebuilds only when one of these
+  /// changes — not on unrelated workspace updates (a long transcript makes
+  /// every rebuild expensive).
+  List<Object?> _select() {
+    final state = widget.state;
+    final id = widget.sessionId;
+    final readiness = state.models.modelReadiness;
+    return [
+      state.meetings.getSessionById(id),
+      state.meetings.visibleTurnsForSession(id),
+      ...state.tasks.actionItemsForSession(id),
+      state.settings,
+      state.isBusy,
+      state.recording.activeLiveSessionId,
+      state.recording.liveAsrNeedsSetup,
+      readiness.sttReady,
+      readiness.llmReady,
+      state.meetings.topics,
+      state.meetings.projects,
+      state.meetings.customTemplates,
+      state.meetings.keywordsBySession[id],
+      ...state.meetings.summaryVariantsForSession(id),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    return ListenableBuilder(
+    final colors = context.vox;
+    return StateSelector<List<Object?>>(
       listenable: widget.state,
-      builder: (context, _) {
+      selector: _select,
+      builder: (context, _, _) {
         final state = widget.state;
         final session = state.meetings.getSessionById(widget.sessionId);
         if (session == null) {
@@ -327,14 +380,14 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
         final isRecording =
             isLiveHere && session.status == SessionStatus.recording;
         final isPaused = isLiveHere && session.status == SessionStatus.paused;
-        final turns = state.meetings.turnsForSession(session.id);
+        final turns = state.meetings.visibleTurnsForSession(session.id);
         final folder = state.meetings.projectById(session.projectId);
         final template = state.meetings.templateById(session.templateId);
         final dateLabel = DateFormat(isZh ? 'M月d日 · HH:mm' : 'MMM d · h:mm a')
             .format(session.createdAt);
 
         return Container(
-          color: colors.paper,
+          color: colors.surface,
           child: Stack(
             children: [
               Column(
@@ -735,6 +788,41 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
               Positioned(
                 left: 16,
                 right: 16,
+                bottom: 76,
+                child: SafeArea(
+                  top: false,
+                  child: Center(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween(
+                            begin: const Offset(0, 0.12),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: _catchUpOpen && isLiveHere
+                          ? _CatchUpCard(
+                              recap: state.recording.liveCatchUp,
+                              loading: state.recording.catchingUp,
+                              error: _catchUpError,
+                              onRefresh: () => _handleCatchUp(session),
+                              onClose: () =>
+                                  setState(() => _catchUpOpen = false),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
                 bottom: 20,
                 child: SafeArea(
                   top: false,
@@ -743,6 +831,8 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                       isLiveHere: isLiveHere,
                       isRecording: isRecording,
                       isPaused: isPaused,
+                      catchingUp: state.recording.catchingUp,
+                      onCatchUp: () => _handleCatchUp(session),
                       enhancing: _enhancing,
                       hasEnhanced: session.summary != null,
                       turnCount: turns.length,
@@ -857,7 +947,7 @@ class _NotepadTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final compact = MediaQuery.sizeOf(context).width < 520;
     final tabs = [
@@ -894,7 +984,7 @@ class _NotepadTopBar extends StatelessWidget {
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: colors.paper,
+        color: colors.surface,
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Row(
@@ -1066,7 +1156,7 @@ class _ViewTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final fg = selected ? colors.ink : colors.inkSecondary;
     return Tooltip(
       message: tooltip,
@@ -1157,7 +1247,7 @@ class _MetaPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final content = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1229,7 +1319,7 @@ class _LiveCaptionStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final needsSetup = state.recording.liveAsrNeedsSetup;
 
     return ValueListenableBuilder<LivePartialTranscript?>(
@@ -1287,7 +1377,7 @@ class _LiveCaptionStrip extends StatelessWidget {
                         vertical: 1.5,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.paper.withAlpha(210),
+                        color: colors.surface.withAlpha(210),
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: colors.border),
                       ),
@@ -1337,8 +1427,8 @@ class _LiveCaptionStrip extends StatelessWidget {
                       ? displayText
                       : (needsSetup
                             ? (isZh
-                                  ? '未配置本地 Whisper 或云端 STT：音频正常采集，配置后立即显示实时文字。'
-                                  : 'Audio is capturing. Configure on-device Whisper or Cloud STT to see live text as you speak.')
+                                  ? '未配置本地语音模型或云端 STT：音频正常采集，配置后立即显示实时文字。'
+                                  : 'Audio is capturing. Set up an on-device speech model or Cloud STT to see live text as you speak.')
                             : (isZh
                                   ? '正在聆听，说话时文字将实时出现在这里…'
                                   : 'Listening… words appear here live as you speak.')),
@@ -1423,7 +1513,7 @@ class _EnhancedNotesBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final summary = session.summary;
     final tasks = state.tasks.actionItemsForSession(session.id);
 
@@ -1662,7 +1752,7 @@ class _DocHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return Text(
       text,
       style: TextStyle(
@@ -1680,6 +1770,8 @@ class _FloatingActionPill extends StatelessWidget {
     required this.isLiveHere,
     required this.isRecording,
     required this.isPaused,
+    required this.catchingUp,
+    required this.onCatchUp,
     required this.enhancing,
     required this.hasEnhanced,
     required this.turnCount,
@@ -1696,6 +1788,8 @@ class _FloatingActionPill extends StatelessWidget {
   final bool isLiveHere;
   final bool isRecording;
   final bool isPaused;
+  final bool catchingUp;
+  final VoidCallback onCatchUp;
   final bool enhancing;
   final bool hasEnhanced;
   final int turnCount;
@@ -1710,7 +1804,7 @@ class _FloatingActionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
@@ -1746,6 +1840,13 @@ class _FloatingActionPill extends StatelessWidget {
                 foregroundColor: Colors.white,
                 onTap: onStop,
               ),
+              const SizedBox(width: 4),
+              CloudAiPill(
+                icon: CloudAiFeature.catchUp.icon,
+                label: tx('Catch me up'),
+                busy: catchingUp,
+                onTap: onCatchUp,
+              ),
             ] else
               _PillButton(
                 icon: Icons.mic_rounded,
@@ -1776,6 +1877,269 @@ class _FloatingActionPill extends StatelessWidget {
   }
 }
 
+/// The "Catch me up" recap, floating above the live pill.
+class _CatchUpCard extends StatelessWidget {
+  const _CatchUpCard({
+    required this.recap,
+    required this.loading,
+    required this.error,
+    required this.onRefresh,
+    required this.onClose,
+  });
+
+  final LiveCatchUpResult? recap;
+  final bool loading;
+  final String? error;
+  final VoidCallback onRefresh;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final recap = this.recap;
+    final showRecap = !loading && error == null && recap != null;
+    final title = loading
+        ? tx('Catching you up…')
+        : showRecap
+        ? txf('The last {0} min', [recap.minutes])
+        : tx('Catch me up');
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: c.questionBlue.withAlpha(55)),
+          boxShadow: [
+            BoxShadow(
+              color: c.cardShadow,
+              blurRadius: 28,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CloudAiGlyph(size: 30, icon: CloudAiFeature.catchUp.icon),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: c.ink,
+                        ),
+                      ),
+                      if (showRecap)
+                        Text(
+                          '${recap.providerName} · ${DateFormat.Hm().format(recap.generatedAt)}',
+                          style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                        ),
+                    ],
+                  ),
+                ),
+                VbIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: tx('Catch up again'),
+                  size: 30,
+                  onPressed: loading ? null : onRefresh,
+                ),
+                VbIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: tx('Close'),
+                  size: 30,
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: loading
+                  ? const _RecapSkeleton()
+                  : error != null
+                  ? Text(
+                      error!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: c.inkSecondary,
+                      ),
+                    )
+                  : recap == null
+                  ? const SizedBox.shrink()
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          recap.summary,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            height: 1.45,
+                            fontWeight: FontWeight.w600,
+                            color: c.ink,
+                          ),
+                        ),
+                        for (final point in recap.bullets)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 7),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  margin: const EdgeInsets.only(
+                                    top: 7,
+                                    right: 9,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    point,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.45,
+                                      color: c.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (recap.forYou.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                            decoration: BoxDecoration(
+                              color: c.questionBlue.withAlpha(
+                                c.isDark ? 34 : 20,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: c.questionBlue.withAlpha(60),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.reply_rounded,
+                                  size: 16,
+                                  color: c.questionBlue,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: '${tx('For you')}  ',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: c.questionBlue,
+                                          ),
+                                        ),
+                                        TextSpan(text: recap.forYou),
+                                      ],
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.4,
+                                      color: c.ink,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Placeholder lines that breathe while the recap is written.
+class _RecapSkeleton extends StatefulWidget {
+  const _RecapSkeleton();
+
+  @override
+  State<_RecapSkeleton> createState() => _RecapSkeletonState();
+}
+
+class _RecapSkeletonState extends State<_RecapSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _pulse.value = 0.5;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, width) in const [1.0, 0.86, 0.62].indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 9),
+              child: FractionallySizedBox(
+                widthFactor: width,
+                child: Container(
+                  height: 11,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    color: Color.lerp(
+                      c.accentSoft,
+                      c.questionBlue.withAlpha(40),
+                      (_pulse.value + i * 0.25) % 1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PillButton extends StatelessWidget {
   const _PillButton({
     required this.icon,
@@ -1795,7 +2159,7 @@ class _PillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final fg = foregroundColor ?? (accentText ? colors.olive : colors.ink);
     return Material(
       color: filledColor ?? Colors.transparent,
@@ -1845,7 +2209,7 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final assignedTopics = state.meetings.topics
         .where((t) => session.topics.contains(t.id))
         .toList();
@@ -2002,7 +2366,11 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
   }
 }
 
-class _InlineTranscriptPane extends StatelessWidget {
+/// Inline transcript inside the note page. Long meetings render a window of
+/// [_InlineTranscriptPane.pageSize] turns — the newest while recording, the
+/// first ones otherwise — with buttons to reveal more, so rebuilds stay cheap
+/// however long the transcript gets. The full transcript sheet is lazy.
+class _InlineTranscriptPane extends StatefulWidget {
   const _InlineTranscriptPane({
     required this.state,
     required this.session,
@@ -2017,10 +2385,47 @@ class _InlineTranscriptPane extends StatelessWidget {
   final bool isZh;
   final VoidCallback onOpenSpeakers;
 
+  static const int pageSize = 150;
+
+  @override
+  State<_InlineTranscriptPane> createState() => _InlineTranscriptPaneState();
+}
+
+class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
+  int _shown = _InlineTranscriptPane.pageSize;
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
-    return Column(
+    final colors = context.vox;
+    final turns = widget.turns;
+    final isZh = widget.isZh;
+    final isLive =
+        widget.state.recording.activeLiveSessionId == widget.session.id;
+    final hidden = (turns.length - _shown).clamp(0, turns.length);
+    final visible = hidden == 0
+        ? turns
+        : (isLive
+              ? turns.sublist(hidden)
+              : turns.sublist(0, turns.length - hidden));
+    final showMore = hidden == 0
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: VbButton(
+              label: isLive
+                  ? txf('Show {0} earlier turns', [hidden])
+                  : txf('Show {0} more turns', [hidden]),
+              icon: isLive
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              variant: VbButtonVariant.ghost,
+              size: VbButtonSize.sm,
+              fullWidth: true,
+              onPressed: () =>
+                  setState(() => _shown += _InlineTranscriptPane.pageSize * 2),
+            ),
+          );
+    final pane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -2039,11 +2444,24 @@ class _InlineTranscriptPane extends StatelessWidget {
               icon: Icons.record_voice_over_outlined,
               variant: VbButtonVariant.ghost,
               size: VbButtonSize.xs,
-              onPressed: onOpenSpeakers,
+              onPressed: widget.onOpenSpeakers,
             ),
           ],
         ),
         const SizedBox(height: 10),
+        if (turns.isNotEmpty) ...[
+          TranscriptCloudAiBar(
+            state: widget.state,
+            session: widget.session,
+            isLive: isLive,
+            onReview: () => WorkspaceTranscriptSheet.show(
+              context,
+              widget.state,
+              widget.session.id,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (turns.isEmpty)
           VbEmptyState(
             icon: Icons.graphic_eq_rounded,
@@ -2052,8 +2470,9 @@ class _InlineTranscriptPane extends StatelessWidget {
                 ? '点击下方录音按钮开始实时转写，发言将按时间顺序出现在这里。'
                 : 'Start recording below to capture live speech turns here.',
           )
-        else
-          for (final turn in turns)
+        else ...[
+          if (isLive && showMore != null) showMore,
+          for (final turn in visible)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Container(
@@ -2101,7 +2520,7 @@ class _InlineTranscriptPane extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    SelectableText(
+                    Text(
                       turn.text,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -2109,12 +2528,38 @@ class _InlineTranscriptPane extends StatelessWidget {
                         color: turn.isExcluded ? colors.inkMuted : colors.ink,
                       ),
                     ),
+                    if (turn.translatedText.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.only(left: 9),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(
+                              color: colors.questionBlue.withAlpha(120),
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          turn.translatedText,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.5,
+                            color: colors.inkSecondary,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
+          if (!isLive && showMore != null) showMore,
+        ],
       ],
     );
+    // One selection area for the whole pane is far cheaper than a
+    // SelectableText per turn, and lets users select across turns.
+    return SelectionArea(child: pane);
   }
 }
 
@@ -2133,7 +2578,7 @@ class _InlineTasksPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final tasks = state.tasks.actionItemsForSession(session.id);
 
     Future<void> submit() async {

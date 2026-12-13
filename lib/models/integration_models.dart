@@ -34,33 +34,6 @@ class MeetingPrepRecord {
   final DateTime generatedAt;
   final DateTime updatedAt;
 
-  MeetingPrepRecord copyWith({
-    String? title,
-    String? summaryMarkdown,
-    List<String>? talkingPoints,
-    List<String>? openTasksSummary,
-    List<String>? participantContactIds,
-    List<String>? sourceSessionIds,
-    List<String>? relevantMemoryIds,
-    bool? editedByUser,
-    DateTime? updatedAt,
-  }) => MeetingPrepRecord(
-    id: id,
-    calendarEventId: calendarEventId,
-    seriesId: seriesId,
-    workspaceId: workspaceId,
-    title: title ?? this.title,
-    summaryMarkdown: summaryMarkdown ?? this.summaryMarkdown,
-    talkingPoints: talkingPoints ?? this.talkingPoints,
-    openTasksSummary: openTasksSummary ?? this.openTasksSummary,
-    participantContactIds: participantContactIds ?? this.participantContactIds,
-    sourceSessionIds: sourceSessionIds ?? this.sourceSessionIds,
-    relevantMemoryIds: relevantMemoryIds ?? this.relevantMemoryIds,
-    editedByUser: editedByUser ?? this.editedByUser,
-    generatedAt: generatedAt,
-    updatedAt: updatedAt ?? DateTime.now(),
-  );
-
   Map<String, Object?> toMap() => {
     'id': id,
     'calendar_event_id': calendarEventId,
@@ -224,18 +197,6 @@ class CalendarAccountRecord {
   final String lastSyncStatus;
   final DateTime createdAt;
 
-  bool get hasCredentials =>
-      accessToken.isNotEmpty ||
-      refreshToken.isNotEmpty ||
-      appPassword.isNotEmpty;
-
-  /// Returns a safe copy with secret tokens/passwords stripped for logs or UI export.
-  CalendarAccountRecord redacted() => copyWith(
-    accessToken: accessToken.isEmpty ? '' : '***',
-    refreshToken: refreshToken.isEmpty ? '' : '***',
-    appPassword: appPassword.isEmpty ? '' : '***',
-  );
-
   CalendarAccountRecord copyWith({
     String? displayName,
     String? email,
@@ -366,37 +327,6 @@ class ExternalConnectorRecord {
   final DateTime? lastExportAt;
   final String lastStatus;
   final DateTime createdAt;
-
-  bool get hasCredentials => apiToken.isNotEmpty;
-
-  /// Returns a safe copy with API secrets stripped for diagnostics/display.
-  ExternalConnectorRecord redacted() =>
-      copyWith(apiToken: apiToken.isEmpty ? '' : '***');
-
-  ExternalConnectorRecord copyWith({
-    String? name,
-    bool? enabled,
-    String? endpointOrPath,
-    String? apiToken,
-    String? databaseOrParentId,
-    String? channelOrFolder,
-    bool? autoExportOnStop,
-    DateTime? lastExportAt,
-    String? lastStatus,
-  }) => ExternalConnectorRecord(
-    id: id,
-    kind: kind,
-    name: name ?? this.name,
-    enabled: enabled ?? this.enabled,
-    endpointOrPath: endpointOrPath ?? this.endpointOrPath,
-    apiToken: apiToken ?? this.apiToken,
-    databaseOrParentId: databaseOrParentId ?? this.databaseOrParentId,
-    channelOrFolder: channelOrFolder ?? this.channelOrFolder,
-    autoExportOnStop: autoExportOnStop ?? this.autoExportOnStop,
-    lastExportAt: lastExportAt ?? this.lastExportAt,
-    lastStatus: lastStatus ?? this.lastStatus,
-    createdAt: createdAt,
-  );
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -636,15 +566,6 @@ class SyncPeerConfig {
   final String deviceName;
   final DateTime? lastSyncedAt;
   final String lastSyncStatus;
-
-  bool get hasCredentials =>
-      webdavPassword.isNotEmpty || lanPairingCode.isNotEmpty;
-
-  /// Returns a safe copy with passwords and pairing codes redacted.
-  SyncPeerConfig redacted() => copyWith(
-    webdavPassword: webdavPassword.isEmpty ? '' : '***',
-    lanPairingCode: lanPairingCode.isEmpty ? '' : '***',
-  );
 
   SyncPeerConfig copyWith({
     bool? webdavEnabled,

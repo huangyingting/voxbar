@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -11,6 +13,7 @@ import '../../services/device_benchmark_service.dart';
 import '../../services/local_runtime_service.dart';
 import '../../services/model_download_service.dart';
 import '../../services/native_ffi_engine_service.dart';
+import '../../services/speaker_pipeline.dart';
 import 'settings_controller.dart';
 
 /// Snapshot of whether the app's default on-device or configured cloud models
@@ -48,37 +51,9 @@ class ModelReadinessReport {
   final String sttEngineHint;
   final String llmEngineHint;
 
-  bool get anyReady => sttReady || llmReady;
   bool get allReady => sttReady && llmReady;
   bool get needsSttSetup => !sttReady;
   bool get needsLlmSetup => !llmReady;
-
-  /// True when one leg runs on-device and the other runs in the cloud
-  /// (most commonly: Local ASR + Cloud LLM on mid-tier devices).
-  bool get isHybridMode => sttIsCloud != llmIsCloud;
-
-  String get sttSourceLabel => sttModeLabel;
-  String get llmSourceLabel => llmModeLabel;
-
-  String summaryLabel({required bool isChinese}) {
-    if (allReady) {
-      if (isHybridMode) {
-        return isChinese
-            ? '混合 · ${sttIsCloud ? "云端语音" : "本地语音"} + ${llmIsCloud ? "云端 AI" : "本地 AI"}'
-            : 'Hybrid · ${sttIsCloud ? "Cloud STT" : "Local STT"} + ${llmIsCloud ? "Cloud AI" : "Local AI"}';
-      }
-      return isChinese
-          ? '${sttIsCloud ? "云端语音" : "端侧语音"} · ${llmIsCloud ? "云端 AI" : "端侧 AI"}'
-          : '${sttIsCloud ? "Cloud STT" : "On-Device STT"} · ${llmIsCloud ? "Cloud AI" : "On-Device AI"}';
-    }
-    if (!sttReady && !llmReady) {
-      return isChinese ? '模型未配置 · 点击下载或连接' : 'Model setup needed';
-    }
-    if (!sttReady) {
-      return isChinese ? '语音模型未就绪 · 点击配置' : 'Speech model needed';
-    }
-    return isChinese ? 'AI 模型未就绪 · 点击配置' : 'AI model needed';
-  }
 }
 
 /// Owns everything about on-device AI models: the local model catalog and
@@ -113,7 +88,6 @@ class ModelController extends ChangeNotifier {
     'knowledgeScan',
     'dictationPolish',
     'notesAi',
-    'translation',
     'briefing',
     'skillRun',
     'briefGeneration',
@@ -141,7 +115,7 @@ class ModelController extends ChangeNotifier {
   );
   ModelRecommendation modelRecommendation = const ModelRecommendation(
     llmModelId: 'qwen3.5-4b',
-    asrModelId: 'whisperTurbo',
+    asrModelId: 'cohere-transcribe-2-nano-q5_k',
     vadModelId: 'silero-vad',
     diarizerModelId: 'sortformer-4spk',
     rationale: '',
@@ -161,8 +135,37 @@ class ModelController extends ChangeNotifier {
     super.notifyListeners();
   }
 
+  Timer? _idleUnloadTimer;
+
+  /// Checks once a minute for local models left unused longer than
+  /// [WorkspaceSettings.modelIdleUnloadMinutes] and frees their memory.
+  /// [isRecording] keeps the speech model loaded during a recording.
+  void startIdleModelUnloading({required bool Function() isRecording}) {
+    _idleUnloadTimer?.cancel();
+    _idleUnloadTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(unloadIdleModels(keepAsr: isRecording())),
+    );
+  }
+
+  /// Frees models idle for longer than the configured limit (no-op when the
+  /// limit is 0). Returns the released engine families (`asr`, `llm`).
+  Future<Set<String>> unloadIdleModels({
+    bool keepAsr = false,
+    DateTime? now,
+  }) async {
+    final minutes = settings.modelIdleUnloadMinutes;
+    if (_disposed || minutes <= 0) return const {};
+    return nativeFfi.releaseIdleModels(
+      idleFor: Duration(minutes: minutes),
+      keepAsr: keepAsr,
+      now: now,
+    );
+  }
+
   @override
   void dispose() {
+    _idleUnloadTimer?.cancel();
     _disposed = true;
     for (final notifier in _downloadProgress.values) {
       notifier.dispose();
@@ -215,10 +218,53 @@ class ModelController extends ChangeNotifier {
       _downloadProgress[modelId]?.value?.isDownloading ?? false;
 
   Future<List<FfiEngineAvailability>> refreshNativeFfiEnginesAsync() async {
-    ffiStatusSnapshot = await nativeFfi.probeAllEnginesAsync();
+    ffiStatusSnapshot = await _probeEngines(force: true);
     ffiEngineStatuses = ffiStatusSnapshot!.all;
     notifyListeners();
     return ffiEngineStatuses;
+  }
+
+  Future<NativeFfiStatusSnapshot>? _engineProbe;
+  DateTime? _engineProbeAt;
+
+  /// Probes the native engine libraries, sharing one probe between callers
+  /// that run together (startup triggers several) unless [force]d.
+  Future<NativeFfiStatusSnapshot> _probeEngines({bool force = false}) {
+    final existing = _engineProbe;
+    final at = _engineProbeAt;
+    if (!force &&
+        existing != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 1)) {
+      return existing;
+    }
+    _engineProbeAt = DateTime.now();
+    return _engineProbe = nativeFfi.probeAllEnginesAsync();
+  }
+
+  static const _hardwareProbeKey = 'hardware_probe_v1';
+
+  /// The hardware probe saved by an earlier launch, if it still describes
+  /// this machine (same platform and core count, under 30 days old).
+  Future<HardwareProbeSnapshot?> _cachedHardwareProbe() async {
+    try {
+      final raw = await db.readKv(_hardwareProbeKey);
+      if (raw == null) return null;
+      final json = jsonDecode(raw);
+      if (json is! Map) return null;
+      final savedAt = DateTime.tryParse(json['savedAt'] as String? ?? '');
+      final probe = HardwareProbeSnapshot.fromJson(json['probe']);
+      if (probe == null ||
+          savedAt == null ||
+          DateTime.now().difference(savedAt) > const Duration(days: 30) ||
+          probe.platform != Platform.operatingSystem ||
+          probe.cpuCores != Platform.numberOfProcessors) {
+        return null;
+      }
+      return probe;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Resolves the live `LocalModelSpec` (including current `isInstalled` /
@@ -248,8 +294,7 @@ class ModelController extends ChangeNotifier {
     if (benchId != null && liveLocalModelById(benchId) != null) {
       return benchId;
     }
-    // Before the benchmark finishes, prefer the hardware advisor's pick over
-    // the (large) default so slow machines are not pointed at Whisper Turbo.
+    // Before the benchmark finishes, prefer the hardware advisor's pick.
     final hwId = modelRecommendation.asrModelId;
     if (liveLocalModelById(hwId)?.kind == LocalModelKind.asr) {
       return hwId;
@@ -257,7 +302,9 @@ class ModelController extends ChangeNotifier {
     if (active != null && active.kind == LocalModelKind.asr) {
       return active.id;
     }
-    return _isChineseLocale ? 'sensevoice-small-int8' : 'whisperSmall';
+    return _isChineseLocale
+        ? 'sensevoice-small-int8'
+        : 'cohere-transcribe-2-nano-q5_k';
   }
 
   /// Picks the benchmark-recommended (or compact default) on-device LLM model
@@ -356,7 +403,6 @@ class ModelController extends ChangeNotifier {
         (m) => m.kind == LocalModelKind.asr && m.isInstalled,
       );
       final runtimeRunning =
-          (runtimeStatuses['whisper']?.running ?? false) ||
           (runtimeStatuses['onnx']?.running ?? false) ||
           (runtimeStatuses['asr']?.running ?? false);
       if (activeAsrInstalled || runtimeRunning) {
@@ -444,13 +490,10 @@ class ModelController extends ChangeNotifier {
     if (!sttIsCloud && sttReady) {
       final spec = liveLocalModelById(settings.activeAsrModelId);
       final engine = (spec?.runtimeEngine ?? '').toLowerCase();
-      final ffiOk = engine.contains('whisper')
-          ? (ffi?.isWhisperFfiReady ?? false)
-          : engine.contains('crispasr')
+      final ffiOk = engine.contains('crispasr')
           ? (ffi?.isCrispAsrFfiReady ?? false)
           : (ffi?.isSherpaFfiReady ?? false);
       final httpOk =
-          (runtimeStatuses['whisper']?.running ?? false) ||
           (runtimeStatuses['onnx']?.running ?? false) ||
           (runtimeStatuses['asr']?.running ?? false);
       sttEngineReady = ffiOk || httpOk;
@@ -461,9 +504,7 @@ class ModelController extends ChangeNotifier {
       } else if (ffi == null) {
         sttEngineHint = zh ? '正在检测内置引擎…' : 'Detecting in-process engine…';
       } else {
-        final shimBase = engine.contains('whisper')
-            ? 'voxbar_whisper'
-            : engine.contains('crispasr')
+        final shimBase = engine.contains('crispasr')
             ? 'voxbar_crispasr'
             : 'voxbar_sherpa';
         final libName = Platform.isWindows
@@ -524,17 +565,34 @@ class ModelController extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      ffiStatusSnapshot = await nativeFfi.probeAllEnginesAsync();
+      ffiStatusSnapshot = await _probeEngines(force: !silent);
       ffiEngineStatuses = ffiStatusSnapshot!.all;
       final engines = LocalEngineAvailability.fromStatus(
         ffiStatus: ffiStatusSnapshot,
         runtimeStatuses: runtimeStatuses,
       );
+      // Background (startup) runs reuse the last hardware measurement; an
+      // explicit benchmark always measures again.
+      final cached = silent ? await _cachedHardwareProbe() : null;
       final report = await deviceBenchmarkService.runBenchmark(
         catalog: localModels.isNotEmpty ? localModels : AppCatalogs.localModels,
         engines: engines,
         uiLocale: settings.uiLocale,
+        cachedProbe: cached,
       );
+      if (cached == null) {
+        unawaited(
+          db
+              .writeKv(
+                _hardwareProbeKey,
+                jsonEncode({
+                  'savedAt': DateTime.now().toIso8601String(),
+                  'probe': report.probe.toJson(),
+                }),
+              )
+              .catchError((Object _) {}),
+        );
+      }
       deviceBenchmark = report;
       if (!silent) {
         _message(
@@ -607,8 +665,12 @@ class ModelController extends ChangeNotifier {
         );
       case LocalModelKind.diarizer:
         settingsController.settings = settings.copyWith(
-          activeDiarizerModelId: spec.id,
+          diarizationModel: spec.id == nemotronModelId
+              ? 'nemotron3'
+              : 'sortformer',
         );
+      case LocalModelKind.speaker:
+        break;
     }
     await db.saveSettings(settings);
 
@@ -622,16 +684,18 @@ class ModelController extends ChangeNotifier {
         localPath != null &&
         localPath.isNotEmpty) {
       final engineLower = spec.runtimeEngine.toLowerCase();
-      final canWarmWhisper =
+      final canWarmAsr =
           spec.kind == LocalModelKind.asr &&
-          engineLower.contains('whisper') &&
-          (ffiStatusSnapshot?.isWhisperFfiReady ?? false);
+          ((engineLower == 'crispasr' &&
+                  (ffiStatusSnapshot?.isCrispAsrFfiReady ?? false)) ||
+              (engineLower == 'onnx-asr' &&
+                  (ffiStatusSnapshot?.isSherpaFfiReady ?? false)));
       final canWarmLlama =
           spec.kind == LocalModelKind.llm &&
           engineLower.contains('llama') &&
           (ffiStatusSnapshot?.isLlamaFfiReady ?? false);
 
-      if (canWarmWhisper || canWarmLlama) {
+      if (canWarmAsr || canWarmLlama) {
         warmingUpLocalModel = true;
         warmingUpModelId = spec.id;
         lastLocalModelActivationNote = zh
@@ -639,8 +703,11 @@ class ModelController extends ChangeNotifier {
             : 'Warming up ${spec.name} in-process (FFI)…';
         notifyListeners();
         try {
-          final ok = canWarmWhisper
-              ? await nativeFfi.warmupWhisperModel(localPath)
+          final ok = canWarmAsr
+              ? await nativeFfi.warmupAsrModel(
+                  runtimeEngine: engineLower,
+                  modelPath: localPath,
+                )
               : await nativeFfi.warmupLlamaModel(localPath);
           lastLocalModelActivationNote = ok
               ? (zh
@@ -842,8 +909,27 @@ class ModelController extends ChangeNotifier {
     LocalModelKind.embedding => settings.activeEmbeddingModelId == model.id,
     LocalModelKind.asr => settings.activeAsrModelId == model.id,
     LocalModelKind.vad => settings.activeVadModelId == model.id,
-    LocalModelKind.diarizer => settings.activeDiarizerModelId == model.id,
+    LocalModelKind.diarizer => activeDiarizerModelId == model.id,
+    LocalModelKind.speaker => model.isInstalled,
   };
+
+  /// The installed diarizer that sessions use (TalkBar's model choice and
+  /// speaker mode), or null.
+  String? get activeDiarizerModelId => pickDiarizerModel(
+    choice: settings.diarizationModel,
+    speakerMode: settings.speakerMode,
+    isInstalled: (id) => liveLocalModelById(id)?.isInstalled ?? false,
+  );
+
+  /// Silero VAD and WeSpeaker: the small models every recording uses to
+  /// detect speech and recognize voices.
+  Future<void> downloadSpeechHelpers() async {
+    for (final id in const [sileroVadModelId, speakerEmbeddingModelId]) {
+      final spec = liveLocalModelById(id);
+      if (spec == null || spec.isInstalled || isModelDownloading(id)) continue;
+      await downloadLocalModel(spec);
+    }
+  }
 
   /// Downloads [model] on the background download worker. Byte progress goes
   /// to [downloadProgressListenable] only; [AppState] notifies listeners just
@@ -914,7 +1000,7 @@ class ModelController extends ChangeNotifier {
 
   /// After a download, makes the new model active when the currently selected
   /// model of the same kind is not installed. Otherwise a freshly downloaded
-  /// Whisper model would sit unused while transcription keeps targeting the
+  /// speech model would sit unused while transcription keeps targeting the
   /// (missing) default model and silently falls back.
   Future<bool> _activateIfNoUsableModelOfKind(String modelId) async {
     final spec = liveLocalModelById(modelId);
@@ -924,7 +1010,8 @@ class ModelController extends ChangeNotifier {
       LocalModelKind.llm => settings.activeLocalModelId,
       LocalModelKind.embedding => settings.activeEmbeddingModelId,
       LocalModelKind.vad => settings.activeVadModelId,
-      LocalModelKind.diarizer => settings.activeDiarizerModelId,
+      // Used automatically whenever installed.
+      LocalModelKind.diarizer || LocalModelKind.speaker => spec.id,
     };
     if (activeId == spec.id) return false;
     final active = liveLocalModelById(activeId);
@@ -1026,33 +1113,27 @@ class ModelController extends ChangeNotifier {
           model: spec,
           modelPath: path,
         );
-      case 'whisper':
+      case 'asr':
         final spec = localModels.firstWhere(
           (m) => m.id == settings.activeAsrModelId,
           orElse: () =>
               AppCatalogs.modelById(settings.activeAsrModelId) ??
               AppCatalogs.localModels.firstWhere(
-                (m) => m.runtimeEngine == 'whisper.cpp',
+                (m) => m.runtimeEngine == 'crispasr',
               ),
         );
-        final isLocalHttpAsr =
-            spec.runtimeEngine == 'whisper.cpp' ||
-            spec.runtimeEngine == 'crispasr';
-        if (!isLocalHttpAsr) {
+        if (spec.runtimeEngine != 'crispasr') {
           _message(
             '${spec.name} uses the ONNX Speech Worker — start the ONNX runtime instead.',
           );
-          return localRuntime.inspectRoleStatus('whisper', settings);
+          return localRuntime.inspectRoleStatus('asr', settings);
         }
         final path = await modelDownloader.resolveRuntimePath(spec);
         if (path == null) {
-          final runner = spec.runtimeEngine == 'crispasr'
-              ? 'crispasr'
-              : 'whisper-server';
-          _message('Download ${spec.name} before starting $runner.');
-          return localRuntime.inspectRoleStatus('whisper', settings);
+          _message('Download ${spec.name} before starting crispasr.');
+          return localRuntime.inspectRoleStatus('asr', settings);
         }
-        status = await localRuntime.startWhisperServer(
+        status = await localRuntime.startAsrServer(
           settings: settings,
           model: spec,
           modelPath: path,
@@ -1060,23 +1141,13 @@ class ModelController extends ChangeNotifier {
       case 'onnx':
         final modelsRoot = (await modelDownloader.modelsDirectory()).path;
         final asrSpec = AppCatalogs.modelById(settings.activeAsrModelId);
-        final vadSpec = AppCatalogs.modelById(settings.activeVadModelId);
-        final diarSpec = AppCatalogs.modelById(settings.activeDiarizerModelId);
         final asrPath = asrSpec?.runtimeEngine == 'onnx-asr'
             ? await modelDownloader.resolveRuntimePath(asrSpec!)
-            : null;
-        final vadPath = vadSpec != null
-            ? await modelDownloader.resolveRuntimePath(vadSpec)
-            : null;
-        final diarPath = diarSpec != null
-            ? await modelDownloader.resolveRuntimePath(diarSpec)
             : null;
         status = await localRuntime.startOnnxWorker(
           settings: settings,
           modelsDir: modelsRoot,
           asrModelPath: asrPath,
-          vadModelPath: vadPath,
-          diarizerModelPath: diarPath,
         );
       default:
         status = await localRuntime.inspectRoleStatus(role, settings);
@@ -1092,12 +1163,6 @@ class ModelController extends ChangeNotifier {
     _message('Stopped local runtime [$role].');
   }
 
-  Future<void> stopAllLocalRuntimes() async {
-    await localRuntime.stopAll();
-    await refreshRuntimeStatuses();
-    _message('Stopped all managed local runtimes.');
-  }
-
   Future<void> autoStartInstalledRuntimes() async {
     if (!localRuntime.supportsProcessManagement) return;
     final llmSpec = AppCatalogs.modelById(settings.activeLocalModelId);
@@ -1109,10 +1174,7 @@ class ModelController extends ChangeNotifier {
     if (asrSpec != null &&
         await modelDownloader.resolveRuntimePath(asrSpec) != null) {
       await startLocalRuntime(
-        (asrSpec.runtimeEngine == 'whisper.cpp' ||
-                asrSpec.runtimeEngine == 'crispasr')
-            ? 'whisper'
-            : 'onnx',
+        asrSpec.runtimeEngine == 'crispasr' ? 'asr' : 'onnx',
       );
     }
     final embSpec = AppCatalogs.modelById(settings.activeEmbeddingModelId);

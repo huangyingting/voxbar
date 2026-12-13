@@ -59,7 +59,7 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     final r = report;
 
     if (r == null) {

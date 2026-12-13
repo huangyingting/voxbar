@@ -60,7 +60,7 @@ LocalModelSpec _spec({
   downloadUrl: url,
   fileName: fileName,
   sha256: sha,
-  runtimeEngine: kind == LocalModelKind.asr ? 'whisper.cpp' : '',
+  runtimeEngine: kind == LocalModelKind.asr ? 'crispasr' : '',
   description: 'test artifact',
 );
 
@@ -140,12 +140,12 @@ void main() {
     test('records a readable error instead of failing silently', () async {
       final ffi = NativeFfiEngineService();
       addTearDown(ffi.dispose);
-      final out = await ffi.transcribeWhisperPcm16(
-        modelPath: p.join(Directory.systemTemp.path, 'missing-model.bin'),
+      final out = await ffi.transcribeCrispAsrPcm16(
+        modelPath: p.join(Directory.systemTemp.path, 'missing-model.gguf'),
         pcm16: Int16List(1600),
       );
       expect(out, isNull);
-      expect(ffi.lastEngineErrors['whisper'], contains('model not found'));
+      expect(ffi.lastEngineErrors['crispasr'], contains('model not found'));
     });
 
     test('strips whisper non-speech annotations', () {
@@ -200,7 +200,8 @@ void main() {
         service.start(
           sessionId: 'sess-rtf',
           settings: const WorkspaceSettings(
-            whisperServerUrl: 'http://127.0.0.1:8082',
+            activeAsrModelId: 'sensevoice-small-int8',
+            asrServerUrl: 'http://127.0.0.1:8082',
           ),
           providers: const [],
         );
@@ -326,7 +327,10 @@ void main() {
         await db.close();
       });
       await state.initialize();
-      expect(state.settings.activeAsrModelId, isNot('whisperSmall'));
+      expect(
+        state.settings.activeAsrModelId,
+        isNot('cohere-transcribe-2-q5_k'),
+      );
       expect(state.models.modelReadiness.sttReady, isFalse);
 
       var appNotifications = 0;
@@ -334,7 +338,9 @@ void main() {
       state.addListener(onApp);
       final progressEvents = <ModelDownloadProgress>[];
       final appNotificationsAtDownloadProgress = <int>[];
-      final progress = state.models.downloadProgressListenable('whisperSmall');
+      final progress = state.models.downloadProgressListenable(
+        'cohere-transcribe-2-q5_k',
+      );
       void onProgress() {
         final value = progress.value;
         if (value == null) return;
@@ -352,9 +358,9 @@ void main() {
 
       await state.models.downloadLocalModel(
         _spec(
-          id: 'whisperSmall',
-          url: 'http://127.0.0.1:${server.port}/ggml-small.bin',
-          fileName: 'ggml-small.bin',
+          id: 'cohere-transcribe-2-q5_k',
+          url: 'http://127.0.0.1:${server.port}/cohere-transcribe-2-q5_k.gguf',
+          fileName: 'cohere-transcribe-2-q5_k.gguf',
           size: payload.length,
           sha: sha256.convert(payload).toString(),
           kind: LocalModelKind.asr,
@@ -364,16 +370,21 @@ void main() {
       expect(progressEvents.map((e) => e.stage), contains('downloading'));
       expect(progressEvents.map((e) => e.stage), contains('complete'));
       expect(progress.value, isNull);
-      expect(state.models.isModelDownloading('whisperSmall'), isFalse);
+      expect(
+        state.models.isModelDownloading('cohere-transcribe-2-q5_k'),
+        isFalse,
+      );
       // Byte progress reaches only the per-model notifier: the app-wide
       // notifier stays silent for the whole transfer.
       expect(appNotificationsAtDownloadProgress.length, greaterThan(1));
       expect(appNotificationsAtDownloadProgress.toSet(), hasLength(1));
       expect(
-        state.models.liveLocalModelById('whisperSmall')!.isInstalled,
+        state.models
+            .liveLocalModelById('cohere-transcribe-2-q5_k')!
+            .isInstalled,
         isTrue,
       );
-      expect(state.settings.activeAsrModelId, 'whisperSmall');
+      expect(state.settings.activeAsrModelId, 'cohere-transcribe-2-q5_k');
       expect(state.models.modelReadiness.sttReady, isTrue);
     });
   });

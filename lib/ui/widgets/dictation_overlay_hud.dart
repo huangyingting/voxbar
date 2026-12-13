@@ -15,7 +15,7 @@ class DictationOverlayHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final strings = VoxStrings.of(state.settings.uiLocale);
     final recording = state.dictation.isDictating;
     final latest = state.dictation.dictations.isNotEmpty

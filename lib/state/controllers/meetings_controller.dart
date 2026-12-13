@@ -1,18 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
 import '../../services/export_service.dart';
 import '../../services/glossary_service.dart';
-import '../../services/meeting_analytics_service.dart';
 import '../app_state.dart';
 import 'workspace_domain.dart';
 import '../../l10n/ui_text.dart';
@@ -26,10 +23,9 @@ class MeetingsController extends WorkspaceDomain {
     topics = await db.listTopics();
     identityProfiles = await db.listIdentityProfiles();
     customTemplates = await db.listCustomTemplates();
+    // Revisions hold full transcript snapshots; they load with the
+    // transcript (see [ensureTurnsLoaded]).
     revisionsBySession = {};
-    for (final r in await db.listTranscriptRevisions()) {
-      revisionsBySession.putIfAbsent(r.sessionId, () => []).add(r);
-    }
     liveLayouts = await db.listLiveLayouts();
     activeWorkspaceId = settings.activeWorkspaceId.isNotEmpty
         ? settings.activeWorkspaceId
@@ -39,7 +35,16 @@ class MeetingsController extends WorkspaceDomain {
         (liveLayouts.isNotEmpty ? liveLayouts.first.id : null);
     projects = await db.listProjects();
     sessions = await db.listSessions();
-    turnsBySession = await db.listAllTurnsGrouped();
+    // Transcripts load per session on demand; warm only the latest few so
+    // the first note opens instantly.
+    turnsBySession.clear();
+    _transcriptAccess.clear();
+    await ensureTurnsLoaded(
+      sessions
+          .where((s) => !s.isTrashed)
+          .take(preloadRecentTranscripts)
+          .map((s) => s.id),
+    );
     // One query per table (not per session) keeps startup fast on large
     // workspaces.
     summaryVariantsBySession = {};
@@ -52,19 +57,11 @@ class MeetingsController extends WorkspaceDomain {
     }
   }
 
-  WorkspaceAnalytics? cachedWorkspaceAnalytics;
-
-  int _searchSeq = 0;
-
   String? selectedSessionId;
 
   String? activePrepSessionId;
 
   String? selectedProjectFilter;
-
-  bool showSessionTrash = false;
-
-  bool showProjectTrash = false;
 
   String? selectedTopicFilter;
 
@@ -90,15 +87,182 @@ class MeetingsController extends WorkspaceDomain {
 
   List<SessionRecord> sessions = [];
 
-  Map<String, List<TranscriptTurn>> turnsBySession = {};
+  /// Cached transcripts by session. Not every session is present: turns are
+  /// loaded on demand ([ensureTurnsLoaded]) and the least recently used are
+  /// evicted once more than [maxCachedTurns] are held. The live, open and
+  /// selected sessions are never evicted.
+  final Map<String, List<TranscriptTurn>> turnsBySession = {};
+
+  /// Sessions whose transcript is warmed at startup.
+  static int preloadRecentTranscripts = 8;
+
+  /// Upper bound on cached transcript turns (~1 KB each in memory).
+  static int maxCachedTurns = 20000;
+
+  final Map<String, int> _transcriptAccess = {};
+  int _transcriptClock = 0;
+  final Map<String, Future<void>> _transcriptLoads = {};
+
+  bool isTranscriptLoaded(String sessionId) =>
+      turnsBySession.containsKey(sessionId);
+
+  void _touchTranscript(String sessionId) =>
+      _transcriptAccess[sessionId] = ++_transcriptClock;
+
+  /// Loads the transcripts (and revisions) of [sessionIds] that are not
+  /// cached yet. Call before reading or changing a session's turns.
+  Future<void> ensureTurnsLoaded(Iterable<String> sessionIds) async {
+    final pending = <Future<void>>[];
+    final missing = <String>[];
+    for (final id in sessionIds.toSet()) {
+      _touchTranscript(id);
+      if (turnsBySession.containsKey(id)) continue;
+      final inFlight = _transcriptLoads[id];
+      if (inFlight != null) {
+        pending.add(inFlight);
+      } else {
+        missing.add(id);
+      }
+    }
+    if (missing.isNotEmpty) {
+      final load = _loadTranscripts(missing);
+      for (final id in missing) {
+        _transcriptLoads[id] = load;
+      }
+      pending.add(load);
+    }
+    if (pending.isNotEmpty) await Future.wait(pending);
+  }
+
+  Future<void> _loadTranscripts(List<String> ids) async {
+    try {
+      final turns = await db.listTurnsForSessions(ids);
+      final revisions = <String, List<TranscriptRevision>>{};
+      for (final id in ids) {
+        for (final r in await db.listTranscriptRevisions(id)) {
+          revisions.putIfAbsent(id, () => []).add(r);
+        }
+      }
+      for (final id in ids) {
+        // A writer may have populated the cache while this was loading.
+        turnsBySession.putIfAbsent(id, () => turns[id] ?? []);
+        revisionsBySession.putIfAbsent(id, () => revisions[id] ?? []);
+      }
+      _evictTranscripts();
+    } finally {
+      for (final id in ids) {
+        _transcriptLoads.remove(id);
+      }
+    }
+  }
+
+  void _evictTranscripts() {
+    var total = 0;
+    for (final list in turnsBySession.values) {
+      total += list.length;
+    }
+    if (total <= maxCachedTurns) return;
+    final pinned = {
+      ?recording.activeLiveSessionId,
+      ?shell.openNoteId,
+      ?selectedSessionId,
+      ?activePrepSessionId,
+    };
+    final byAge = turnsBySession.keys.toList()
+      ..sort(
+        (a, b) =>
+            (_transcriptAccess[a] ?? 0).compareTo(_transcriptAccess[b] ?? 0),
+      );
+    for (final id in byAge) {
+      if (total <= maxCachedTurns) break;
+      if (pinned.contains(id)) continue;
+      total -= turnsBySession.remove(id)!.length;
+      revisionsBySession.remove(id);
+      _transcriptAccess.remove(id);
+    }
+  }
+
+  /// Transcripts for [sessionIds] for one-off work spanning many meetings
+  /// (AI briefs, grounded chat): cached ones are reused, the rest are read
+  /// from the database without being cached.
+  Future<Map<String, List<TranscriptTurn>>> transcriptsFor(
+    Iterable<String> sessionIds,
+  ) async {
+    final ids = sessionIds.toSet();
+    final result = <String, List<TranscriptTurn>>{
+      for (final id in ids)
+        if (turnsBySession[id] != null) id: turnsBySession[id]!,
+    };
+    final missing = ids.where((id) => !result.containsKey(id)).toList();
+    if (missing.isNotEmpty) {
+      result.addAll(await db.listTurnsForSessions(missing));
+    }
+    return result;
+  }
+
+  /// Like [transcriptsFor] but without turns/speakers excluded from AI.
+  Future<Map<String, List<TranscriptTurn>>> aiIncludedTranscriptsFor(
+    Iterable<String> sessionIds,
+  ) async {
+    final all = await transcriptsFor(sessionIds);
+    return {
+      for (final entry in all.entries)
+        entry.key: _aiIncluded(entry.key, entry.value),
+    };
+  }
+
+  /// The sessions in [candidates] most likely to answer [question] —
+  /// full-text matches first, then the most recent — at most [limit], so
+  /// grounded AI over a large workspace reads a bounded set of transcripts.
+  Future<List<SessionRecord>> relevantSessions(
+    List<SessionRecord> candidates,
+    String question, {
+    int limit = 20,
+  }) async {
+    if (candidates.length <= limit) return candidates;
+    final byId = {for (final s in candidates) s.id: s};
+    final picked = <String, SessionRecord>{};
+    try {
+      final hits = await db.searchWorkspace(
+        question,
+        limit: limit * 2,
+        entityTypes: const {'session'},
+      );
+      for (final hit in hits) {
+        final s = byId[hit.entityId];
+        if (s != null) picked[s.id] = s;
+        if (picked.length >= limit) break;
+      }
+    } catch (_) {
+      // Fall back to recency only.
+    }
+    final recent = [...candidates]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    for (final s in recent) {
+      if (picked.length >= limit) break;
+      picked.putIfAbsent(s.id, () => s);
+    }
+    return picked.values.toList();
+  }
+
+  /// Turns for display: returns what is cached and, on a miss, loads the
+  /// transcript in the background and notifies listeners when it arrives.
+  List<TranscriptTurn> visibleTurnsForSession(String sessionId) {
+    final turns = turnsBySession[sessionId];
+    if (turns != null) {
+      _transcriptAccess[sessionId] = ++_transcriptClock;
+      return turns;
+    }
+    if (getSessionById(sessionId) != null &&
+        !_transcriptLoads.containsKey(sessionId)) {
+      unawaited(ensureTurnsLoaded([sessionId]).then((_) => notifyListeners()));
+    }
+    return const [];
+  }
 
   Map<String, List<SessionSummaryVariant>> summaryVariantsBySession = {};
 
   Map<String, List<SessionKeyword>> keywordsBySession = {};
-
-  String searchQuery = '';
-
-  List<SearchHit> searchHits = [];
 
   SessionRecord? getSessionById(String? id) {
     if (id == null) return null;
@@ -108,12 +272,20 @@ class MeetingsController extends WorkspaceDomain {
     return null;
   }
 
-  List<TranscriptTurn> turnsForSession(String sessionId) =>
-      turnsBySession[sessionId] ?? const [];
+  /// Cached turns of [sessionId]. Controller code must call
+  /// [ensureTurnsLoaded] first; widgets use [visibleTurnsForSession].
+  List<TranscriptTurn> turnsForSession(String sessionId) {
+    final turns = turnsBySession[sessionId];
+    if (turns != null) return turns;
+    assert(
+      !strictTranscriptChecks || getSessionById(sessionId) == null,
+      'Transcript of $sessionId read before ensureTurnsLoaded()',
+    );
+    return const [];
+  }
 
-  List<SessionRecord> get upcomingSessions => sessions
-      .where((s) => !s.isTrashed && s.status == SessionStatus.scheduled)
-      .toList();
+  /// Test hook: fail fast when controller code reads an unloaded transcript.
+  static bool strictTranscriptChecks = false;
 
   List<SessionRecord> get completedSessions => sessions
       .where((s) => !s.isTrashed && s.status == SessionStatus.completed)
@@ -133,104 +305,6 @@ class MeetingsController extends WorkspaceDomain {
     return null;
   }
 
-  AiProviderProfile get primarySummaryProvider {
-    final id =
-        settings.operationProviderMap[AiOperation.summary.name] ??
-        'builtin-local';
-    return providers.firstWhere(
-      (p) => p.id == id,
-      orElse: () => providers.isNotEmpty
-          ? providers.first
-          : AppCatalogs.defaultProviders.first,
-    );
-  }
-
-  Future<void> updateSearch(String query) async {
-    final seq = ++_searchSeq;
-    searchQuery = query;
-    if (query.trim().isEmpty) {
-      searchHits = [];
-      notifyListeners();
-      return;
-    }
-    final hits = await db.searchWorkspace(query);
-    if (isDisposed || seq != _searchSeq) return;
-    searchHits = hits;
-    notifyListeners();
-  }
-
-  Future<void> editTranscriptTurn(
-    String sessionId,
-    String turnId, {
-    String? text,
-    String? speakerName,
-    bool? isExcluded,
-  }) async {
-    final list = turnsForSession(sessionId);
-    final idx = list.indexWhere((t) => t.id == turnId);
-    if (idx < 0) return;
-    final updated = list[idx].copyWith(
-      text: text?.trim() ?? list[idx].text,
-      speakerName: speakerName?.trim() ?? list[idx].speakerName,
-      isExcluded: isExcluded ?? list[idx].isExcluded,
-    );
-    await db.upsertTurn(updated);
-    turnsBySession[sessionId] = [
-      for (final t in list) t.id == updated.id ? updated : t,
-    ];
-    notifyListeners();
-  }
-
-  /// Generates a TalkBar-style post-session transcript enhancement candidate
-  /// (diarization + grammar cleanup) for user review before applying.
-  Future<void> enhanceSessionTranscript(String sessionId) async {
-    final session = getSessionById(sessionId);
-    if (session == null) return;
-    final turns = turnsForSession(sessionId);
-    if (turns.isEmpty) {
-      message(tx('No transcript turns to enhance yet.'));
-      return;
-    }
-    final candidate = liveTranscription.generateEnhancementCandidate(
-      turns,
-      engineLabel: 'Local Whisper + 3D-Speaker Enhancement',
-    );
-    if (candidate == null) {
-      message(tx('Transcript is already clean — no enhancement needed.'));
-      return;
-    }
-    await replaceSession(session.copyWith(enhancementCandidate: candidate));
-    message(tx('Transcript enhancement candidate ready for review.'));
-  }
-
-  Future<void> acceptEnhancementCandidate(String sessionId) async {
-    final session = getSessionById(sessionId);
-    final candidate = session?.enhancementCandidate;
-    if (session == null || candidate == null) return;
-    for (final t in candidate.proposedTurns) {
-      await db.upsertTurn(t);
-    }
-    turnsBySession[sessionId] = candidate.proposedTurns;
-    await replaceSession(session.copyWith(clearEnhancementCandidate: true));
-    message(tx('Applied enhanced transcript.'));
-  }
-
-  Future<void> dismissEnhancementCandidate(String sessionId) async {
-    final session = getSessionById(sessionId);
-    if (session == null) return;
-    await replaceSession(session.copyWith(clearEnhancementCandidate: true));
-    notifyListeners();
-  }
-
-  Future<void> updateSessionPrepNotes(
-    String sessionId,
-    String prepNotes,
-  ) async {
-    final s = getSessionById(sessionId);
-    if (s == null) return;
-    await replaceSession(s.copyWith(prepNotes: prepNotes));
-  }
-
   Future<void> updateSessionLiveNotes(
     String sessionId,
     String liveNotes,
@@ -240,28 +314,13 @@ class MeetingsController extends WorkspaceDomain {
     await replaceSession(s.copyWith(liveNotes: liveNotes));
   }
 
-  Future<void> toggleSessionPin(String sessionId) async {
-    final s = getSessionById(sessionId);
-    if (s == null) return;
-    await replaceSession(s.copyWith(isPinned: !s.isPinned));
-  }
-
-  Future<void> toggleTurnBookmark(TranscriptTurn turn) async {
-    final updated = turn.copyWith(isBookmarked: !turn.isBookmarked);
-    await db.upsertTurn(updated);
-    final list = turnsForSession(turn.sessionId);
-    turnsBySession[turn.sessionId] = [
-      for (final t in list) t.id == updated.id ? updated : t,
-    ];
-    notifyListeners();
-  }
-
   Future<void> regenerateSessionSummary(
     String sessionId, {
     String? templateId,
     String? summaryLength,
     String? summaryLanguage,
   }) async {
+    await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
     if (session == null) return;
     isBusy = true;
@@ -350,8 +409,18 @@ class MeetingsController extends WorkspaceDomain {
     sessions = [for (final s in sessions) s.id == updated.id ? updated : s];
   }
 
-  Future<void> replaceSession(SessionRecord updated) async {
-    await db.upsertSession(updated);
+  /// Persists [updated] and refreshes it in memory. With [reindex] false the
+  /// full-text index is left for a later full save (live recording updates
+  /// would otherwise re-index the whole transcript on every turn).
+  Future<void> replaceSession(
+    SessionRecord updated, {
+    bool reindex = true,
+  }) async {
+    if (reindex) {
+      await db.upsertSession(updated);
+    } else {
+      await db.updateSessionRow(updated);
+    }
     updateSessionInMemory(updated);
     notifyListeners();
   }
@@ -393,101 +462,13 @@ class MeetingsController extends WorkspaceDomain {
   String exportGlossaryBulk() =>
       GlossaryService.formatBulkText(settings.glossaryReplacements);
 
-  /// Applies the current glossary replacement rules to all turns of a session
-  /// and returns the number of turns modified.
-  Future<int> applyGlossaryToSession(String sessionId) async {
-    if (settings.glossaryReplacements.isEmpty) return 0;
-    final turns = turnsForSession(sessionId);
-    if (turns.isEmpty) return 0;
-    var changedCount = 0;
-    final updatedTurns = <TranscriptTurn>[];
-    for (final turn in turns) {
-      final replaced = GlossaryService.applyReplacements(
-        turn.text,
-        settings.glossaryReplacements,
-      );
-      if (replaced != turn.text) {
-        final next = turn.copyWith(text: replaced);
-        await db.upsertTurn(next);
-        updatedTurns.add(next);
-        changedCount++;
-      } else {
-        updatedTurns.add(turn);
-      }
-    }
-    if (changedCount > 0) {
-      turnsBySession[sessionId] = updatedTurns;
-      message(
-        isZh
-            ? '术语库已修正 $changedCount 条转写记录'
-            : 'Glossary corrected $changedCount transcript turns.',
-      );
-      notifyListeners();
-    }
-    return changedCount;
-  }
-
-  SessionAnalytics analyticsForSession(String sessionId) {
-    final session = getSessionById(sessionId);
-    if (session == null) {
-      return const SessionAnalytics(
-        sessionId: '',
-        totalDurationSeconds: 0,
-        activeSpeechSeconds: 0,
-        totalTurns: 0,
-        totalUnits: 0,
-        overallUnitsPerMinute: 0,
-        speakers: [],
-        balanceScore: 0,
-        actionItemCount: 0,
-        completedActionItems: 0,
-        questionCount: 0,
-        decisionCount: 0,
-      );
-    }
-    return MeetingAnalyticsService.analyzeSession(
-      session: session,
-      turns: turnsForSession(sessionId),
-      actionItems: tasks.actionItems
-          .where((a) => a.sessionId == sessionId)
-          .toList(),
-    );
-  }
-
-  WorkspaceAnalytics computeWorkspaceAnalytics({DateTime? now}) {
-    if (now == null && cachedWorkspaceAnalytics != null) {
-      return cachedWorkspaceAnalytics!;
-    }
-    final computed = MeetingAnalyticsService.analyzeWorkspace(
-      sessions: activeSessions,
-      actionItems: tasks.actionItems,
-      now: now,
-    );
-    if (now == null) {
-      cachedWorkspaceAnalytics = computed;
-    }
-    return computed;
-  }
-
-  String exportSessionAsMermaid(String sessionId) {
-    final session = getSessionById(sessionId);
-    if (session == null) return '';
-    return ExportService.exportSession(
-      session: session,
-      turns: turnsForSession(sessionId),
-      actionItems: tasks.actionItems
-          .where((a) => a.sessionId == sessionId)
-          .toList(),
-      format: ExportFormat.mermaidMindmap,
-    );
-  }
-
   Future<String?> saveSessionExportFile({
     required String sessionId,
     required ExportFormat format,
     bool anonymize = false,
     String? customDirectory,
   }) async {
+    await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
     if (session == null) return null;
     final content = ExportService.exportSession(
@@ -512,6 +493,27 @@ class MeetingsController extends WorkspaceDomain {
     );
     notifyListeners();
     return savedPath;
+  }
+
+  /// Sessions whose (possibly not loaded) transcript contains
+  /// [transcriptSearchQuery], found in SQLite by [searchTranscripts].
+  Set<String> transcriptSearchMatches = const {};
+  String transcriptSearchQuery = '';
+  int _transcriptSearchSeq = 0;
+
+  /// Looks up transcript matches for the notes search box without loading
+  /// transcripts into memory; [workspaceNotes] uses the result.
+  Future<void> searchTranscripts(String query) async {
+    final q = query.trim();
+    if (q == transcriptSearchQuery) return;
+    final seq = ++_transcriptSearchSeq;
+    final ids = q.isEmpty
+        ? const <String>{}
+        : await db.sessionIdsWithTranscriptMatching(q);
+    if (seq != _transcriptSearchSeq || isDisposed) return;
+    transcriptSearchQuery = q;
+    transcriptSearchMatches = ids;
+    notifyListeners();
   }
 
   /// Meeting notes filtered by optional [folderId], [topicId], [onlyTrashed],
@@ -544,6 +546,10 @@ class MeetingsController extends WorkspaceDomain {
       if (s.prepNotes.toLowerCase().contains(q)) return true;
       if ((s.summary?.overview ?? '').toLowerCase().contains(q)) return true;
       if (s.speakers.any((sp) => sp.name.toLowerCase().contains(q))) {
+        return true;
+      }
+      if (transcriptSearchQuery.toLowerCase() == q &&
+          transcriptSearchMatches.contains(s.id)) {
         return true;
       }
       final turns = turnsBySession[s.id] ?? const [];
@@ -703,55 +709,6 @@ class MeetingsController extends WorkspaceDomain {
     return buf.toString().trimRight();
   }
 
-  Future<bool> shareSessionMarkdown(String sessionId) async {
-    final session = getSessionById(sessionId);
-    if (session == null) return false;
-    final turns = turnsForSession(sessionId);
-    final items = tasks.actionItems
-        .where((a) => a.sessionId == sessionId)
-        .toList();
-    final md = ExportService.exportSession(
-      session: session,
-      turns: turns,
-      actionItems: items,
-      format: ExportFormat.markdown,
-      anonymize: false,
-    );
-    try {
-      final docsDir = await getApplicationDocumentsDirectory();
-      var safeName = session.title
-          .replaceAll(RegExp(r'[^a-zA-Z0-9\u4e00-\u9fff_-]+'), '_')
-          .replaceAll(RegExp(r'_+'), '_')
-          .replaceAll(RegExp(r'^_+|_+$'), '');
-      if (safeName.length > 64) {
-        safeName = safeName.substring(0, 64);
-      }
-      final outPath = p.join(
-        docsDir.path,
-        'voxbar_shares',
-        '${safeName.isEmpty ? session.id : safeName}.md',
-      );
-      await Directory(p.dirname(outPath)).create(recursive: true);
-      final tmpFile = File('$outPath.tmp');
-      await tmpFile.writeAsString(md);
-      await tmpFile.rename(outPath);
-      final ok = await nativePlatform.shareFileOrText(
-        filePath: outPath,
-        text: md,
-        subject: session.title,
-      );
-      message(
-        ok
-            ? 'Shared "${session.title}" via OS share sheet.'
-            : 'Saved Markdown export to $outPath',
-      );
-      return ok;
-    } catch (e) {
-      message(txf('Markdown share failed: {0}', [e]));
-      return false;
-    }
-  }
-
   List<WorkspaceRecord> get activeWorkspaces =>
       workspaces.where((w) => !w.isTrashed).toList();
 
@@ -822,12 +779,6 @@ class MeetingsController extends WorkspaceDomain {
     message(txf('Switched workspace to {0}.', [ws?.name ?? workspaceId]));
   }
 
-  Future<void> updateWorkspace(WorkspaceRecord updated) async {
-    await db.upsertWorkspace(updated);
-    workspaces = [for (final w in workspaces) w.id == updated.id ? updated : w];
-    notifyListeners();
-  }
-
   Future<void> trashWorkspace(String workspaceId) async {
     if (workspaceId == 'ws_default') {
       message(tx('Default workspace cannot be moved to Trash.'));
@@ -884,11 +835,6 @@ class MeetingsController extends WorkspaceDomain {
       selectedTopicFilter = null;
     }
     message(tx('Deleted topic.'));
-  }
-
-  void setTopicFilter(String? topicId) {
-    selectedTopicFilter = (topicId == null || topicId.isEmpty) ? null : topicId;
-    notifyListeners();
   }
 
   Future<void> toggleSessionTopic(String sessionId, String topicId) async {
@@ -1043,6 +989,7 @@ class MeetingsController extends WorkspaceDomain {
     String sessionId, {
     String label = 'Snapshot',
   }) async {
+    await ensureTurnsLoaded([sessionId]);
     final turns = turnsForSession(sessionId);
     final rev = TranscriptRevision(
       id: 'rev_${uuid.v4().substring(0, 8)}',
@@ -1065,6 +1012,7 @@ class MeetingsController extends WorkspaceDomain {
     String sessionId,
     String revisionId,
   ) async {
+    await ensureTurnsLoaded([sessionId]);
     final rev = revisionsForSession(sessionId)
         .where((r) => r.id == revisionId)
         .firstOrNull;
@@ -1112,6 +1060,7 @@ class MeetingsController extends WorkspaceDomain {
     required String newName,
     String? newRole,
   }) async {
+    await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
     final trimmed = newName.trim();
     if (session == null || trimmed.isEmpty) return;
@@ -1132,7 +1081,35 @@ class MeetingsController extends WorkspaceDomain {
     ];
     await db.replaceSessionTurns(sessionId, turns);
     turnsBySession[sessionId] = turns;
+    final renamed = updatedSpeakers.firstWhere((s) => s.id == speakerId);
+    if (renamed.voiceprint.isNotEmpty) await _rememberVoice(renamed);
     message(txf('Renamed speaker to "{0}".', [trimmed]));
+  }
+
+  /// Saves a named speaker's voice so later recordings recognize them.
+  Future<void> _rememberVoice(SessionSpeaker speaker) async {
+    final saved = List<Voiceprint>.from(await db.loadVoiceprints());
+    final key = speaker.name.trim().toLowerCase();
+    final i = saved.indexWhere(
+      (v) =>
+          !v.isYou &&
+          (v.name.trim().toLowerCase() == key ||
+              (speaker.contactId != null && v.contactId == speaker.contactId)),
+    );
+    if (i >= 0) {
+      saved[i] = saved[i]
+          .merge(speaker.voiceprint)
+          .copyWith(name: speaker.name, contactId: speaker.contactId);
+    } else {
+      saved.add(
+        Voiceprint(
+          name: speaker.name,
+          vector: speaker.voiceprint,
+          contactId: speaker.contactId,
+        ),
+      );
+    }
+    await db.saveVoiceprints(saved);
   }
 
   Future<void> mergeSpeakersInSession({
@@ -1140,6 +1117,7 @@ class MeetingsController extends WorkspaceDomain {
     required String sourceSpeakerId,
     required String targetSpeakerId,
   }) async {
+    await ensureTurnsLoaded([sessionId]);
     if (sourceSpeakerId == targetSpeakerId) return;
     final session = getSessionById(sessionId);
     if (session == null) return;
@@ -1177,121 +1155,6 @@ class MeetingsController extends WorkspaceDomain {
     );
   }
 
-  Future<void> editTranscriptTurnText({
-    required String sessionId,
-    required String turnId,
-    required String newText,
-  }) async {
-    final list = List<TranscriptTurn>.from(turnsForSession(sessionId));
-    final idx = list.indexWhere((t) => t.id == turnId);
-    if (idx < 0) return;
-    await saveTranscriptRevision(sessionId, label: 'Before turn text edit');
-    final updated = list[idx].copyWith(text: newText.trim());
-    list[idx] = updated;
-    await db.upsertTurn(updated);
-    turnsBySession[sessionId] = list;
-    message(tx('Updated transcript chunk.'));
-  }
-
-  Future<void> splitTranscriptTurn({
-    required String sessionId,
-    required String turnId,
-    int? splitCharIndex,
-  }) async {
-    final list = List<TranscriptTurn>.from(turnsForSession(sessionId));
-    final idx = list.indexWhere((t) => t.id == turnId);
-    if (idx < 0) return;
-    final orig = list[idx];
-    final text = orig.text.trim();
-    if (text.length < 4) return;
-    final cut =
-        (splitCharIndex != null &&
-            splitCharIndex > 0 &&
-            splitCharIndex < text.length)
-        ? splitCharIndex
-        : text.indexOf(' ', text.length ~/ 2);
-    final effectiveCut = (cut > 0 && cut < text.length)
-        ? cut
-        : (text.length ~/ 2);
-    final leftText = text.substring(0, effectiveCut).trim();
-    final rightText = text.substring(effectiveCut).trim();
-    if (leftText.isEmpty || rightText.isEmpty) return;
-
-    await saveTranscriptRevision(sessionId, label: 'Before splitting chunk');
-    final midSec =
-        orig.startSeconds + ((orig.endSeconds - orig.startSeconds) ~/ 2);
-    final first = orig.copyWith(
-      text: leftText,
-      endSeconds: max(orig.startSeconds + 1, midSec),
-    );
-    final second = TranscriptTurn(
-      id: 'turn_${uuid.v4().substring(0, 8)}',
-      sessionId: sessionId,
-      speakerId: orig.speakerId,
-      speakerName: orig.speakerName,
-      channel: orig.channel,
-      startSeconds: max(orig.startSeconds + 1, midSec),
-      endSeconds: max(orig.endSeconds, midSec + 1),
-      text: rightText,
-      isExcluded: orig.isExcluded,
-      isBookmarked: orig.isBookmarked,
-      confidence: orig.confidence,
-    );
-    list
-      ..[idx] = first
-      ..insert(idx + 1, second);
-    await db.replaceSessionTurns(sessionId, list);
-    turnsBySession[sessionId] = list;
-    message(tx('Split transcript chunk into two turns.'));
-  }
-
-  Future<void> mergeTranscriptTurnWithNext({
-    required String sessionId,
-    required String turnId,
-  }) async {
-    final list = List<TranscriptTurn>.from(turnsForSession(sessionId));
-    final idx = list.indexWhere((t) => t.id == turnId);
-    if (idx < 0 || idx + 1 >= list.length) return;
-    await saveTranscriptRevision(sessionId, label: 'Before merging chunks');
-    final a = list[idx];
-    final b = list[idx + 1];
-    final merged = a.copyWith(
-      text: '${a.text.trim()} ${b.text.trim()}',
-      endSeconds: max(a.endSeconds, b.endSeconds),
-      isBookmarked: a.isBookmarked || b.isBookmarked,
-    );
-    list
-      ..[idx] = merged
-      ..removeAt(idx + 1);
-    await db.replaceSessionTurns(sessionId, list);
-    turnsBySession[sessionId] = list;
-    message(tx('Merged adjacent transcript chunks.'));
-  }
-
-  Future<void> deleteTranscriptTurn({
-    required String sessionId,
-    required String turnId,
-  }) async {
-    final list = List<TranscriptTurn>.from(turnsForSession(sessionId));
-    if (!list.any((t) => t.id == turnId)) return;
-    await saveTranscriptRevision(sessionId, label: 'Before deleting chunk');
-    list.removeWhere((t) => t.id == turnId);
-    await db.replaceSessionTurns(sessionId, list);
-    turnsBySession[sessionId] = list;
-    message(tx('Deleted transcript chunk (undo available in Revisions).'));
-  }
-
-  Future<void> toggleTurnStarred(String sessionId, String turnId) async {
-    final list = List<TranscriptTurn>.from(turnsForSession(sessionId));
-    final idx = list.indexWhere((t) => t.id == turnId);
-    if (idx < 0) return;
-    final updated = list[idx].copyWith(isBookmarked: !list[idx].isBookmarked);
-    list[idx] = updated;
-    await db.upsertTurn(updated);
-    turnsBySession[sessionId] = list;
-    notifyListeners();
-  }
-
   Future<void> trashSession(String sessionId) async {
     final session = getSessionById(sessionId);
     if (session == null) return;
@@ -1319,62 +1182,6 @@ class MeetingsController extends WorkspaceDomain {
     message(
       txf('Permanently deleted {0} trashed session(s).', [trashed.length]),
     );
-  }
-
-  void toggleSessionTrashView(bool show) {
-    showSessionTrash = show;
-    notifyListeners();
-  }
-
-  LiveLayoutPreset? get activeLiveLayout {
-    if (activeLiveLayoutId != null) {
-      final hit = liveLayouts
-          .where((l) => l.id == activeLiveLayoutId)
-          .firstOrNull;
-      if (hit != null) return hit;
-    }
-    return liveLayouts.firstOrNull;
-  }
-
-  void selectLiveLayout(String layoutId) {
-    activeLiveLayoutId = layoutId;
-    notifyListeners();
-  }
-
-  Future<LiveLayoutPreset> saveCustomLiveLayout({
-    required String name,
-    required bool showTranscript,
-    required bool showTimeline,
-    required bool showNotes,
-    required bool showKnowledgeCues,
-    required bool compactHeader,
-  }) async {
-    final layout = LiveLayoutPreset(
-      id: 'layout_${uuid.v4().substring(0, 8)}',
-      name: name.trim().isEmpty ? 'Custom Layout' : name.trim(),
-      showTranscript: showTranscript,
-      showTimeline: showTimeline,
-      showNotes: showNotes,
-      showKnowledgeCues: showKnowledgeCues,
-      compactHeader: compactHeader,
-      isBuiltIn: false,
-    );
-    await db.upsertLiveLayout(layout);
-    liveLayouts = [...liveLayouts, layout];
-    activeLiveLayoutId = layout.id;
-    message(txf('Saved live layout preset "{0}".', [layout.name]));
-    return layout;
-  }
-
-  Future<void> deleteLiveLayout(String layoutId) async {
-    final target = liveLayouts.where((l) => l.id == layoutId).firstOrNull;
-    if (target == null || target.isBuiltIn) return;
-    await db.deleteLiveLayout(layoutId);
-    liveLayouts = liveLayouts.where((l) => l.id != layoutId).toList();
-    if (activeLiveLayoutId == layoutId) {
-      activeLiveLayoutId = liveLayouts.firstOrNull?.id;
-    }
-    message(txf('Deleted live layout "{0}".', [target.name]));
   }
 
   List<CustomTemplate> get customSessionTemplates =>
@@ -1487,7 +1294,13 @@ class MeetingsController extends WorkspaceDomain {
   /// Returns only transcript turns eligible for AI summarization / chat
   /// grounding, excluding individually excluded turns AND turns whose speaker
   /// is marked `isExcluded`.
-  List<TranscriptTurn> aiIncludedTurnsForSession(String sessionId) {
+  List<TranscriptTurn> aiIncludedTurnsForSession(String sessionId) =>
+      _aiIncluded(sessionId, turnsForSession(sessionId));
+
+  List<TranscriptTurn> _aiIncluded(
+    String sessionId,
+    List<TranscriptTurn> turns,
+  ) {
     final session = getSessionById(sessionId);
     final excludedSpeakerIds = {
       for (final sp in session?.speakers ?? const <SessionSpeaker>[])
@@ -1497,7 +1310,7 @@ class MeetingsController extends WorkspaceDomain {
       for (final sp in session?.speakers ?? const <SessionSpeaker>[])
         if (sp.isExcluded) sp.name.toLowerCase(),
     };
-    return turnsForSession(sessionId).where((t) {
+    return turns.where((t) {
       if (t.isExcluded) return false;
       if (excludedSpeakerIds.contains(t.speakerId)) return false;
       if (excludedSpeakerNames.contains(t.speakerName.toLowerCase())) {
@@ -1636,6 +1449,7 @@ class MeetingsController extends WorkspaceDomain {
     String sessionId,
     String section,
   ) async {
+    await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
     if (session == null) return;
     isBusy = true;
@@ -1668,70 +1482,228 @@ class MeetingsController extends WorkspaceDomain {
     }
   }
 
-  Future<int> translateSessionTranscript(
-    String sessionId,
-    String targetLanguage,
-  ) async {
-    final turns = turnsForSession(sessionId);
-    if (turns.isEmpty) {
-      message(tx('No transcript turns to translate.'));
-      return 0;
+  // ---- Cloud AI: polish and translate transcripts ----
+
+  /// Progress (0–1) of the running Cloud AI jobs, by `polish:<session>` and
+  /// `translate:<session>`.
+  final Map<String, double> cloudAiProgress = {};
+
+  double? polishProgress(String sessionId) =>
+      cloudAiProgress['polish:$sessionId'];
+
+  double? translationProgress(String sessionId) =>
+      cloudAiProgress['translate:$sessionId'];
+
+  void _setProgress(String key, double? value) {
+    if (value == null) {
+      cloudAiProgress.remove(key);
+    } else {
+      cloudAiProgress[key] = value;
     }
-    isBusy = true;
     notifyListeners();
+  }
+
+  /// Proofreads the transcript with the cloud model into a polished version
+  /// the user reviews before it replaces the transcript. Returns how many
+  /// lines changed. Throws [CloudAiException] when the model fails.
+  Future<int> polishTranscript(String sessionId) async {
+    await ensureTurnsLoaded([sessionId]);
+    final provider = settingsController.cloudAiFor(getSessionById(sessionId));
+    final turns = turnsForSession(sessionId);
+    if (provider == null || turns.isEmpty) return 0;
+    final key = 'polish:$sessionId';
+    _setProgress(key, 0);
     try {
-      final updatedList = <TranscriptTurn>[];
-      var translatedCount = 0;
-      for (final turn in turns) {
-        final translated = await aiRouter.translateText(
-          text: turn.text,
-          targetLanguage: targetLanguage,
-          settings: settings,
-          providers: providers,
-        );
-        final next = turn.copyWith(translatedText: translated);
-        await db.upsertTurn(next);
-        updatedList.add(next);
-        translatedCount++;
-      }
-      turnsBySession[sessionId] = updatedList;
-      final session = getSessionById(sessionId);
-      if (session != null) {
-        await replaceSession(
-          session.copyWith(translationTarget: targetLanguage),
-        );
-      }
-      message(
-        txf('Translated {0} turns to {1}.', [translatedCount, targetLanguage]),
+      final lines = await aiRouter.polishLines(
+        provider: provider,
+        lines: [for (final t in turns) t.text],
+        vocabulary: settings.customVocabulary,
+        onProgress: (done) => _setProgress(key, done / turns.length),
       );
-      return translatedCount;
-    } on PrivateAiBlockedException catch (e) {
-      message(e.toString());
-      return 0;
-    } catch (e) {
-      message(txf('Transcript translation failed: {0}', [e]));
-      return 0;
+      final polished = [
+        for (var i = 0; i < turns.length; i++)
+          lines[i].trim().isEmpty || lines[i].trim() == turns[i].text.trim()
+              ? turns[i]
+              : turns[i].copyWith(text: lines[i].trim()),
+      ];
+      final changed = [
+        for (var i = 0; i < turns.length; i++)
+          if (!identical(polished[i], turns[i])) i,
+      ].length;
+      final session = getSessionById(sessionId);
+      if (changed == 0 || session == null) return 0;
+      await replaceSession(
+        session.copyWith(
+          enhancementCandidate: TranscriptEnhancementCandidate(
+            id: 'enh_${uuid.v4().substring(0, 8)}',
+            engineLabel: provider.name,
+            turns: polished,
+            speakers: session.speakers,
+            createdAt: DateTime.now(),
+          ),
+        ),
+        reindex: false,
+      );
+      return changed;
     } finally {
-      isBusy = false;
-      notifyListeners();
+      _setProgress(key, null);
     }
   }
 
-  Future<void> clearSessionTranslations(String sessionId) async {
-    final turns = turnsForSession(sessionId);
-    if (turns.isEmpty) return;
-    final cleared = <TranscriptTurn>[];
-    for (final turn in turns) {
-      final next = turn.copyWith(translatedText: '');
-      await db.upsertTurn(next);
-      cleared.add(next);
+  /// Replaces the transcript with its polished version. The previous
+  /// transcript is kept as a revision: pass the returned id to
+  /// [restoreTranscriptRevision] to undo.
+  Future<String?> applyPolish(String sessionId) async {
+    await ensureTurnsLoaded([sessionId]);
+    final session = getSessionById(sessionId);
+    final candidate = session?.enhancementCandidate;
+    if (session == null || candidate == null) return null;
+    final before = await saveTranscriptRevision(
+      sessionId,
+      label: 'Before polish',
+    );
+    final polished = {for (final t in candidate.turns) t.id: t.text};
+    final next = <TranscriptTurn>[];
+    for (final t in turnsForSession(sessionId)) {
+      final text = polished[t.id];
+      if (text == null || text == t.text) {
+        next.add(t);
+        continue;
+      }
+      final updated = t.copyWith(text: text, isEdited: true);
+      await db.upsertTurn(updated);
+      next.add(updated);
     }
-    turnsBySession[sessionId] = cleared;
+    turnsBySession[sessionId] = next;
+    await replaceSession(session.copyWith(clearEnhancementCandidate: true));
+    return before?.id;
+  }
+
+  Future<void> discardPolish(String sessionId) async {
+    final session = getSessionById(sessionId);
+    if (session?.enhancementCandidate == null) return;
+    await replaceSession(
+      session!.copyWith(clearEnhancementCandidate: true),
+      reindex: false,
+    );
+  }
+
+  /// Shows the transcript translated into [language] under each line. A
+  /// note being recorded keeps translating its new lines. Throws
+  /// [CloudAiException] when the model fails.
+  Future<void> translateTranscript(String sessionId, String language) async {
+    await ensureTurnsLoaded([sessionId]);
+    final session = getSessionById(sessionId);
+    if (session == null || settingsController.cloudAiFor(session) == null) {
+      return;
+    }
+    if (session.translationTarget != language) {
+      await _clearTranslations(sessionId);
+      await replaceSession(
+        session.copyWith(translationTarget: language),
+        reindex: false,
+      );
+    }
+    if (settings.translationLanguage != language) {
+      await settingsController.updateSettings(
+        settings.copyWith(translationLanguage: language),
+      );
+    }
+    await translatePending(sessionId);
+  }
+
+  /// Hides the translation and stops translating new lines.
+  Future<void> clearSessionTranslations(String sessionId) async {
+    await ensureTurnsLoaded([sessionId]);
+    await _clearTranslations(sessionId);
     final session = getSessionById(sessionId);
     if (session != null) {
-      await replaceSession(session.copyWith(translationTarget: ''));
+      await replaceSession(
+        session.copyWith(translationTarget: ''),
+        reindex: false,
+      );
     }
-    message(tx('Cleared transcript translations.'));
+  }
+
+  Future<void> _clearTranslations(String sessionId) async {
+    final next = <TranscriptTurn>[];
+    for (final t in turnsForSession(sessionId)) {
+      if (t.translatedText.isEmpty) {
+        next.add(t);
+        continue;
+      }
+      final cleared = t.copyWith(translatedText: '');
+      await db.upsertTurn(cleared);
+      next.add(cleared);
+    }
+    turnsBySession[sessionId] = next;
+  }
+
+  final Map<String, Future<void>> _translating = {};
+  final Set<String> _translateAgain = {};
+
+  /// Translates the lines of [sessionId] that have no translation yet. Lines
+  /// that arrive meanwhile (a recording) are picked up when it finishes.
+  Future<void> translatePending(String sessionId) {
+    final running = _translating[sessionId];
+    if (running != null) {
+      _translateAgain.add(sessionId);
+      return running;
+    }
+    // A block body: remove() returns this job, which whenComplete would
+    // wait for.
+    final job = _translatePending(sessionId).whenComplete(() {
+      _translating.remove(sessionId);
+    });
+    _translating[sessionId] = job;
+    return job;
+  }
+
+  Future<void> _translatePending(String sessionId) async {
+    final key = 'translate:$sessionId';
+    try {
+      do {
+        _translateAgain.remove(sessionId);
+        await ensureTurnsLoaded([sessionId]);
+        final session = getSessionById(sessionId);
+        final provider = settingsController.cloudAiFor(session);
+        final language = session?.translationTarget ?? '';
+        if (provider == null || language.isEmpty) return;
+        final pending = [
+          for (final t in turnsForSession(sessionId))
+            if (t.translatedText.trim().isEmpty && t.text.trim().isNotEmpty) t,
+        ];
+        if (pending.isEmpty) return;
+        _setProgress(key, 0);
+        final lines = await aiRouter.translateLines(
+          provider: provider,
+          lines: [for (final t in pending) t.text],
+          language: language,
+          onProgress: (done) => _setProgress(key, done / pending.length),
+        );
+        // Hidden or switched to another language meanwhile.
+        if (getSessionById(sessionId)?.translationTarget != language) return;
+        final translated = {
+          for (var i = 0; i < pending.length; i++)
+            if (lines[i].trim().isNotEmpty) pending[i].id: lines[i].trim(),
+        };
+        final next = <TranscriptTurn>[];
+        for (final t in turnsForSession(sessionId)) {
+          final text = translated[t.id];
+          if (text == null) {
+            next.add(t);
+            continue;
+          }
+          final updated = t.copyWith(translatedText: text);
+          await db.upsertTurn(updated);
+          next.add(updated);
+        }
+        turnsBySession[sessionId] = next;
+        notifyListeners();
+      } while (_translateAgain.contains(sessionId));
+    } finally {
+      _setProgress(key, null);
+    }
   }
 
   Future<void> setSpeakerExcludedFromAi(
@@ -1754,19 +1726,11 @@ class MeetingsController extends WorkspaceDomain {
     );
   }
 
-  List<SessionKeyword> keywordsForSession(
-    String sessionId, {
-    bool includeDismissed = false,
-  }) {
-    final list = keywordsBySession[sessionId] ?? const [];
-    if (includeDismissed) return list;
-    return list.where((k) => !k.dismissed).toList();
-  }
-
   Future<List<SessionKeyword>> extractSessionKeywords(
     String sessionId, {
     bool silent = false,
   }) async {
+    await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
     if (session == null) return const [];
     final turns = aiIncludedTurnsForSession(sessionId);
@@ -1814,18 +1778,6 @@ class MeetingsController extends WorkspaceDomain {
     return saved;
   }
 
-  Future<void> dismissSessionKeyword(String sessionId, String keywordId) async {
-    final list = keywordsBySession[sessionId] ?? const [];
-    final target = list.where((k) => k.id == keywordId).firstOrNull;
-    if (target == null) return;
-    final updated = target.copyWith(dismissed: true);
-    await db.upsertSessionKeyword(updated);
-    keywordsBySession[sessionId] = [
-      for (final k in list) k.id == keywordId ? updated : k,
-    ];
-    notifyListeners();
-  }
-
   /// Promotes an extracted keyword to a workspace TopicRecord (reusing an
   /// existing topic of the same name if present) and links it to the session.
   Future<TopicRecord?> convertSessionKeywordToTopic(
@@ -1856,59 +1808,6 @@ class MeetingsController extends WorkspaceDomain {
     ];
     message(txf('Promoted "{0}" to topic.', [target.keyword]));
     return topic;
-  }
-
-  /// Returns previous/next sessions in the same series (ordered oldest -> newest).
-  ({SessionRecord? previous, SessionRecord? next, int index, int total})?
-  seriesNavigationFor(String sessionId) {
-    final session = getSessionById(sessionId);
-    if (session == null) return null;
-    final hasSeriesId =
-        session.seriesId != null && session.seriesId!.trim().isNotEmpty;
-    final hasSeriesName = session.seriesName.trim().isNotEmpty;
-    if (!hasSeriesId && !hasSeriesName) return null;
-    final peers =
-        activeSessions
-            .where(
-              (s) => hasSeriesId
-                  ? s.seriesId == session.seriesId
-                  : s.seriesName.trim().toLowerCase() ==
-                        session.seriesName.trim().toLowerCase(),
-            )
-            .toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    final idx = peers.indexWhere((s) => s.id == sessionId);
-    if (idx < 0 || peers.length <= 1) return null;
-    return (
-      previous: idx > 0 ? peers[idx - 1] : null,
-      next: idx + 1 < peers.length ? peers[idx + 1] : null,
-      index: idx,
-      total: peers.length,
-    );
-  }
-
-  Future<void> toggleSessionAttachedNote(
-    String sessionId,
-    String noteId,
-  ) async {
-    final session = getSessionById(sessionId);
-    if (session == null) return;
-    final next = session.attachedNoteIds.contains(noteId)
-        ? session.attachedNoteIds.where((id) => id != noteId).toList()
-        : [...session.attachedNoteIds, noteId];
-    await replaceSession(session.copyWith(attachedNoteIds: next));
-  }
-
-  Future<void> toggleSessionAttachedMemory(
-    String sessionId,
-    String cardId,
-  ) async {
-    final session = getSessionById(sessionId);
-    if (session == null) return;
-    final next = session.attachedMemoryIds.contains(cardId)
-        ? session.attachedMemoryIds.where((id) => id != cardId).toList()
-        : [...session.attachedMemoryIds, cardId];
-    await replaceSession(session.copyWith(attachedMemoryIds: next));
   }
 
   String? exportCustomTemplateJson(String templateId) {

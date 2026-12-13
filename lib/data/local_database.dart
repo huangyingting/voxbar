@@ -89,6 +89,7 @@ class LocalDatabase {
 
     final instance = LocalDatabase._(db, path);
     await instance._applySystemLocaleOnFirstLaunch(systemLocale);
+    await instance._thinSessionTimelinesOnce();
     if (seedIfEmpty) {
       final settings = await instance.loadSettings();
       await instance._seedDefaultWorkspaceIfNeeded(
@@ -1166,29 +1167,6 @@ class LocalDatabase {
     await _db.close();
   }
 
-  /// Runs SQLite `PRAGMA quick_check` to verify structural database integrity.
-  Future<bool> runIntegrityCheck() async {
-    try {
-      final rows = await _db.rawQuery('PRAGMA quick_check');
-      return rows.isNotEmpty &&
-          rows.every(
-            (r) => (r.values.first?.toString().toLowerCase() ?? '') == 'ok',
-          );
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Runs WAL checkpoint and query-planner optimization for long-lived databases.
-  Future<void> optimizeDatabase() async {
-    try {
-      await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-    } catch (_) {}
-    try {
-      await _db.execute('PRAGMA optimize');
-    } catch (_) {}
-  }
-
   /// Rebuilds the entire FTS5 `search_index` from authoritative domain tables.
   Future<int> rebuildSearchIndex() async {
     final sessions = await listSessions();
@@ -1293,6 +1271,43 @@ class LocalDatabase {
 
   // ---- Settings & Providers ----
 
+  /// Small JSON values (caches, markers) in the key/value table.
+  /// Voices of people the user has named, and "You".
+  Future<List<Voiceprint>> loadVoiceprints() async {
+    final raw = await readKv('speaker_voiceprints');
+    if (raw == null) return const [];
+    try {
+      return [
+        for (final e in jsonDecode(raw) as List)
+          Voiceprint.fromJson(Map<String, dynamic>.from(e as Map)),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveVoiceprints(List<Voiceprint> voices) => writeKv(
+    'speaker_voiceprints',
+    jsonEncode([for (final v in voices) v.toJson()]),
+  );
+
+  Future<String?> readKv(String key) async {
+    final rows = await _db.query(
+      'kv_settings',
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<void> writeKv(String key, String value) async {
+    await _db.insert('kv_settings', {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   Future<WorkspaceSettings> loadSettings() async {
     final rows = await _db.query(
       'kv_settings',
@@ -1305,7 +1320,9 @@ class LocalDatabase {
       if (raw == null || raw.isEmpty) return const WorkspaceSettings();
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
-        return WorkspaceSettings.fromJson(Map<String, dynamic>.from(decoded));
+        return AppCatalogs.withKnownModels(
+          WorkspaceSettings.fromJson(Map<String, dynamic>.from(decoded)),
+        );
       }
     } catch (_) {}
     return const WorkspaceSettings();
@@ -1565,6 +1582,12 @@ class LocalDatabase {
     }
   }
 
+  /// Saves the session row without rebuilding its full-text index entry.
+  /// Used for frequent live updates; [upsertSession] (at stop) re-indexes.
+  Future<void> updateSessionRow(SessionRecord session) async {
+    await _upsertById('sessions', session.toMap());
+  }
+
   Future<void> upsertSession(SessionRecord session) async {
     await _upsertById('sessions', session.toMap());
     final turns = await listTurns(session.id);
@@ -1638,6 +1661,72 @@ class LocalDatabase {
     return grouped;
   }
 
+  /// Transcripts for [sessionIds] only, grouped by session (chunked to stay
+  /// under SQLite's bound-variable limit).
+  Future<Map<String, List<TranscriptTurn>>> listTurnsForSessions(
+    Iterable<String> sessionIds,
+  ) async {
+    final ids = sessionIds.toSet().toList();
+    final grouped = <String, List<TranscriptTurn>>{
+      for (final id in ids) id: <TranscriptTurn>[],
+    };
+    for (var i = 0; i < ids.length; i += 400) {
+      final chunk = ids.sublist(i, (i + 400).clamp(0, ids.length));
+      final rows = await _db.query(
+        'transcript_turns',
+        where: 'session_id IN (${List.filled(chunk.length, '?').join(', ')})',
+        whereArgs: chunk,
+        orderBy: 'start_seconds ASC, rowid ASC',
+      );
+      for (final row in rows) {
+        final turn = TranscriptTurn.fromMap(row);
+        grouped[turn.sessionId]?.add(turn);
+      }
+    }
+    return grouped;
+  }
+
+  /// Ids of sessions whose transcript contains [query] (case-insensitive
+  /// substring, so it also works for Chinese text).
+  Future<Set<String>> sessionIdsWithTranscriptMatching(
+    String query, {
+    int limit = 500,
+  }) async {
+    final q = query.trim();
+    if (q.isEmpty) return const {};
+    final escaped = q
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+    final rows = await _db.rawQuery(
+      "SELECT DISTINCT session_id FROM transcript_turns "
+      "WHERE text LIKE ? ESCAPE '\\' LIMIT ?",
+      ['%$escaped%', limit],
+    );
+    return {for (final r in rows) r['session_id'] as String};
+  }
+
+  /// Distinct speaker names in the transcripts of [sessionIds].
+  Future<List<String>> listDistinctSpeakerNames(
+    Iterable<String> sessionIds,
+  ) async {
+    final ids = sessionIds.toSet().toList();
+    final names = <String>{};
+    for (var i = 0; i < ids.length; i += 400) {
+      final chunk = ids.sublist(i, (i + 400).clamp(0, ids.length));
+      final rows = await _db.rawQuery(
+        'SELECT DISTINCT speaker_name FROM transcript_turns '
+        'WHERE session_id IN (${List.filled(chunk.length, '?').join(', ')})',
+        chunk,
+      );
+      for (final r in rows) {
+        final name = (r['speaker_name'] as String?)?.trim() ?? '';
+        if (name.isNotEmpty) names.add(name);
+      }
+    }
+    return names.toList();
+  }
+
   Future<void> upsertTurn(TranscriptTurn turn) async {
     await _db.insert(
       'transcript_turns',
@@ -1659,10 +1748,6 @@ class LocalDatabase {
       }
       await batch.commit(noResult: true);
     });
-  }
-
-  Future<void> deleteTurn(String turnId) async {
-    await _db.delete('transcript_turns', where: 'id = ?', whereArgs: [turnId]);
   }
 
   Future<void> replaceSessionTurns(
@@ -1760,22 +1845,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteDocument(String id) async {
-    await _db.transaction((txn) async {
-      await txn.delete('documents', where: 'id = ?', whereArgs: [id]);
-      await txn.delete(
-        'document_chunks',
-        where: 'document_id = ?',
-        whereArgs: [id],
-      );
-      await txn.delete(
-        'search_index',
-        where: 'entity_type = ? AND entity_id = ?',
-        whereArgs: ['document', id],
-      );
-    });
-  }
-
   // ---- Knowledge Cards, Contacts, Organizations, Suggestions ----
 
   Future<List<KnowledgeCard>> listKnowledgeCards() async {
@@ -1822,11 +1891,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteContact(String id) async {
-    await _db.delete('contacts', where: 'id = ?', whereArgs: [id]);
-    await deleteSearchEntry('contact', id);
-  }
-
   Future<List<OrganizationRecord>> listOrganizations() async {
     final rows = await _db.query('organizations', orderBy: 'name ASC');
     return rows.map(OrganizationRecord.fromMap).toList();
@@ -1844,11 +1908,6 @@ class LocalDatabase {
       title: org.name,
       body: '${org.industry} ${org.website} ${org.notes}',
     );
-  }
-
-  Future<void> deleteOrganization(String id) async {
-    await _db.delete('organizations', where: 'id = ?', whereArgs: [id]);
-    await deleteSearchEntry('organization', id);
   }
 
   Future<List<KnowledgeSuggestion>> listSuggestions() async {
@@ -1880,16 +1939,6 @@ class LocalDatabase {
 
   Future<void> deleteChatThread(String id) async {
     await _db.delete('chat_threads', where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<List<ChatMessage>> listChatMessages(String threadId) async {
-    final rows = await _db.query(
-      'chat_messages',
-      where: 'thread_id = ?',
-      whereArgs: [threadId],
-      orderBy: 'created_at ASC, rowid ASC',
-    );
-    return rows.map(ChatMessage.fromMap).toList();
   }
 
   Future<List<ChatMessage>> listAllChatMessages() async {
@@ -1977,10 +2026,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteCalendarSeries(String id) async {
-    await _db.delete('calendar_series', where: 'id = ?', whereArgs: [id]);
-  }
-
   Future<List<CalendarEventRecord>> listCalendarEvents() async {
     final rows = await _db.query('calendar_events', orderBy: 'starts_at ASC');
     return rows.map(CalendarEventRecord.fromMap).toList();
@@ -2058,10 +2103,6 @@ class LocalDatabase {
       ws.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-  }
-
-  Future<void> deleteWorkspace(String id) async {
-    await _db.delete('workspaces', where: 'id = ?', whereArgs: [id]);
   }
 
   // ---- Topics ----
@@ -2221,10 +2262,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteTranscriptRevision(String id) async {
-    await _db.delete('transcript_revisions', where: 'id = ?', whereArgs: [id]);
-  }
-
   // ---- Saved Briefs & Brief Presets ----
 
   Future<List<SavedBrief>> listSavedBriefs() async {
@@ -2277,10 +2314,6 @@ class LocalDatabase {
       layout.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-  }
-
-  Future<void> deleteLiveLayout(String id) async {
-    await _db.delete('live_layouts', where: 'id = ?', whereArgs: [id]);
   }
 
   // ---- Export Destinations, Rules, History & Share Links ----
@@ -2350,10 +2383,6 @@ class LocalDatabase {
       link.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-  }
-
-  Future<void> deleteShareLink(String id) async {
-    await _db.delete('share_links', where: 'id = ?', whereArgs: [id]);
   }
 
   // ---- Notification Channels ----
@@ -2510,11 +2539,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteMeetingPrep(String id) async {
-    await _db.delete('meeting_preps', where: 'id = ?', whereArgs: [id]);
-    await deleteSearchEntry('meeting_prep', id);
-  }
-
   Future<List<DocumentChunkRecord>> listDocumentChunks({
     String? documentId,
   }) async {
@@ -2547,14 +2571,6 @@ class LocalDatabase {
       }
       await batch.commit(noResult: true);
     });
-  }
-
-  Future<void> upsertDocumentChunk(DocumentChunkRecord chunk) async {
-    await _db.insert(
-      'document_chunks',
-      chunk.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
   }
 
   Future<List<CalendarAccountRecord>> listCalendarAccounts() async {
@@ -2654,10 +2670,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> clearRecoverableSessions() async {
-    await _db.delete('recoverable_sessions');
-  }
-
   Future<SyncPeerConfig> loadSyncPeerConfig() async {
     final rows = await _db.query(
       'kv_settings',
@@ -2708,14 +2720,6 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteSessionSummaryVariant(String id) async {
-    await _db.delete(
-      'session_summary_variants',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-  }
-
   Future<List<SessionKeyword>> listSessionKeywords({String? sessionId}) async {
     final rows = await _db.query(
       'session_keywords',
@@ -2731,14 +2735,6 @@ class LocalDatabase {
       'session_keywords',
       keyword.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<void> deleteSessionKeywordsForSession(String sessionId) async {
-    await _db.delete(
-      'session_keywords',
-      where: 'session_id = ?',
-      whereArgs: [sessionId],
     );
   }
 
@@ -2779,8 +2775,10 @@ class LocalDatabase {
       }
 
       if (backup['settings'] is Map) {
-        final settings = WorkspaceSettings.fromJson(
-          Map<String, dynamic>.from(backup['settings'] as Map),
+        final settings = AppCatalogs.withKnownModels(
+          WorkspaceSettings.fromJson(
+            Map<String, dynamic>.from(backup['settings'] as Map),
+          ),
         );
         await txn.insert('kv_settings', {
           'key': 'workspace_settings',
@@ -3107,6 +3105,53 @@ class LocalDatabase {
     await saveSettings(
       WorkspaceSettings(uiLocale: VoxStrings.normalizeLocale(systemLocale)),
     );
+  }
+
+  /// Older versions added a timeline beat for every transcript turn, which
+  /// copied whole transcripts into session rows (loaded for every session at
+  /// startup). Keep at most one beat per minute, once per database.
+  Future<void> _thinSessionTimelinesOnce() async {
+    const key = 'timeline_thinned_v1';
+    if (await readKv(key) != null) return;
+    final rows = await _db.query('sessions', columns: ['id', 'timeline_json']);
+    for (final row in rows) {
+      final raw = row['timeline_json'] as String? ?? '[]';
+      if (raw.length < 4096) continue;
+      try {
+        final beats = (jsonDecode(raw) as List)
+            .whereType<Map>()
+            .map((e) => TimelineBeat.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        final kept = thinTimeline(beats);
+        if (kept.length == beats.length) continue;
+        await _db.update(
+          'sessions',
+          {
+            'timeline_json': jsonEncode([for (final b in kept) b.toJson()]),
+          },
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      } catch (_) {
+        // Leave unreadable timelines untouched.
+      }
+    }
+    await writeKv(key, '1');
+  }
+
+  /// [beats] with at most one beat per [spacingSeconds].
+  static List<TimelineBeat> thinTimeline(
+    List<TimelineBeat> beats, {
+    int spacingSeconds = 60,
+  }) {
+    final kept = <TimelineBeat>[];
+    for (final b in beats) {
+      if (kept.isEmpty ||
+          b.offsetSeconds - kept.last.offsetSeconds >= spacingSeconds) {
+        kept.add(b);
+      }
+    }
+    return kept;
   }
 
   // ---- Seed Demo Workspace ----

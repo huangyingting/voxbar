@@ -32,36 +32,6 @@ class SupportedLocaleInfo {
   final String label;
   final String nativeName;
 
-  /// Resolves a BCP-47/platform locale tag (e.g. `zh_Hans_CN`, `pt_BR`, `en-US`)
-  /// to the closest supported UI locale, defaulting to English.
-  static SupportedLocaleInfo fromCode(String rawCode) {
-    final normalized = rawCode.trim().replaceAll('_', '-').toLowerCase();
-    if (normalized.isEmpty) return all.first;
-    for (final info in all) {
-      if (info.code.toLowerCase() == normalized) return info;
-    }
-    if (normalized.startsWith('zh')) {
-      if (normalized.contains('hant') ||
-          normalized.contains('-tw') ||
-          normalized.contains('-hk') ||
-          normalized.contains('-mo')) {
-        return all.firstWhere((e) => e.code == 'zh-TW');
-      }
-      return all.firstWhere((e) => e.code == 'zh-CN');
-    }
-    if (normalized.startsWith('pt')) {
-      if (normalized.contains('-pt')) {
-        return all.firstWhere((e) => e.code == 'pt-PT');
-      }
-      return all.firstWhere((e) => e.code == 'pt-BR');
-    }
-    final primary = normalized.split('-').first;
-    for (final info in all) {
-      if (info.code.toLowerCase() == primary) return info;
-    }
-    return all.first;
-  }
-
   static const List<SupportedLocaleInfo> all = [
     SupportedLocaleInfo(code: 'en', label: 'English', nativeName: 'English'),
     SupportedLocaleInfo(
@@ -206,8 +176,6 @@ class TopicRecord {
   final List<String> noteIds;
   final DateTime createdAt;
 
-  int get usageCount => sessionIds.length + noteIds.length;
-
   TopicRecord copyWith({
     String? name,
     String? workspaceId,
@@ -338,25 +306,6 @@ class CustomTemplate {
   final bool isPinned;
   final DateTime createdAt;
 
-  CustomTemplate copyWith({
-    String? name,
-    String? description,
-    List<String>? sections,
-    String? bodyTemplate,
-    String? promptHint,
-    bool? isPinned,
-  }) => CustomTemplate(
-    id: id,
-    kind: kind,
-    name: name ?? this.name,
-    description: description ?? this.description,
-    sections: sections ?? this.sections,
-    bodyTemplate: bodyTemplate ?? this.bodyTemplate,
-    promptHint: promptHint ?? this.promptHint,
-    isPinned: isPinned ?? this.isPinned,
-    createdAt: createdAt,
-  );
-
   Map<String, Object?> toMap() => {
     'id': id,
     'kind': kind,
@@ -409,15 +358,6 @@ class NoteAiCommand {
   final String instruction;
   final bool isPinned;
   final DateTime createdAt;
-
-  NoteAiCommand copyWith({String? name, String? instruction, bool? isPinned}) =>
-      NoteAiCommand(
-        id: id,
-        name: name ?? this.name,
-        instruction: instruction ?? this.instruction,
-        isPinned: isPinned ?? this.isPinned,
-        createdAt: createdAt,
-      );
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -760,22 +700,6 @@ class ExportDestination {
   final bool enabled;
   final DateTime createdAt;
 
-  ExportDestination copyWith({
-    String? name,
-    ExportDestinationKind? kind,
-    String? targetPathOrUrl,
-    String? authHeader,
-    bool? enabled,
-  }) => ExportDestination(
-    id: id,
-    name: name ?? this.name,
-    kind: kind ?? this.kind,
-    targetPathOrUrl: targetPathOrUrl ?? this.targetPathOrUrl,
-    authHeader: authHeader ?? this.authHeader,
-    enabled: enabled ?? this.enabled,
-    createdAt: createdAt,
-  );
-
   Map<String, Object?> toMap() => {
     'id': id,
     'name': name,
@@ -823,24 +747,6 @@ class ExportRule {
   final bool autoOnSessionEnd;
   final bool enabled;
   final DateTime createdAt;
-
-  ExportRule copyWith({
-    String? name,
-    String? destinationId,
-    String? format,
-    bool? anonymize,
-    bool? autoOnSessionEnd,
-    bool? enabled,
-  }) => ExportRule(
-    id: id,
-    name: name ?? this.name,
-    destinationId: destinationId ?? this.destinationId,
-    format: format ?? this.format,
-    anonymize: anonymize ?? this.anonymize,
-    autoOnSessionEnd: autoOnSessionEnd ?? this.autoOnSessionEnd,
-    enabled: enabled ?? this.enabled,
-    createdAt: createdAt,
-  );
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -1193,22 +1099,6 @@ class SessionSummaryVariant {
   final Map<String, dynamic> summaryJson;
   final DateTime createdAt;
   final DateTime updatedAt;
-
-  String get variantKey => '$templateId|$summaryLength|$summaryLanguage';
-
-  SessionSummaryVariant copyWith({
-    Map<String, dynamic>? summaryJson,
-    DateTime? updatedAt,
-  }) => SessionSummaryVariant(
-    id: id,
-    sessionId: sessionId,
-    templateId: templateId,
-    summaryLength: summaryLength,
-    summaryLanguage: summaryLanguage,
-    summaryJson: summaryJson ?? this.summaryJson,
-    createdAt: createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-  );
 
   Map<String, Object?> toMap() => {
     'id': id,

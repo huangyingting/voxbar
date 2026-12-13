@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/audio_capture_service.dart';
@@ -9,6 +10,7 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../widgets/model_setup_sheet.dart';
+import 'cloud_ai.dart';
 import 'workspace_diagnostics_sheet.dart';
 
 /// Centered live & historical transcript modal for a single meeting note.
@@ -49,6 +51,9 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
   final TextEditingController _filterController = TextEditingController();
   String _filter = '';
 
+  /// While reviewing a polished transcript: show only the changed lines.
+  bool _changesOnly = false;
+
   @override
   void dispose() {
     _filterController.dispose();
@@ -61,16 +66,37 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
+  AppState get _state => widget.state;
+
+  Future<void> _applyPolish() async {
+    final meetings = _state.meetings;
+    final sessionId = widget.sessionId;
+    final before = await meetings.applyPolish(sessionId);
+    if (!mounted) return;
+    setState(() => _changesOnly = false);
+    VbToast.show(
+      context,
+      tx('Transcript polished'),
+      tone: VbTone.success,
+      actionLabel: before == null ? null : tx('Undo'),
+      onAction: before == null
+          ? null
+          : () => meetings.restoreTranscriptRevision(sessionId, before),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
         final state = widget.state;
         final strings = VoxStrings.of(state.settings.uiLocale);
         final isZh = state.settings.uiLocale.startsWith('zh');
-        final allTurns = state.meetings.turnsForSession(widget.sessionId);
+        final allTurns = state.meetings.visibleTurnsForSession(
+          widget.sessionId,
+        );
         final q = _filter.trim().toLowerCase();
         final turns = q.isEmpty
             ? allTurns
@@ -88,6 +114,18 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
             state.recording.activeLiveSession?.status ==
                 SessionStatus.recording;
         final session = state.meetings.getSessionById(widget.sessionId);
+        final candidate = isLiveHere ? null : session?.enhancementCandidate;
+        final polished = {
+          for (final t in candidate?.turns ?? const <TranscriptTurn>[])
+            t.id: t.text,
+        };
+        final changed = {
+          for (final t in allTurns)
+            if (polished[t.id] != null && polished[t.id] != t.text) t.id,
+        };
+        final shown = candidate != null && _changesOnly
+            ? turns.where((t) => changed.contains(t.id)).toList()
+            : turns;
 
         return Column(
           children: [
@@ -202,9 +240,7 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              isZh
-                                  ? '尚未配置语音转写模型，正在仅记录音频。请下载本地 Whisper 或配置云端 STT。'
-                                  : 'Speech model not configured yet. Set up on-device Whisper or Cloud STT to see live words.',
+                              isZh ? '尚未配置语音转写模型，正在仅记录音频。请下载本地语音模型或配置云端 STT。' : 'Speech model not configured yet. Set up an on-device speech model or Cloud STT to see live words.',
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: colors.ink,
@@ -230,6 +266,28 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                   ),
                 ),
               ),
+            if (allTurns.isNotEmpty && session != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: candidate != null
+                    ? _PolishReview(
+                        providerName: candidate.engineLabel,
+                        changed: changed.length,
+                        total: allTurns.length,
+                        changesOnly: _changesOnly,
+                        onChangesOnly: (v) => setState(() => _changesOnly = v),
+                        onDiscard: () {
+                          setState(() => _changesOnly = false);
+                          state.meetings.discardPolish(widget.sessionId);
+                        },
+                        onApply: _applyPolish,
+                      )
+                    : TranscriptCloudAiBar(
+                        state: state,
+                        session: session,
+                        isLive: isLiveHere,
+                      ),
+              ),
             if (allTurns.length > 3)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
@@ -250,7 +308,7 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                 isZh: isZh,
               ),
             Expanded(
-              child: turns.isEmpty
+              child: shown.isEmpty
                   ? VbEmptyState(
                       icon: q.isNotEmpty
                           ? Icons.search_off_rounded
@@ -272,13 +330,16 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-                      itemCount: turns.length,
+                      itemCount: shown.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 14),
                       itemBuilder: (context, index) {
-                        final turn = turns[index];
+                        final turn = shown[index];
                         return _TranscriptTurnRow(
                           turn: turn,
                           timestamp: _formatOffset(turn.startSeconds),
+                          polished: changed.contains(turn.id)
+                              ? polished[turn.id]
+                              : null,
                         );
                       },
                     ),
@@ -303,7 +364,7 @@ class _LiveInterimCaptionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return ValueListenableBuilder<LivePartialTranscript?>(
       valueListenable: state.live.partial,
       builder: (context, partial, _) {
@@ -375,14 +436,21 @@ class _LiveInterimCaptionRow extends StatelessWidget {
 }
 
 class _TranscriptTurnRow extends StatelessWidget {
-  const _TranscriptTurnRow({required this.turn, required this.timestamp});
+  const _TranscriptTurnRow({
+    required this.turn,
+    required this.timestamp,
+    this.polished,
+  });
 
   final TranscriptTurn turn;
   final String timestamp;
 
+  /// The line's polished text under review, shown as a word diff.
+  final String? polished;
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.voxColors;
+    final colors = context.vox;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -408,19 +476,63 @@ class _TranscriptTurnRow extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        SelectableText(
-          turn.text,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: colors.inkSecondary,
+        if (polished != null)
+          Text.rich(
+            TextSpan(
+              children: [
+                for (final (op, text) in _wordDiff(turn.text, polished!))
+                  switch (op) {
+                    _Diff.same => TextSpan(text: text),
+                    _Diff.removed => TextSpan(
+                      text: text,
+                      style: TextStyle(
+                        color: colors.liveRed.withAlpha(190),
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: colors.liveRed.withAlpha(190),
+                      ),
+                    ),
+                    _Diff.added => TextSpan(
+                      text: text,
+                      style: TextStyle(
+                        color: colors.ink,
+                        fontWeight: FontWeight.w600,
+                        backgroundColor: colors.accentSoft,
+                      ),
+                    ),
+                  },
+              ],
+            ),
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.55,
+              color: colors.inkSecondary,
+            ),
+          )
+        else
+          SelectableText(
+            turn.text,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.55,
+              color: colors.inkSecondary,
+            ),
           ),
-        ),
         if (turn.translatedText.trim().isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            turn.translatedText,
-            style: TextStyle(fontSize: 13, height: 1.45, color: colors.olive),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.only(left: 10),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(
+                  color: colors.questionBlue.withAlpha(120),
+                  width: 2,
+                ),
+              ),
+            ),
+            child: SelectableText(
+              turn.translatedText,
+              style: TextStyle(fontSize: 13.5, height: 1.5, color: colors.ink),
+            ),
           ),
         ],
       ],
@@ -459,4 +571,324 @@ class _MiniLevelDots extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The transcript's Cloud AI actions: translate and polish. Where the
+/// polished transcript cannot be reviewed in place, [onReview] opens it.
+class TranscriptCloudAiBar extends StatelessWidget {
+  const TranscriptCloudAiBar({
+    super.key,
+    required this.state,
+    required this.session,
+    required this.isLive,
+    this.onReview,
+  });
+
+  final AppState state;
+  final SessionRecord session;
+  final bool isLive;
+  final VoidCallback? onReview;
+
+  static const _languages = [
+    ('English', 'English'),
+    ('Chinese (Simplified)', '简体中文'),
+    ('Spanish', 'Español'),
+    ('French', 'Français'),
+    ('German', 'Deutsch'),
+    ('Japanese', '日本語'),
+    ('Korean', '한국어'),
+    ('Portuguese', 'Português'),
+    ('Italian', 'Italiano'),
+    ('Russian', 'Русский'),
+    ('Arabic', 'العربية'),
+    ('Hindi', 'हिन्दी'),
+  ];
+
+  static String _nativeName(String language) =>
+      _languages.where((l) => l.$1 == language).firstOrNull?.$2 ?? language;
+
+  static String _percent(double progress) => '${(progress * 100).round()}%';
+
+  Future<void> _translate(BuildContext context, String language) async {
+    final provider = await CloudAi.ensure(
+      context,
+      state,
+      feature: CloudAiFeature.translate,
+      sessionId: session.id,
+    );
+    if (provider == null) return;
+    try {
+      await state.meetings.translateTranscript(session.id, language);
+    } catch (e) {
+      if (context.mounted) {
+        VbToast.show(context, CloudAi.errorText(e), tone: VbTone.danger);
+      }
+    }
+  }
+
+  Future<void> _polish(BuildContext context) async {
+    final provider = await CloudAi.ensure(
+      context,
+      state,
+      feature: CloudAiFeature.polish,
+      sessionId: session.id,
+    );
+    if (provider == null) return;
+    try {
+      final changed = await state.meetings.polishTranscript(session.id);
+      if (!context.mounted) return;
+      if (changed == 0) {
+        VbToast.show(
+          context,
+          tx('Already clean. Nothing to polish.'),
+          tone: VbTone.success,
+        );
+      } else {
+        onReview?.call();
+      }
+    } catch (e) {
+      if (context.mounted) {
+        VbToast.show(context, CloudAi.errorText(e), tone: VbTone.danger);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = session.translationTarget;
+    final lastLanguage = state.settings.translationLanguage;
+    final translating = state.meetings.translationProgress(session.id);
+    final polishing = state.meetings.polishProgress(session.id);
+    final ordered = [
+      ..._languages.where((l) => l.$1 == lastLanguage),
+      ..._languages.where((l) => l.$1 != lastLanguage),
+    ];
+    final translate = VbMenuButton<String>(
+      tooltip: tx('Translate the transcript'),
+      items: [
+        for (final (english, native) in ordered)
+          VbMenuItem(
+            value: english,
+            label: native,
+            subtitle: english == native ? null : tx(english),
+            icon: english == current ? Icons.check_rounded : null,
+          ),
+        if (current.isNotEmpty)
+          VbMenuItem(
+            value: '',
+            label: tx('Hide translation'),
+            icon: Icons.visibility_off_outlined,
+            dividerBefore: true,
+          ),
+      ],
+      onSelected: (language) => language.isEmpty
+          ? state.meetings.clearSessionTranslations(session.id)
+          : _translate(context, language),
+      child: IgnorePointer(
+        child: CloudAiPill(
+          icon: CloudAiFeature.translate.icon,
+          label: translating != null
+              ? txf('Translating {0}', [_percent(translating)])
+              : current.isEmpty
+              ? tx('Translate')
+              : _nativeName(current),
+          busy: translating != null,
+          active: current.isNotEmpty,
+          trailingIcon: Icons.expand_more_rounded,
+          onTap: () {},
+        ),
+      ),
+    );
+    final candidate = isLive ? null : session.enhancementCandidate;
+    final polish = candidate != null && onReview != null
+        ? CloudAiPill(
+            icon: CloudAiFeature.polish.icon,
+            label: tx('Review polish'),
+            active: true,
+            onTap: onReview,
+          )
+        : CloudAiPill(
+            icon: CloudAiFeature.polish.icon,
+            label: polishing != null
+                ? txf('Polishing {0}', [_percent(polishing)])
+                : tx('Polish'),
+            busy: polishing != null,
+            tooltip: isLive
+                ? tx('Available when the recording stops')
+                : tx(CloudAiFeature.polish.caption),
+            onTap: isLive ? null : () => _polish(context),
+          );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(spacing: 8, runSpacing: 8, children: [translate, polish]),
+    );
+  }
+}
+
+/// Review bar for a polished transcript: what changed, apply or discard.
+class _PolishReview extends StatelessWidget {
+  const _PolishReview({
+    required this.providerName,
+    required this.changed,
+    required this.total,
+    required this.changesOnly,
+    required this.onChangesOnly,
+    required this.onDiscard,
+    required this.onApply,
+  });
+
+  final String providerName;
+  final int changed;
+  final int total;
+  final bool changesOnly;
+  final ValueChanged<bool> onChangesOnly;
+  final VoidCallback onDiscard;
+  final VoidCallback onApply;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.questionBlue.withAlpha(60)),
+        gradient: LinearGradient(
+          colors: [c.accentSoft, c.questionBlue.withAlpha(c.isDark ? 34 : 20)],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              CloudAiGlyph(size: 30, icon: CloudAiFeature.polish.icon),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      txf('{0} of {1} lines polished', [changed, total]),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: c.ink,
+                      ),
+                    ),
+                    Text(
+                      txf('By {0} · review the changes below', [providerName]),
+                      style: TextStyle(fontSize: 11.5, color: c.inkSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              VbChip(
+                label: tx('Changes only'),
+                icon: Icons.filter_list_rounded,
+                compact: true,
+                selected: changesOnly,
+                onTap: () => onChangesOnly(!changesOnly),
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  VbButton(
+                    label: tx('Discard'),
+                    variant: VbButtonVariant.ghost,
+                    size: VbButtonSize.sm,
+                    onPressed: onDiscard,
+                  ),
+                  VbButton(
+                    label: tx('Apply changes'),
+                    icon: Icons.check_rounded,
+                    variant: VbButtonVariant.accent,
+                    size: VbButtonSize.sm,
+                    onPressed: onApply,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _Diff { same, removed, added }
+
+/// Word-level diff of [before] and [after] (CJK by character). Each run
+/// of changes reads as "old new": the removed words, then the added ones.
+List<(_Diff, String)> _wordDiff(String before, String after) {
+  final token = RegExp(
+    r'\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}_]+|.',
+    unicode: true,
+  );
+  final a = [for (final m in token.allMatches(before)) m[0]!];
+  final b = [for (final m in token.allMatches(after)) m[0]!];
+  // Longest common subsequence, filled from the end.
+  final lcs = List.generate(a.length + 1, (_) => List.filled(b.length + 1, 0));
+  for (var i = a.length - 1; i >= 0; i--) {
+    for (var j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = a[i] == b[j]
+          ? lcs[i + 1][j + 1] + 1
+          : (lcs[i + 1][j] > lcs[i][j + 1] ? lcs[i + 1][j] : lcs[i][j + 1]);
+    }
+  }
+  final out = <(_Diff, String)>[];
+  void add(_Diff op, String text) {
+    if (text.isEmpty) return;
+    if (out.isNotEmpty && out.last.$1 == op) {
+      out.last = (op, out.last.$2 + text);
+    } else {
+      out.add((op, text));
+    }
+  }
+
+  var removed = StringBuffer();
+  var added = StringBuffer();
+  void flush() {
+    final old = removed.toString();
+    final now = added.toString();
+    removed = StringBuffer();
+    added = StringBuffer();
+    if (old.isEmpty && now.isEmpty) return;
+    final edges = now.isEmpty ? old : now;
+    if (RegExp(r'^\s').hasMatch(edges) || RegExp(r'^\s').hasMatch(old)) {
+      add(_Diff.same, ' ');
+    }
+    add(_Diff.removed, old.trim());
+    if (old.trim().isNotEmpty && now.trim().isNotEmpty) add(_Diff.same, ' ');
+    add(_Diff.added, now.trim());
+    if (RegExp(r'\s$').hasMatch(edges) || RegExp(r'\s$').hasMatch(old)) {
+      add(_Diff.same, ' ');
+    }
+  }
+
+  var i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] == b[j]) {
+      flush();
+      add(_Diff.same, a[i]);
+      i++;
+      j++;
+    } else if (j >= b.length ||
+        (i < a.length && lcs[i + 1][j] >= lcs[i][j + 1])) {
+      removed.write(a[i++]);
+    } else {
+      added.write(b[j++]);
+    }
+  }
+  flush();
+  return out;
 }

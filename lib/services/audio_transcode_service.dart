@@ -48,20 +48,6 @@ class MicSelfTestResult {
 class AudioTranscodeService {
   const AudioTranscodeService();
 
-  static const supportedAudioExtensions = <String>{
-    '.wav',
-    '.mp3',
-    '.m4a',
-    '.aac',
-    '.ogg',
-    '.opus',
-    '.flac',
-    '.webm',
-    '.mp4',
-    '.mov',
-    '.mkv',
-  };
-
   static bool? _cachedHasFfmpeg;
 
   Future<bool> hasFfmpeg({bool forceRefresh = false}) async {

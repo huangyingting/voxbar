@@ -25,7 +25,7 @@ class CompactSessionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final strings = VoxStrings.of(state.settings.uiLocale);
     final isRecording = session.status == SessionStatus.recording;
     final screenWidth = MediaQuery.sizeOf(context).width;

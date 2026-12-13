@@ -106,7 +106,6 @@ class NativeEngineWorker {
 
   bool get isSpawned => _sendPort != null;
   bool get isBusy => _running != null || _queue.isNotEmpty;
-  int get queuedJobs => _queue.length;
 
   /// Submits [op] to the worker. Completes with the worker's raw reply or
   /// throws [EngineBusyException] / [EngineWorkerException].
@@ -285,27 +284,13 @@ class NativeEngineWorker {
 // Worker isolate side. Everything below runs off the UI isolate.
 // ---------------------------------------------------------------------------
 
-typedef _WhisperTranscribeNative = Pointer<Utf8> Function(
-  Pointer<Utf8>,
-  Pointer<Float>,
-  Int32,
-  Pointer<Utf8>,
-  Int32,
-);
-typedef _WhisperTranscribeDart = Pointer<Utf8> Function(
-  Pointer<Utf8>,
-  Pointer<Float>,
-  int,
-  Pointer<Utf8>,
-  int,
-);
-
 typedef _SherpaTranscribeNative = Pointer<Utf8> Function(
   Pointer<Utf8>,
   Pointer<Float>,
   Int32,
   Int32,
   Pointer<Utf8>,
+  Int32,
 );
 typedef _SherpaTranscribeDart = Pointer<Utf8> Function(
   Pointer<Utf8>,
@@ -313,6 +298,7 @@ typedef _SherpaTranscribeDart = Pointer<Utf8> Function(
   int,
   int,
   Pointer<Utf8>,
+  int,
 );
 
 typedef _CrispTranscribeNative = Pointer<Utf8> Function(
@@ -355,6 +341,46 @@ typedef _WarmupNative = Int32 Function(Pointer<Utf8>);
 typedef _WarmupDart = int Function(Pointer<Utf8>);
 typedef _VoidNative = Void Function();
 typedef _VoidDart = void Function();
+
+typedef _SpeakerEmbedNative = Int32 Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  Int32,
+  Pointer<Float>,
+  Int32,
+  Int32,
+);
+typedef _SpeakerEmbedDart = int Function(
+  Pointer<Utf8>,
+  Pointer<Float>,
+  int,
+  Pointer<Float>,
+  int,
+  int,
+);
+typedef _DiarOpenNative = Pointer<Void> Function(Pointer<Utf8>, Int32);
+typedef _DiarOpenDart = Pointer<Void> Function(Pointer<Utf8>, int);
+typedef _DiarIntNative = Int32 Function(Pointer<Void>);
+typedef _DiarIntDart = int Function(Pointer<Void>);
+typedef _DiarFeedNative = Pointer<Float> Function(
+  Pointer<Void>,
+  Pointer<Float>,
+  Int32,
+  Pointer<Int32>,
+);
+typedef _DiarFeedDart = Pointer<Float> Function(
+  Pointer<Void>,
+  Pointer<Float>,
+  int,
+  Pointer<Int32>,
+);
+typedef _DiarFlushNative = Pointer<Float> Function(
+  Pointer<Void>,
+  Pointer<Int32>,
+);
+typedef _DiarFlushDart = Pointer<Float> Function(Pointer<Void>, Pointer<Int32>);
+typedef _DiarCloseNative = Void Function(Pointer<Void>);
+typedef _DiarCloseDart = void Function(Pointer<Void>);
 
 typedef _CrispOpenNative = Pointer<Void> Function(Pointer<Utf8>, Int32);
 typedef _CrispOpenDart = Pointer<Void> Function(Pointer<Utf8>, int);
@@ -454,8 +480,6 @@ void _engineWorkerMain(SendPort replyTo) {
 
 Map<String, Object?> _dispatch(String op, Map<String, Object?> args) {
   switch (op) {
-    case 'whisper':
-      return _runWhisper(args);
     case 'sherpa':
       return _runSherpa(args);
     case 'crispShim':
@@ -468,6 +492,16 @@ Map<String, Object?> _dispatch(String op, Map<String, Object?> args) {
       return _runWarmup(args);
     case 'release':
       return _runRelease(args);
+    case 'speakerEmbed':
+      return _runSpeakerEmbed(args);
+    case 'diarOpen':
+      return _runDiarOpen(args);
+    case 'diarFeed':
+      return _runDiarFeed(args, flush: false);
+    case 'diarFlush':
+      return _runDiarFeed(args, flush: true);
+    case 'diarClose':
+      return _runDiarClose(args);
     case 'ping':
       return {'ok': true};
   }
@@ -534,41 +568,6 @@ Map<String, Object?> _textResult(
   }
 }
 
-Map<String, Object?> _runWhisper(Map<String, Object?> args) {
-  final sw = Stopwatch()..start();
-  final shim = _openShim(args['lib'] as String);
-  final transcribe = shim.fn<_WhisperTranscribeDart>(
-    'voxbar_whisper_transcribe_pcm16',
-    () => shim.lib
-        .lookupFunction<_WhisperTranscribeNative, _WhisperTranscribeDart>(
-          'voxbar_whisper_transcribe_pcm16',
-        ),
-  );
-  final pcm = _materializePcm(args);
-  // whisper.cpp only accepts 16 kHz mono float PCM.
-  final (buf, count) = _toNativeFloat(
-    pcm,
-    args['sampleRate'] as int,
-    targetRate: 16000,
-  );
-  final modelPtr = (args['model'] as String).toNativeUtf8();
-  final langPtr = (args['language'] as String).toNativeUtf8();
-  try {
-    final out = transcribe(
-      modelPtr,
-      buf,
-      count,
-      langPtr,
-      args['threads'] as int,
-    );
-    return _textResult(shim, out, sw, 'whisper');
-  } finally {
-    calloc.free(modelPtr);
-    calloc.free(langPtr);
-    calloc.free(buf);
-  }
-}
-
 Map<String, Object?> _runSherpa(Map<String, Object?> args) {
   final sw = Stopwatch()..start();
   final shim = _openShim(args['lib'] as String);
@@ -584,8 +583,9 @@ Map<String, Object?> _runSherpa(Map<String, Object?> args) {
   final (buf, count) = _toNativeFloat(pcm, sampleRate);
   final modelPtr = (args['model'] as String).toNativeUtf8();
   final langPtr = (args['language'] as String).toNativeUtf8();
+  final threads = (args['threads'] as int?) ?? 0;
   try {
-    final out = transcribe(modelPtr, buf, count, sampleRate, langPtr);
+    final out = transcribe(modelPtr, buf, count, sampleRate, langPtr, threads);
     return _textResult(shim, out, sw, 'sherpa-onnx');
   } finally {
     calloc.free(modelPtr);
@@ -807,7 +807,161 @@ Map<String, Object?> _runRelease(Map<String, Object?> args) {
         'voxbar_release_cached_models',
       ),
     )();
+    if (shim.lib.providesSymbol('voxbar_speaker_release')) {
+      shim.fn<_VoidDart>(
+        'voxbar_speaker_release',
+        () => shim.lib.lookupFunction<_VoidNative, _VoidDart>(
+          'voxbar_speaker_release',
+        ),
+      )();
+    }
     released = true;
   }
   return {'ok': released};
+}
+
+// ---- Speaker embeddings and diarization ("speaker" lane) ----
+
+/// Diarizer handles opened on this worker, by stream id.
+final Map<int, (String, Pointer<Void>)> _diarizers = {};
+int _nextDiarizerId = 1;
+
+Float32List _materializeFloats(Map<String, Object?> args) {
+  final transfer = args['pcm'] as TransferableTypedData;
+  return transfer.materialize().asFloat32List();
+}
+
+Map<String, Object?> _runSpeakerEmbed(Map<String, Object?> args) {
+  final shim = _openShim(args['lib'] as String);
+  final embed = shim.fn<_SpeakerEmbedDart>(
+    'voxbar_speaker_embed',
+    () => shim.lib.lookupFunction<_SpeakerEmbedNative, _SpeakerEmbedDart>(
+      'voxbar_speaker_embed',
+    ),
+  );
+  final pcm = _materializeFloats(args);
+  final model = (args['model'] as String).toNativeUtf8();
+  final buf = calloc<Float>(pcm.length);
+  final out = calloc<Float>(1024);
+  try {
+    buf.asTypedList(pcm.length).setAll(0, pcm);
+    final dim = embed(
+      model,
+      buf,
+      pcm.length,
+      out,
+      1024,
+      args['threads'] as int,
+    );
+    if (dim <= 0) {
+      return {
+        'ok': false,
+        'error': shim.readLastError() ?? 'speaker embedding failed',
+      };
+    }
+    return {
+      'ok': true,
+      'embedding': Float32List.fromList(out.asTypedList(dim.clamp(0, 1024))),
+    };
+  } finally {
+    calloc.free(model);
+    calloc.free(buf);
+    calloc.free(out);
+  }
+}
+
+Map<String, Object?> _runDiarOpen(Map<String, Object?> args) {
+  final libPath = args['lib'] as String;
+  final shim = _openShim(libPath);
+  final open = shim.fn<_DiarOpenDart>(
+    'voxbar_diar_open',
+    () => shim.lib.lookupFunction<_DiarOpenNative, _DiarOpenDart>(
+      'voxbar_diar_open',
+    ),
+  );
+  final speakers = shim.fn<_DiarIntDart>(
+    'voxbar_diar_num_speakers',
+    () => shim.lib.lookupFunction<_DiarIntNative, _DiarIntDart>(
+      'voxbar_diar_num_speakers',
+    ),
+  );
+  final path = (args['model'] as String).toNativeUtf8();
+  try {
+    final handle = open(path, args['threads'] as int);
+    if (handle == nullptr) {
+      return {
+        'ok': false,
+        'error': shim.readLastError() ?? 'diarizer failed to load',
+      };
+    }
+    final id = _nextDiarizerId++;
+    _diarizers[id] = (libPath, handle);
+    return {'ok': true, 'id': id, 'speakers': speakers(handle)};
+  } finally {
+    calloc.free(path);
+  }
+}
+
+Map<String, Object?> _runDiarFeed(
+  Map<String, Object?> args, {
+  required bool flush,
+}) {
+  final entry = _diarizers[args['id'] as int];
+  if (entry == null) return {'ok': false, 'error': 'diarizer stream closed'};
+  final (libPath, handle) = entry;
+  final shim = _openShim(libPath);
+  final frames = calloc<Int32>();
+  Pointer<Float> out;
+  try {
+    if (flush) {
+      out = shim.fn<_DiarFlushDart>(
+        'voxbar_diar_flush',
+        () => shim.lib.lookupFunction<_DiarFlushNative, _DiarFlushDart>(
+          'voxbar_diar_flush',
+        ),
+      )(handle, frames);
+    } else {
+      final pcm = _materializeFloats(args);
+      final buf = calloc<Float>(pcm.length);
+      try {
+        buf.asTypedList(pcm.length).setAll(0, pcm);
+        out = shim.fn<_DiarFeedDart>(
+          'voxbar_diar_feed',
+          () => shim.lib.lookupFunction<_DiarFeedNative, _DiarFeedDart>(
+            'voxbar_diar_feed',
+          ),
+        )(handle, buf, pcm.length, frames);
+      } finally {
+        calloc.free(buf);
+      }
+    }
+    final count = frames.value;
+    if (count < 0) {
+      return {
+        'ok': false,
+        'error': shim.readLastError() ?? 'diarization failed',
+      };
+    }
+    if (out == nullptr) return {'ok': true, 'frames': Float32List(0)};
+    final speakers = args['speakers'] as int;
+    final probs = Float32List.fromList(out.asTypedList(count * speakers));
+    shim.free?.call(out.cast());
+    return {'ok': true, 'frames': probs};
+  } finally {
+    calloc.free(frames);
+  }
+}
+
+Map<String, Object?> _runDiarClose(Map<String, Object?> args) {
+  final entry = _diarizers.remove(args['id'] as int);
+  if (entry == null) return {'ok': true};
+  final (libPath, handle) = entry;
+  final shim = _openShim(libPath);
+  shim.fn<_DiarCloseDart>(
+    'voxbar_diar_close',
+    () => shim.lib.lookupFunction<_DiarCloseNative, _DiarCloseDart>(
+      'voxbar_diar_close',
+    ),
+  )(handle);
+  return {'ok': true};
 }

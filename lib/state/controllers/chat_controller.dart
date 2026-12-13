@@ -84,7 +84,6 @@ class ChatController extends WorkspaceDomain {
     chatThreads = [thread, ...chatThreads];
     messagesByThread[thread.id] = [];
     selectedChatThreadId = thread.id;
-    app.currentSection = AppSection.chats;
     notifyListeners();
     return thread;
   }
@@ -163,14 +162,19 @@ class ChatController extends WorkspaceDomain {
                 .toList()
           : <KnowledgeCard>[];
 
-      final filteredTurns = <String, List<TranscriptTurn>>{
-        for (final s in scopedSessions)
-          s.id: meetings.aiIncludedTurnsForSession(s.id),
-      };
+      // Every scoped session's metadata is sent; transcripts only for the
+      // most relevant ones.
+      final turnSessions = await meetings.relevantSessions(
+        scopedSessions,
+        question,
+      );
+      final filteredTurns = await meetings.aiIncludedTranscriptsFor(
+        turnSessions.map((s) => s.id),
+      );
 
-      final activeSkill = thread.activeSkillId != null
+      final activeSkill = thread.skillId != null
           ? automation.skills.cast<SkillDefinition?>().firstWhere(
-              (s) => s?.id == thread.activeSkillId,
+              (s) => s?.id == thread.skillId,
               orElse: () => null,
             )
           : null;
@@ -208,7 +212,7 @@ class ChatController extends WorkspaceDomain {
         cards: scopedCards,
         settings: settings,
         providers: providers,
-        overrideProviderId: thread.modelOverrideId,
+        overrideProviderId: thread.modelOverrideProviderId,
         activeSkill: activeSkill,
         groundingMode: mode,
         cancelToken: cancelToken,
@@ -360,9 +364,9 @@ class ChatController extends WorkspaceDomain {
     final mIdx = msgs.indexWhere((m) => m.id == messageId);
     if (mIdx < 0) return;
     final msg = msgs[mIdx];
-    final pIdx = msg.actionProposals.indexWhere((p) => p.id == proposalId);
+    final pIdx = msg.proposals.indexWhere((p) => p.id == proposalId);
     if (pIdx < 0) return;
-    final prop = msg.actionProposals[pIdx];
+    final prop = msg.proposals[pIdx];
 
     if (prop.kind == 'create_task') {
       await tasks.addActionItem(
@@ -386,7 +390,7 @@ class ChatController extends WorkspaceDomain {
     }
 
     final updatedProposals = [
-      for (final p in msg.actionProposals)
+      for (final p in msg.proposals)
         p.id == proposalId ? p.copyWith(status: ProposalStatus.confirmed) : p,
     ];
     final updatedMsg = msg.copyWith(actionProposals: updatedProposals);
@@ -406,7 +410,7 @@ class ChatController extends WorkspaceDomain {
     if (mIdx < 0) return;
     final msg = msgs[mIdx];
     final updatedProposals = [
-      for (final p in msg.actionProposals)
+      for (final p in msg.proposals)
         p.id == proposalId ? p.copyWith(status: ProposalStatus.dismissed) : p,
     ];
     final updatedMsg = msg.copyWith(actionProposals: updatedProposals);
@@ -588,28 +592,6 @@ class ChatController extends WorkspaceDomain {
         includeAllKnowledge: normalized == 'workspace',
         updatedAt: DateTime.now(),
       ),
-    );
-  }
-
-  Future<void> toggleChatAttachedNote(String threadId, String noteId) async {
-    final thread = chatThreads.where((t) => t.id == threadId).firstOrNull;
-    if (thread == null) return;
-    final next = thread.attachedNoteIds.contains(noteId)
-        ? thread.attachedNoteIds.where((id) => id != noteId).toList()
-        : [...thread.attachedNoteIds, noteId];
-    await updateChatAttachments(
-      thread.copyWith(attachedNoteIds: next, updatedAt: DateTime.now()),
-    );
-  }
-
-  Future<void> toggleChatAttachedDocument(String threadId, String docId) async {
-    final thread = chatThreads.where((t) => t.id == threadId).firstOrNull;
-    if (thread == null) return;
-    final next = thread.attachedDocumentIds.contains(docId)
-        ? thread.attachedDocumentIds.where((id) => id != docId).toList()
-        : [...thread.attachedDocumentIds, docId];
-    await updateChatAttachments(
-      thread.copyWith(attachedDocumentIds: next, updatedAt: DateTime.now()),
     );
   }
 

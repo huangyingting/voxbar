@@ -12,10 +12,8 @@ import 'package:voxbar/data/local_database.dart';
 import 'package:voxbar/l10n/vox_strings.dart';
 import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/ai_router_service.dart';
-import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/encrypted_sync_service.dart';
 import 'package:voxbar/services/external_connectors_service.dart';
-import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/native_platform_bridge.dart';
 import 'package:voxbar/services/vault_security_service.dart';
@@ -38,13 +36,8 @@ Uint8List _makeTonePcm16({
   return bd.buffer.asUint8List();
 }
 
-Uint8List _makeSilencePcm16({int durationMs = 800, int sampleRate = 16000}) {
-  final sampleCount = (sampleRate * durationMs) ~/ 1000;
-  return Uint8List(sampleCount * 2);
-}
-
 void main() {
-  group('Workstream 1: Native FFI Engine & 4D Acoustic Diarization', () {
+  group('Workstream 1: Native FFI Engine', () {
     test('NativeFfiEngineService probes cleanly and degrades safely when libs absent', () async {
       final tmpDir = await Directory.systemTemp.createTemp('voxbar_ffi_test_');
       try {
@@ -52,12 +45,10 @@ void main() {
           additionalSearchPaths: [tmpDir.path],
         );
         final snap = service.probeAllEngines(modelsDirectory: tmpDir.path);
-        expect(snap.all.length, 8);
+        expect(snap.all.length, 6);
         expect(snap.llama.engineName, contains('llama'));
-        expect(snap.whisper.engineName, contains('whisper'));
         expect(snap.crispAsr.engineName, contains('CrispASR'));
         expect(snap.sherpaOnnx.engineName, contains('sherpa'));
-        expect(snap.voxbarWhisperShim?.engineName, contains('VoxBar'));
         expect(snap.voxbarLlmShim?.engineName, contains('VoxBar'));
 
         // Calling execution APIs when no shared library is loaded returns null
@@ -68,10 +59,6 @@ void main() {
           durationMs: 200,
         );
         final pcmSamples = Int16List.sublistView(pcm);
-        final sttOut = await service.transcribeWhisperPcm16(
-          modelPath: p.join(tmpDir.path, 'missing.bin'),
-          pcm16: pcmSamples,
-        );
         final crispOut = await service.transcribeCrispAsrPcm16(
           modelPath: p.join(tmpDir.path, 'missing.gguf'),
           pcm16: pcmSamples,
@@ -85,82 +72,12 @@ void main() {
           systemPrompt: 'You are helpful.',
           userPrompt: 'Hello',
         );
-        expect(sttOut, isNull);
         expect(crispOut, isNull);
         expect(sherpaOut, isNull);
         expect(llmOut, isNull);
       } finally {
         await tmpDir.delete(recursive: true);
       }
-    });
-
-    test('ChannelVadBuffer separates acoustically distinct speakers with 4D centroids', () {
-      final vad = ChannelVadBuffer(
-        channel: AudioChannel.system,
-        speechThreshold: 0.02,
-        silenceTailMs: 300,
-        minSegmentMs: 200,
-        diarizationEnabled: true,
-      )..maxDiarizedSpeakers = 6;
-
-      final silence = _makeSilencePcm16(durationMs: 400);
-      final lowVoice = _makeTonePcm16(
-        frequencyHz: 180,
-        amplitude: 0.25,
-        durationMs: 400,
-      );
-      final highVoice = _makeTonePcm16(
-        frequencyHz: 1450,
-        amplitude: 0.70,
-        durationMs: 400,
-      );
-
-      final seg1Speech = vad.ingestFrame(
-        AudioPcmFrame(
-          channel: AudioChannel.system,
-          pcm16: lowVoice,
-          sampleRate: 16000,
-          timestampMs: 0,
-          rms: 0.20,
-        ),
-      );
-      expect(seg1Speech, isNull);
-      final seg1Done = vad.ingestFrame(
-        AudioPcmFrame(
-          channel: AudioChannel.system,
-          pcm16: silence,
-          sampleRate: 16000,
-          timestampMs: 400,
-          rms: 0.0,
-        ),
-      );
-      expect(seg1Done, isNotNull);
-      expect(seg1Done!.diarizedSpeakerHint, isNotNull);
-
-      vad.ingestFrame(
-        AudioPcmFrame(
-          channel: AudioChannel.system,
-          pcm16: highVoice,
-          sampleRate: 16000,
-          timestampMs: 1000,
-          rms: 0.55,
-        ),
-      );
-      final seg2Done = vad.ingestFrame(
-        AudioPcmFrame(
-          channel: AudioChannel.system,
-          pcm16: silence,
-          sampleRate: 16000,
-          timestampMs: 1400,
-          rms: 0.0,
-        ),
-      );
-      expect(seg2Done, isNotNull);
-      expect(seg2Done!.diarizedSpeakerHint, isNotNull);
-      expect(
-        seg2Done.diarizedSpeakerHint,
-        isNot(equals(seg1Done.diarizedSpeakerHint)),
-      );
     });
   });
 

@@ -81,7 +81,8 @@ void main() {
         service.start(
           sessionId: 'sess_realtime_test',
           settings: const WorkspaceSettings(
-            whisperServerUrl: 'http://127.0.0.1:8082',
+            activeAsrModelId: 'sensevoice-small-int8',
+            asrServerUrl: 'http://127.0.0.1:8082',
           ),
           providers: const [],
         );

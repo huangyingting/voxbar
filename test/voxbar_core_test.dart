@@ -222,13 +222,15 @@ void main() {
       expect(state.recording.activeLiveSessionId, equals(session.id));
       expect(session.status, equals(SessionStatus.recording));
 
-      await state.recording.appendLiveTurn(
-        speakerId: 'sp1',
-        text: 'We decided to keep all voice transcripts inside SQLite WAL with zero cloud telemetry.',
+      await _say(
+        state,
+        'sp1',
+        'We decided to keep all voice transcripts inside SQLite WAL with zero cloud telemetry.',
       );
-      await state.recording.appendLiveTurn(
-        speakerId: 'sp2',
-        text: 'Action item: Maya will verify llama.cpp GGUF loading on Windows and Android by Friday.',
+      await _say(
+        state,
+        'sp2',
+        'Action item: Maya will verify llama.cpp GGUF loading on Windows and Android by Friday.',
       );
 
       expect(state.meetings.turnsForSession(session.id).length, equals(2));
@@ -365,7 +367,6 @@ void main() {
         }
         expect(finalized, isNotNull);
         expect(finalized!.channel, equals(AudioChannel.mic));
-        expect(finalized.diarizedSpeakerHint, equals('You'));
         expect(finalized.durationMs, greaterThanOrEqualTo(300));
       });
 
@@ -393,33 +394,6 @@ void main() {
         );
         expect(imported, isNotNull);
         expect(state.meetings.turnsForSession(imported!.id), isNotEmpty);
-
-        // Create a session with filler words so transcript enhancement produces a candidate.
-        final dirty = await state.recording.createSession(
-          title: 'Enhancement Check',
-          templateId: 'general',
-          audioMode: AudioSourceMode.micAndSystem,
-          speakers: const [
-            SessionSpeaker(id: 'sp1', name: 'You', colorHex: '#D98A1C'),
-          ],
-          startImmediately: true,
-        );
-        await state.recording.appendLiveTurn(
-          speakerId: 'sp1',
-          text: 'um uh we basically like need to ship the local model today',
-        );
-        await state.recording.stopLiveSession();
-
-        await state.meetings.enhanceSessionTranscript(dirty.id);
-        expect(
-          state.meetings.getSessionById(dirty.id)?.enhancementCandidate,
-          isNotNull,
-        );
-        await state.meetings.acceptEnhancementCandidate(dirty.id);
-        expect(
-          state.meetings.getSessionById(dirty.id)?.enhancementCandidate,
-          isNull,
-        );
       });
     },
   );
@@ -492,11 +466,11 @@ void main() {
           kind: ActionItemKind.task,
           title: 'Verify Windows WASAPI loopback capture',
           owner: 'Alex',
+          labelIds: [label.id],
         );
         final item = state.tasks.actionItems.firstWhere(
           (i) => i.title.contains('Windows WASAPI loopback'),
         );
-        await state.tasks.toggleActionItemLabel(item, label.id);
         await state.tasks.setActionItemPriority(
           state.tasks.actionItems.firstWhere((i) => i.id == item.id),
           TaskPriority.urgent,
@@ -630,9 +604,9 @@ END:VCALENDAR
         HttpOverrides.global = previousHttpOverrides;
       });
 
-      test('catalog contains all 25 local models (21 TalkBar 0.3.7 + SenseVoice Small INT8 + 3 Cohere Transcribe 2.0 Nano) with valid URLs and hashes', () {
+      test('catalog contains all 18 local models (4 ASR: SenseVoice, GigaAM, Cohere Nano and 2.0) with valid URLs and hashes', () {
         final models = AppCatalogs.localModels;
-        expect(models.length, equals(25));
+        expect(models.length, equals(18));
         expect(
           models.where((m) => m.kind == LocalModelKind.llm).length,
           equals(8),
@@ -643,7 +617,7 @@ END:VCALENDAR
         );
         expect(
           models.where((m) => m.kind == LocalModelKind.asr).length,
-          equals(11),
+          equals(4),
         );
         expect(
           models.where((m) => m.kind == LocalModelKind.vad).length,
@@ -651,7 +625,11 @@ END:VCALENDAR
         );
         expect(
           models.where((m) => m.kind == LocalModelKind.diarizer).length,
-          equals(4),
+          equals(3),
+        );
+        expect(
+          models.where((m) => m.kind == LocalModelKind.speaker).length,
+          equals(1),
         );
 
         final shaHex = RegExp(r'^[0-9a-f]{64}$');
@@ -670,29 +648,7 @@ END:VCALENDAR
             );
           }
         }
-        expect(totalArtifacts, equals(38));
-
-        // Legacy model ID migration
-        expect(
-          WorkspaceSettings.normalizeLegacyModelId('qwen3.5-4b-q4km'),
-          equals('qwen3.5-4b'),
-        );
-        expect(
-          WorkspaceSettings.normalizeLegacyModelId('whisper-small-q5'),
-          equals('whisperSmall'),
-        );
-        expect(
-          WorkspaceSettings.normalizeLegacyModelId('sensevoice-small'),
-          equals('sensevoice-small-int8'),
-        );
-        expect(
-          WorkspaceSettings.normalizeLegacyModelId('silero-vad-v5'),
-          equals('silero-vad'),
-        );
-        expect(
-          WorkspaceSettings.normalizeLegacyModelId('3dspeaker-eres2net-onnx'),
-          equals('sortformer-4spk'),
-        );
+        expect(totalArtifacts, equals(23));
       });
 
       test('ModelDownloadService supports Range resume, SHA-256 verify, tamper detection, multi-file and safe tar.gz', () async {
@@ -1013,10 +969,9 @@ END:VCALENDAR
         expect(rag.content, contains('[#1]'));
       });
 
-      test('LiveTranscriptionService routes ONNX /transcribe, /diarize and normalizes Whisper /inference URL', () async {
-        var sawWhisperInference = false;
+      test('LiveTranscriptionService routes ONNX /transcribe and normalizes the local ASR /inference URL', () async {
+        var sawAsrInference = false;
         var sawOnnxTranscribe = false;
-        var sawOnnxDiarize = false;
 
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         addTearDown(server.close);
@@ -1024,18 +979,15 @@ END:VCALENDAR
           await req.drain<void>();
           req.response.headers.contentType = ContentType.json;
           if (req.uri.path == '/inference') {
-            sawWhisperInference = true;
+            sawAsrInference = true;
             req.response.write(
-              jsonEncode({'text': 'Whisper local caption ok'}),
+              jsonEncode({'text': 'CrispASR local caption ok'}),
             );
           } else if (req.uri.path == '/transcribe') {
             sawOnnxTranscribe = true;
             req.response.write(
-              jsonEncode({'text': 'Parakeet ONNX caption ok'}),
+              jsonEncode({'text': 'SenseVoice ONNX caption ok'}),
             );
-          } else if (req.uri.path == '/diarize') {
-            sawOnnxDiarize = true;
-            req.response.write(jsonEncode({'speaker': 'Speaker 2'}));
           } else {
             req.response.statusCode = 404;
           }
@@ -1055,66 +1007,47 @@ END:VCALENDAR
           startMs: 0,
           endMs: 200,
           peakRms: 0.2,
-          zeroCrossingRate: 0.05,
           reason: VadTriggerReason.settled,
-          diarizedSpeakerHint: 'Remote Speaker',
         );
-        final wavBytes = WavCodec.encodePcm16ToWav(
-          seg.pcm16,
-          sampleRate: 16000,
-        );
-
-        // 1. Whisper URL normalization (base URL without /inference)
-        final whisperRes = await svc.transcribeSegment(
+        // 1. Local ASR server URL normalization (base URL without /inference)
+        final asrRes = await svc.transcribeSegment(
           segment: seg,
           settings: WorkspaceSettings(
             privateAiMode: true,
-            activeAsrModelId: 'whisperTurbo',
-            whisperServerUrl: base,
+            activeAsrModelId: 'cohere-transcribe-2-nano-q5_k',
+            asrServerUrl: base,
           ),
           providers: AppCatalogs.defaultProviders,
         );
-        expect(sawWhisperInference, isTrue);
-        expect(whisperRes.text, equals('Whisper local caption ok'));
+        expect(sawAsrInference, isTrue);
+        expect(asrRes.text, equals('CrispASR local caption ok'));
 
-        // 2. ONNX ASR dispatch (parakeetV3)
+        // 2. ONNX ASR dispatch (SenseVoice via the ONNX worker)
         final onnxRes = await svc.transcribeSegment(
           segment: seg,
           settings: WorkspaceSettings(
             privateAiMode: true,
-            activeAsrModelId: 'parakeetV3',
+            activeAsrModelId: 'sensevoice-small-int8',
             onnxWorkerUrl: base,
           ),
           providers: AppCatalogs.defaultProviders,
         );
         expect(sawOnnxTranscribe, isTrue);
-        expect(onnxRes.text, equals('Parakeet ONNX caption ok'));
-
-        // 3. ONNX diarizer dispatch
-        final diarSpeaker = await svc.diarizeWithOnnxWorker(
-          wavBytes: wavBytes,
-          settings: WorkspaceSettings(
-            privateAiMode: true,
-            activeDiarizerModelId: 'sortformer-4spk',
-            onnxWorkerUrl: base,
-          ),
-        );
-        expect(sawOnnxDiarize, isTrue);
-        expect(diarSpeaker, equals('Speaker 2'));
+        expect(onnxRes.text, equals('SenseVoice ONNX caption ok'));
       });
 
       test('AppState supports per-kind model selection, provider CRUD, and runtime status inspection', () async {
         await state.models.selectActiveLocalModel('gemma4-e4b');
-        await state.models.selectActiveLocalModel('parakeetV3');
+        await state.models.selectActiveLocalModel('sensevoice-small-int8');
         await state.models.selectActiveLocalModel('ultra-sortformer-8spk');
         await state.models.selectActiveLocalModel('bge-m3-q4-k-m');
 
         expect(state.settings.activeLocalModelId, equals('gemma4-e4b'));
-        expect(state.settings.activeAsrModelId, equals('parakeetV3'));
         expect(
-          state.settings.activeDiarizerModelId,
-          equals('ultra-sortformer-8spk'),
+          state.settings.activeAsrModelId,
+          equals('sensevoice-small-int8'),
         );
+        expect(state.settings.diarizationModel, equals('sortformer'));
         expect(state.settings.activeEmbeddingModelId, equals('bge-m3-q4-k-m'));
 
         // Provider CRUD
@@ -1152,4 +1085,23 @@ END:VCALENDAR
       });
     },
   );
+}
+
+/// A final transcript line arriving in the live note.
+Future<void> _say(AppState state, String speakerId, String text) async {
+  final session = state.recording.activeLiveSession!;
+  final speaker = session.speakers.firstWhere((s) => s.id == speakerId);
+  final turns = state.meetings.turnsForSession(session.id);
+  final start = turns.isEmpty ? 0 : turns.last.endSeconds;
+  final turn = TranscriptTurn(
+    id: 'turn_${session.id}_${turns.length}',
+    sessionId: session.id,
+    speakerId: speaker.id,
+    speakerName: speaker.name,
+    startSeconds: start,
+    endSeconds: start + 5,
+    text: text,
+  );
+  await state.db.upsertTurn(turn);
+  state.meetings.turnsBySession[session.id] = [...turns, turn];
 }

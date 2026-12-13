@@ -403,7 +403,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 height: 7,
                                 decoration: BoxDecoration(
                                   color: readiness.llmReady
-                                      ? c.privateGreen
+                                      ? c.decisionGreen
                                       : c.followUpAmber,
                                   shape: BoxShape.circle,
                                 ),
@@ -415,7 +415,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 ),
                                 child: Text(
                                   readiness.llmReady
-                                      ? readiness.llmSourceLabel
+                                      ? readiness.llmModeLabel
                                       : strings.modelNeedsSetup,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -429,7 +429,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               Icon(
                                 Icons.expand_more_rounded,
                                 size: 16,
-                                color: c.textSecondary,
+                                color: c.inkSecondary,
                               ),
                             ],
                           ),
@@ -597,9 +597,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               title: isZh ? '选择模型' : 'Select Model',
                               value:
                                   widget.state.providers.any(
-                                    (p) => p.id == thread.modelOverrideId,
+                                    (p) =>
+                                        p.id == thread.modelOverrideProviderId,
                                   )
-                                  ? thread.modelOverrideId!
+                                  ? thread.modelOverrideProviderId!
                                   : '__default__',
                               options: [
                                 VbSelectOption<String>(
@@ -637,9 +638,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               title: isZh ? '选择技能' : 'Select Skill',
                               value:
                                   widget.state.automation.skills.any(
-                                    (sk) => sk.id == thread.activeSkillId,
+                                    (sk) => sk.id == thread.skillId,
                                   )
-                                  ? thread.activeSkillId!
+                                  ? thread.skillId!
                                   : '__none__',
                               options: [
                                 VbSelectOption<String>(
@@ -828,9 +829,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 }).toList(),
                               ),
                             ],
-                            if (m.actionProposals.isNotEmpty) ...[
+                            if (m.proposals.isNotEmpty) ...[
                               const SizedBox(height: 10),
-                              ...m.actionProposals.map((prop) {
+                              ...m.proposals.map((prop) {
                                 final isPending =
                                     prop.status == ProposalStatus.pending;
                                 return Container(

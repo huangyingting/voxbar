@@ -7,6 +7,7 @@ import '../components/vb_components.dart';
 import '../foundation/state_selector.dart';
 import '../screens/settings_screen.dart';
 import '../widgets/model_setup_sheet.dart';
+import '../workspace/cloud_ai.dart';
 import '../workspace/workspace_diagnostics_sheet.dart';
 
 class _CategoryInfo {
@@ -129,7 +130,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     onSelect: state.shell.setSettingsCategory,
                   ),
                 ),
-                VerticalDivider(width: 1, color: context.voxColors.border),
+                VerticalDivider(width: 1, color: context.vox.border),
                 Expanded(child: _content(context, current, zh)),
               ],
             );
@@ -158,7 +159,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       onPressed: () => setState(() => _showingDetail = false),
                     ),
                     const SizedBox(width: 4),
-                    Icon(info.icon, size: 18, color: context.voxColors.olive),
+                    Icon(info.icon, size: 18, color: context.vox.olive),
                     const SizedBox(width: 8),
                     Text(
                       info.title(zh),
@@ -266,6 +267,31 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+          CloudAiSettingsCard(state: state),
+          _ActionCard(
+            icon: Icons.memory_rounded,
+            title: zh ? '空闲时释放模型' : 'Free idle models',
+            subtitle: zh ? '本地模型闲置一段时间后从内存卸载（大模型约占 1–5 GB），下次使用时自动重新加载' : 'Unload local models from memory after a while unused (an LLM takes 1–5 GB); they reload automatically when needed',
+            actions: [
+              VbSegmentedControl<int>(
+                value: switch (state.settings.modelIdleUnloadMinutes) {
+                  0 => 0,
+                  <= 2 => 1,
+                  <= 10 => 5,
+                  _ => 15,
+                },
+                options: [
+                  VbSegmentOption(value: 1, label: zh ? '1 分钟' : '1 min'),
+                  VbSegmentOption(value: 5, label: zh ? '5 分钟' : '5 min'),
+                  VbSegmentOption(value: 15, label: zh ? '15 分钟' : '15 min'),
+                  VbSegmentOption(value: 0, label: zh ? '从不' : 'Never'),
+                ],
+                onChanged: (m) => state.settingsController.updateSettings(
+                  state.settings.copyWith(modelIdleUnloadMinutes: m),
+                ),
+              ),
+            ],
+          ),
         ];
       case SettingsCategory.recording:
         final mode =
@@ -294,6 +320,33 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
                 onChanged: (m) => state.settingsController.updateSettings(
                   state.settings.copyWith(defaultAudioMode: m),
+                ),
+              ),
+            ],
+          ),
+          _ActionCard(
+            icon: Icons.battery_saver_outlined,
+            title: zh ? '转写性能' : 'Transcription performance',
+            subtitle: zh
+                ? '低功耗：不显示边说边出的实时字幕、减少 CPU 线程，最终文字照常生成。适合笔记本用电池或较旧的电脑'
+                : 'Low power: no word-by-word live captions and fewer CPU threads; final text is still produced. Good on battery or older PCs',
+            actions: [
+              VbSegmentedControl<bool>(
+                value: state.settings.lowPowerMode,
+                options: [
+                  VbSegmentOption(
+                    value: false,
+                    label: zh ? '标准' : 'Standard',
+                    icon: Icons.speed_rounded,
+                  ),
+                  VbSegmentOption(
+                    value: true,
+                    label: zh ? '低功耗' : 'Low power',
+                    icon: Icons.eco_outlined,
+                  ),
+                ],
+                onChanged: (v) => state.settingsController.updateSettings(
+                  state.settings.copyWith(lowPowerMode: v),
                 ),
               ),
             ],
@@ -335,7 +388,7 @@ class _CategoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Container(
       color: c.canvas,
       child: ListView(
@@ -357,7 +410,9 @@ class _CategoryList extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: Material(
-                color: selected == info.category ? c.paper : Colors.transparent,
+                color: selected == info.category
+                    ? c.surface
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(10),
@@ -439,7 +494,7 @@ class _CategoryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -486,12 +541,12 @@ class _ActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: c.paper,
+        color: c.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: c.border),
       ),

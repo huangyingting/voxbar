@@ -34,7 +34,7 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
       expect(
-        _contrastRatio(VoxbarColors.light.inkMuted, VoxbarColors.light.paper),
+        _contrastRatio(VoxbarColors.light.inkMuted, VoxbarColors.light.surface),
         greaterThanOrEqualTo(4.5),
       );
       expect(
@@ -42,7 +42,7 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
       expect(
-        _contrastRatio(VoxbarColors.dark.inkMuted, VoxbarColors.dark.paper),
+        _contrastRatio(VoxbarColors.dark.inkMuted, VoxbarColors.dark.surface),
         greaterThanOrEqualTo(4.5),
       );
     });

@@ -27,7 +27,7 @@ class AppNavigationRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     return Container(
       width: 76,
       decoration: BoxDecoration(
@@ -108,7 +108,7 @@ class _RailItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final fg = selected ? c.olive : c.inkSecondary;
     return Tooltip(
       message: info.description(isChinese),
@@ -182,7 +182,7 @@ class _RailStatusButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final color = ready ? c.decisionGreen : c.followUpAmber;
     final label = ready
         ? (isChinese ? '模型就绪' : 'Models ready')
@@ -261,12 +261,12 @@ class AppBottomNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.voxColors;
+    final c = context.vox;
     final primary = Destinations.phonePrimary;
     final index = primary.indexWhere((d) => d.destination == selected);
     return NavigationBar(
       height: 64,
-      backgroundColor: c.paper,
+      backgroundColor: c.surface,
       indicatorColor: c.oliveSoft,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       selectedIndex: index < 0 ? primary.length : index,
@@ -300,10 +300,10 @@ class AppBottomNavigation extends StatelessWidget {
   }
 
   Future<void> _showMore(BuildContext context) async {
-    final c = context.voxColors;
+    final c = context.vox;
     final picked = await showModalBottomSheet<AppDestination>(
       context: context,
-      backgroundColor: c.paper,
+      backgroundColor: c.surface,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Padding(
