@@ -633,6 +633,7 @@ class NativeFfiEngineService {
     final path = _speechShimPath;
     if (path == null) return null;
     try {
+      preloadShimDependencies(path);
       return SileroVad._open(DynamicLibrary.open(path), modelPath, threads);
     } catch (e) {
       _recordEngineError('vad', '$e');
@@ -912,6 +913,7 @@ class NativeFfiEngineService {
         final fullPath = p.join(dir, name);
         if (!File(fullPath).existsSync()) continue;
         try {
+          preloadShimDependencies(fullPath);
           loaded = DynamicLibrary.open(fullPath);
           loadedPath = fullPath;
           break;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -436,14 +437,47 @@ class _ShimHandle {
 
 final Map<String, _ShimHandle> _workerLibs = {};
 
-_ShimHandle _openShim(String path) => _workerLibs.putIfAbsent(
-  path,
-  () => _ShimHandle(
-    path == 'process-static-link'
-        ? DynamicLibrary.process()
-        : DynamicLibrary.open(path),
-  ),
-);
+_ShimHandle _openShim(String path) => _workerLibs.putIfAbsent(path, () {
+  if (path == 'process-static-link') {
+    return _ShimHandle(DynamicLibrary.process());
+  }
+  preloadShimDependencies(path);
+  return _ShimHandle(DynamicLibrary.open(path));
+});
+
+/// The speech runtimes each Windows shim imports, dependencies first.
+const _windowsShimDependencies = [
+  'onnxruntime.dll',
+  'sherpa-onnx-c-api.dll',
+  'ggml-base.dll',
+  'ggml-cpu.dll',
+  'ggml.dll',
+  'crispasr.dll',
+];
+
+final Set<String> _preloadedDirs = {};
+
+/// Windows looks for a DLL's imports next to the program, then in System32,
+/// not next to the DLL. Windows 11 ships an older onnxruntime.dll in
+/// System32, which sherpa-onnx can't use and crashes on. Loading the
+/// runtimes that sit beside the shim first, by full path, makes the shim's
+/// imports bind to them (Windows reuses a loaded DLL of the same name).
+void preloadShimDependencies(String shimPath) {
+  if (!Platform.isWindows) return;
+  final sep = shimPath.lastIndexOf(RegExp(r'[\\/]'));
+  if (sep < 0) return;
+  final dir = shimPath.substring(0, sep);
+  if (!_preloadedDirs.add(dir.toLowerCase())) return;
+  for (final name in _windowsShimDependencies) {
+    final path = '$dir\\$name';
+    if (!File(path).existsSync()) continue;
+    try {
+      DynamicLibrary.open(path);
+    } catch (_) {
+      // The shim's own load reports what is missing.
+    }
+  }
+}
 
 void _engineWorkerMain(SendPort replyTo) {
   final inbox = ReceivePort('voxbar-engine-inbox');
