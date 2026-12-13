@@ -462,8 +462,9 @@ jobs:
           sh.voxbar_last_error.restype = ctypes.c_char_p
           assert sh.voxbar_vad_open(os.path.join(zh_dir, 'silero_vad.onnx').encode('utf-8'), 1) is None
           err = sh.voxbar_last_error().decode('utf-8', 'replace')
-          print('voxbar_vad_open(missing):', err)
-          assert 'onnxruntime' not in err, 'speech models cannot find onnxruntime.dll: ' + err
+          # ascii(): the console is cp1252 and the path is Chinese.
+          print('voxbar_vad_open(missing):', ascii(err))
+          assert 'onnxruntime' not in err, 'speech models cannot find onnxruntime.dll: ' + ascii(err)
 
           for name, lib in loaded.items():
               lib.voxbar_release_cached_models()
