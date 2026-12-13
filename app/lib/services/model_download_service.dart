@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/domain_models.dart';
 import 'background_compute.dart';
+import 'disk_space.dart';
 
 class ModelDownloadProgress {
   const ModelDownloadProgress({
@@ -70,12 +71,15 @@ class ModelDownloadService {
     this.customModelsDir,
     http.Client Function()? clientFactory,
     bool? useBackgroundIsolate,
-  }) : _clientFactory = clientFactory ?? http.Client.new,
+    Future<int?> Function(String path)? freeBytes,
+  }) : _freeBytes = freeBytes ?? DiskSpace.freeBytes,
+       _clientFactory = clientFactory ?? http.Client.new,
        // An injected client (tests) lives in this isolate, so it can only be
        // used inline; real downloads always run on a worker isolate.
        _useBackgroundIsolate = useBackgroundIsolate ?? clientFactory == null;
 
   final String? customModelsDir;
+  final Future<int?> Function(String path) _freeBytes;
   final http.Client Function() _clientFactory;
   final bool _useBackgroundIsolate;
   final Set<String> _cancelledIds = {};
@@ -455,6 +459,27 @@ class ModelDownloadService {
   /// network chunks, disk writes, hashing, and archive extraction never touch
   /// the UI isolate, which only receives throttled [onProgress] snapshots.
   /// [cancelDownload] aborts it from any point.
+  /// Room the download (still) needs: what is left to fetch, twice for an
+  /// archive that is unpacked, and a margin for the rest of the system.
+  Future<void> _checkSpace(Map<String, Object?> plan, String root) async {
+    var needed = 0;
+    for (final art in plan['artifacts'] as List) {
+      final a = art as Map<String, Object?>;
+      final size = a['sizeBytes'] as int;
+      final target = File(a['targetPath'] as String);
+      if (await target.exists() && await target.length() == size) continue;
+      final part = File('${target.path}.part');
+      final done = await part.exists() ? await part.length() : 0;
+      needed += (size - done).clamp(0, size) * (a['isArchive'] == true ? 2 : 1);
+    }
+    if (needed == 0) return;
+    const margin = 200 * 1024 * 1024;
+    final free = await _freeBytes(root);
+    if (free != null && free < needed + margin) {
+      throw InsufficientDiskSpaceException(needed: needed, free: free);
+    }
+  }
+
   Future<void> downloadModel({
     required LocalModelSpec spec,
     required void Function(ModelDownloadProgress progress) onProgress,
@@ -489,6 +514,7 @@ class ModelDownloadService {
           },
       ],
     };
+    await _checkSpace(plan, root.path);
 
     try {
       if (_useBackgroundIsolate) {
@@ -1114,4 +1140,20 @@ int _extractTarGzSync({
       stagingDir.deleteSync(recursive: true);
     }
   }
+}
+
+/// A model download that would not fit on the disk.
+class InsufficientDiskSpaceException implements Exception {
+  const InsufficientDiskSpaceException({
+    required this.needed,
+    required this.free,
+  });
+
+  final int needed;
+  final int free;
+
+  @override
+  String toString() =>
+      'Not enough disk space: the download needs ${DiskSpace.format(needed)}, '
+      'and ${DiskSpace.format(free)} is free.';
 }

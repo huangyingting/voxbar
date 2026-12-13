@@ -52,9 +52,10 @@ class LocalDatabase {
       await dir.create(recursive: true);
       path = p.join(dir.path, 'voxbar_workspace.db');
     }
+    await _backUpBeforeUpgrade(path, schemaVersion);
 
     final options = OpenDatabaseOptions(
-      version: 9,
+      version: schemaVersion,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
@@ -118,6 +119,59 @@ class LocalDatabase {
       await instance._ensureBuiltInDefaults();
     }
     return instance;
+  }
+
+  /// The schema version this build migrates databases to.
+  static const schemaVersion = 9;
+
+  /// Before an older workspace is migrated, a copy of it is kept next to it
+  /// (`voxbar_workspace.v8.bak`), so a failed or faulty migration never
+  /// costs the user their notes. The two most recent copies are kept.
+  static Future<void> _backUpBeforeUpgrade(String path, int target) async {
+    final file = File(path);
+    if (!await file.exists()) return;
+    int version;
+    try {
+      final probe = await databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+      try {
+        version = await probe.getVersion();
+      } finally {
+        await probe.close();
+      }
+    } catch (_) {
+      return; // Unreadable: the real open reports it.
+    }
+    if (version <= 0 || version >= target) return;
+    final backup = '${p.withoutExtension(path)}.v$version.bak';
+    await file.copy(backup);
+    for (final suffix in const ['-wal', '-shm']) {
+      final side = File('$path$suffix');
+      if (await side.exists()) await side.copy('$backup$suffix');
+    }
+    // Keep the two newest.
+    final dir = file.parent;
+    final stem = p.basenameWithoutExtension(path);
+    final olds =
+        dir
+            .listSync()
+            .whereType<File>()
+            .where(
+              (f) =>
+                  RegExp('^${RegExp.escape(stem)}\\.v\\d+\\.bak\$')
+                      .hasMatch(p.basename(f.path)),
+            )
+            .toList()
+          ..sort(
+            (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()),
+          );
+    for (final old in olds.skip(2)) {
+      for (final f in [old, File('${old.path}-wal'), File('${old.path}-shm')]) {
+        if (f.existsSync()) f.deleteSync();
+      }
+    }
   }
 
   static Future<void> _addColumnIfMissing(

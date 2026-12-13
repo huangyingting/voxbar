@@ -1040,6 +1040,51 @@ class UiText {
     'Revoked share link "{0}".': '已撤销分享「{0}」。',
     'Saved Note AI command "{0}".': '已保存笔记 AI 指令「{0}」。',
     'Saved WAV recording no longer exists on disk.': '保存的 WAV 录音已不在磁盘上。',
+    'System tray icon enabled.': '已启用系统托盘图标。',
+    'System tray unavailable on this platform.': '此平台不支持系统托盘。',
+    'System tray disabled.': '已关闭系统托盘。',
+    'Launch at login enabled.': '已开启开机启动。',
+    'Launch at login disabled.': '已关闭开机启动。',
+    'Launch at login is supported on Windows and Linux desktop.':
+        '开机启动仅支持 Windows 和 Linux 桌面版。',
+    'Imported {0} shared item(s) into VoxBar.': '已导入 {0} 个分享的项目。',
+    'Imported {0} shared item(s) ({1} skipped due to errors).':
+        '已导入 {0} 个分享的项目（{1} 个因出错跳过）。',
+    'OS Keystore Vault Sealing enabled & database sealed.':
+        '已启用系统密钥库保护，数据库已加密封存。',
+    'OS Keystore master key created.': '已创建系统密钥库主密钥。',
+    'No speech was found in the recording; the transcript is unchanged.':
+        '录音中没有识别到语音，转写内容未改变。',
+    'Re-transcribed: {0} line(s).': '已重新转写：{0} 段。',
+    'Excluded "{0}" from AI summaries & chat.': '已将「{0}」排除在 AI 纪要和问答之外。',
+    'Included "{0}" in AI summaries & chat.': '已将「{0}」纳入 AI 纪要和问答。',
+    'Now using {0}.': '现在使用 {0}。',
+    'Set up {0} ({1}).': '已设置 {0}（{1}）。',
+    'Speech-to-text now uses {0}.': '语音转写现在使用 {0}。',
+    'Speech-to-text now runs on this device.': '语音转写现在在本机运行。',
+    '{0} is downloaded and in use.': '{0} 已下载并启用。',
+    '{0} is downloaded.': '{0} 已下载。',
+    'Download cancelled: {0}.': '已取消下载：{0}。',
+    'Not enough disk space for {0}: it needs {1}, and {2} is free.':
+        '磁盘空间不足，无法下载 {0}：需要 {1}，剩余 {2}。',
+    'Download failed for {0}: {1}': '{0} 下载失败：{1}',
+    'Removed {0}.': '已删除 {0}。',
+    "You've used this month's AI allowance. Upgrade to Pro for more.":
+        '本月的 AI 额度已用完。升级到 Pro 可获得更多额度。',
+    "{0} didn't answer. Check its API key and model in Settings.":
+        '{0} 没有响应。请在设置中检查它的 API 密钥和模型。',
+    "{0} didn't answer with this key. Check the key and model.":
+        '{0} 用这个密钥没有响应。请检查密钥和模型。',
+    "Runs on a meeting's notes and transcript; the result is saved as a document.":
+        '基于一场会议的笔记和转写运行，结果保存为文档。',
+    'VoxBar needs the microphone to record. Allow it when asked.':
+        'VoxBar 需要麦克风才能录音，请在弹出提示时允许。',
+    'The microphone is off for VoxBar. Allow it in Settings › Permissions, then record again.':
+        'VoxBar 的麦克风权限已关闭。请在系统设置 › 权限中允许后再录音。',
+    'Low disk space: {0} free. The recording stops by itself before the disk is full.':
+        '磁盘空间不足：剩余 {0}。磁盘写满前录音会自动停止。',
+    'The disk is almost full ({0} free): the recording was stopped and saved.':
+        '磁盘快满了（剩余 {0}）：录音已停止并保存。',
     'Could not record: install PulseAudio tools (parec) or PipeWire (pw-record), e.g. sudo apt install pulseaudio-utils.': '无法录音：请安装 PulseAudio 工具 (parec) 或 PipeWire (pw-record)，例如 sudo apt install pulseaudio-utils。',
     'Could not start recording. Check the microphone permission and device in Settings.':
         '无法开始录音。请在设置中检查麦克风权限和设备。',

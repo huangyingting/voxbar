@@ -167,10 +167,15 @@ class KnowledgeScanCandidate {
 /// provider (bring your own key), enforces Private AI Mode, and falls back
 /// to the on-device extractive engine when no model answers.
 class AiRouterService {
-  AiRouterService({http.Client? httpClient})
-    : _http = httpClient ?? http.Client();
+  AiRouterService({
+    http.Client? httpClient,
+    this.streamIdleTimeout = const Duration(seconds: 120),
+  }) : _http = httpClient ?? http.Client();
 
   final http.Client _http;
+
+  /// A streamed answer with no data for this long ends.
+  final Duration streamIdleTimeout;
 
   /// The VoxBar Cloud account, once signed in.
   CloudSession? cloud;
@@ -1493,14 +1498,19 @@ class AiRouterService {
           .timeout(const Duration(seconds: 60));
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         if (isCloud) {
-          final body = await streamed.stream.bytesToString();
+          final body = await streamed.stream.bytesToString().timeout(
+            const Duration(seconds: 20),
+          );
           _lastCloudError = _cloudErrorCode(body);
           cloud?.onCloudError(streamed.statusCode, _lastCloudError);
         }
         return;
       }
 
+      // A connection that goes quiet mid-answer ends the answer rather
+      // than leave it waiting forever.
       final lineStream = streamed.stream
+          .timeout(streamIdleTimeout)
           .transform(utf8.decoder)
           .transform(const LineSplitter());
       await for (final rawLine in lineStream) {

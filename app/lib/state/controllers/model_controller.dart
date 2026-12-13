@@ -6,11 +6,13 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../data/app_catalogs.dart';
 import '../../data/local_database.dart';
 import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
 import '../../services/device_benchmark_service.dart';
+import '../../services/disk_space.dart';
 import '../../services/model_download_service.dart';
 import '../../services/native_ffi_engine_service.dart';
 import '../../services/speaker_pipeline.dart';
@@ -694,8 +696,7 @@ class ModelController extends ChangeNotifier {
     }
 
     _message(
-      lastLocalModelActivationNote ??
-          'Active ${spec.kind.name.toUpperCase()} model set to ${spec.name}.',
+      lastLocalModelActivationNote ?? txf('Now using {0}.', [spec.name]),
     );
     notifyListeners();
   }
@@ -758,7 +759,7 @@ class ModelController extends ChangeNotifier {
         privateAiMode: shouldUnlockCloud ? false : settings.privateAiMode,
       ),
     );
-    _message('Configured ${preset.name} (${profile.modelId})');
+    _message(txf('Set up {0} ({1}).', [preset.name, profile.modelId]));
     notifyListeners();
   }
 
@@ -795,7 +796,7 @@ class ModelController extends ChangeNotifier {
           : settings.privateAiMode,
     );
     await settingsController.updateSettings(nextSettings);
-    _message('Configured Cloud STT backend: $normalizedMode');
+    _message(txf('Speech-to-text now uses {0}.', [normalizedMode]));
     notifyListeners();
   }
 
@@ -804,7 +805,7 @@ class ModelController extends ChangeNotifier {
     await settingsController.updateSettings(
       settings.copyWith(sttBackendMode: 'local'),
     );
-    _message('Switched speech-to-text to on-device models');
+    _message(tx('Speech-to-text now runs on this device.'));
     notifyListeners();
   }
 
@@ -865,8 +866,8 @@ class ModelController extends ChangeNotifier {
       final activated = await _activateIfNoUsableModelOfKind(model.id);
       _message(
         activated
-            ? 'Downloaded, verified & activated ${model.name}.'
-            : 'Downloaded & SHA-256 verified ${model.name}.',
+            ? txf('{0} is downloaded and in use.', [model.name])
+            : txf('{0} is downloaded.', [model.name]),
       );
     } catch (e) {
       if (_disposed) return;
@@ -882,8 +883,17 @@ class ModelController extends ChangeNotifier {
       ];
       _message(
         cancelled
-            ? 'Download cancelled: ${model.name}.'
-            : 'Download failed for ${model.name}: $e',
+            ? txf('Download cancelled: {0}.', [model.name])
+            : e is InsufficientDiskSpaceException
+            ? txf(
+                'Not enough disk space for {0}: it needs {1}, and {2} is free.',
+                [
+                  model.name,
+                  DiskSpace.format(e.needed),
+                  DiskSpace.format(e.free),
+                ],
+              )
+            : txf('Download failed for {0}: {1}', [model.name, e]),
       );
     } finally {
       if (!_disposed) progress.value = null;
@@ -935,7 +945,7 @@ class ModelController extends ChangeNotifier {
     totalInstalledModelBytes = await modelDownloader.totalInstalledBytes(
       localModels,
     );
-    _message('Removed local model ${model.name}.');
+    _message(txf('Removed {0}.', [model.name]));
   }
 
   Future<void> selectActiveLocalModel(String modelId) =>

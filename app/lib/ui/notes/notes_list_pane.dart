@@ -159,6 +159,7 @@ class _NotesListPaneState extends State<NotesListPane> {
       s.calendar.upcomingCalendarEvents,
       readiness.sttReady,
       s.recording.detectedMeetingApp?.appId,
+      s.updates.available?.version,
       if (_query.trim().isNotEmpty) s.meetings.transcriptSearchMatches,
     ];
   }
@@ -304,6 +305,21 @@ class _NotesListPaneState extends State<NotesListPane> {
                         : 'Download an on-device speech model (~0.2–1.5 GB) or add a cloud key so recordings turn into text.',
                     actionLabel: zh ? '去设置' : 'Set up',
                     onAction: widget.onOpenModelSetup,
+                  ),
+                if (state.updates.available case final update?)
+                  _NoticeCard(
+                    icon: Icons.system_update_alt_rounded,
+                    tone: c.accent,
+                    title: zh
+                        ? 'VoxBar ${update.version} 已发布'
+                        : 'VoxBar ${update.version} is available',
+                    body: zh
+                        ? '你的笔记和设置会保留。'
+                        : 'Your notes and settings stay as they are.',
+                    actionLabel: zh ? '下载' : 'Download',
+                    onAction: state.updates.download,
+                    onDismiss: state.updates.dismiss,
+                    dismissTooltip: zh ? '跳过这个版本' : 'Skip this version',
                   ),
                 if (detected != null)
                   Padding(
@@ -729,6 +745,8 @@ class _NoticeCard extends StatelessWidget {
     required this.body,
     required this.actionLabel,
     required this.onAction,
+    this.onDismiss,
+    this.dismissTooltip,
   });
 
   final IconData icon;
@@ -737,6 +755,8 @@ class _NoticeCard extends StatelessWidget {
   final String body;
   final String actionLabel;
   final VoidCallback onAction;
+  final VoidCallback? onDismiss;
+  final String? dismissTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -788,6 +808,14 @@ class _NoticeCard extends StatelessWidget {
             size: VbButtonSize.xs,
             onPressed: onAction,
           ),
+          if (onDismiss != null)
+            VbIconButton(
+              icon: Icons.close_rounded,
+              size: 28,
+              iconSize: 15,
+              tooltip: dismissTooltip,
+              onPressed: onDismiss,
+            ),
         ],
       ),
     );

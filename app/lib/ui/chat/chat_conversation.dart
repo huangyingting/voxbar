@@ -343,60 +343,77 @@ class _ChatConversationState extends State<ChatConversation> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: c.border),
       ),
-      child: Row(
+      // The buttons go under the text, which keeps the width (a phone,
+      // large text).
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.bolt_rounded, size: 16, color: c.olive),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  prop.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.bolt_rounded, size: 16, color: c.olive),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      prop.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    if (prop.detail.isNotEmpty)
+                      Text(
+                        prop.detail,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                  ],
                 ),
-                if (prop.detail.isNotEmpty)
-                  Text(
-                    prop.detail,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-              ],
-            ),
+              ),
+              if (!pending)
+                VbStatusBadge(
+                  label: tx(prop.status.name),
+                  tone: VbTone.neutral,
+                  compact: true,
+                ),
+            ],
           ),
-          if (pending) ...[
-            VbButton(
-              label: tx('Approve'),
-              variant: VbButtonVariant.secondary,
-              size: VbButtonSize.xs,
-              onPressed: state.isBusy
-                  ? null
-                  : () => state.chat.approveChatProposal(
-                      thread.id,
-                      m.id,
-                      prop.id,
-                    ),
-            ),
-            const SizedBox(width: 4),
-            VbButton(
-              label: tx('Dismiss'),
-              variant: VbButtonVariant.ghost,
-              size: VbButtonSize.xs,
-              onPressed: state.isBusy
-                  ? null
-                  : () => state.chat.dismissChatProposal(
-                      thread.id,
-                      m.id,
-                      prop.id,
-                    ),
-            ),
-          ] else
-            VbStatusBadge(
-              label: tx(prop.status.name),
-              tone: VbTone.neutral,
-              compact: true,
+          if (pending)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  VbButton(
+                    label: tx('Approve'),
+                    variant: VbButtonVariant.secondary,
+                    size: VbButtonSize.xs,
+                    onPressed: state.isBusy
+                        ? null
+                        : () => state.chat.approveChatProposal(
+                            thread.id,
+                            m.id,
+                            prop.id,
+                          ),
+                  ),
+                  VbButton(
+                    label: tx('Dismiss'),
+                    variant: VbButtonVariant.ghost,
+                    size: VbButtonSize.xs,
+                    onPressed: state.isBusy
+                        ? null
+                        : () => state.chat.dismissChatProposal(
+                            thread.id,
+                            m.id,
+                            prop.id,
+                          ),
+                  ),
+                ],
+              ),
             ),
         ],
       ),
@@ -444,58 +461,64 @@ class _ChatConversationState extends State<ChatConversation> {
             children: [
               Row(
                 children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: () => CloudAi.setUpAi(context, state),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: readiness.llmReady
-                            ? c.elevated
-                            : c.followUpAmber.withAlpha(24),
+                  // Shortens (large text, a narrow phone) before the
+                  // options button is pushed off screen.
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: readiness.llmReady
-                              ? c.border
-                              : c.followUpAmber.withAlpha(120),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
+                        onTap: () => CloudAi.setUpAi(context, state),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: readiness.llmReady
+                                ? c.elevated
+                                : c.followUpAmber.withAlpha(24),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
                               color: readiness.llmReady
-                                  ? c.decisionGreen
-                                  : c.followUpAmber,
-                              shape: BoxShape.circle,
+                                  ? c.border
+                                  : c.followUpAmber.withAlpha(120),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 200),
-                            child: Text(
-                              readiness.llmReady
-                                  ? readiness.llmModeLabel
-                                  : strings.modelNeedsSetup,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: readiness.llmReady
+                                      ? c.decisionGreen
+                                      : c.followUpAmber,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  readiness.llmReady
+                                      ? readiness.llmModeLabel
+                                      : strings.modelNeedsSetup,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   VbButton(
                     label: scopeLabel,
                     icon: _showOptions

@@ -20,6 +20,7 @@ import '../services/branded_share_service.dart';
 import '../services/calendar_sync_service.dart';
 import '../services/device_benchmark_service.dart';
 import '../services/diagnostics_service.dart';
+import '../services/update_service.dart';
 import '../services/document_ingest_service.dart';
 import '../services/encrypted_sync_service.dart';
 import '../services/external_connectors_service.dart';
@@ -38,6 +39,7 @@ import '../services/zip_backup_service.dart';
 import 'controllers/cloud_controller.dart';
 import 'controllers/live_capture_store.dart';
 import 'controllers/model_controller.dart';
+import 'controllers/update_controller.dart';
 import 'controllers/settings_controller.dart';
 import 'controllers/shell_controller.dart';
 
@@ -99,6 +101,7 @@ class AppState extends ChangeNotifier {
     MeetingReminderService? meetingReminders,
     VoxbarCloudApi? cloudApi,
     CloudSecretStore? cloudSecrets,
+    UpdateService? updateService,
   }) : diagnostics = diagnostics ?? DiagnosticsService(),
        modelDownloader = modelDownloader ?? ModelDownloadService(),
        hardwareAdvisor = hardwareAdvisor ?? HardwareAdvisorService(),
@@ -156,6 +159,12 @@ class AppState extends ChangeNotifier {
       openUrl: (url) => launchUrl(url, mode: LaunchMode.externalApplication),
     );
     settingsController.cloud = cloud;
+    updates = UpdateController(
+      db: db,
+      settingsController: settingsController,
+      openUrl: (url) => launchUrl(url, mode: LaunchMode.externalApplication),
+      service: updateService,
+    );
     this.aiRouter.cloud = cloud;
     // AppState stays a single Listenable for screens that observe everything;
     // focused screens listen to the controllers (or select) directly.
@@ -163,6 +172,7 @@ class AppState extends ChangeNotifier {
     settingsController.addListener(notifyListeners);
     models.addListener(notifyListeners);
     cloud.addListener(notifyListeners);
+    updates.addListener(notifyListeners);
     for (final domain in domains) {
       domain.addListener(notifyListeners);
     }
@@ -201,6 +211,9 @@ class AppState extends ChangeNotifier {
 
   /// The VoxBar Cloud account (sign-in, plan, usage, upgrade).
   late final CloudController cloud;
+
+  /// A newer release, when there is one.
+  late final UpdateController updates;
 
   /// Meeting notes library: sessions, transcripts, summaries, folders, topics.
   late final MeetingsController meetings = MeetingsController(this);
@@ -345,6 +358,7 @@ class AppState extends ChangeNotifier {
       }
       runStartupTask(() => meetings.applyRetentionPolicies(silent: true));
       runStartupTask(automation.refreshInstalledAiTools);
+      runStartupTask(updates.check);
       runStartupTask(system.handlePendingQuickAction);
       runStartupTask(() => system.ingestSharedInboxFiles(silent: true));
       recording.initMeetingDetectorLoop();
@@ -440,6 +454,7 @@ class AppState extends ChangeNotifier {
     settingsController.removeListener(notifyListeners);
     models.removeListener(notifyListeners);
     cloud.removeListener(notifyListeners);
+    updates.removeListener(notifyListeners);
     for (final domain in domains) {
       domain.removeListener(notifyListeners);
       domain.dispose();
@@ -447,6 +462,7 @@ class AppState extends ChangeNotifier {
     live.dispose();
     models.dispose();
     cloud.dispose();
+    updates.dispose();
     settingsController.dispose();
     shell.dispose();
     nativeFfi.dispose();

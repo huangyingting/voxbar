@@ -120,30 +120,56 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Build bundled in-process native FFI libraries (Android arm64-v8a)
+      - name: Build bundled in-process native FFI libraries (Android arm64-v8a, x86_64)
         run: |
           command -v ninja >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ninja-build)
-          # sherpa-onnx (prebuilt) + CrispASR (static) -> jniLibs/arm64-v8a
-          scripts/build_android_native.sh arm64-v8a
-          for lib in android/app/src/main/jniLibs/arm64-v8a/*.so; do
+          # sherpa-onnx (prebuilt) + CrispASR (static) -> jniLibs/<abi>
+          scripts/build_android_native.sh arm64-v8a x86_64
+          for lib in android/app/src/main/jniLibs/*/*.so; do
             echo "=== $lib ==="
             readelf -d "$lib" | grep -E 'NEEDED|SONAME' || true
           done
 
       - run: flutter pub get
 
-      # 64-bit ARM only: the speech libraries are built for arm64-v8a, and
-      # a 32-bit APK would install but could not transcribe.
-      - name: Build Android release APK (arm64)
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64
+      # Phones (arm64) and Chromebooks / emulators (x86_64). No 32-bit ARM:
+      # the speech libraries aren't built for it, and an APK without them
+      # would install but could not transcribe.
+      - name: Set the version
+        shell: bash
+        run: bash scripts/ci_version.sh
 
-      - name: Check the APK carries the speech libraries
+      # The upload key (repository secrets) signs every release the same way,
+      # so installed copies update. Without the secrets the APKs carry a
+      # throwaway debug key and can't update an earlier install.
+      - name: Set up the release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          for lib in libvoxbar_sherpa.so libvoxbar_crispasr.so libsherpa-onnx-c-api.so libonnxruntime.so; do
-            unzip -l "$APK" | grep -q "lib/arm64-v8a/$lib" || { echo "$lib missing from $APK"; exit 1; }
+          if [[ -z "$KEYSTORE_BASE64" ]]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: release APKs are signed with a debug key and can't update earlier installs."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/voxbar-upload.jks"
+          echo "VOXBAR_KEYSTORE_PATH=$RUNNER_TEMP/voxbar-upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build Android release APKs (arm64, x86_64)
+        env:
+          VOXBAR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VOXBAR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VOXBAR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 ${{ env.VOXBAR_BUILD_ARGS }}
+
+      - name: Check each APK carries the speech libraries
+        run: |
+          for abi in arm64-v8a x86_64; do
+            APK=build/app/outputs/flutter-apk/app-$abi-release.apk
+            for lib in libvoxbar_sherpa.so libvoxbar_crispasr.so libsherpa-onnx-c-api.so libonnxruntime.so; do
+              unzip -l "$APK" | grep -q "lib/$abi/$lib" || { echo "$lib missing from $APK"; exit 1; }
+            done
+            unzip -l "$APK" | grep "lib/$abi/"
           done
-          unzip -l "$APK" | grep 'lib/arm64-v8a/'
+          ls build/app/outputs/flutter-apk/*.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -213,8 +239,12 @@ jobs:
       - name: Run Flutter unit tests on Windows
         run: flutter test -r expanded
 
+      - name: Set the version
+        shell: bash
+        run: bash scripts/ci_version.sh
+
       - name: Build Windows release bundle
-        run: flutter build windows --release
+        run: flutter build windows --release ${{ env.VOXBAR_BUILD_ARGS }}
 
       - name: Bundle both native FFI shims, runtime DLLs, and MSVC CRT into Windows Release
         shell: pwsh
@@ -621,8 +651,12 @@ jobs:
             -DVOXBAR_CRISPASR_LIBS=/tmp/crispasr-linux/lib/libcrispasr.so
           cmake --build /tmp/build-linux-crispasr -j
 
+      - name: Set the version
+        shell: bash
+        run: bash scripts/ci_version.sh
+
       - name: Build Linux release bundle
-        run: flutter build linux --release
+        run: flutter build linux --release ${{ env.VOXBAR_BUILD_ARGS }}
 
       - name: Bundle both native FFI shims and runtime libraries into Linux Release
         run: |
@@ -759,8 +793,12 @@ jobs:
             -DVOXBAR_CRISPASR_LIBS="$CRISP_BIN"
           cmake --build /tmp/build-ios-crispasr -j
 
+      - name: Set the version
+        shell: bash
+        run: bash scripts/ci_version.sh
+
       - name: Build iOS release (no codesign)
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign ${{ env.VOXBAR_BUILD_ARGS }}
 
       - name: Bundle both native FFI shims and crispasr.framework into Runner.app
         run: |

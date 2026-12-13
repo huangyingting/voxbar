@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -18,7 +20,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.voxbar.voxbar"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -32,11 +33,37 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release builds are signed with the upload key from android/key.properties
+    // (storeFile, storePassword, keyAlias, keyPassword) or the
+    // VOXBAR_KEYSTORE_* environment variables (CI). Every release must carry
+    // the same key, or Android refuses to update an installed VoxBar. Without
+    // one (a local build), the debug key is used.
+    val keyProps = Properties().apply {
+        val f = rootProject.file("key.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun signingValue(prop: String, env: String): String? =
+        keyProps.getProperty(prop) ?: System.getenv(env)?.takeIf { it.isNotEmpty() }
+    val releaseStore = signingValue("storeFile", "VOXBAR_KEYSTORE_PATH")
+
+    signingConfigs {
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = signingValue("storePassword", "VOXBAR_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "VOXBAR_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "VOXBAR_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseStore != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

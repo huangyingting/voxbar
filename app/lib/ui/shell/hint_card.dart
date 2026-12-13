@@ -38,7 +38,7 @@ class HintCard extends StatelessWidget {
         return Padding(
           padding: margin,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 6),
             decoration: BoxDecoration(
               color: c.oliveSoft.withAlpha(150),
               borderRadius: BorderRadius.circular(12),
@@ -93,15 +93,19 @@ class HintCard extends StatelessWidget {
                             ],
                           ),
                         ),
+                      // Under the tips, so they keep the card's width
+                      // (large text on a phone).
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: VbButton(
+                          label: zh ? '知道了' : 'Got it',
+                          variant: VbButtonVariant.ghost,
+                          size: VbButtonSize.xs,
+                          onPressed: () => settings.dismissHint(hintId),
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 4),
-                VbButton(
-                  label: zh ? '知道了' : 'Got it',
-                  variant: VbButtonVariant.ghost,
-                  size: VbButtonSize.xs,
-                  onPressed: () => settings.dismissHint(hintId),
                 ),
               ],
             ),

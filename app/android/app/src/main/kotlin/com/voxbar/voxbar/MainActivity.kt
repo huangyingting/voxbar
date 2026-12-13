@@ -162,14 +162,49 @@ class MainActivity : FlutterActivity() {
                             ?: File(cacheDir, "voxbar_capture.wav").absolutePath
                         micEnabled.set(call.argument<Boolean>("micEnabled") ?: true)
                         isMicMuted.set(false)
-                        val started = startAudioCapture(outputPath)
-                        result.success(
-                            mapOf(
-                                "ok" to started,
-                                "filePath" to currentOutputPath,
-                                "engine" to "Android AudioRecord (16kHz PCM)"
+                        // First recording: ask for the microphone, and start
+                        // once the user answers.
+                        if (ContextCompat.checkSelfPermission(
+                                this, Manifest.permission.RECORD_AUDIO
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            pendingCapture?.second?.success(
+                                mapOf("ok" to false, "reason" to "superseded")
                             )
+                            pendingCapture = outputPath to result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                micPermissionRequest
+                            )
+                        } else {
+                            replyCapture(result, startAudioCapture(outputPath))
+                        }
+                    }
+                    "requestMicPermission" -> {
+                        if (ContextCompat.checkSelfPermission(
+                                this, Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(mapOf("granted" to true))
+                        } else {
+                            pendingPermission?.success(mapOf("granted" to false, "canAsk" to true))
+                            pendingPermission = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                micPermissionRequest
+                            )
+                        }
+                    }
+                    "openAppSettings" -> {
+                        startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package", packageName, null)
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
+                        result.success(true)
                     }
                     "pauseCapture" -> {
                         isPaused.set(true)
@@ -569,16 +604,60 @@ class MainActivity : FlutterActivity() {
         else -> "Audio Input"
     }
 
+    private val micPermissionRequest = 1001
+
+    /// A startCapture waiting for the microphone permission dialog.
+    private var pendingCapture: Pair<String, MethodChannel.Result>? = null
+
+    /// A requestMicPermission waiting for the dialog.
+    private var pendingPermission: MethodChannel.Result? = null
+
+    private fun replyCapture(result: MethodChannel.Result, started: Boolean) {
+        result.success(
+            mapOf(
+                "ok" to started,
+                "filePath" to currentOutputPath,
+                "engine" to "Android AudioRecord (16kHz PCM)"
+            )
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != micPermissionRequest) return
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        // False once Android stops asking: only Settings can grant it.
+        val canAsk = ActivityCompat.shouldShowRequestPermissionRationale(
+            this, Manifest.permission.RECORD_AUDIO
+        )
+        pendingPermission?.let {
+            pendingPermission = null
+            it.success(mapOf("granted" to granted, "canAsk" to canAsk))
+        }
+        val (outputPath, result) = pendingCapture ?: return
+        pendingCapture = null
+        if (granted) {
+            replyCapture(result, startAudioCapture(outputPath))
+        } else {
+            result.success(
+                mapOf(
+                    "ok" to false,
+                    "reason" to "permission_denied",
+                    "canAsk" to canAsk
+                )
+            )
+        }
+    }
+
     private fun startAudioCapture(outputPath: String): Boolean {
         stopAudioCapture()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.RECORD_AUDIO),
-                1001
-            )
             return false
         }
 

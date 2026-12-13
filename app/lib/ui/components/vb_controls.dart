@@ -870,12 +870,24 @@ class _VbChipState extends State<VbChip> {
                 ),
                 if (widget.onDelete != null) ...[
                   const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: widget.onDelete,
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: widget.compact ? 13 : 14,
-                      color: c.inkMuted,
+                  Tooltip(
+                    message: tx('Remove'),
+                    child: Semantics(
+                      button: true,
+                      label: tx('Remove'),
+                      child: GestureDetector(
+                        onTap: widget.onDelete,
+                        behavior: HitTestBehavior.opaque,
+                        // A larger target than the icon.
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: widget.compact ? 13 : 14,
+                            color: c.inkMuted,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],

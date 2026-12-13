@@ -452,8 +452,11 @@ class DiagnosticsService extends ChangeNotifier {
       timestamp: DateTime.now(),
       level: level,
       category: category,
-      message: message,
-      data: data,
+      message: redact(message),
+      data: {
+        for (final e in data.entries)
+          e.key: e.value is String ? redact(e.value as String) : e.value,
+      },
     );
     _entries.addLast(entry);
     while (_entries.length > maxInMemoryEntries) {
@@ -464,6 +467,27 @@ class DiagnosticsService extends ChangeNotifier {
       _enqueueFileWrite(line);
     }
     _scheduleNotify();
+  }
+
+  static final _secretPatterns = [
+    // ?key=…, api_key=…, token=…, secret=…, password=…, sig=…
+    RegExp(
+      r'((?:api[_-]?key|key|token|access_token|secret|password|sig|signature|code)=)[^&\s"]+',
+      caseSensitive: false,
+    ),
+    RegExp(r'(Bearer\s+)[A-Za-z0-9._~+/=-]+', caseSensitive: false),
+    // Provider keys (sk-…, gsk_…) wherever they appear.
+    RegExp(r'()\b(?:sk|gsk|pk|rk)[-_][A-Za-z0-9_-]{12,}'),
+  ];
+
+  /// [text] with keys, tokens and passwords replaced, so the log (and a
+  /// diagnostics export a user shares) never carries them.
+  static String redact(String text) {
+    var out = text;
+    for (final re in _secretPatterns) {
+      out = out.replaceAllMapped(re, (m) => '${m[1]}[redacted]');
+    }
+    return out;
   }
 
   void updateTelemetry(

@@ -267,6 +267,31 @@ class AudioCaptureService {
     ];
   }
 
+  /// Asks for the microphone (Android shows its dialog the first time).
+  /// `canAsk` is false once Android stops asking and only its Settings can
+  /// grant it. Other platforms ask when capture starts.
+  Future<({bool granted, bool canAsk})> requestMicPermission() async {
+    if (!Platform.isAndroid || Platform.environment['FLUTTER_TEST'] == 'true') {
+      return (granted: true, canAsk: true);
+    }
+    try {
+      final r = await _channel.invokeMapMethod<String, dynamic>(
+        'requestMicPermission',
+      );
+      return (granted: r?['granted'] == true, canAsk: r?['canAsk'] != false);
+    } catch (_) {
+      // An older native side: capture asks by itself.
+      return (granted: true, canAsk: true);
+    }
+  }
+
+  /// Opens VoxBar's page in the system settings (permissions).
+  Future<void> openAppSettings() async {
+    try {
+      await _channel.invokeMethod<bool>('openAppSettings');
+    } catch (_) {}
+  }
+
   Future<void> setMicMuted(bool muted) async {
     _isMicMuted = muted;
     if (muted) _lastMicLevel = 0.0;

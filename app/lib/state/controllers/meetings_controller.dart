@@ -1735,8 +1735,12 @@ class MeetingsController extends WorkspaceDomain {
     final speaker = updatedSpeakers.where((s) => s.id == speakerId).firstOrNull;
     message(
       excluded
-          ? 'Excluded "${speaker?.name ?? speakerId}" from AI summaries & chat.'
-          : 'Included "${speaker?.name ?? speakerId}" in AI summaries & chat.',
+          ? txf('Excluded "{0}" from AI summaries & chat.', [
+              speaker?.name ?? speakerId,
+            ])
+          : txf('Included "{0}" in AI summaries & chat.', [
+              speaker?.name ?? speakerId,
+            ]),
     );
   }
 

@@ -14,6 +14,7 @@ import '../../services/audio_playback_service.dart';
 import '../../services/audio_transcode_service.dart';
 import '../../services/device_kind.dart';
 import '../../services/diagnostics_service.dart';
+import '../../services/disk_space.dart';
 import '../../services/echo_filter.dart';
 import '../../services/external_connectors_service.dart';
 import '../../services/live_transcription_service.dart';
@@ -463,6 +464,16 @@ class RecordingController extends WorkspaceDomain {
       },
     );
 
+    // The microphone first: Android won't start a microphone service
+    // without it, and a recording that hears nothing is no use.
+    if (live.micStreamEnabled) {
+      final mic = await audioCapture.requestMicPermission();
+      if (!mic.granted) {
+        await _abandonStart(session, canAsk: mic.canAsk);
+        return;
+      }
+    }
+
     if (Platform.isAndroid && live.systemStreamEnabled) {
       final granted = await nativePlatform
           .requestAndroidSystemAudioPermission();
@@ -537,6 +548,7 @@ class RecordingController extends WorkspaceDomain {
 
     final withAudio = session.copyWith(audioFilePath: handle.filePath);
     await meetings.replaceSession(withAudio);
+    unawaited(_checkDiskAtStart(withAudio));
     unawaited(_saveRecoveryCheckpointForSession(withAudio));
     unawaited(nativePlatform.setKeepAwake(true));
     if (system.trayConfigured) {
@@ -586,6 +598,9 @@ class RecordingController extends WorkspaceDomain {
           // Refresh list durations occasionally; the clock itself is scoped.
           notifyListeners();
         }
+        if (updated.durationSeconds % 60 == 30) {
+          unawaited(_checkDiskDuringRecording(updated));
+        }
       } catch (_) {
         // Keep timer resilient if an audio meter probe transiently fails.
       } finally {
@@ -593,6 +608,77 @@ class RecordingController extends WorkspaceDomain {
       }
     });
     notifyListeners();
+  }
+
+  /// The microphone was refused: no recording starts, and the note stays
+  /// open to record again once it is allowed.
+  Future<void> _abandonStart(
+    SessionRecord session, {
+    required bool canAsk,
+  }) async {
+    await meetings.replaceSession(
+      session.copyWith(status: SessionStatus.completed),
+    );
+    message(
+      canAsk
+          ? tx('VoxBar needs the microphone to record. Allow it when asked.')
+          : tx(
+              'The microphone is off for VoxBar. Allow it in Settings › Permissions, then record again.',
+            ),
+    );
+    if (!canAsk) await audioCapture.openAppSettings();
+    notifyListeners();
+  }
+
+  /// Below this a recording stops (and is kept) rather than fill the disk.
+  static const _diskStopBytes = 200 * 1024 * 1024;
+
+  /// Below this a recording warns when it starts.
+  static const _diskWarnBytes = 1024 * 1024 * 1024;
+
+  bool _warnedLowDisk = false;
+
+  Future<int?> _recordingDiskFree(SessionRecord session) async {
+    final path = session.audioFilePath;
+    if (!settings.keepAudioLocally || path == null || path.isEmpty) {
+      return null;
+    }
+    return DiskSpace.freeBytes(p.dirname(path));
+  }
+
+  Future<void> _checkDiskAtStart(SessionRecord session) async {
+    _warnedLowDisk = false;
+    final free = await _recordingDiskFree(session);
+    if (free == null || free >= _diskWarnBytes) return;
+    _warnedLowDisk = true;
+    message(
+      txf(
+        'Low disk space: {0} free. The recording stops by itself before the disk is full.',
+        [DiskSpace.format(free)],
+      ),
+    );
+  }
+
+  Future<void> _checkDiskDuringRecording(SessionRecord session) async {
+    final free = await _recordingDiskFree(session);
+    if (free == null || isDisposed || activeLiveSessionId != session.id) return;
+    if (free < _diskStopBytes) {
+      message(
+        txf(
+          'The disk is almost full ({0} free): the recording was stopped and saved.',
+          [DiskSpace.format(free)],
+        ),
+      );
+      await stopLiveSession();
+    } else if (free < _diskWarnBytes && !_warnedLowDisk) {
+      _warnedLowDisk = true;
+      message(
+        txf(
+          'Low disk space: {0} free. The recording stops by itself before the disk is full.',
+          [DiskSpace.format(free)],
+        ),
+      );
+    }
   }
 
   Future<void> toggleMicMute() async {
@@ -1189,7 +1275,9 @@ class RecordingController extends WorkspaceDomain {
     // Nothing heard (no model, silent audio): keep the transcript there is.
     if (recoveredTurns.isEmpty) {
       message(
-        'Re-transcription returned 0 speech segments — open Diagnostics to inspect RMS & STT logs.',
+        tx(
+          'No speech was found in the recording; the transcript is unchanged.',
+        ),
       );
       return 0;
     }
@@ -1227,9 +1315,7 @@ class RecordingController extends WorkspaceDomain {
         'totalTurns': mergedTurns.length,
       },
     );
-    message(
-      'Re-transcribed ${recoveredTurns.length} segment(s) from saved WAV.',
-    );
+    message(txf('Re-transcribed: {0} line(s).', [recoveredTurns.length]));
     return recoveredTurns.length;
   }
 
@@ -1732,6 +1818,8 @@ class RecordingController extends WorkspaceDomain {
     for (final cp in recoverableSessions)
       if (!_deferredRecoveries.contains(cp.sessionId) &&
           cp.sessionId != activeLiveSessionId &&
+          // Nothing was recorded.
+          (cp.durationSeconds > 0 || cp.turnCount > 0) &&
           // Stopping normally, not interrupted.
           cp.sessionId != _stoppingSessionId)
         cp,
@@ -1756,6 +1844,13 @@ class RecordingController extends WorkspaceDomain {
       }
       final settled = session.copyWith(status: SessionStatus.completed);
       await meetings.replaceSession(settled, reindex: false);
+      // Closed before anything was recorded (say, at the microphone
+      // permission prompt): nothing to recover.
+      if (session.durationSeconds == 0 &&
+          meetings.turnsForSession(session.id).isEmpty) {
+        await clearRecoveryCheckpoint(session.id);
+        continue;
+      }
       if (!recoverableSessions.any((cp) => cp.sessionId == session.id)) {
         await _saveRecoveryCheckpointForSession(settled);
       }

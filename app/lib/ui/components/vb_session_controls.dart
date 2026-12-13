@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../theme/voxbar_theme.dart';
 import 'vb_controls.dart';
@@ -206,13 +207,24 @@ class VbTopicChip extends StatelessWidget {
             ],
             if (onRemove != null) ...[
               const SizedBox(width: 4),
-              InkWell(
-                onTap: onRemove,
-                borderRadius: BorderRadius.circular(999),
-                child: Icon(
-                  Icons.close_rounded,
-                  size: 13,
-                  color: selected ? color : c.inkMuted,
+              Tooltip(
+                message: tx('Remove'),
+                child: Semantics(
+                  button: true,
+                  label: tx('Remove'),
+                  child: InkWell(
+                    onTap: onRemove,
+                    borderRadius: BorderRadius.circular(999),
+                    // A larger target than the icon.
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 13,
+                        color: selected ? color : c.inkMuted,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],

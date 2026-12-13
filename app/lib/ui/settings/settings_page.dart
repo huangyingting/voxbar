@@ -5,6 +5,7 @@ import '../../models/domain_models.dart';
 import '../../services/device_kind.dart';
 import '../../services/speaker_pipeline.dart';
 import '../../services/transcription_languages.dart';
+import '../../services/update_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
@@ -296,6 +297,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
+          _AboutCard(state: state, zh: zh),
         ];
       case SettingsCategory.models:
         return [_PresetCard(state: state), CloudAiSettingsCard(state: state)];
@@ -753,6 +755,82 @@ class _MeetingLanguages extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// The running version, and whether to hear about newer ones.
+class _AboutCard extends StatelessWidget {
+  const _AboutCard({required this.state, required this.zh});
+
+  final AppState state;
+  final bool zh;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([state.updates, state.settingsController]),
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
+    final c = context.vox;
+    final updates = state.updates;
+    final version = updates.currentVersion.isEmpty
+        ? (zh ? '开发版' : 'development build')
+        : updates.currentVersion;
+    final update = updates.available;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  zh ? 'VoxBar 版本 $version' : 'VoxBar version $version',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.ink,
+                  ),
+                ),
+              ),
+              if (update != null)
+                VbButton(
+                  label: zh
+                      ? '下载 ${update.version}'
+                      : 'Download ${update.version}',
+                  icon: Icons.system_update_alt_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
+                  onPressed: updates.download,
+                ),
+            ],
+          ),
+          if (UpdateService.supported)
+            VbSwitchTile(
+              padding: const EdgeInsets.fromLTRB(0, 8, 6, 2),
+              title: zh ? '有新版本时告诉我' : 'Tell me when a new version is out',
+              subtitle: zh
+                  ? '每天在 GitHub 上查看一次，不发送任何个人信息。'
+                  : 'Checks GitHub once a day; nothing about you is sent.',
+              value: state.settings.checkForUpdates,
+              onChanged: (v) async {
+                await state.settingsController.updateSettings(
+                  state.settings.copyWith(checkForUpdates: v),
+                );
+                if (v) await updates.check(force: true);
+              },
+            ),
+        ],
+      ),
     );
   }
 }

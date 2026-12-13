@@ -1271,12 +1271,18 @@ class _MetaPill extends StatelessWidget {
           color: highlight ? colors.olive : colors.inkMuted,
         ),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: highlight ? FontWeight.w600 : FontWeight.w400,
-            color: highlight ? colors.olive : colors.inkMuted,
+        // Large text on a phone: a long label shortens instead of
+        // overflowing.
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: highlight ? FontWeight.w600 : FontWeight.w400,
+              color: highlight ? colors.olive : colors.inkMuted,
+            ),
           ),
         ),
       ],

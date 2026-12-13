@@ -559,18 +559,27 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         AppDestination.settings => const SizedBox.shrink(),
       },
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        HintCard(
-          settings: state.settingsController,
-          hintId: info.hintId,
-          icon: info.icon,
-          title: info.description(_zh),
-          tips: info.tips(_zh),
-        ),
-        Expanded(child: screen),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // A tip never takes over a small screen (large text on a phone):
+          // past a third of the page it scrolls.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: constraints.maxHeight / 3),
+            child: SingleChildScrollView(
+              child: HintCard(
+                settings: state.settingsController,
+                hintId: info.hintId,
+                icon: info.icon,
+                title: info.description(_zh),
+                tips: info.tips(_zh),
+              ),
+            ),
+          ),
+          Expanded(child: screen),
+        ],
+      ),
     );
   }
 

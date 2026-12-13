@@ -2090,7 +2090,9 @@ class LiveTranscriptionService {
       );
 
       final streamed = await _client.send(req).timeout(_httpTimeoutForUri(uri));
-      final body = await streamed.stream.bytesToString();
+      final body = await streamed.stream.bytesToString().timeout(
+        _httpTimeoutForUri(uri),
+      );
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         diagnostics?.warn(
           'stt',

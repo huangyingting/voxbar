@@ -2463,6 +2463,7 @@ class WorkspaceSettings {
     this.inactivityAutoPauseSec = 120,
     this.inactivityAutoStopSec = 300,
     this.compactBarEnabled = true,
+    this.checkForUpdates = true,
     this.dictationSkillId = 'rw_clean',
     this.anonymizeSharesByDefault = false,
     this.preferredMicDeviceId = 'default-mic',
@@ -2555,6 +2556,9 @@ class WorkspaceSettings {
   final int inactivityAutoStopSec;
   final bool compactBarEnabled;
 
+  /// Look for a newer release (GitHub) once a day.
+  final bool checkForUpdates;
+
   /// The text skill that polishes dictation; empty keeps it as spoken.
   final String dictationSkillId;
   final bool anonymizeSharesByDefault;
@@ -2638,6 +2642,7 @@ class WorkspaceSettings {
     int? inactivityAutoPauseSec,
     int? inactivityAutoStopSec,
     bool? compactBarEnabled,
+    bool? checkForUpdates,
     String? dictationSkillId,
     bool? anonymizeSharesByDefault,
     String? preferredMicDeviceId,
@@ -2698,6 +2703,7 @@ class WorkspaceSettings {
         inactivityAutoPauseSec ?? this.inactivityAutoPauseSec,
     inactivityAutoStopSec: inactivityAutoStopSec ?? this.inactivityAutoStopSec,
     compactBarEnabled: compactBarEnabled ?? this.compactBarEnabled,
+    checkForUpdates: checkForUpdates ?? this.checkForUpdates,
     dictationSkillId: dictationSkillId ?? this.dictationSkillId,
     anonymizeSharesByDefault:
         anonymizeSharesByDefault ?? this.anonymizeSharesByDefault,
@@ -2766,6 +2772,7 @@ class WorkspaceSettings {
     'inactivityAutoPauseSec': inactivityAutoPauseSec,
     'inactivityAutoStopSec': inactivityAutoStopSec,
     'compactBarEnabled': compactBarEnabled,
+    'checkForUpdates': checkForUpdates,
     'dictationSkillId': dictationSkillId,
     'anonymizeSharesByDefault': anonymizeSharesByDefault,
     'preferredMicDeviceId': preferredMicDeviceId,
@@ -2837,6 +2844,7 @@ class WorkspaceSettings {
     inactivityAutoPauseSec: (json['inactivityAutoPauseSec'] as int?) ?? 120,
     inactivityAutoStopSec: (json['inactivityAutoStopSec'] as int?) ?? 300,
     compactBarEnabled: (json['compactBarEnabled'] as bool?) ?? true,
+    checkForUpdates: (json['checkForUpdates'] as bool?) ?? true,
     dictationSkillId: (json['dictationSkillId'] as String?) ?? 'rw_clean',
     anonymizeSharesByDefault:
         (json['anonymizeSharesByDefault'] as bool?) ?? false,

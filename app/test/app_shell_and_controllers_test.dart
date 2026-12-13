@@ -289,8 +289,10 @@ void main() {
         ),
         note.title,
       );
+      // The search runs on the database (real I/O), and ranks again when it
+      // answers: give it time, generously for a busy machine.
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        () => Future<void>.delayed(const Duration(milliseconds: 900)),
       );
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

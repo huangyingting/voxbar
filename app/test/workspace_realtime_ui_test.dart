@@ -14,6 +14,7 @@ import 'package:voxbar/main.dart';
 import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
+import 'package:voxbar/services/device_kind.dart';
 import 'package:voxbar/services/hardware_advisor_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
@@ -275,5 +276,40 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('large text on a phone: the main pages lay out', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      DeviceKind.debugIsPhone = true;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(() => DeviceKind.debugIsPhone = null);
+
+      await tester.pumpWidget(VoxBarApp(state: state));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotesListPane), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // A note with its transcript.
+      state.shell.openNote(state.meetings.sessions.first.id);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      for (final page in [
+        AppDestination.tasks,
+        AppDestination.calendar,
+        AppDestination.ask,
+        AppDestination.memory,
+        AppDestination.settings,
+      ]) {
+        state.shell.goTo(page);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: page.name);
+      }
+    });
   });
 }

@@ -65,194 +65,212 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
       _TasksSection.questions => _buildFlatList(context, questions),
     };
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              VbPageHeader(
-                // The page already pads the header.
-                padding: const EdgeInsets.only(bottom: 12),
-                title: strings.tasksBoardTitle,
-                subtitle: strings.isChinese ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。' : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
-                icon: Icons.check_box_outlined,
-                actions: [
-                  VbButton(
-                    label: _showBoardView
-                        ? strings.listView
-                        : strings.kanbanView,
-                    icon: _showBoardView
-                        ? Icons.view_list_rounded
-                        : Icons.view_kanban_outlined,
-                    variant: VbButtonVariant.outline,
-                    size: VbButtonSize.sm,
-                    onPressed: () =>
-                        setState(() => _showBoardView = !_showBoardView),
-                  ),
-                  VbButton(
-                    label: strings.newLabel,
-                    icon: Icons.label_outline,
-                    variant: VbButtonVariant.outline,
-                    size: VbButtonSize.sm,
-                    onPressed: () => _showAddLabelDialog(context),
-                  ),
-                  VbButton(
-                    label: strings.carryOver,
-                    icon: Icons.forward_to_inbox_outlined,
-                    variant: VbButtonVariant.outline,
-                    size: VbButtonSize.sm,
-                    onPressed: state.meetings.activeSessions.length < 2
-                        ? null
-                        : () => _showCarryOverDialog(context),
-                  ),
-                  VbMenuButton<String>(
-                    tooltip: tx('Export tasks'),
-                    icon: Icons.ios_share_rounded,
-                    items: [
-                      VbMenuItem<String>(
-                        value: 'md',
-                        label: strings.exportMd,
-                        icon: Icons.copy_outlined,
-                      ),
-                      VbMenuItem<String>(
-                        value: 'csv',
-                        label: strings.exportCsv,
-                        icon: Icons.table_view_outlined,
-                      ),
-                    ],
-                    onSelected: (choice) async {
-                      if (choice == 'md') {
-                        final md = ExportService.exportTasksMarkdown(
-                          allItems,
-                          state.tasks.tags,
-                        );
-                        await Clipboard.setData(ClipboardData(text: md));
-                        if (context.mounted) {
-                          VbToast.show(
-                            context,
-                            strings.isChinese
-                                ? '已复制任务 Markdown 到剪贴板。'
-                                : 'Copied tasks as Markdown.',
-                          );
-                        }
-                      } else if (choice == 'csv') {
-                        final csv = state.tasks.exportActionItemsCsv();
-                        await Clipboard.setData(ClipboardData(text: csv));
-                        final savedPath = await state.tasks.saveTasksCsvFile();
-                        if (context.mounted) {
-                          VbToast.show(
-                            context,
-                            savedPath.isNotEmpty
-                                ? (strings.isChinese
-                                      ? '已复制并保存 CSV：$savedPath'
-                                      : 'Copied & saved CSV: $savedPath')
-                                : (strings.isChinese
-                                      ? '已复制任务 CSV 到剪贴板。'
-                                      : 'Copied tasks CSV to clipboard.'),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                  VbButton(
-                    label: strings.newItem,
-                    icon: Icons.add_rounded,
-                    variant: VbButtonVariant.primary,
-                    size: VbButtonSize.sm,
-                    onPressed: () => _showAddTaskDialog(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              // Section switcher + label filter chips
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: VbSegmentedControl<_TasksSection>(
-                      value: _section,
-                      onChanged: (v) => setState(() => _section = v),
-                      options: [
-                        VbSegmentOption(
-                          value: _TasksSection.tasks,
-                          label: strings.isChinese
-                              ? '任务 (${tasksOnly.length})'
-                              : 'Tasks (${tasksOnly.length})',
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        children: [
+          // On a small screen with large text the header could outgrow the
+          // page: it scrolls, and always leaves room for the list.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: constraints.maxHeight * 0.55,
+            ),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    VbPageHeader(
+                      // The page already pads the header.
+                      padding: const EdgeInsets.only(bottom: 12),
+                      title: strings.tasksBoardTitle,
+                      subtitle: strings.isChinese
+                          ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。'
+                          : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
+                      icon: Icons.check_box_outlined,
+                      actions: [
+                        VbButton(
+                          label: _showBoardView
+                              ? strings.listView
+                              : strings.kanbanView,
+                          icon: _showBoardView
+                              ? Icons.view_list_rounded
+                              : Icons.view_kanban_outlined,
+                          variant: VbButtonVariant.outline,
+                          size: VbButtonSize.sm,
+                          onPressed: () =>
+                              setState(() => _showBoardView = !_showBoardView),
                         ),
-                        VbSegmentOption(
-                          value: _TasksSection.decisions,
-                          label: strings.isChinese
-                              ? '决策 (${decisions.length})'
-                              : 'Decisions (${decisions.length})',
+                        VbButton(
+                          label: strings.newLabel,
+                          icon: Icons.label_outline,
+                          variant: VbButtonVariant.outline,
+                          size: VbButtonSize.sm,
+                          onPressed: () => _showAddLabelDialog(context),
                         ),
-                        VbSegmentOption(
-                          value: _TasksSection.questions,
-                          label: strings.isChinese
-                              ? '问题 (${questions.length})'
-                              : 'Questions (${questions.length})',
+                        VbButton(
+                          label: strings.carryOver,
+                          icon: Icons.forward_to_inbox_outlined,
+                          variant: VbButtonVariant.outline,
+                          size: VbButtonSize.sm,
+                          onPressed: state.meetings.activeSessions.length < 2
+                              ? null
+                              : () => _showCarryOverDialog(context),
+                        ),
+                        VbMenuButton<String>(
+                          tooltip: tx('Export tasks'),
+                          icon: Icons.ios_share_rounded,
+                          items: [
+                            VbMenuItem<String>(
+                              value: 'md',
+                              label: strings.exportMd,
+                              icon: Icons.copy_outlined,
+                            ),
+                            VbMenuItem<String>(
+                              value: 'csv',
+                              label: strings.exportCsv,
+                              icon: Icons.table_view_outlined,
+                            ),
+                          ],
+                          onSelected: (choice) async {
+                            if (choice == 'md') {
+                              final md = ExportService.exportTasksMarkdown(
+                                allItems,
+                                state.tasks.tags,
+                              );
+                              await Clipboard.setData(ClipboardData(text: md));
+                              if (context.mounted) {
+                                VbToast.show(
+                                  context,
+                                  strings.isChinese
+                                      ? '已复制任务 Markdown 到剪贴板。'
+                                      : 'Copied tasks as Markdown.',
+                                );
+                              }
+                            } else if (choice == 'csv') {
+                              final csv = state.tasks.exportActionItemsCsv();
+                              await Clipboard.setData(ClipboardData(text: csv));
+                              final savedPath = await state.tasks
+                                  .saveTasksCsvFile();
+                              if (context.mounted) {
+                                VbToast.show(
+                                  context,
+                                  savedPath.isNotEmpty
+                                      ? (strings.isChinese
+                                            ? '已复制并保存 CSV：$savedPath'
+                                            : 'Copied & saved CSV: $savedPath')
+                                      : (strings.isChinese
+                                            ? '已复制任务 CSV 到剪贴板。'
+                                            : 'Copied tasks CSV to clipboard.'),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                        VbButton(
+                          label: strings.newItem,
+                          icon: Icons.add_rounded,
+                          variant: VbButtonVariant.primary,
+                          size: VbButtonSize.sm,
+                          onPressed: () => _showAddTaskDialog(context),
                         ),
                       ],
                     ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      VbChip(
-                        label: strings.isChinese
-                            ? '全部 (${state.tasks.actionItems.length})'
-                            : 'All (${state.tasks.actionItems.length})',
-                        selected: _selectedLabelId == null,
-                        onTap: () => setState(() => _selectedLabelId = null),
-                      ),
-                      ...state.tasks.tags.map((lbl) {
-                        final col = parseHexColor(lbl.colorHex);
-                        return VbChip(
-                          label: tx(lbl.name),
-                          dotColor: col,
-                          selected: _selectedLabelId == lbl.id,
-                          onTap: () => setState(
-                            () => _selectedLabelId = _selectedLabelId == lbl.id
-                                ? null
-                                : lbl.id,
+                    const SizedBox(height: 14),
+                    // Section switcher + label filter chips
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: VbSegmentedControl<_TasksSection>(
+                            value: _section,
+                            onChanged: (v) => setState(() => _section = v),
+                            options: [
+                              VbSegmentOption(
+                                value: _TasksSection.tasks,
+                                label: strings.isChinese
+                                    ? '任务 (${tasksOnly.length})'
+                                    : 'Tasks (${tasksOnly.length})',
+                              ),
+                              VbSegmentOption(
+                                value: _TasksSection.decisions,
+                                label: strings.isChinese
+                                    ? '决策 (${decisions.length})'
+                                    : 'Decisions (${decisions.length})',
+                              ),
+                              VbSegmentOption(
+                                value: _TasksSection.questions,
+                                label: strings.isChinese
+                                    ? '问题 (${questions.length})'
+                                    : 'Questions (${questions.length})',
+                              ),
+                            ],
                           ),
-                          // Only the active filter offers delete, and asks
-                          // first: a stray tap shouldn't remove a label.
-                          onDelete: _selectedLabelId != lbl.id
-                              ? null
-                              : () async {
-                                  final ok = await VbConfirmModal.show(
-                                    context,
-                                    title: txf('Delete tag "{0}"?', [
-                                      tx(lbl.name),
-                                    ]),
-                                    message: tx(
-                                      'The tag is removed from notes and tasks; they keep their content.',
-                                    ),
-                                    confirmLabel: tx('Delete'),
-                                    destructive: true,
-                                  );
-                                  if (!ok) return;
-                                  setState(() => _selectedLabelId = null);
-                                  await state.meetings.deleteTopic(lbl.id);
-                                },
-                        );
-                      }),
-                    ],
-                  ),
-                ],
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            VbChip(
+                              label: strings.isChinese
+                                  ? '全部 (${state.tasks.actionItems.length})'
+                                  : 'All (${state.tasks.actionItems.length})',
+                              selected: _selectedLabelId == null,
+                              onTap: () =>
+                                  setState(() => _selectedLabelId = null),
+                            ),
+                            ...state.tasks.tags.map((lbl) {
+                              final col = parseHexColor(lbl.colorHex);
+                              return VbChip(
+                                label: tx(lbl.name),
+                                dotColor: col,
+                                selected: _selectedLabelId == lbl.id,
+                                onTap: () => setState(
+                                  () => _selectedLabelId =
+                                      _selectedLabelId == lbl.id
+                                      ? null
+                                      : lbl.id,
+                                ),
+                                // Only the active filter offers delete, and asks
+                                // first: a stray tap shouldn't remove a label.
+                                onDelete: _selectedLabelId != lbl.id
+                                    ? null
+                                    : () async {
+                                        final ok = await VbConfirmModal.show(
+                                          context,
+                                          title: txf('Delete tag "{0}"?', [
+                                            tx(lbl.name),
+                                          ]),
+                                          message: tx(
+                                            'The tag is removed from notes and tasks; they keep their content.',
+                                          ),
+                                          confirmLabel: tx('Delete'),
+                                          destructive: true,
+                                        );
+                                        if (!ok) return;
+                                        setState(() => _selectedLabelId = null);
+                                        await state.meetings.deleteTopic(
+                                          lbl.id,
+                                        );
+                                      },
+                              );
+                            }),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
-        ),
-        Divider(height: 1, thickness: 1, color: c.border),
-        Expanded(child: activeContent),
-      ],
+          Divider(height: 1, thickness: 1, color: c.border),
+          Expanded(child: activeContent),
+        ],
+      ),
     );
   }
 

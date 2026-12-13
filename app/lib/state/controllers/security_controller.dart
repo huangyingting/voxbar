@@ -250,8 +250,8 @@ class SecurityController extends WorkspaceDomain {
       await db.saveVaultSecurity(vaultConfig);
       message(
         sealed != null
-            ? 'OS Keystore Vault Sealing enabled & database sealed.'
-            : 'OS Keystore master key created.',
+            ? tx('OS Keystore Vault Sealing enabled & database sealed.')
+            : tx('OS Keystore master key created.'),
       );
       return true;
     } catch (e) {

@@ -150,9 +150,9 @@ class SystemController extends WorkspaceDomain {
     message(
       enabled
           ? (ok
-                ? 'System tray icon enabled.'
-                : 'System tray unavailable on this platform.')
-          : 'System tray disabled.',
+                ? tx('System tray icon enabled.')
+                : tx('System tray unavailable on this platform.'))
+          : tx('System tray disabled.'),
     );
     return ok;
   }
@@ -191,8 +191,10 @@ class SystemController extends WorkspaceDomain {
     autoStartEnabled = enabled && ok;
     message(
       ok
-          ? (enabled ? 'Launch at login enabled.' : 'Launch at login disabled.')
-          : 'Launch at login is supported on Windows and Linux desktop.',
+          ? (enabled
+                ? tx('Launch at login enabled.')
+                : tx('Launch at login disabled.'))
+          : tx('Launch at login is supported on Windows and Linux desktop.'),
     );
     return ok;
   }
@@ -253,8 +255,11 @@ class SystemController extends WorkspaceDomain {
     if (!silent && (imported > 0 || failed > 0)) {
       message(
         failed == 0
-            ? 'Imported $imported shared item(s) into VoxBar.'
-            : 'Imported $imported shared item(s) ($failed skipped due to errors).',
+            ? txf('Imported {0} shared item(s) into VoxBar.', [imported])
+            : txf('Imported {0} shared item(s) ({1} skipped due to errors).', [
+                imported,
+                failed,
+              ]),
       );
     }
     return imported;

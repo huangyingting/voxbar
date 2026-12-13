@@ -10,6 +10,7 @@ import 'l10n/vox_strings.dart';
 import 'models/domain_models.dart';
 import 'services/ai_router_service.dart';
 import 'services/audio_capture_service.dart';
+import 'services/crash_reporter.dart';
 import 'services/model_download_service.dart';
 import 'state/app_state.dart';
 import 'theme/voxbar_theme.dart';
@@ -17,6 +18,7 @@ import 'ui/workspace/workspace_shell.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  CrashReporter.install();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
       'Silero VAD',
@@ -60,6 +62,7 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
         audioCapture: AudioCaptureService(),
         modelDownloader: ModelDownloadService(),
       );
+      CrashReporter.attach(state.diagnostics);
       await state.initialize();
       // First launch: walk the user through language, speech model, and
       // audio setup before they meet an empty (or sample) workspace.
@@ -72,7 +75,8 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
         return;
       }
       setState(() => _state = state);
-    } catch (e) {
+    } catch (e, st) {
+      CrashReporter.record(e, st, 'startup');
       if (!mounted) return;
       setState(() => _error = e.toString());
     }
@@ -80,6 +84,8 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
 
   @override
   void dispose() {
+    final state = _state;
+    if (state != null) CrashReporter.detach(state.diagnostics);
     _state?.dispose();
     super.dispose();
   }
