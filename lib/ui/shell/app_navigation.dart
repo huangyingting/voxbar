@@ -15,10 +15,12 @@ class AppNavigationRail extends StatelessWidget {
     required this.onSelect,
     required this.modelsReady,
     required this.onModelStatus,
+    required this.onSearch,
     this.badges = const {},
   });
 
   final AppDestination selected;
+  final VoidCallback onSearch;
   final bool isChinese;
   final ValueChanged<AppDestination> onSelect;
   final bool modelsReady;
@@ -55,7 +57,35 @@ class AppNavigationRail extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            Tooltip(
+              message: isChinese
+                  ? '搜索全部（Ctrl+K）'
+                  : 'Search everything (Ctrl+K)',
+              child: Semantics(
+                button: true,
+                label: isChinese ? '搜索' : 'Search',
+                child: InkWell(
+                  onTap: onSearch,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: 50,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: c.inkSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
@@ -251,12 +281,14 @@ class AppBottomNavigation extends StatelessWidget {
     required this.selected,
     required this.isChinese,
     required this.onSelect,
+    this.onSearch,
     this.badges = const {},
   });
 
   final AppDestination selected;
   final bool isChinese;
   final ValueChanged<AppDestination> onSelect;
+  final VoidCallback? onSearch;
   final Map<AppDestination, int> badges;
 
   @override
@@ -311,6 +343,42 @@ class AppBottomNavigation extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (onSearch != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      onSearch!();
+                    },
+                    child: Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: c.elevated,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.search_rounded, color: c.olive),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              isChinese
+                                  ? '搜索笔记、转写、文档、待办…'
+                                  : 'Search notes, transcripts, docs, tasks…',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: c.inkMuted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               for (final info in Destinations.phoneMore)
                 ListTile(
                   leading: Container(

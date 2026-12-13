@@ -87,7 +87,9 @@ class VbPageHeader extends StatelessWidget {
                       Flexible(
                         child: Text(
                           title,
-                          maxLines: 1,
+                          // Phones give long titles a second line rather
+                          // than cutting them off.
+                          maxLines: narrow ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: narrow ? 20 : 22,
@@ -104,7 +106,7 @@ class VbPageHeader extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       subtitle!,
-                      maxLines: 2,
+                      maxLines: narrow ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
@@ -138,19 +140,31 @@ class VbPageHeader extends StatelessWidget {
                     if (!identical(b, primary)) b,
                 ];
                 final others = actions.where((a) => a is! VbButton).toList();
+                // Icon buttons (share, filters) are small enough to stay on
+                // the title row.
+                bool small(Widget a) => a is VbIconButton || a is VbMenuButton;
+                final inline = others.where(small).toList();
+                final rest = others.where((a) => !small(a)).toList();
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
                         Expanded(child: titleBlock),
+                        for (final a in inline) ...[
+                          const SizedBox(width: 4),
+                          a,
+                        ],
                         if (primary != null) ...[
                           const SizedBox(width: 8),
                           if (_fitsBesideTitle(
                                 context,
                                 primary,
                                 constraints.maxWidth -
-                                    (secondary.isEmpty ? 0 : 34),
+                                    (secondary.isEmpty ? 0 : 34) -
+                                    inline.length * 38 -
+                                    // Room for a long title.
+                                    100,
                               ) ||
                               primary.icon == null)
                             VbButton(
@@ -187,13 +201,13 @@ class VbPageHeader extends StatelessWidget {
                           ),
                       ],
                     ),
-                    if (others.isNotEmpty) ...[
+                    if (rest.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        children: others,
+                        children: rest,
                       ),
                     ],
                   ],

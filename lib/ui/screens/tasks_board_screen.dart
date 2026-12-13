@@ -68,6 +68,8 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               VbPageHeader(
+                // The page already pads the header.
+                padding: const EdgeInsets.only(bottom: 12),
                 title: strings.tasksBoardTitle,
                 subtitle: strings.isChinese ? '跨全部会话的看板管理、自定义标签、关键决策与待解答问题。' : 'Kanban board, custom labels, decisions log, and open questions across all sessions.',
                 icon: Icons.check_box_outlined,
@@ -214,7 +216,26 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                                 ? null
                                 : lbl.id,
                           ),
-                          onDelete: () => state.tasks.deleteTaskLabel(lbl.id),
+                          // Only the active filter offers delete, and asks
+                          // first: a stray tap shouldn't remove a label.
+                          onDelete: _selectedLabelId != lbl.id
+                              ? null
+                              : () async {
+                                  final ok = await VbConfirmModal.show(
+                                    context,
+                                    title: txf('Delete label "{0}"?', [
+                                      tx(lbl.name),
+                                    ]),
+                                    message: tx(
+                                      'Tasks keep their content; only the label is removed.',
+                                    ),
+                                    confirmLabel: tx('Delete'),
+                                    destructive: true,
+                                  );
+                                  if (!ok) return;
+                                  setState(() => _selectedLabelId = null);
+                                  await state.tasks.deleteTaskLabel(lbl.id);
+                                },
                         );
                       }),
                     ],

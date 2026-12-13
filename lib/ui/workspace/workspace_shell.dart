@@ -19,6 +19,7 @@ import '../screens/workflows_screen.dart';
 import '../settings/settings_page.dart';
 import '../shell/app_navigation.dart';
 import '../shell/destinations.dart';
+import 'command_palette.dart';
 import 'interrupted_recording_dialog.dart';
 import '../shell/hint_card.dart';
 import '../widgets/compact_session_bar.dart';
@@ -147,12 +148,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   bool get _zh => state.settings.uiLocale.startsWith('zh');
 
-  void _focusSearch() {
-    shell.openNote(shell.openNoteId);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _searchFocusNode.requestFocus();
-    });
-  }
+  void _openPalette() =>
+      CommandPalette.show(context, state, onNewNote: _createNewNote);
 
   Future<void> _openModelSetup() => ModelSetupSheet.show(context, state);
 
@@ -202,7 +199,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
 
     both(LogicalKeyboardKey.keyN, _createNewNote);
-    both(LogicalKeyboardKey.keyK, _focusSearch);
+    both(LogicalKeyboardKey.keyK, _openPalette);
     both(LogicalKeyboardKey.keyJ, () => shell.toggleGlobalChatDrawer());
     both(
       LogicalKeyboardKey.keyB,
@@ -325,6 +322,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 isChinese: zh,
                 badges: badges,
                 onSelect: shell.goTo,
+                onSearch: _openPalette,
               ),
         floatingActionButton:
             destination == AppDestination.notes && !phoneNoteOpen
@@ -350,6 +348,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             onSelect: shell.goTo,
             modelsReady: readiness.sttReady && readiness.llmReady,
             onModelStatus: _openModelSetup,
+            onSearch: _openPalette,
           ),
           Expanded(child: body),
         ],

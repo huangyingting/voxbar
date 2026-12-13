@@ -25,6 +25,10 @@ class _NotesScreenState extends State<NotesScreen> {
   final _bodyController = TextEditingController();
   String? _boundNoteId;
   bool _showTrash = false;
+
+  /// Whether the body shows the Markdown source instead of the rendered
+  /// note. Empty notes always edit.
+  bool _editing = false;
   Timer? _saveDebounce;
   NoteRecord? _pendingSaveNote;
 
@@ -63,6 +67,7 @@ class _NotesScreenState extends State<NotesScreen> {
     if (_boundNoteId != note.id) {
       _flushPendingSave();
       _boundNoteId = note.id;
+      _editing = false;
       _titleController.text = note.title;
       _bodyController.text = note.content;
     } else if (_pendingSaveNote == null &&
@@ -163,6 +168,26 @@ class _NotesScreenState extends State<NotesScreen> {
 
   /// One "AI" menu replaces the old row of rewrite chips: built-in actions,
   /// the user's custom commands, and an entry to add a new command.
+  void _applyTemplate(BuildContext context, NoteRecord active, String name) {
+    if (name == '__manage_custom__') {
+      _showCustomNoteTemplatesDialog(context);
+      return;
+    }
+    final body = _starterForTemplate(name);
+    _saveDebounce?.cancel();
+    _pendingSaveNote = null;
+    _bodyController.text = body;
+    widget.state.docs.saveNote(
+      active.copyWith(
+        title: _titleController.text.trim().isEmpty
+            ? name
+            : _titleController.text,
+        content: body,
+        templateName: name,
+      ),
+    );
+  }
+
   Widget _aiMenu(BuildContext context, NoteRecord active) {
     final state = widget.state;
     final c = context.vox;
@@ -625,6 +650,20 @@ class _NotesScreenState extends State<NotesScreen> {
           ],
         );
 
+        final compact = MediaQuery.sizeOf(context).width < 600;
+        final editToggle = active == null || _showTrash
+            ? const SizedBox.shrink()
+            : VbIconButton(
+                tooltip: _editing ? tx('Preview') : tx('Edit'),
+                icon: _editing
+                    ? Icons.visibility_outlined
+                    : Icons.edit_outlined,
+                active: _editing,
+                onPressed: () {
+                  _flushPendingSave();
+                  setState(() => _editing = !_editing);
+                },
+              );
         final editor = active == null
             ? Center(
                 child: _showTrash
@@ -647,7 +686,7 @@ class _NotesScreenState extends State<NotesScreen> {
                       ),
               )
             : Padding(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(compact ? 14 : 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -673,8 +712,78 @@ class _NotesScreenState extends State<NotesScreen> {
                             ),
                           ),
                         ),
-                        if (!_showTrash) ...[
+                        if (!_showTrash && compact) ...[
                           _aiMenu(context, active),
+                          const SizedBox(width: 4),
+                          editToggle,
+                          VbMenuButton<String>(
+                            tooltip: MaterialLocalizations.of(context)
+                                .moreButtonTooltip,
+                            icon: Icons.more_vert_rounded,
+                            onSelected: (action) async {
+                              switch (action) {
+                                case 'pin':
+                                  state.docs.toggleNotePin(active.id);
+                                case 'template':
+                                  final name = await VbPickerModal.show<String>(
+                                    context,
+                                    title: tx('Apply template'),
+                                    options: [
+                                      for (final tpl
+                                          in AppCatalogs.noteTemplates)
+                                        VbSelectOption(
+                                          value: tpl,
+                                          label: tx(tpl),
+                                        ),
+                                      for (final tpl
+                                          in state.meetings.customNoteTemplates)
+                                        VbSelectOption(
+                                          value: tpl.name,
+                                          label: '${tx('Custom:')} ${tpl.name}',
+                                        ),
+                                    ],
+                                  );
+                                  if (name != null && context.mounted) {
+                                    _applyTemplate(context, active, name);
+                                  }
+                                case 'attach':
+                                  state.docs.pickAndAttachFileToNote(active.id);
+                                case 'trash':
+                                  _flushPendingSave();
+                                  state.docs.deleteNote(active.id);
+                              }
+                            },
+                            items: [
+                              VbMenuItem(
+                                value: 'pin',
+                                label: active.isPinned
+                                    ? tx('Unpin note')
+                                    : tx('Pin note'),
+                                icon: Icons.push_pin_outlined,
+                              ),
+                              VbMenuItem(
+                                value: 'template',
+                                label: tx('Apply template'),
+                                icon: Icons.auto_fix_high_outlined,
+                              ),
+                              VbMenuItem(
+                                value: 'attach',
+                                label: strings.attachFile,
+                                icon: Icons.attach_file_rounded,
+                              ),
+                              VbMenuItem(
+                                value: 'trash',
+                                label: tx('Move to trash'),
+                                icon: Icons.delete_outline,
+                                destructive: true,
+                                dividerBefore: true,
+                              ),
+                            ],
+                          ),
+                        ] else if (!_showTrash) ...[
+                          _aiMenu(context, active),
+                          const SizedBox(width: 4),
+                          editToggle,
                           const SizedBox(width: 4),
                           VbIconButton(
                             tooltip: active.isPinned
@@ -691,25 +800,8 @@ class _NotesScreenState extends State<NotesScreen> {
                           VbMenuButton<String>(
                             tooltip: tx('Apply template'),
                             icon: Icons.auto_fix_high_outlined,
-                            onSelected: (tplName) {
-                              if (tplName == '__manage_custom__') {
-                                _showCustomNoteTemplatesDialog(context);
-                                return;
-                              }
-                              final body = _starterForTemplate(tplName);
-                              _saveDebounce?.cancel();
-                              _pendingSaveNote = null;
-                              _bodyController.text = body;
-                              state.docs.saveNote(
-                                active.copyWith(
-                                  title: _titleController.text.trim().isEmpty
-                                      ? tplName
-                                      : _titleController.text,
-                                  content: body,
-                                  templateName: tplName,
-                                ),
-                              );
-                            },
+                            onSelected: (tplName) =>
+                                _applyTemplate(context, active, tplName),
                             items: [
                               ...AppCatalogs.noteTemplates.map(
                                 (tpl) => VbMenuItem<String>(
@@ -822,28 +914,55 @@ class _NotesScreenState extends State<NotesScreen> {
                     ],
                     Divider(color: c.border),
                     Expanded(
-                      child: TextField(
-                        controller: _bodyController,
-                        readOnly: _showTrash,
-                        maxLines: null,
-                        expands: true,
-                        textAlignVertical: TextAlignVertical.top,
-                        decoration: InputDecoration(
-                          hintText: tx(
-                            'Write Markdown notes. Saved automatically to local SQLite and indexed in FTS5...',
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                        ),
-                        onChanged: (v) => _scheduleSave(
-                          active.copyWith(
-                            title: _titleController.text,
-                            content: v,
-                          ),
-                        ),
-                      ),
+                      child: !_editing && _bodyController.text.trim().isNotEmpty
+                          ? GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              // Tap the note to edit its Markdown.
+                              onTap: _showTrash
+                                  ? null
+                                  : () => setState(() => _editing = true),
+                              child: SingleChildScrollView(
+                                // Lines up with the text field's padding.
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  12,
+                                  12,
+                                  40,
+                                ),
+                                child: VbMarkdownText(
+                                  _bodyController.text,
+                                  fontSize: 15,
+                                  selectable: false,
+                                ),
+                              ),
+                            )
+                          : TextField(
+                              controller: _bodyController,
+                              autofocus: _editing,
+                              readOnly: _showTrash,
+                              maxLines: null,
+                              expands: true,
+                              textAlignVertical: TextAlignVertical.top,
+                              decoration: InputDecoration(
+                                hintText: tx(
+                                  'Write Markdown notes. Saved automatically to local SQLite and indexed in FTS5...',
+                                ),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                              ),
+                              onChanged: (v) {
+                                // Typing into an empty note keeps it in edit mode.
+                                if (!_editing) setState(() => _editing = true);
+                                _scheduleSave(
+                                  active.copyWith(
+                                    title: _titleController.text,
+                                    content: v,
+                                  ),
+                                );
+                              },
+                            ),
                     ),
                   ],
                 ),

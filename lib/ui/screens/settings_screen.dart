@@ -5,6 +5,7 @@ import '../../data/app_catalogs.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/mcp_server_service.dart';
+import '../../services/speaker_pipeline.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
@@ -2747,97 +2748,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ? '录音时悬浮展示实时字幕、音量电平与快捷控制。'
                               : 'Display floating live captions, meters, and quick controls whenever recording.',
                         ),
-                        const SizedBox(height: 10),
-                        VbSelect<String>(
-                          value: settings.speakerMode,
-                          fullWidth: true,
-                          title: tx('Speakers'),
-                          options: [
-                            VbSelectOption(
-                              value: 'solo',
-                              label: tx('Just me (no speaker separation)'),
-                            ),
-                            VbSelectOption(
-                              value: 'normal',
-                              label: tx('Up to 4 speakers'),
-                            ),
-                            VbSelectOption(
-                              value: 'large',
-                              label: tx('More than 4 speakers'),
-                            ),
-                          ],
-                          onChanged: (v) =>
-                              state.settingsController.updateSettings(
-                                settings.copyWith(speakerMode: v),
-                              ),
-                        ),
-                        const SizedBox(height: 8),
-                        VbSelect<String>(
-                          value: settings.diarizationModel,
-                          fullWidth: true,
-                          title: tx('Speaker detection model'),
-                          options: [
-                            VbSelectOption(
-                              value: 'auto',
-                              label: tx(
-                                'Automatic (Sortformer up to 4 speakers, Nemotron 3 for more)',
-                              ),
-                            ),
-                            VbSelectOption(
-                              value: 'sortformer',
-                              label: tx('Sortformer (4 or 8 speakers)'),
-                            ),
-                            VbSelectOption(
-                              value: 'nemotron3',
-                              label: tx('Nemotron 3 (up to 8 speakers)'),
-                            ),
-                          ],
-                          onChanged: (v) =>
-                              state.settingsController.updateSettings(
-                                settings.copyWith(diarizationModel: v),
-                              ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          settings.speakerMode == 'solo'
-                              ? tx('Speaker separation is off.')
-                              : switch (state.models.activeDiarizerModelId) {
-                                  final id? => txf('Using {0}.', [
-                                    state.models.liveLocalModelById(id)?.name ??
-                                        id,
-                                  ]),
-                                  null => tx(
-                                    'No speaker detection model is installed: download Sortformer or Nemotron 3 under Models to separate speakers.',
-                                  ),
-                                },
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                strings.isChinese
-                                    ? 'VAD 语音能量阈值：${settings.vadSpeechThreshold.toStringAsFixed(3)}'
-                                    : 'VAD Energy Threshold: ${settings.vadSpeechThreshold.toStringAsFixed(3)}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                            Expanded(
-                              child: Slider(
-                                value: settings.vadSpeechThreshold.clamp(
-                                  0.004,
-                                  0.08,
+                        if (!(state.models
+                                .liveLocalModelById(sileroVadModelId)
+                                ?.isInstalled ??
+                            false)) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  // Silero VAD finds speech by itself; without
+                                  // it, a loudness threshold does.
+                                  tx('Speech sensitivity (without Silero VAD)'),
+                                  style: Theme.of(context).textTheme.bodySmall,
                                 ),
-                                min: 0.004,
-                                max: 0.08,
-                                onChanged: (v) =>
-                                    state.settingsController.updateSettings(
-                                      settings.copyWith(vadSpeechThreshold: v),
-                                    ),
                               ),
-                            ),
-                          ],
-                        ),
+                              Expanded(
+                                child: Slider(
+                                  value: settings.vadSpeechThreshold.clamp(
+                                    0.004,
+                                    0.08,
+                                  ),
+                                  min: 0.004,
+                                  max: 0.08,
+                                  onChanged: (v) =>
+                                      state.settingsController.updateSettings(
+                                        settings.copyWith(
+                                          vadSpeechThreshold: v,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),

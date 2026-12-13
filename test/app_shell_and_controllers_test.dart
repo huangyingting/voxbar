@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -13,6 +14,7 @@ import 'package:voxbar/ui/foundation/state_selector.dart';
 import 'package:voxbar/ui/onboarding/setup_wizard.dart';
 import 'package:voxbar/ui/settings/settings_page.dart';
 import 'package:voxbar/ui/shell/hint_card.dart';
+import 'package:voxbar/ui/workspace/command_palette.dart';
 
 class _Counter extends ChangeNotifier {
   int a = 0;
@@ -231,6 +233,44 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.widgetWithText(SnackBar, 'Model downloaded'), findsOneWidget);
+    });
+
+    testWidgets('Ctrl+K searches everything and opens the pick', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(VoxBarApp(state: state));
+      await tester.pumpAndSettle();
+      state.shell.goTo(AppDestination.tasks);
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandPalette), findsOneWidget);
+
+      final note = state.meetings.sessions.first;
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(CommandPalette),
+          matching: find.byType(TextField),
+        ),
+        note.title,
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CommandPalette), findsNothing);
+      expect(state.shell.destination, AppDestination.notes);
+      expect(state.shell.openNoteId, note.id);
     });
 
     testWidgets('page hint appears on first visit and stays dismissed', (

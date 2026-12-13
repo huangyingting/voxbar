@@ -75,6 +75,8 @@ class _DictationScreenState extends State<DictationScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
           children: [
             VbPageHeader(
+              // The page already pads the header.
+              padding: const EdgeInsets.only(bottom: 12),
               title: strings.dictationTitle,
               subtitle: tx(
                 'Speak or draft raw thoughts and polish locally with Private AI styles.',

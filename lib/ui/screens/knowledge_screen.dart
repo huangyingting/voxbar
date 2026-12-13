@@ -43,13 +43,14 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             Container(
               padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
               decoration: BoxDecoration(
-                color: c.surface,
                 border: Border(bottom: BorderSide(color: c.border)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   VbPageHeader(
+                    // The page already pads the header.
+                    padding: const EdgeInsets.only(bottom: 12),
                     title: strings.knowledgeTitle,
                     subtitle: tx(
                       'Review extracted facts, curate memory cards, connect entities, search ingested documents, and track people and follow-ups.',

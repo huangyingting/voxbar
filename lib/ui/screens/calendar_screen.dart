@@ -28,6 +28,8 @@ class CalendarScreen extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
           children: [
             VbPageHeader(
+              // The page already pads the header.
+              padding: const EdgeInsets.only(bottom: 12),
               title: strings.calendarTitle,
               subtitle: tx(
                 'Track recurring series, import/export ICS calendars, and launch prepped sessions in one click.',

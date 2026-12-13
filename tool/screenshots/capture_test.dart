@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -286,6 +287,27 @@ final _scenarios =
           await _tap(t, 'Transcript');
         },
       ),
+      for (final (name, w, h, locale, query) in const [
+        ('palette_desk_en', 1280.0, 800.0, 'en', 'qwen'),
+        ('palette_empty_zh', 1280.0, 800.0, 'zh-CN', ''),
+        ('palette_dark_en', 1280.0, 800.0, 'en', 'android'),
+      ])
+        name: (
+          w,
+          h,
+          locale,
+          (t, s) async {
+            await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+            await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+            await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+            await _settle(t);
+            if (query.isNotEmpty) {
+              await t.enterText(find.byType(TextField).last, query);
+              await t.runAsync(() => s.meetings.searchTranscripts(query));
+              await _settle(t);
+            }
+          },
+        ),
       'settings_cloud_en': (
         1280,
         800,

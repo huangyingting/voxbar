@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
+import '../../services/speaker_pipeline.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
@@ -351,6 +353,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+          _speakersCard(zh),
         ];
       case SettingsCategory.diagnostics:
         return [
@@ -522,6 +525,103 @@ class _CategoryHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+extension on _SettingsPageState {
+  /// How many people a recording separates, and with which model.
+  Widget _speakersCard(bool zh) {
+    final settings = state.settings;
+    final models = state.models;
+    final solo = settings.speakerMode == 'solo';
+    final large = settings.speakerMode == 'large';
+    final active = models.activeDiarizerModelId;
+    // What to download when no speaker model fits the choice.
+    final wanted = switch (settings.diarizationModel) {
+      'nemotron3' => nemotronModelId,
+      'sortformer' => large ? sortformer8ModelId : sortformer4ModelId,
+      _ => large ? nemotronModelId : sortformer4ModelId,
+    };
+    final wantedSpec = models.liveLocalModelById(wanted);
+    final downloading = models.isModelDownloading(wanted);
+    return _ActionCard(
+      icon: Icons.record_voice_over_outlined,
+      title: tx('Speakers'),
+      subtitle: solo
+          ? tx('Speaker separation is off.')
+          : active != null
+          ? txf('Telling voices apart with {0}.', [
+              models.liveLocalModelById(active)?.name ?? active,
+            ])
+          : tx('Download a speaker model to tell voices apart.'),
+      actions: [
+        VbSegmentedControl<String>(
+          value: settings.speakerMode,
+          options: [
+            VbSegmentOption(
+              value: 'solo',
+              label: tx('Just me'),
+              icon: Icons.person_outline_rounded,
+            ),
+            VbSegmentOption(
+              value: 'normal',
+              label: tx('Up to 4'),
+              icon: Icons.people_outline_rounded,
+            ),
+            VbSegmentOption(
+              value: 'large',
+              label: tx('More than 4'),
+              icon: Icons.groups_outlined,
+            ),
+          ],
+          onChanged: (v) => state.settingsController.updateSettings(
+            settings.copyWith(speakerMode: v),
+          ),
+        ),
+        if (!solo)
+          SizedBox(
+            width: 340,
+            child: VbSelect<String>(
+              value: settings.diarizationModel,
+              fullWidth: true,
+              compact: true,
+              title: tx('Speaker detection model'),
+              options: [
+                VbSelectOption(
+                  value: 'auto',
+                  label: tx(
+                    'Automatic (Sortformer up to 4, Nemotron 3 for more)',
+                  ),
+                ),
+                VbSelectOption(
+                  value: 'sortformer',
+                  label: tx('Sortformer (4 or 8 speakers)'),
+                ),
+                VbSelectOption(
+                  value: 'nemotron3',
+                  label: tx('Nemotron 3 (up to 8 speakers)'),
+                ),
+              ],
+              onChanged: (v) => state.settingsController.updateSettings(
+                settings.copyWith(diarizationModel: v),
+              ),
+            ),
+          ),
+        if (!solo && active == null && wantedSpec != null)
+          VbButton(
+            label: downloading
+                ? tx('Downloading…')
+                : txf('Download {0}', [wantedSpec.name]),
+            icon: Icons.download_rounded,
+            variant: VbButtonVariant.accent,
+            size: VbButtonSize.sm,
+            loading: downloading,
+            onPressed: downloading
+                ? null
+                : () => models.downloadLocalModel(wantedSpec),
+          ),
+      ],
     );
   }
 }
