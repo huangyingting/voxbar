@@ -384,13 +384,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            HintCard(
-              settings: state.settingsController,
-              hintId: Destinations.notes.hintId,
-              icon: Destinations.notes.icon,
-              title: Destinations.notes.description(_zh),
-              tips: Destinations.notes.tips(_zh),
-            ),
+            // On a phone one card at a time: setting up speech comes first
+            // (the list shows it), the usage tips after.
+            if (state.models.modelReadiness.sttReady)
+              HintCard(
+                settings: state.settingsController,
+                hintId: Destinations.notes.hintId,
+                icon: Destinations.notes.icon,
+                title: Destinations.notes.description(_zh),
+                tips: Destinations.notes.tips(_zh),
+              ),
             Expanded(child: list),
           ],
         );

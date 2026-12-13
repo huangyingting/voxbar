@@ -559,7 +559,7 @@ class _NoticeCard extends StatelessWidget {
         border: Border.all(color: tone.withAlpha(90)),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(icon, size: 18, color: tone),
           const SizedBox(width: 10),
@@ -578,21 +578,24 @@ class _NoticeCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   body,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.35,
                     color: c.inkSecondary,
                   ),
                 ),
-                const SizedBox(height: 8),
-                VbButton(
-                  label: actionLabel,
-                  variant: VbButtonVariant.secondary,
-                  size: VbButtonSize.xs,
-                  onPressed: onAction,
-                ),
               ],
             ),
+          ),
+          const SizedBox(width: 8),
+          // Beside the text, so the card stays short above the list.
+          VbButton(
+            label: actionLabel,
+            variant: VbButtonVariant.secondary,
+            size: VbButtonSize.xs,
+            onPressed: onAction,
           ),
         ],
       ),

@@ -63,6 +63,10 @@ class _CommandPaletteState extends State<CommandPalette> {
   String _q = '';
   int _selected = 0;
 
+  /// Notes whose transcript matches [_q]. Kept here rather than in the
+  /// notes list's search state, which has its own query.
+  Set<String> _transcriptHits = const {};
+
   AppState get state => widget.state;
 
   @override
@@ -82,8 +86,11 @@ class _CommandPaletteState extends State<CommandPalette> {
     // Transcripts are searched in the database; titles and the rest match
     // as you type.
     _debounce = Timer(const Duration(milliseconds: 180), () async {
-      await state.meetings.searchTranscripts(_q);
-      if (mounted) setState(() {});
+      final q = _q;
+      final hits = q.isEmpty
+          ? const <String>{}
+          : await state.db.sessionIdsWithTranscriptMatching(q);
+      if (mounted && q == _q) setState(() => _transcriptHits = hits);
     });
   }
 
@@ -141,7 +148,17 @@ class _CommandPaletteState extends State<CommandPalette> {
       return hits;
     }
 
-    for (final s in state.meetings.workspaceNotes(query: _q).take(6)) {
+    final notes = state.meetings.workspaceNotes(query: _q);
+    final found = {for (final s in notes) s.id};
+    notes.addAll(
+      state.meetings.sessions.where(
+        (s) =>
+            !s.isTrashed &&
+            _transcriptHits.contains(s.id) &&
+            !found.contains(s.id),
+      ),
+    );
+    for (final s in notes.take(6)) {
       hits.add(_noteHit(s, tx('Meeting notes')));
     }
     for (final n
@@ -219,7 +236,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         q.isNotEmpty &&
         !s.title.toLowerCase().contains(q) &&
         !overview.toLowerCase().contains(q) &&
-        state.meetings.transcriptSearchMatches.contains(s.id);
+        _transcriptHits.contains(s.id);
     final date = DateFormat(UiText.isChinese ? 'M月d日' : 'MMM d')
         .format(s.createdAt);
     return _Hit(

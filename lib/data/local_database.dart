@@ -3065,11 +3065,6 @@ class LocalDatabase {
         await upsertNoteAiCommand(cmd);
       }
     }
-    if ((await listCustomBriefPresets()).isEmpty) {
-      for (final preset in AppCatalogs.defaultCustomBriefPresets(now)) {
-        await upsertCustomBriefPreset(preset);
-      }
-    }
     final labels = await listTaskLabels();
     if (labels.isEmpty) {
       for (final label in AppCatalogs.defaultTaskLabels(now)) {

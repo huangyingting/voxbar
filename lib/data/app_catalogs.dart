@@ -1140,27 +1140,4 @@ class AppCatalogs {
       createdAt: now,
     ),
   ];
-
-  static List<CustomBriefPreset> defaultCustomBriefPresets(DateTime now) => [
-    CustomBriefPreset(
-      id: 'brief_preset_meeting',
-      name: 'Pre-Meeting Prep',
-      description:
-          'Context from prior sessions, open action items, and attendees.',
-      scope: 'meeting',
-      promptTemplate: 'Prepare a structured pre-meeting brief with prior context, open commitments, key risks, and 3 smart questions to ask.',
-      sections: const ['Context', 'Open Commitments', 'Risks', 'Questions'],
-      createdAt: now,
-    ),
-    CustomBriefPreset(
-      id: 'brief_preset_weekly',
-      name: 'Weekly Executive Digest',
-      description:
-          'Cross-project decisions, momentum, and blockers from the past week.',
-      scope: 'weekly',
-      promptTemplate: 'Synthesize the past 7 days of sessions and tasks into an executive weekly digest: Highlights, Decisions, Blockers, and Next Week Priorities.',
-      sections: const ['Highlights', 'Decisions', 'Blockers', 'Next Week'],
-      createdAt: now,
-    ),
-  ];
 }

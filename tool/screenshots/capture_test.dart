@@ -303,7 +303,9 @@ final _scenarios =
             await _settle(t);
             if (query.isNotEmpty) {
               await t.enterText(find.byType(TextField).last, query);
-              await t.runAsync(() => s.meetings.searchTranscripts(query));
+              await t.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 300)),
+              );
               await _settle(t);
             }
           },
