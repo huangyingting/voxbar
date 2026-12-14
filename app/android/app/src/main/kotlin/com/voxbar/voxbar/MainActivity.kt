@@ -667,24 +667,35 @@ class MainActivity : FlutterActivity() {
         val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, encoding)
             .coerceAtLeast(3200)
 
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            sampleRate,
-            channelConfig,
-            encoding,
-            minBuf * 2
-        )
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return false
+        fun openRecorder(): AudioRecord? {
+            val r = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    sampleRate,
+                    channelConfig,
+                    encoding,
+                    minBuf * 2
+                )
+            } catch (_: Exception) {
+                return null
+            }
+            if (r.state != AudioRecord.STATE_INITIALIZED) {
+                r.release()
+                return null
+            }
+            return r
         }
+
+        val first = openRecorder() ?: return false
 
         currentOutputPath = outputPath
         isRecording.set(true)
         isPaused.set(false)
-        recorder.startRecording()
+        first.startRecording()
+        registerInputDeviceWatch()
 
         captureThread = Thread {
+            var recorder: AudioRecord? = first
             val outFile = File(outputPath)
             outFile.parentFile?.mkdirs()
             val raf = RandomAccessFile(outFile, "rw")
@@ -694,7 +705,45 @@ class MainActivity : FlutterActivity() {
             val buffer = ShortArray(1600) // 100ms at 16kHz
             try {
                 while (isRecording.get()) {
-                    val read = recorder.read(buffer, 0, buffer.size)
+                    val r = recorder
+                    val read = r?.read(buffer, 0, buffer.size) ?: AudioRecord.ERROR_DEAD_OBJECT
+                    if (read < 0) {
+                        // The input went away (a headset connected or
+                        // disconnected, the audio server restarted): open
+                        // the microphone again and keep the recording's
+                        // timeline by filling the gap with silence.
+                        android.util.Log.w("VoxBar", "Microphone read failed ($read); reopening")
+                        val lostAt = System.currentTimeMillis()
+                        r?.let {
+                            try { it.stop() } catch (_: Exception) {}
+                            it.release()
+                        }
+                        recorder = null
+                        var backoff = 100L
+                        while (isRecording.get() && recorder == null) {
+                            Thread.sleep(backoff)
+                            val again = openRecorder()
+                            if (again != null) {
+                                try {
+                                    again.startRecording()
+                                } catch (_: Exception) {}
+                                if (again.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                                    recorder = again
+                                } else {
+                                    again.release()
+                                }
+                            }
+                            backoff = min(backoff * 2, 2000L)
+                        }
+                        val gapBytes = (((System.currentTimeMillis() - lostAt) * sampleRate / 1000) * 2)
+                            .toInt().coerceIn(0, sampleRate * 2 * 60)
+                        if (gapBytes > 0 && !isPaused.get()) {
+                            raf.write(ByteArray(gapBytes))
+                            totalBytes += gapBytes
+                        }
+                        android.util.Log.i("VoxBar", "Microphone reopened after ${System.currentTimeMillis() - lostAt} ms")
+                        continue
+                    }
                     val active = !isPaused.get() && micEnabled.get() && !isMicMuted.get()
                     if (read > 0 && active) {
                         var sumSq = 0.0
@@ -730,8 +779,10 @@ class MainActivity : FlutterActivity() {
             } finally {
                 writeWavHeader(raf, sampleRate, 1, 16, totalBytes)
                 raf.close()
-                recorder.stop()
-                recorder.release()
+                recorder?.let {
+                    try { it.stop() } catch (_: Exception) {}
+                    it.release()
+                }
                 currentLevel = 0.0
             }
         }.also { it.start() }
@@ -842,8 +893,40 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// Logs microphones coming and going (a Bluetooth or wired headset)
+    /// while recording; a lost input is reopened by the capture loop.
+    private var inputDeviceWatch: android.media.AudioDeviceCallback? = null
+
+    private fun registerInputDeviceWatch() {
+        if (inputDeviceWatch != null) return
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val watch = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+                for (d in added) if (d.isSource) {
+                    android.util.Log.i("VoxBar", "Input added: ${deviceTypeLabel(d.type)}")
+                }
+            }
+
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+                for (d in removed) if (d.isSource) {
+                    android.util.Log.i("VoxBar", "Input removed: ${deviceTypeLabel(d.type)}")
+                }
+            }
+        }
+        am.registerAudioDeviceCallback(watch, mainHandler)
+        inputDeviceWatch = watch
+    }
+
+    private fun unregisterInputDeviceWatch() {
+        val watch = inputDeviceWatch ?: return
+        (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?.unregisterAudioDeviceCallback(watch)
+        inputDeviceWatch = null
+    }
+
     private fun stopAudioCapture(): String {
         isRecording.set(false)
+        unregisterInputDeviceWatch()
         captureThread?.join(1500)
         captureThread = null
         systemCaptureThread?.join(1500)
