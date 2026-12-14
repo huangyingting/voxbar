@@ -1,4 +1,7 @@
+import 'dart:ffi';
 import 'dart:io';
+
+import 'package:ffi/ffi.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -51,6 +54,32 @@ void main() {
         await service.stop(flush: false);
       }
       await service.dispose();
+      capture.dispose();
+    });
+
+    test('the speech engine\'s OpenMP threads sleep instead of spinning', () {
+      NativeFfiEngineService(additionalSearchPaths: const []);
+      final getenv = DynamicLibrary.process()
+          .lookupFunction<
+            Pointer<Utf8> Function(Pointer<Utf8>),
+            Pointer<Utf8> Function(Pointer<Utf8>)
+          >('getenv');
+      final name = 'OMP_WAIT_POLICY'.toNativeUtf8();
+      final value = getenv(name);
+      malloc.free(name);
+      expect(
+        value == nullptr ? null : value.toDartString(),
+        Platform.environment['OMP_WAIT_POLICY'] ?? 'PASSIVE',
+      );
+    }, skip: Platform.isLinux || Platform.isMacOS ? null : 'libgomp only');
+
+    test('meters update once a second in the background', () {
+      final capture = AudioCaptureService();
+      expect(capture.levelInterval, const Duration(milliseconds: 200));
+      capture.slowLevels = true;
+      expect(capture.levelInterval, const Duration(seconds: 1));
+      capture.slowLevels = false;
+      expect(capture.levelInterval, const Duration(milliseconds: 200));
       capture.dispose();
     });
 

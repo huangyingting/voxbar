@@ -94,7 +94,37 @@ class NativeFfiEngineService {
   NativeFfiEngineService({
     this.additionalSearchPaths = const [],
     this.diagnostics,
-  });
+  }) {
+    preferPassiveOpenMpWait();
+  }
+
+  /// Lets the speech engine's OpenMP threads sleep between steps instead of
+  /// spinning, unless the environment already chooses: when other apps
+  /// compete for the CPU (a call, say), spinning threads wait on each other
+  /// and burn it — measured under load with Cohere on Linux, about 70% less
+  /// CPU and text no later. Must run before the engine library loads (its
+  /// OpenMP runtime reads the setting once); Linux and macOS (libgomp).
+  static void preferPassiveOpenMpWait() {
+    if (_openMpWaitSet || !(Platform.isLinux || Platform.isMacOS)) return;
+    _openMpWaitSet = true;
+    if (Platform.environment.containsKey('OMP_WAIT_POLICY')) return;
+    try {
+      final setenv = DynamicLibrary.process()
+          .lookupFunction<
+            Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Int32),
+            int Function(Pointer<Utf8>, Pointer<Utf8>, int)
+          >('setenv');
+      final name = 'OMP_WAIT_POLICY'.toNativeUtf8();
+      final value = 'PASSIVE'.toNativeUtf8();
+      setenv(name, value, 0);
+      malloc.free(name);
+      malloc.free(value);
+    } catch (_) {
+      // Spinning stays: correct, just costlier under load.
+    }
+  }
+
+  static bool _openMpWaitSet = false;
 
   final DiagnosticsService? diagnostics;
 

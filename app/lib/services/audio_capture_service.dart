@@ -140,6 +140,20 @@ class AudioCaptureService {
   String? _appendToPath;
   Timer? _meterTimer;
 
+  /// Meter updates: 5 a second, or 1 while the window is in the background
+  /// (unfocused or hidden), where each update still redraws the window.
+  bool get slowLevels => _slowLevels;
+  bool _slowLevels = false;
+  set slowLevels(bool slow) {
+    if (slow == _slowLevels) return;
+    _slowLevels = slow;
+    if (_meterTimer != null) _startLevelPolling();
+  }
+
+  @visibleForTesting
+  Duration get levelInterval =>
+      Duration(milliseconds: _slowLevels ? 1000 : 200);
+
   bool _isCapturing = false;
   bool _isPaused = false;
   bool _isMicMuted = false;
@@ -916,7 +930,7 @@ class AudioCaptureService {
   void _startLevelPolling() {
     _meterTimer?.cancel();
     _lastLevels = null;
-    _meterTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
+    _meterTimer = Timer.periodic(levelInterval, (_) async {
       if (_disposed) return;
       if (!_isCapturing || _isPaused) {
         _safeEmitLevels(const AudioLevelsSnapshot(mic: 0.04, system: 0.04));
