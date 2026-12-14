@@ -26,10 +26,16 @@ class LocalInsights {
   /// [limit], in order.
   static List<KeyFact> keyFacts(List<TranscriptTurn> turns, {int limit = 8}) {
     final facts = <KeyFact>[];
+    final seen = <String>{};
     for (final t in turns) {
       final text = t.text.trim();
       if (text.isEmpty) continue;
-      if (_factPatterns.any((p) => p.hasMatch(text))) {
+      // The same thing said again is one fact.
+      final key = text.toLowerCase().replaceAll(
+        RegExp(r'[\s\p{P}]+', unicode: true),
+        '',
+      );
+      if (_factPatterns.any((p) => p.hasMatch(text)) && seen.add(key)) {
         facts.add(KeyFact(text: _shorten(text, 160), seconds: t.startSeconds));
         if (facts.length >= limit) break;
       }

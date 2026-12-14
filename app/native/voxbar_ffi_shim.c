@@ -136,6 +136,50 @@ static const char* voxbar_normalize_lang_code(
 static crispasr_session* g_crispasr_session = NULL;
 static char* g_crispasr_path = NULL;
 static int32_t g_crispasr_threads = 0;
+
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#endif
+
+/* CrispASR's prebuilt libraries compute the mel spectrogram with OpenBLAS,
+ * whose own thread pool shares the process with ggml's OpenMP threads.
+ * Together they can livelock: in a 90-minute recording every OpenBLAS
+ * worker spun in sched_yield and transcription never returned. The matrix
+ * is small, so OpenBLAS runs on the calling thread instead. Builds without
+ * OpenBLAS have nothing to change. Called with the lock held. */
+static void voxbar_single_threaded_blas(void) {
+  static int done = 0;
+  if (done) return;
+  done = 1;
+  typedef void (*set_threads_fn)(int);
+  set_threads_fn set_threads = NULL;
+#if defined(_WIN32)
+  static const char* const names[] = {"libopenblas.dll", "openblas.dll"};
+  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !set_threads; i++) {
+    HMODULE module = GetModuleHandleA(names[i]);
+    if (module) {
+      set_threads =
+          (set_threads_fn)(void*)GetProcAddress(module, "openblas_set_num_threads");
+    }
+  }
+#else
+  void* self = dlopen(NULL, RTLD_NOW);
+  if (self) {
+    set_threads = (set_threads_fn)dlsym(self, "openblas_set_num_threads");
+    dlclose(self);
+  }
+  static const char* const names[] = {"libopenblas.so.0", "libopenblas.so",
+                                      "libopenblas.0.dylib", "libopenblas.dylib"};
+  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !set_threads; i++) {
+    void* handle = dlopen(names[i], RTLD_NOW | RTLD_NOLOAD);
+    if (handle) {
+      set_threads = (set_threads_fn)dlsym(handle, "openblas_set_num_threads");
+      dlclose(handle);
+    }
+  }
+#endif
+  if (set_threads) set_threads(1);
+}
 #endif
 
 #ifdef VOXBAR_WITH_SHERPA_ONNX
@@ -618,6 +662,7 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
       voxbar_normalize_lang_code(language, lang_buf, sizeof(lang_buf), "");
 
   voxbar_lock();
+  voxbar_single_threaded_blas();
   if (!g_crispasr_session ||
       !voxbar_str_eq(g_crispasr_path, model_path) ||
       g_crispasr_threads != n_threads) {

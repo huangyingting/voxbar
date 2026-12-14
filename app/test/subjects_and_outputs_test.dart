@@ -482,6 +482,19 @@ void main() {
         ),
       ]);
       expect(facts.single.seconds, 30);
+      final repeated = LocalInsights.keyFacts([
+        for (var i = 0; i < 3; i++)
+          TranscriptTurn(
+            id: 'r$i',
+            sessionId: 's',
+            speakerId: 'a',
+            speakerName: 'A',
+            startSeconds: 40 * i,
+            endSeconds: 40 * i + 5,
+            text: i == 1 ? 'Budget is \$40k.' : 'Budget is \$40k',
+          ),
+      ]);
+      expect(repeated.map((f) => f.seconds), [0]);
 
       const subjects = [
         SubjectRefJson(name: 'Acme', kind: SubjectKind.customer),
