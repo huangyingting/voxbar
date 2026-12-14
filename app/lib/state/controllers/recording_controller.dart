@@ -243,6 +243,9 @@ class RecordingController extends WorkspaceDomain {
     ];
   }
 
+  /// A turn joined from live segments stays under this long.
+  static const int maxJoinedTurnSeconds = 60;
+
   Future<void> _ingestLivePipelineTurn(TranscriptTurn turn) async {
     final session = meetings.getSessionById(turn.sessionId);
     if (session == null) return;
@@ -262,8 +265,24 @@ class RecordingController extends WorkspaceDomain {
       await db.deleteTurns([for (final t in echoes) t.id]);
       list.removeWhere(echoes.contains);
     }
-    await db.upsertTurn(turn);
-    list.add(turn);
+    // The same voice going on after a short pause: one turn, as written.
+    final prev = list.isEmpty ? null : list.last;
+    if (turn.continuesPrevious &&
+        prev != null &&
+        prev.speakerId == turn.speakerId &&
+        prev.channel == turn.channel &&
+        !prev.isEdited &&
+        turn.endSeconds - prev.startSeconds <= maxJoinedTurnSeconds) {
+      var joined = prev.joinedWith(turn);
+      if (session.translationTarget.isNotEmpty) {
+        joined = joined.copyWith(translatedText: '');
+      }
+      await db.upsertTurn(joined);
+      list[list.length - 1] = joined;
+    } else {
+      await db.upsertTurn(turn);
+      list.add(turn);
+    }
     meetings.turnsBySession[session.id] = list;
 
     // Ensure speaker exists & update talk time

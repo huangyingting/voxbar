@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -357,9 +356,41 @@ class VadPreset {
   };
 }
 
+/// One frame of the speech being collected.
+class _VadFrame {
+  const _VadFrame({
+    required this.pcm,
+    required this.samples,
+    required this.startMs,
+    required this.endMs,
+    required this.rms,
+    required this.score,
+  });
+
+  final Uint8List pcm;
+
+  /// Length in 16 kHz samples.
+  final int samples;
+  final int startMs;
+  final int endMs;
+  final double rms;
+
+  /// How much it sounds like speech: Silero's probability, or loudness
+  /// without Silero. The lowest point is where a long segment is cut.
+  final double score;
+}
+
 /// Per-channel speech segmenter modeled after TalkBar's `voice:segment`
 /// settled / overflow / flush cadence. Speech frames come from Silero VAD
 /// when [silero] is set, otherwise from an energy + zero-crossing gate.
+///
+/// For live recording ([realtime]) text should appear soon after each
+/// pause, so segments are committed at natural pauses: after
+/// [softMinMs] of speech a short pause ([shortTailMs]) ends one, a segment
+/// never runs past [maxSegmentMs] and is then cut where speech is weakest in
+/// its last [cutWindowMs] (not mid-word), and the start of a pause
+/// ([pauseOnsetMs]) is reported ([takePauseOnset]) so decoding can start
+/// before the pause is confirmed.
 class ChannelVadBuffer {
   ChannelVadBuffer({
     required this.channel,
@@ -370,6 +401,8 @@ class ChannelVadBuffer {
     this.sampleRate = 16000,
     this.silero,
     this.speechProbability = sileroSpeechProbability,
+    this.realtime = false,
+    this.shortTailMs = defaultShortTailMs,
   });
 
   final AudioChannel channel;
@@ -388,22 +421,52 @@ class ChannelVadBuffer {
   /// This buffer's: see [VadPreset].
   double speechProbability;
 
+  /// Live recording: commit at natural pauses and report pause onsets.
+  final bool realtime;
+
+  /// Set while the speech engine is behind: longer segments, fewer decodes,
+  /// so it catches up.
+  bool catchingUp = false;
+
+  /// Decode time / audio time of the speech engine, once measured. An early
+  /// decode then starts just soon enough to finish as the pause is
+  /// confirmed: later starts waste fewer decodes on speech that resumes.
+  double? decodeRealtimeFactor;
+
+  /// After this much speech a short pause ends a segment (live).
+  static const int softMinMs = 2500;
+
+  /// The short pause.
+  final int shortTailMs;
+  static const int defaultShortTailMs = 500;
+
+  /// The earliest a pause may count as a possible end, so decoding can
+  /// start (live); see [decodeRealtimeFactor].
+  static const int pauseOnsetMs = 200;
+
+  /// Speech shorter than this isn't worth decoding early.
+  static const int minSpeculativeMs = 900;
+
+  /// Where a segment at [maxSegmentMs] may be cut.
+  static const int cutWindowMs = 1500;
+
   static const int maxActiveBufferBytes = 16 * 1024 * 1024; // 16 MiB OOM guard
 
-  final List<(Uint8List, int)> _preRoll = []; // (pcm, 16 kHz samples)
-  final BytesBuilder _activeBytes = BytesBuilder(copy: false);
+  final List<_VadFrame> _preRoll = [];
+  final List<_VadFrame> _active = [];
+  int _activeBytes = 0;
   bool _inSpeech = false;
-  int _segmentStartMs = 0;
   int _lastSpeechMs = 0;
-  int _currentEndMs = 0;
-  double _peakRms = 0;
   int _samples = 0; // 16 kHz samples seen on this channel
   int _segmentStartSample = 0;
   double _sileroProbability = 0;
+  bool _pauseSignaled = false;
+  bool _pauseReady = false;
 
   bool get isSpeaking => _inSpeech;
-  int get activeDurationMs =>
-      _inSpeech ? math.max(0, _currentEndMs - _segmentStartMs) : 0;
+  int get activeDurationMs => _inSpeech && _active.isNotEmpty
+      ? math.max(0, _active.last.endMs - _active.first.startMs)
+      : 0;
 
   /// Processes one PCM16 frame and returns a finalized [VadSegment] when a
   /// settled silence tail or overflow duration boundary is reached.
@@ -417,66 +480,84 @@ class ChannelVadBuffer {
         (frame.pcm16.length ~/ 2) * 16000 ~/ math.max(1, frame.sampleRate);
     final vad = silero;
     final bool isSpeechFrame;
+    final double score;
     if (vad != null) {
       final probs = vad.accept(
         samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate),
       );
       if (probs.isNotEmpty) _sileroProbability = probs.reduce(math.max);
       isSpeechFrame = _sileroProbability >= speechProbability;
+      score = _sileroProbability;
     } else {
       final zcr = computeZeroCrossingRate(frame.pcm16);
       // Speech: energy above threshold with a moderate zero-crossing rate.
       isSpeechFrame = rms >= speechThreshold && zcr >= 0.005 && zcr <= 0.45;
+      score = rms;
     }
+    final f = _VadFrame(
+      pcm: frame.pcm16,
+      samples: frameSamples,
+      startMs: frame.timestampMs,
+      endMs: endMs,
+      rms: rms,
+      score: score,
+    );
     final frameStartSample = _samples;
     _samples += frameSamples;
 
     if (!_inSpeech) {
       if (isSpeechFrame) {
         _inSpeech = true;
-        _segmentStartMs = math.max(
-          0,
-          frame.timestampMs - (_preRoll.length * frameMs),
-        );
+        // Only audio right before this frame leads into the speech: not a
+        // frame from before a gap in capture.
+        _preRoll.removeWhere((p) => p.endMs < frame.timestampMs - 300);
         _segmentStartSample = frameStartSample;
-        _lastSpeechMs = endMs;
-        _currentEndMs = endMs;
-        _peakRms = rms;
-        _activeBytes.clear();
-        for (final (pcm, n) in _preRoll) {
-          _activeBytes.add(pcm);
-          _segmentStartSample -= n;
+        for (final p in _preRoll) {
+          _segmentStartSample -= p.samples;
         }
+        _active
+          ..clear()
+          ..addAll(_preRoll)
+          ..add(f);
+        _activeBytes = _active.fold(0, (n, x) => n + x.pcm.length);
         _preRoll.clear();
-        _activeBytes.add(frame.pcm16);
+        _lastSpeechMs = endMs;
+        _pauseSignaled = false;
+        _pauseReady = false;
       } else {
-        _preRoll.add((frame.pcm16, frameSamples));
-        if (_preRoll.length > 2) {
-          _preRoll.removeAt(0);
-        }
+        _preRoll.add(f);
+        if (_preRoll.length > 2) _preRoll.removeAt(0);
       }
       return null;
     }
 
     // Currently in an active speech segment.
-    _activeBytes.add(frame.pcm16);
-    _currentEndMs = endMs;
-    if (rms > _peakRms) _peakRms = rms;
+    _active.add(f);
+    _activeBytes += f.pcm.length;
     if (isSpeechFrame) {
       _lastSpeechMs = endMs;
+      _pauseSignaled = false;
+      _pauseReady = false;
     }
 
-    final segmentDuration = _currentEndMs - _segmentStartMs;
-    if (segmentDuration >= maxSegmentMs ||
-        _activeBytes.length >= maxActiveBufferBytes) {
-      return _finalize(VadTriggerReason.overflow);
+    final segmentDuration = endMs - _active.first.startMs;
+    final cap = catchingUp ? maxSegmentMs * 3 ~/ 2 : maxSegmentMs;
+    if (segmentDuration >= cap || _activeBytes >= maxActiveBufferBytes) {
+      return realtime ? _cutAtWeakest() : _finalize(VadTriggerReason.overflow);
     }
 
-    final silenceDuration = _currentEndMs - _lastSpeechMs;
+    final silenceDuration = endMs - _lastSpeechMs;
     if (!isSpeechFrame && silenceDuration >= _tailFor(segmentDuration)) {
       return _finalize(VadTriggerReason.settled);
     }
-
+    if (realtime &&
+        !isSpeechFrame &&
+        !_pauseSignaled &&
+        silenceDuration >= _onsetFor(segmentDuration) &&
+        segmentDuration >= minSpeculativeMs) {
+      _pauseSignaled = true;
+      _pauseReady = true;
+    }
     return null;
   }
 
@@ -486,36 +567,53 @@ class ChannelVadBuffer {
   /// instead of after it.
   int _tailFor(int segmentMs) {
     final base = silero != null ? math.min(silenceTailMs, 700) : silenceTailMs;
-    if (segmentMs < 4000) return base;
-    if (segmentMs < 8000) return math.max(300, base ~/ 2);
-    return 250;
+    if (!realtime) {
+      if (segmentMs < 4000) return base;
+      if (segmentMs < 8000) return math.max(300, base ~/ 2);
+      return 250;
+    }
+    final soft = catchingUp ? softMinMs * 2 : softMinMs;
+    return segmentMs < soft ? base : math.min(base, shortTailMs);
+  }
+
+  /// When to start decoding in a pause: the decode should end as the pause
+  /// is confirmed, with 100 ms to spare.
+  int _onsetFor(int segmentMs) {
+    final tail = _tailFor(segmentMs);
+    final rtf = decodeRealtimeFactor;
+    if (rtf == null) return pauseOnsetMs;
+    final decodeMs = (segmentMs * rtf).round() + 100;
+    return (tail - decodeMs).clamp(
+      pauseOnsetMs,
+      math.max(pauseOnsetMs, tail - 50),
+    );
+  }
+
+  /// The speech so far, once per pause, when a pause starts (live): decode
+  /// it now, and if the pause holds it is the segment.
+  VadSegment? takePauseOnset() {
+    if (!_pauseReady) return null;
+    _pauseReady = false;
+    return snapshotActiveSegment();
   }
 
   /// Non-destructively snapshots the currently buffered speech bytes so
   /// rolling real-time partial transcription can decode words while the user
   /// is still speaking without resetting VAD state.
   VadSegment? snapshotActiveSegment() {
-    if (!_inSpeech || _activeBytes.isEmpty) return null;
-    final duration = _currentEndMs - _segmentStartMs;
-    if (duration < minSegmentMs) return null;
-    final bytes = _activeBytes.toBytes();
-    if (bytes.isEmpty) return null;
-    return VadSegment(
-      channel: channel,
-      sampleRate: sampleRate,
-      pcm16: bytes,
-      startMs: _segmentStartMs,
-      endMs: _currentEndMs,
-      peakRms: _peakRms,
-      reason: VadTriggerReason.settled,
+    if (!_inSpeech || _active.isEmpty) return null;
+    if (_active.last.endMs - _active.first.startMs < minSegmentMs) return null;
+    return _segmentOf(
+      _active,
+      VadTriggerReason.settled,
       startSample: _segmentStartSample,
-      endSample: _samples,
+      speechEndMs: _lastSpeechMs,
     );
   }
 
   /// Flushes any active speech segment on pause/stop.
   VadSegment? flush() {
-    if (!_inSpeech || _activeBytes.isEmpty) {
+    if (!_inSpeech || _active.isEmpty) {
       reset();
       return null;
     }
@@ -525,41 +623,85 @@ class ChannelVadBuffer {
   void reset() {
     _inSpeech = false;
     _preRoll.clear();
-    _activeBytes.clear();
-    _segmentStartMs = 0;
+    _active.clear();
+    _activeBytes = 0;
     _lastSpeechMs = 0;
-    _currentEndMs = 0;
-    _peakRms = 0;
+    _pauseSignaled = false;
+    _pauseReady = false;
   }
 
   VadSegment? _finalize(VadTriggerReason reason) {
-    final bytes = _activeBytes.takeBytes();
-    final start = _segmentStartMs;
-    final end = _currentEndMs;
-    final peak = _peakRms;
-    final speechEnd = _lastSpeechMs > 0 ? _lastSpeechMs : end;
-    final duration = end - start;
-
-    _inSpeech = false;
-    _segmentStartMs = 0;
-    _lastSpeechMs = 0;
-    _currentEndMs = 0;
-    _peakRms = 0;
-
-    if (duration < minSegmentMs || bytes.isEmpty) {
+    final frames = List<_VadFrame>.of(_active);
+    final speechEnd = _lastSpeechMs > 0 ? _lastSpeechMs : frames.last.endMs;
+    final startSample = _segmentStartSample;
+    reset();
+    if (frames.isEmpty ||
+        frames.last.endMs - frames.first.startMs < minSegmentMs) {
       return null;
+    }
+    return _segmentOf(
+      frames,
+      reason,
+      startSample: startSample,
+      speechEndMs: speechEnd,
+    );
+  }
+
+  /// At [maxSegmentMs] mid-speech: commit up to where speech is weakest in
+  /// the last [cutWindowMs] and keep collecting the rest as the next segment.
+  VadSegment? _cutAtWeakest() {
+    final end = _active.last.endMs;
+    var cut = -1;
+    for (var i = _active.length - 2; i >= 1; i--) {
+      if (_active[i].endMs < end - cutWindowMs) break;
+      if (cut < 0 || _active[i].score < _active[cut].score) cut = i;
+    }
+    if (cut < 0) return _finalize(VadTriggerReason.overflow);
+    final head = _active.sublist(0, cut + 1);
+    final rest = _active.sublist(cut + 1);
+    final startSample = _segmentStartSample;
+    final headSamples = head.fold(0, (n, f) => n + f.samples);
+    _active
+      ..clear()
+      ..addAll(rest);
+    _activeBytes = rest.fold(0, (n, f) => n + f.pcm.length);
+    _segmentStartSample = startSample + headSamples;
+    _pauseSignaled = false;
+    _pauseReady = false;
+    if (head.last.endMs - head.first.startMs < minSegmentMs) return null;
+    return _segmentOf(
+      head,
+      VadTriggerReason.overflow,
+      startSample: startSample,
+      speechEndMs: head.last.endMs,
+    );
+  }
+
+  VadSegment _segmentOf(
+    List<_VadFrame> frames,
+    VadTriggerReason reason, {
+    required int startSample,
+    required int speechEndMs,
+  }) {
+    final bytes = BytesBuilder(copy: false);
+    var peak = 0.0;
+    var samples = 0;
+    for (final f in frames) {
+      bytes.add(f.pcm);
+      if (f.rms > peak) peak = f.rms;
+      samples += f.samples;
     }
     return VadSegment(
       channel: channel,
-      pcm16: bytes,
+      pcm16: bytes.takeBytes(),
       sampleRate: sampleRate,
-      startMs: start,
-      endMs: end,
+      startMs: frames.first.startMs,
+      endMs: frames.last.endMs,
       peakRms: peak,
       reason: reason,
-      startSample: _segmentStartSample,
-      endSample: _samples,
-      speechEndMs: speechEnd,
+      startSample: startSample,
+      endSample: startSample + samples,
+      speechEndMs: math.min(speechEndMs, frames.last.endMs),
     );
   }
 
@@ -600,6 +742,36 @@ class _QueuedSegment {
   final String sessionId;
 }
 
+/// A decode started when a pause began. If the pause holds, it is the
+/// segment's text, ready before the pause is confirmed; if speech resumes it
+/// is shown as the caption.
+class _Speculation {
+  _Speculation({required this.segment, required this.epoch});
+
+  final VadSegment segment;
+  final int epoch;
+  final Stopwatch clock = Stopwatch()..start();
+  late final Future<TranscriptionResult?> result;
+  int decodeMs = 0;
+
+  /// Taken as a segment's final text.
+  bool reused = false;
+}
+
+/// Where the last final segment of a channel ended, to tell whether the
+/// next one continues it.
+class _LastFinal {
+  const _LastFinal({
+    required this.endMs,
+    required this.speakerId,
+    required this.cutMidSpeech,
+  });
+
+  final int endMs;
+  final String speakerId;
+  final bool cutMidSpeech;
+}
+
 /// diarization -> live translation -> inactivity guard -> post-enhancement flow.
 class LiveTranscriptionService {
   LiveTranscriptionService({
@@ -608,9 +780,7 @@ class LiveTranscriptionService {
     this.ffiEngine,
     this.modelPathResolver,
     this.diagnostics,
-    int maxPendingSegments = 8,
-    this.partialUpdateIntervalMs = 1400,
-    this.minPartialSpeechMs = 900,
+    int maxPendingSegments = 48,
   }) : _client = httpClient ?? http.Client(),
        maxPendingSegments = maxPendingSegments < 1 ? 1 : maxPendingSegments;
 
@@ -621,13 +791,11 @@ class LiveTranscriptionService {
   /// Installed path of a catalog model (ASR, VAD, diarizer, speaker), or null.
   final String? Function(String modelId)? modelPathResolver;
   final DiagnosticsService? diagnostics;
+
+  /// Segments waiting for the speech engine before the oldest is dropped.
+  /// Live segments get longer when it falls behind (see
+  /// [ChannelVadBuffer.catchingUp]), so this is only a memory guard.
   final int maxPendingSegments;
-
-  /// Minimum interval between rolling interim ASR passes per audio channel.
-  final int partialUpdateIntervalMs;
-
-  /// Minimum active speech duration before dispatching the first interim pass.
-  final int minPartialSpeechMs;
   final _uuid = const Uuid();
 
   /// Cooldown duration after a local/remote HTTP ASR endpoint fails to connect
@@ -737,19 +905,25 @@ class LiveTranscriptionService {
     AudioChannel.mic: 0,
     AudioChannel.system: 0,
   };
-  final Map<AudioChannel, bool> _partialInFlight = {
-    AudioChannel.mic: false,
-    AudioChannel.system: false,
-  };
-  final Map<AudioChannel, DateTime> _lastPartialDispatchedAt = {};
+  final Map<AudioChannel, _Speculation> _speculations = {};
+
+  /// Speculative decodes taken as segments' final text.
+  final Expando<_Speculation> _reusedDecode = Expando<_Speculation>();
+  final Map<AudioChannel, _LastFinal> _lastFinal = {};
   final Map<AudioChannel, String> _latestInterimText = {};
   final Map<AudioChannel, DateTime> _fallbackBackoffUntil = {};
 
-  /// Interim captions re-decode the whole growing speech buffer on every
-  /// pass, so they are only worth running when the engine decodes much faster
-  /// than real time. Above this real-time factor they are suspended so final
-  /// segments get the CPU (and the UI keeps its cores).
+  /// Above this real-time factor a decode that speech interrupts costs too
+  /// much: pauses aren't decoded early and captions wait for the segment.
   static const double maxInterimRealtimeFactor = 0.5;
+
+  /// A live segment should decode in about this long, so text follows a
+  /// pause quickly; slow engines get shorter segments.
+  static const int targetDecodeMs = 2000;
+
+  /// A segment starting within this of the previous one's end (which
+  /// includes the pause that ended it) continues the same sentence.
+  static const int continuationGapMs = 500;
 
   /// Exponential moving average of decode latency / audio duration for the
   /// current session's backend; `null` until the first successful decode.
@@ -761,10 +935,6 @@ class LiveTranscriptionService {
   /// minimized); interim passes are skipped when nobody is watching.
   bool captionsVisible = true;
 
-  /// Latency of the last interim pass; the next pass waits at least three
-  /// times as long, capping interim work at ~1/3 of one ASR worker.
-  int _lastInterimLatencyMs = 0;
-
   bool get interimCaptionsEnabled {
     if (_settings.lowPowerMode || !captionsVisible) return false;
     // Until a decode is measured the first interim pass is the probe: on a
@@ -773,11 +943,53 @@ class LiveTranscriptionService {
     return rtf == null || rtf <= maxInterimRealtimeFactor;
   }
 
-  /// ASR threads: the engine default, or at most 4 (half the cores) in
-  /// low-power mode.
-  static int? _asrThreads(WorkspaceSettings settings) => settings.lowPowerMode
-      ? (Platform.numberOfProcessors ~/ 2).clamp(1, 4)
-      : null;
+  /// ASR threads: the engine default, or 1 in low-power mode.
+  static int? _asrThreads(WorkspaceSettings settings) =>
+      settings.lowPowerMode ? 1 : null;
+
+  /// The longest live segment: [targetDecodeMs] of decoding at the measured
+  /// speed, between 5 and 8 s (the setting can only shorten it).
+  int _liveSegmentCapMs() {
+    final rtf = _measuredRealtimeFactor;
+    final bySpeed = rtf == null || rtf <= 0
+        ? 8000
+        : (targetDecodeMs / rtf).round().clamp(5000, 8000);
+    return math.min(bySpeed, math.max(4000, _settings.vadMaxSegmentMs));
+  }
+
+  /// Loads the speech model, then measures how fast it decodes on this
+  /// device, so live segments fit the device from the first sentence.
+  Future<void> _warmUpAndMeasure(
+    String runtimeEngine,
+    String modelPath,
+    String sessionId,
+  ) async {
+    final engine = ffiEngine;
+    if (engine == null) return;
+    try {
+      final loaded = await engine.warmupAsrModel(
+        runtimeEngine: runtimeEngine,
+        modelPath: modelPath,
+      );
+      if (!loaded || _activeSessionId != sessionId) return;
+      final rtf = await engine.measureAsrSpeed(
+        runtimeEngine: runtimeEngine,
+        modelPath: modelPath,
+      );
+      if (rtf != null &&
+          _activeSessionId == sessionId &&
+          _measuredRealtimeFactor == null) {
+        _recordDecodeSpeed((rtf * 1000).round(), 1000);
+        diagnostics?.info(
+          'stt',
+          'Speech model speed on this device',
+          data: {'realtimeFactor': rtf.toStringAsFixed(3)},
+        );
+      }
+    } catch (_) {
+      // The first real decode measures it instead.
+    }
+  }
 
   /// Records the speed of a final (not interim) decode.
   void _recordDecodeSpeed(int latencyMs, int audioMs) {
@@ -786,6 +998,15 @@ class LiveTranscriptionService {
     final prev = _measuredRealtimeFactor;
     final next = prev == null ? rtf : prev * 0.6 + rtf * 0.4;
     _measuredRealtimeFactor = next;
+    if (_running) {
+      final cap = _liveSegmentCapMs();
+      _micVad
+        ..maxSegmentMs = cap
+        ..decodeRealtimeFactor = next;
+      _systemVad
+        ..maxSegmentMs = cap
+        ..decodeRealtimeFactor = next;
+    }
   }
 
   String? _activeSessionId;
@@ -819,16 +1040,15 @@ class LiveTranscriptionService {
     if (channel != null) {
       _channelEpoch[channel] = (_channelEpoch[channel] ?? 0) + 1;
       _latestInterimText.remove(channel);
-      _lastPartialDispatchedAt.remove(channel);
-      _partialInFlight[channel] = false;
+      _speculations.remove(channel);
       return;
     }
     for (final ch in AudioChannel.values) {
       _channelEpoch[ch] = (_channelEpoch[ch] ?? 0) + 1;
-      _partialInFlight[ch] = false;
     }
     _latestInterimText.clear();
-    _lastPartialDispatchedAt.clear();
+    _speculations.clear();
+    _lastFinal.clear();
     _fallbackBackoffUntil.clear();
   }
 
@@ -863,7 +1083,6 @@ class LiveTranscriptionService {
     _unreachableHttpBackoffUntil.clear();
     _resetInterimState();
     _measuredRealtimeFactor = null;
-    _lastInterimLatencyMs = 0;
 
     _activeSessionId = sessionId;
     var effectiveSettings = settings;
@@ -905,12 +1124,7 @@ class LiveTranscriptionService {
         asrSpec != null &&
         ffiEngine != null) {
       unawaited(
-        ffiEngine!
-            .warmupAsrModel(
-              runtimeEngine: asrSpec.runtimeEngine,
-              modelPath: resolvedModelPath,
-            )
-            .catchError((Object _) => false),
+        _warmUpAndMeasure(asrSpec.runtimeEngine, resolvedModelPath, sessionId),
       );
     }
     diagnostics?.updateTelemetry(
@@ -956,17 +1170,19 @@ class LiveTranscriptionService {
       channel: AudioChannel.mic,
       speechThreshold: preset.speechThreshold,
       silenceTailMs: preset.silenceTailMs,
-      maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
+      maxSegmentMs: _liveSegmentCapMs(),
       silero: openSilero(),
       speechProbability: preset.sileroProbability,
+      realtime: true,
     );
     _systemVad = ChannelVadBuffer(
       channel: AudioChannel.system,
       speechThreshold: preset.speechThreshold,
       silenceTailMs: preset.silenceTailMs,
-      maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
+      maxSegmentMs: _liveSegmentCapMs(),
       silero: openSilero(),
       speechProbability: preset.sileroProbability,
+      realtime: true,
     );
     final directory =
         speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You');
@@ -1178,6 +1394,14 @@ class LiveTranscriptionService {
     }
   }
 
+  /// Longer live segments while the engine is behind, so it catches up.
+  void _updateCatchUp() {
+    if (!_running) return;
+    final behind = _pendingSegments.length >= 2;
+    _micVad.catchingUp = behind;
+    _systemVad.catchingUp = behind;
+  }
+
   void _enqueueSegment(VadSegment segment) {
     final sessionId = _activeSessionId;
     if (sessionId == null) return;
@@ -1194,6 +1418,7 @@ class LiveTranscriptionService {
     _pendingSegments.addLast(
       _QueuedSegment(segment: segment, sessionId: sessionId),
     );
+    _updateCatchUp();
     diagnostics?.info(
       'vad',
       'VAD segment enqueued',
@@ -1221,6 +1446,7 @@ class LiveTranscriptionService {
     try {
       while (_pendingSegments.isNotEmpty) {
         final item = _pendingSegments.removeFirst();
+        _updateCatchUp();
         if (_activeSessionId != item.sessionId) {
           continue;
         }
@@ -1342,41 +1568,23 @@ class LiveTranscriptionService {
           isInterimResult: hasInterim,
         ),
       );
-
-      final backoffUntil = _fallbackBackoffUntil[frame.channel];
-      final inBackoff = backoffUntil != null && now.isBefore(backoffUntil);
-      final lastDispatched = _lastPartialDispatchedAt[frame.channel];
-      final intervalReady =
-          lastDispatched == null ||
-          now.difference(lastDispatched).inMilliseconds >=
-              math.max(partialUpdateIntervalMs, _lastInterimLatencyMs * 3);
-      if (!inBackoff &&
-          intervalReady &&
-          interimCaptionsEnabled &&
-          _inFlightTranscriptions == 0 &&
-          _pendingSegments.isEmpty &&
-          !(ffiEngine?.isAsrBusy ?? false) &&
-          vad.activeDurationMs >= minPartialSpeechMs &&
-          !(_partialInFlight[frame.channel] ?? false)) {
-        final snap = vad.snapshotActiveSegment();
-        final sessionId = _activeSessionId;
-        if (snap != null && sessionId != null) {
-          final epoch = _channelEpoch[frame.channel] ?? 0;
-          _lastPartialDispatchedAt[frame.channel] = now;
-          _partialInFlight[frame.channel] = true;
-          unawaited(
-            _runPartialTranscription(
-              channel: frame.channel,
-              segment: snap,
-              epoch: epoch,
-              sessionId: sessionId,
-            ),
-          );
-        }
-      }
     }
 
+    // A pause may be the end: decode what was said so far now, so the text
+    // is ready when the pause is confirmed (or is the caption if not).
+    final pause = vad.takePauseOnset();
+    if (pause != null) _speculate(frame.channel, pause);
+
     if (completed != null) {
+      // The decode started at the pause is this segment's text when no
+      // speech came after it.
+      final speculation = _speculations[frame.channel];
+      if (speculation != null &&
+          speculation.segment.startSample == completed.startSample &&
+          speculation.segment.speechEndMs == completed.speechEndMs) {
+        speculation.reused = true;
+        _reusedDecode[completed] = speculation;
+      }
       _resetInterimState(channel: frame.channel);
       _safeEmitPartial(
         LivePartialTranscript(
@@ -1393,75 +1601,108 @@ class LiveTranscriptionService {
     }
   }
 
-  Future<void> _runPartialTranscription({
-    required AudioChannel channel,
-    required VadSegment segment,
-    required int epoch,
-    required String sessionId,
-  }) async {
+  /// Starts decoding [segment], the speech up to a pause that just began,
+  /// while the engine is idle. If the pause holds, the segment finalizes
+  /// with no new speech and takes this result (see [_processSegment]); if
+  /// speech resumes it is shown as the caption.
+  void _speculate(AudioChannel channel, VadSegment segment) {
+    final sessionId = _activeSessionId;
+    if (sessionId == null ||
+        _paused ||
+        _settings.lowPowerMode ||
+        _inFlightTranscriptions > 0 ||
+        _pendingSegments.isNotEmpty ||
+        (ffiEngine?.isAsrBusy ?? false)) {
+      return;
+    }
+    final rtf = _measuredRealtimeFactor;
+    if (rtf != null && rtf > maxInterimRealtimeFactor) return;
+    final backoffUntil = _fallbackBackoffUntil[channel];
+    if (backoffUntil != null && DateTime.now().isBefore(backoffUntil)) return;
+    final epoch = _channelEpoch[channel] ?? 0;
+    final speculation = _Speculation(segment: segment, epoch: epoch);
+    _speculations[channel] = speculation;
+    speculation.result = _decodeSpeculation(speculation);
+    unawaited(
+      speculation.result.then(
+        (result) => _showSpeculation(channel, speculation, result, sessionId),
+      ),
+    );
+  }
+
+  Future<TranscriptionResult?> _decodeSpeculation(
+    _Speculation speculation,
+  ) async {
     try {
-      final sw = Stopwatch()..start();
       final result = await transcribeSegment(
-        segment: segment,
+        segment: speculation.segment,
         settings: _settings,
         providers: _providers,
         interim: true,
       );
-      _lastInterimLatencyMs = sw.elapsedMilliseconds;
-      perf.recordDecode(
-        interim: true,
-        audioMs: segment.durationMs,
-        decodeMs: _lastInterimLatencyMs,
-      );
-      // The first decode of a session measures the engine's speed.
-      if (_measuredRealtimeFactor == null && result.text.trim().isNotEmpty) {
-        _recordDecodeSpeed(
-          _lastInterimLatencyMs,
-          segment.endMs - segment.startMs,
-        );
-      }
-      if (!_running ||
-          _paused ||
-          _activeSessionId != sessionId ||
-          (_channelEpoch[channel] ?? -1) != epoch) {
-        return;
-      }
-      if (result.backend == 'offline-vad-fallback') {
-        _usedFallbackInSession = true;
-        _lastFallbackReason = result.blockedByPrivateAi
-            ? 'private-ai-blocked'
-            : 'no-asr-engine';
-        _fallbackBackoffUntil[channel] = DateTime.now().add(
-          const Duration(seconds: 6),
-        );
-        return;
-      }
-      final normalized = GlossaryService.applyReplacements(
-        applyCustomVocabulary(result.text.trim(), _settings.customVocabulary),
-        _settings.glossaryReplacements,
-      );
-      if (normalized.isEmpty) return;
-      _latestInterimText[channel] = normalized;
-      final vad = channel == AudioChannel.mic ? _micVad : _systemVad;
-      _safeEmitPartial(
-        LivePartialTranscript(
-          channel: channel,
-          speakerLabel: channel == AudioChannel.mic ? 'You' : 'Others',
-          text: normalized,
-          rms: segment.peakRms,
-          durationMs: vad.isSpeaking
-              ? vad.activeDurationMs
-              : segment.durationMs,
-          isActive: true,
-          isInterimResult: true,
-        ),
-      );
+      speculation.decodeMs = speculation.clock.elapsedMilliseconds;
+      return result;
     } catch (_) {
-      // Interim ASR failures (including EngineBusyException when a final
-      // segment claimed the engine) are non-fatal; the final turn is decoded.
-    } finally {
-      _partialInFlight[channel] = false;
+      // Busy (a final segment claimed the engine) or failed: the segment is
+      // decoded when it finalizes.
+      return null;
     }
+  }
+
+  /// Shows a speculative decode as the caption when speech went on after
+  /// the pause; one taken as a segment's text counts as that final decode.
+  void _showSpeculation(
+    AudioChannel channel,
+    _Speculation speculation,
+    TranscriptionResult? result,
+    String sessionId,
+  ) {
+    if (result == null) return;
+    final segment = speculation.segment;
+    if (result.backend == 'offline-vad-fallback') {
+      _usedFallbackInSession = true;
+      _lastFallbackReason = result.blockedByPrivateAi
+          ? 'private-ai-blocked'
+          : 'no-asr-engine';
+      _fallbackBackoffUntil[channel] = DateTime.now().add(
+        const Duration(seconds: 6),
+      );
+      return;
+    }
+    if (_measuredRealtimeFactor == null && result.text.trim().isNotEmpty) {
+      _recordDecodeSpeed(speculation.decodeMs, segment.durationMs);
+    }
+    if (speculation.reused) return;
+    perf.recordDecode(
+      interim: true,
+      audioMs: segment.durationMs,
+      decodeMs: speculation.decodeMs,
+    );
+    if (!_running ||
+        _paused ||
+        _activeSessionId != sessionId ||
+        (_channelEpoch[channel] ?? -1) != speculation.epoch ||
+        !interimCaptionsEnabled) {
+      return;
+    }
+    final normalized = GlossaryService.applyReplacements(
+      applyCustomVocabulary(result.text.trim(), _settings.customVocabulary),
+      _settings.glossaryReplacements,
+    );
+    if (normalized.isEmpty) return;
+    _latestInterimText[channel] = normalized;
+    final vad = channel == AudioChannel.mic ? _micVad : _systemVad;
+    _safeEmitPartial(
+      LivePartialTranscript(
+        channel: channel,
+        speakerLabel: _speakerLabel(channel),
+        text: normalized,
+        rms: segment.peakRms,
+        durationMs: vad.isSpeaking ? vad.activeDurationMs : segment.durationMs,
+        isActive: true,
+        isInterimResult: true,
+      ),
+    );
   }
 
   Future<void> _processSegment(
@@ -1479,11 +1720,17 @@ class LiveTranscriptionService {
       ),
     );
     try {
-      final result = await transcribeSegment(
-        segment: segment,
-        settings: _settings,
-        providers: _providers,
-      );
+      // Decoded already when the pause began?
+      final speculation = _reusedDecode[segment];
+      var early = speculation == null ? null : await speculation.result;
+      if (early?.backend == 'offline-vad-fallback') early = null;
+      final result =
+          early ??
+          await transcribeSegment(
+            segment: segment,
+            settings: _settings,
+            providers: _providers,
+          );
       sw.stop();
       if (_activeSessionId != sessionId) return;
       if (result.backend == 'offline-vad-fallback') {
@@ -1494,11 +1741,14 @@ class LiveTranscriptionService {
       } else {
         _usedFallbackInSession = false;
         _lastFallbackReason = null;
-        _recordDecodeSpeed(sw.elapsedMilliseconds, segment.durationMs);
+        final decodeMs = early != null
+            ? speculation!.decodeMs
+            : sw.elapsedMilliseconds;
+        if (early == null) _recordDecodeSpeed(decodeMs, segment.durationMs);
         perf.recordDecode(
           interim: false,
           audioMs: segment.durationMs,
-          decodeMs: sw.elapsedMilliseconds,
+          decodeMs: decodeMs,
         );
       }
       final trimmedOut = result.text.trim();
@@ -1550,6 +1800,21 @@ class LiveTranscriptionService {
           voice?.id ??
           (segment.channel == AudioChannel.mic ? 'sp_you' : 'sp_others');
 
+      // Short live segments of one sentence are joined again: the same
+      // voice going on after a short pause (not with diarization, whose
+      // per-turn labels may still change).
+      final last = _lastFinal[segment.channel];
+      final continues =
+          !(speakers?.isDiarized ?? false) &&
+          last != null &&
+          last.speakerId == speakerId &&
+          segment.startMs - last.endMs < continuationGapMs;
+      _lastFinal[segment.channel] = _LastFinal(
+        endMs: segment.endMs,
+        speakerId: speakerId,
+        cutMidSpeech: segment.reason == VadTriggerReason.overflow,
+      );
+
       final turn = TranscriptTurn(
         id: 'turn_${_uuid.v4().substring(0, 8)}',
         sessionId: sessionId,
@@ -1563,6 +1828,8 @@ class LiveTranscriptionService {
         text: normalizedText,
         channel: segment.channel.name,
         confidence: result.confidence,
+        continuesPrevious: continues,
+        joinsMidSentence: continues && last.cutMidSpeech,
       );
       if (_activeSessionId != sessionId) return;
       _safeEmitTurn(turn);

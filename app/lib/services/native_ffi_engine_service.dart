@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -448,6 +449,35 @@ class NativeFfiEngineService {
       );
     }
     return _lastEngineErrors[errorKey] == null;
+  }
+
+  /// Decode time / audio time of a loaded ASR model on this device, from
+  /// two seconds of faint noise (run after [warmupAsrModel], so loading
+  /// isn't counted); null when the decode failed. A phone and a desktop
+  /// differ several-fold, so live segmenting starts from this instead of a
+  /// guess and real decodes refine it.
+  Future<double?> measureAsrSpeed({
+    required String runtimeEngine,
+    required String modelPath,
+  }) async {
+    final rng = math.Random(7);
+    final noise = Int16List.fromList([
+      for (var i = 0; i < 32000; i++) rng.nextInt(200) - 100,
+    ]);
+    final clock = Stopwatch()..start();
+    final out = runtimeEngine == 'crispasr'
+        ? await transcribeCrispAsrPcm16(
+            modelPath: modelPath,
+            pcm16: noise,
+            priority: EngineJobPriority.background,
+          )
+        : await transcribeSherpaOnnxPcm16(
+            modelDirOrFile: modelPath,
+            pcm16: noise,
+            priority: EngineJobPriority.background,
+          );
+    if (out == null) return null;
+    return clock.elapsedMilliseconds / 2000;
   }
 
   // ---- Idle tracking (unloading cached models) ----

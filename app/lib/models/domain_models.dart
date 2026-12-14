@@ -1286,6 +1286,8 @@ class TranscriptTurn {
     this.isExcluded = false,
     this.isInterim = false,
     this.confidence = 0.94,
+    this.continuesPrevious = false,
+    this.joinsMidSentence = false,
   });
 
   final String id;
@@ -1302,6 +1304,33 @@ class TranscriptTurn {
   final bool isExcluded;
   final bool isInterim;
   final double confidence;
+
+  /// Live only, not stored: the same voice going on after a short pause, so
+  /// the text belongs to the previous turn.
+  final bool continuesPrevious;
+
+  /// Live only: the previous segment was cut mid-speech, so its closing
+  /// full stop isn't the end of a sentence.
+  final bool joinsMidSentence;
+
+  /// [next]'s text added to this turn's (see [continuesPrevious]).
+  TranscriptTurn joinedWith(TranscriptTurn next) {
+    var head = text.trimRight();
+    if (next.joinsMidSentence) {
+      head = head.replaceFirst(RegExp(r'[.。．]$'), '');
+    }
+    final tail = next.text.trimLeft();
+    final cjk = RegExp(
+      r'[\u3000-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uFF00-\uFFEF]',
+    );
+    final glue =
+        head.isEmpty ||
+            tail.isEmpty ||
+            (cjk.hasMatch(head[head.length - 1]) && cjk.hasMatch(tail[0]))
+        ? ''
+        : ' ';
+    return copyWith(text: '$head$glue$tail', endSeconds: next.endSeconds);
+  }
 
   String get timestampLabel {
     final m = (startSeconds ~/ 60).toString().padLeft(2, '0');

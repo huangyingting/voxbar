@@ -53,75 +53,108 @@ Uint8List _generateSpeechPcm({required int durationMs, double freqHz = 440}) {
 
 void main() {
   group('Real-time rolling interim transcription', () {
-    test(
-      'emits live interim text while user is still speaking (before pause)',
-      () async {
-        final capture = _FakeAudioCaptureService();
-        var transcribeCalls = 0;
-        final mockHttp = MockClient((request) async {
-          transcribeCalls += 1;
-          return http.Response(
-            jsonEncode({'text': 'Live words call $transcribeCalls'}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        });
+    AudioPcmFrame speech(int i, {int ms = 220}) => AudioPcmFrame(
+      channel: AudioChannel.mic,
+      sampleRate: 16000,
+      pcm16: _generateSpeechPcm(durationMs: ms),
+      rms: 0.42,
+      timestampMs: i * 220,
+    );
+    AudioPcmFrame silence(int i) => AudioPcmFrame(
+      channel: AudioChannel.mic,
+      sampleRate: 16000,
+      pcm16: Uint8List(220 * 32),
+      rms: 0,
+      timestampMs: i * 220,
+    );
 
-        final service = LiveTranscriptionService(
-          audioCapture: capture,
-          httpClient: mockHttp,
-          partialUpdateIntervalMs: 120,
-          minPartialSpeechMs: 250,
+    ({LiveTranscriptionService service, List<int> calls}) newService() {
+      final calls = <int>[];
+      final mockHttp = MockClient((request) async {
+        calls.add(calls.length + 1);
+        return http.Response(
+          jsonEncode({'text': 'Live words call ${calls.length}'}),
+          200,
+          headers: {'content-type': 'application/json'},
         );
+      });
+      final capture = _FakeAudioCaptureService();
+      addTearDown(capture.dispose);
+      final service = LiveTranscriptionService(
+        audioCapture: capture,
+        httpClient: mockHttp,
+      );
+      service.start(
+        sessionId: 'sess_realtime_test',
+        settings: const WorkspaceSettings(
+          sttBackendMode: 'custom',
+          cloudSttEndpoint: 'http://127.0.0.1:8080/v1/audio/transcriptions',
+        ),
+        providers: const [],
+      );
+      return (service: service, calls: calls);
+    }
 
+    test(
+      'a short pause shows the words so far while the speaker goes on',
+      () async {
+        final (:service, :calls) = newService();
+        final capture = service.audioCapture as _FakeAudioCaptureService;
         final partials = <LivePartialTranscript>[];
         final finals = <TranscriptTurn>[];
         final subPartial = service.partialTranscripts.listen(partials.add);
         final subTurns = service.finalTurns.listen(finals.add);
 
-        service.start(
-          sessionId: 'sess_realtime_test',
-          settings: const WorkspaceSettings(
-            sttBackendMode: 'custom',
-            cloudSttEndpoint: 'http://127.0.0.1:8080/v1/audio/transcriptions',
-          ),
-          providers: const [],
-        );
-
-        // Feed continuous speech frames (no silence pause).
-        for (var i = 0; i < 4; i++) {
-          capture.emitFrame(
-            AudioPcmFrame(
-              channel: AudioChannel.mic,
-              sampleRate: 16000,
-              pcm16: _generateSpeechPcm(durationMs: 220),
-              rms: 0.42,
-              timestampMs: i * 220,
-            ),
-          );
-          await Future<void>.delayed(const Duration(milliseconds: 140));
+        // 1.1 s of speech, then a pause starts: decoding begins at once.
+        for (var i = 0; i < 5; i++) {
+          capture.emitFrame(speech(i));
         }
+        capture.emitFrame(silence(5));
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(calls, hasLength(1));
 
-        // Rolling interim ASR must have emitted real text BEFORE user stops speaking.
-        final interimResults = partials
-            .where((e) => e.isInterimResult)
-            .toList();
-        expect(interimResults, isNotEmpty);
-        expect(interimResults.last.text, contains('Live words call'));
+        // The speaker goes on: the early text is the caption.
+        capture.emitFrame(speech(6));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        final interim = partials.where((e) => e.isInterimResult).toList();
+        expect(interim, isNotEmpty);
+        expect(interim.last.text, 'Live words call 1');
         expect(finals, isEmpty);
 
-        // Stopping flushes the active speech into a finalized transcript turn.
+        // Stopping decodes the whole segment, which has more speech now.
         await service.stop(flush: true);
         await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(finals, hasLength(1));
-        expect(finals.single.text, contains('Live words call'));
+        expect(finals.single.text, 'Live words call 2');
 
         await subPartial.cancel();
         await subTurns.cancel();
         await service.dispose();
-        capture.dispose();
       },
     );
+
+    test('a pause that holds takes the early decode as the text', () async {
+      final (:service, :calls) = newService();
+      final capture = service.audioCapture as _FakeAudioCaptureService;
+      final finals = <TranscriptTurn>[];
+      final sub = service.finalTurns.listen(finals.add);
+
+      for (var i = 0; i < 5; i++) {
+        capture.emitFrame(speech(i));
+      }
+      // Silence until the pause ends the segment.
+      for (var i = 5; i < 12; i++) {
+        capture.emitFrame(silence(i));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(finals.single.text, 'Live words call 1');
+      // Decoded once, when the pause began.
+      expect(calls, hasLength(1));
+
+      await sub.cancel();
+      await service.stop(flush: false);
+      await service.dispose();
+    });
 
     test(
       'runs HardwareAdvisorService CPU benchmark in worker isolate',

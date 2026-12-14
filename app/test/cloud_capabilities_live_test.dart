@@ -71,77 +71,80 @@ void main() {
     _turn(4, 'Jo', 'Security review is our main concern.'),
   ];
 
-  test('notes, an output, a state and a brief', () async {
-    final notes = await router.summarizeSession(
-      session: session,
-      turns: turns,
-      template: AppCatalogs.adaptiveFormat,
-      settings: settings,
-      providers: [provider],
-      outputs: [
-        for (final o in AiCapabilities.outputs)
-          if (o.scope == 'meeting')
-            OutputRefJson(id: o.id, name: o.name, description: o.description),
-      ],
-      subjects: const [SubjectRefJson(name: 'Acme', kind: 'customer')],
-    );
-    expect(cloud.errors, isEmpty);
-    final summary = notes.summary;
-    expect(summary.generatedBy, 'VoxBar Cloud');
-    expect(summary.overview, isNotEmpty);
-    expect(summary.sections, isNotEmpty);
-    expect(summary.keyFacts, isNotEmpty);
-    expect(summary.subject?.name, 'Acme');
-    expect(summary.suggestedOutputs, isNotEmpty);
-    expect(
-      notes.extractedItems.where((i) => i.kind == ActionItemKind.task),
-      isNotEmpty,
-    );
-
-    final done = session.copyWith(summary: summary);
-    final cards = await router.runOutput(
-      request: OutputRequest(
-        id: 'out_flashcards',
-        language: 'auto',
-        meetings: [
-          MeetingDocs.of(done, turns: turns, withTranscript: true),
+  test(
+    'notes, an output, a state and a brief',
+    () async {
+      final notes = await router.summarizeSession(
+        session: session,
+        turns: turns,
+        template: AppCatalogs.adaptiveFormat,
+        settings: settings,
+        providers: [provider],
+        outputs: [
+          for (final o in AiCapabilities.outputs)
+            if (o.scope == 'meeting')
+              OutputRefJson(id: o.id, name: o.name, description: o.description),
         ],
-      ),
-      settings: settings,
-      providers: [provider],
-    );
-    expect(cards.error, isNull);
-    expect(Flashcards.parse(cards.text!), isNotEmpty);
+        subjects: const [SubjectRefJson(name: 'Acme', kind: 'customer')],
+      );
+      expect(cloud.errors, isEmpty);
+      final summary = notes.summary;
+      expect(summary.generatedBy, 'VoxBar Cloud');
+      expect(summary.overview, isNotEmpty);
+      expect(summary.sections, isNotEmpty);
+      expect(summary.keyFacts, isNotEmpty);
+      expect(summary.subject?.name, 'Acme');
+      expect(summary.suggestedOutputs, isNotEmpty);
+      expect(
+        notes.extractedItems.where((i) => i.kind == ActionItemKind.task),
+        isNotEmpty,
+      );
 
-    final state = await router.subjectState(
-      request: SubjectStateRequest(
-        subject: const SubjectRefJson(name: 'Acme', kind: 'customer'),
-        language: 'auto',
-        meetings: [MeetingDocs.of(done)],
-      ),
-      settings: settings,
-      providers: [provider],
-    );
-    expect(state?.state, isNotEmpty);
+      final done = session.copyWith(summary: summary);
+      final cards = await router.runOutput(
+        request: OutputRequest(
+          id: 'out_flashcards',
+          language: 'auto',
+          meetings: [MeetingDocs.of(done, turns: turns, withTranscript: true)],
+        ),
+        settings: settings,
+        providers: [provider],
+      );
+      expect(cards.error, isNull);
+      expect(Flashcards.parse(cards.text!), isNotEmpty);
 
-    final brief = await router.prepBrief(
-      request: PrepBriefRequest(
-        title: 'Acme follow-up',
-        startsAt: '2026-12-15 10:00',
-        attendees: const ['Jo', 'Dana'],
-        language: 'auto',
-        subject: const SubjectRefJson(name: 'Acme', kind: 'customer'),
-        state: state!.state,
-        meetings: [MeetingDocs.of(done)],
-      ),
-      settings: settings,
-      providers: [provider],
-    );
-    expect(brief, isNotEmpty);
-    // ignore: avoid_print
-    print(
-      '--- notes\n${summary.toMarkdown()}\n--- flashcards\n${cards.text}\n'
-      '--- state\n${state.state}\n--- brief\n$brief',
-    );
-  }, skip: skip, timeout: const Timeout(Duration(minutes: 6)));
+      final state = await router.subjectState(
+        request: SubjectStateRequest(
+          subject: const SubjectRefJson(name: 'Acme', kind: 'customer'),
+          language: 'auto',
+          meetings: [MeetingDocs.of(done)],
+        ),
+        settings: settings,
+        providers: [provider],
+      );
+      expect(state?.state, isNotEmpty);
+
+      final brief = await router.prepBrief(
+        request: PrepBriefRequest(
+          title: 'Acme follow-up',
+          startsAt: '2026-12-15 10:00',
+          attendees: const ['Jo', 'Dana'],
+          language: 'auto',
+          subject: const SubjectRefJson(name: 'Acme', kind: 'customer'),
+          state: state!.state,
+          meetings: [MeetingDocs.of(done)],
+        ),
+        settings: settings,
+        providers: [provider],
+      );
+      expect(brief, isNotEmpty);
+      // ignore: avoid_print
+      print(
+        '--- notes\n${summary.toMarkdown()}\n--- flashcards\n${cards.text}\n'
+        '--- state\n${state.state}\n--- brief\n$brief',
+      );
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 6)),
+  );
 }

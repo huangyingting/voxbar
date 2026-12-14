@@ -97,9 +97,10 @@ Q: A question without an answer
     });
 
     test('writes CSV that Anki imports', () {
-      final csv = Flashcards.toAnkiCsv([
-        ('Say "hi"', 'a < b\nnext line'),
-      ], tags: ['VoxBar', 'Calculus 101']);
+      final csv = Flashcards.toAnkiCsv(
+        [('Say "hi"', 'a < b\nnext line')],
+        tags: ['VoxBar', 'Calculus 101'],
+      );
       final lines = const LineSplitter().convert(csv);
       expect(lines.first, '#separator:Comma');
       expect(lines, contains('#tags column:3'));

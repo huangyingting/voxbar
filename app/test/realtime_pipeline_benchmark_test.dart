@@ -25,8 +25,8 @@ import 'package:voxbar/services/native_ffi_engine_service.dart';
 void main() {
   final env = Platform.environment;
   final home = env['HOME'] ?? '';
-  final nativeDir = env['VOXBAR_NATIVE_LIB_DIR'] ??
-      '${Directory.current.path}/build/native';
+  final nativeDir =
+      env['VOXBAR_NATIVE_LIB_DIR'] ?? '${Directory.current.path}/build/native';
   final modelsDir = '$home/.local/share/voxbar/models';
   final modelId = env['VOXBAR_BENCH_MODEL'] ?? 'sensevoice-small-int8';
   final seconds = int.tryParse(env['VOXBAR_BENCH_SECONDS'] ?? '') ?? 120;
@@ -44,81 +44,86 @@ void main() {
       ? 'native shims or $modelId not found'
       : null;
 
-  test('real-time pipeline', () async {
-    final diagnostics = DiagnosticsService(enableFileLogging: false);
-    final ffi = NativeFfiEngineService(
-      additionalSearchPaths: [nativeDir],
-      diagnostics: diagnostics,
-    );
-    await ffi.probeAllEnginesAsync();
-    final capture = AudioCaptureService(diagnostics: diagnostics);
-    final live = LiveTranscriptionService(
-      audioCapture: capture,
-      ffiEngine: ffi,
-      modelPathResolver: (id) => paths[id],
-      diagnostics: diagnostics,
-    );
-    final turns = <TranscriptTurn>[];
-    final sub = live.finalTurns.listen(turns.add);
+  test(
+    'real-time pipeline',
+    () async {
+      final diagnostics = DiagnosticsService(enableFileLogging: false);
+      final ffi = NativeFfiEngineService(
+        additionalSearchPaths: [nativeDir],
+        diagnostics: diagnostics,
+      );
+      await ffi.probeAllEnginesAsync();
+      final capture = AudioCaptureService(diagnostics: diagnostics);
+      final live = LiveTranscriptionService(
+        audioCapture: capture,
+        ffiEngine: ffi,
+        modelPathResolver: (id) => paths[id],
+        diagnostics: diagnostics,
+      );
+      final turns = <TranscriptTurn>[];
+      final sub = live.finalTurns.listen(turns.add);
 
-    final pcm = _playlist();
-    live.start(
-      sessionId: 'bench',
-      settings: WorkspaceSettings(
-        activeAsrModelId: modelId,
-        sttBackendMode: 'local',
-        transcriptionLanguage: 'zh,en',
-        privateAiMode: true,
-        inactivityAutoPauseSec: 0,
-        inactivityAutoStopSec: 0,
-      ),
-      providers: const [],
-      sessionPrivateOnly: true,
-      audioMode: AudioSourceMode.microphone,
-    );
+      final pcm = _playlist();
+      live.start(
+        sessionId: 'bench',
+        settings: WorkspaceSettings(
+          activeAsrModelId: modelId,
+          sttBackendMode: 'local',
+          transcriptionLanguage: 'zh,en',
+          privateAiMode: true,
+          inactivityAutoPauseSec: 0,
+          inactivityAutoStopSec: 0,
+        ),
+        providers: const [],
+        sessionPrivateOnly: true,
+        audioMode: AudioSourceMode.microphone,
+      );
 
-    // 100 ms frames on the wall clock, catching up if a timer fires late.
-    const frameBytes = 3200;
-    final clock = Stopwatch()..start();
-    var sent = 0;
-    final done = Completer<void>();
-    final timer = Timer.periodic(const Duration(milliseconds: 20), (t) {
-      final due = clock.elapsedMilliseconds ~/ 100;
-      while (sent < due) {
-        final offset = (sent * frameBytes) % (pcm.length - frameBytes);
-        final frame = Uint8List.sublistView(pcm, offset, offset + frameBytes);
-        capture.debugEmitFrame(
-          AudioPcmFrame(
-            channel: AudioChannel.mic,
-            sampleRate: 16000,
-            pcm16: frame,
-            rms: ChannelVadBuffer.computeRms(frame),
-            timestampMs: sent * 100,
-          ),
-        );
-        sent++;
-      }
-      if (clock.elapsed.inSeconds >= seconds && !done.isCompleted) {
-        t.cancel();
-        done.complete();
-      }
-    });
-    await done.future;
-    timer.cancel();
-    await live.stop();
-    await sub.cancel();
-    final report = live.lastPerformance!;
-    // ignore: avoid_print
-    print(
-      '\n[bench] model=$modelId seconds=$seconds turns=${turns.length}\n'
-      '[bench] $report\n',
-    );
-    expect(turns, isNotEmpty);
-    await live.dispose();
-    capture.dispose();
-    await ffi.releaseCachedModels();
-    diagnostics.dispose();
-  }, skip: skip, timeout: Timeout(Duration(seconds: seconds + 120)));
+      // 100 ms frames on the wall clock, catching up if a timer fires late.
+      const frameBytes = 3200;
+      final clock = Stopwatch()..start();
+      var sent = 0;
+      final done = Completer<void>();
+      final timer = Timer.periodic(const Duration(milliseconds: 20), (t) {
+        final due = clock.elapsedMilliseconds ~/ 100;
+        while (sent < due) {
+          final offset = (sent * frameBytes) % (pcm.length - frameBytes);
+          final frame = Uint8List.sublistView(pcm, offset, offset + frameBytes);
+          capture.debugEmitFrame(
+            AudioPcmFrame(
+              channel: AudioChannel.mic,
+              sampleRate: 16000,
+              pcm16: frame,
+              rms: ChannelVadBuffer.computeRms(frame),
+              timestampMs: sent * 100,
+            ),
+          );
+          sent++;
+        }
+        if (clock.elapsed.inSeconds >= seconds && !done.isCompleted) {
+          t.cancel();
+          done.complete();
+        }
+      });
+      await done.future;
+      timer.cancel();
+      await live.stop();
+      await sub.cancel();
+      final report = live.lastPerformance!;
+      // ignore: avoid_print
+      print(
+        '\n[bench] model=$modelId seconds=$seconds turns=${turns.length} rtf=${live.measuredRealtimeFactor?.toStringAsFixed(3)}\n'
+        '[bench] $report\n',
+      );
+      expect(turns, isNotEmpty);
+      await live.dispose();
+      capture.dispose();
+      await ffi.releaseCachedModels();
+      diagnostics.dispose();
+    },
+    skip: skip,
+    timeout: Timeout(Duration(seconds: seconds + 120)),
+  );
 }
 
 /// The speech fixtures one after another with pauses of 1-3 s, as 16 kHz
