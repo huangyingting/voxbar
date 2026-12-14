@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/scheduler.dart' show Priority, SchedulerBinding;
 import 'package:path/path.dart' as p;
 
 import '../l10n/ui_text.dart';
@@ -365,7 +366,7 @@ class AppState extends ChangeNotifier {
       runStartupTask(() => meetings.applyRetentionPolicies(silent: true));
       runStartupTask(automation.refreshInstalledAiTools);
       runStartupTask(updates.check);
-      runStartupTask(system.handlePendingQuickAction);
+      runStartupTask(system.handlePendingQuickAction, urgent: true);
       runStartupTask(() => system.ingestSharedInboxFiles(silent: true));
       recording.initMeetingDetectorLoop();
       runStartupTask(_startMeetingReminders);
@@ -438,9 +439,13 @@ class AppState extends ChangeNotifier {
   /// Whether VoxBar is on screen (set by the app's lifecycle observer).
   bool appInForeground = true;
 
-  void runStartupTask(Future<Object?> Function() task) {
+  /// Runs [task] in the background: right away when [urgent] (a recording
+  /// asked for from a widget), otherwise once the first frame is drawn and
+  /// the UI is idle, so startup work doesn't compete with the first frames.
+  void runStartupTask(Future<Object?> Function() task, {bool urgent = false}) {
     unawaited(
       Future<void>(() async {
+        if (!urgent) await _whenIdle();
         if (_disposed) return;
         try {
           await task();
@@ -449,6 +454,21 @@ class AppState extends ChangeNotifier {
         }
       }),
     );
+  }
+
+  /// After the next frame, at idle priority; at most ~2 s either way (no
+  /// frames are drawn in the background or in tests).
+  static Future<void> _whenIdle() async {
+    const limit = Duration(seconds: 2);
+    try {
+      final binding = SchedulerBinding.instance;
+      await binding.endOfFrame.timeout(limit, onTimeout: () {});
+      final idle = Completer<void>();
+      binding.scheduleTask(idle.complete, Priority.idle);
+      await idle.future.timeout(limit, onTimeout: () {});
+    } catch (_) {
+      // No Flutter binding: run now.
+    }
   }
 
   /// Reloads every domain from SQLite (startup, backup restore, MCP edits).

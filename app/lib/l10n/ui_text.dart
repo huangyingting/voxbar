@@ -1664,5 +1664,16 @@ class UiText {
     'Keep its notes in a folder': '把它的笔记放进文件夹',
     'This meeting and the next ones with the same title.': '本次会议，以及之后同名的会议。',
     'No folder': '不放入文件夹',
+    '5. Performance': '5. 性能',
+    'Recording': '录音中',
+    'Last recording': '上次录音',
+    'Record to see the CPU, speech decoding and UI time it takes.':
+        '录一段音后，这里会显示它消耗的 CPU、语音解码量和界面耗时。',
+    'CPU per minute': '每分钟 CPU',
+    'Speech decoded': '语音解码量',
+    'Speech to text': '说完到出字',
+    'UI frames': '界面帧率',
+    'Audio work on UI': '界面线程上的音频处理',
+    'UI delay': '界面延迟',
   };
 }

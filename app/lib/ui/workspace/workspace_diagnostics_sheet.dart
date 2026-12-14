@@ -740,7 +740,74 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                   ],
                 ),
         ),
+        const SizedBox(height: 14),
+        _performanceCard(state, isZh),
       ],
+    );
+  }
+
+  /// Where the recording's time goes: live while recording, else the last
+  /// recording's.
+  Widget _performanceCard(AppState state, bool isZh) {
+    final live = state.liveTranscription;
+    final r = live.perf.isRunning ? live.perf.snapshot() : live.lastPerformance;
+    return _DiagCard(
+      title: tx('5. Performance'),
+      trailing: r == null
+          ? null
+          : VbStatusBadge(
+              label: live.perf.isRunning
+                  ? tx('Recording')
+                  : tx('Last recording'),
+              tone: VbTone.neutral,
+              compact: true,
+            ),
+      child: r == null
+          ? Text(
+              tx(
+                'Record to see the CPU, speech decoding and UI time it takes.',
+              ),
+              style: TextStyle(fontSize: 12.5, color: context.vox.inkMuted),
+            )
+          : _KvGrid(
+              items: [
+                _KvItem(
+                  tx('CPU per minute'),
+                  r.cpuPerMinute == null
+                      ? '–'
+                      : '${r.cpuPerMinute!.toStringAsFixed(1)} s',
+                ),
+                _KvItem(
+                  tx('Speech decoded'),
+                  '×${r.decodeMultiplier.toStringAsFixed(2)}',
+                  tone: r.decodeMultiplier > 2.5
+                      ? VbTone.warning
+                      : VbTone.neutral,
+                ),
+                _KvItem(
+                  tx('Speech to text'),
+                  '${r.textLatencyP50Ms} / ${r.textLatencyP95Ms} ms',
+                  tone: r.textLatencyP95Ms > 3000
+                      ? VbTone.warning
+                      : VbTone.neutral,
+                ),
+                _KvItem(
+                  tx('UI frames'),
+                  '${r.uiFramesPerSecond.toStringAsFixed(1)}/s',
+                ),
+                _KvItem(
+                  tx('Audio work on UI'),
+                  '${(r.frameWorkShare * 100).toStringAsFixed(1)}% · '
+                  '${r.frameWorkMaxMs.toStringAsFixed(1)} ms',
+                  tone: r.frameWorkMaxMs > 16 ? VbTone.warning : VbTone.neutral,
+                ),
+                _KvItem(
+                  tx('UI delay'),
+                  '${r.loopLagP95Ms} / ${r.loopLagMaxMs} ms',
+                  tone: r.loopLagP95Ms > 50 ? VbTone.warning : VbTone.neutral,
+                ),
+              ],
+            ),
     );
   }
 

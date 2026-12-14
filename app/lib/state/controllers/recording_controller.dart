@@ -74,9 +74,31 @@ class RecordingController extends WorkspaceDomain {
     });
   }
 
+  /// The system asks to save power (battery saver, running hot): the
+  /// recording then runs as in low-power mode.
+  bool _systemSavesPower = false;
+
   /// Low-power mode applies to a recording in progress, not just the next.
-  void _applyLivePowerMode() =>
-      liveTranscription.setLowPowerMode(settings.lowPowerMode);
+  void _applyLivePowerMode() => liveTranscription.setLowPowerMode(
+    settings.lowPowerMode || _systemSavesPower,
+  );
+
+  /// Checks the system's power state (once a minute while recording).
+  Future<void> _checkSystemPower() async {
+    final state = await audioCapture.readPowerState();
+    if (state == null || isDisposed) return;
+    final saves = state.saver || state.hot;
+    if (saves == _systemSavesPower) return;
+    _systemSavesPower = saves;
+    diagnostics.info(
+      'power',
+      saves
+          ? 'The system saves power: recording in low-power mode'
+          : 'Back to normal power',
+      data: {'batterySaver': state.saver, 'hot': state.hot},
+    );
+    _applyLivePowerMode();
+  }
 
   @override
   void dispose() {
@@ -621,6 +643,9 @@ class RecordingController extends WorkspaceDomain {
         }
         if (updated.durationSeconds % 60 == 30) {
           unawaited(_checkDiskDuringRecording(updated));
+        }
+        if (updated.durationSeconds % 60 == 5) {
+          unawaited(_checkSystemPower());
         }
       } catch (_) {
         // Keep timer resilient if an audio meter probe transiently fails.

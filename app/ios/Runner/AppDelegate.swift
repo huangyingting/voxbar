@@ -140,6 +140,13 @@ import UserNotifications
         result(en)
       case "listDevices":
         result(self.listDevices())
+      case "powerState":
+        // Low Power Mode, and the thermal state (0 nominal ... 3 critical).
+        let info = ProcessInfo.processInfo
+        result([
+          "saver": info.isLowPowerModeEnabled,
+          "hot": info.thermalState == .serious || info.thermalState == .critical,
+        ])
       default:
         result(FlutterMethodNotImplemented)
       }

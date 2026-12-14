@@ -238,6 +238,16 @@ class MainActivity : FlutterActivity() {
                     "listDevices" -> {
                         result.success(listAudioDevices())
                     }
+                    "powerState" -> {
+                        // Battery saver, and running hot (moderate or worse).
+                        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                        val hot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                            (pm?.currentThermalStatus ?: 0) >=
+                            android.os.PowerManager.THERMAL_STATUS_MODERATE
+                        result.success(
+                            mapOf("saver" to (pm?.isPowerSaveMode ?: false), "hot" to hot)
+                        )
+                    }
                     else -> result.notImplemented()
                 }
             }

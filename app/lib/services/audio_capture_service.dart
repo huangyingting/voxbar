@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -333,9 +335,46 @@ class AudioCaptureService {
     }
   }
 
+  /// Whether the system asks apps to save power: battery saver / Low Power
+  /// Mode, or the device running hot. Null where it can't be read (Linux,
+  /// macOS).
+  Future<({bool saver, bool hot})?> readPowerState() async {
+    try {
+      if (Platform.isAndroid || Platform.isIOS) {
+        final map = await _channel.invokeMapMethod<String, dynamic>(
+          'powerState',
+        );
+        if (map == null) return null;
+        return (saver: map['saver'] == true, hot: map['hot'] == true);
+      }
+      if (Platform.isWindows) {
+        final status = calloc<Uint8>(12); // SYSTEM_POWER_STATUS
+        try {
+          final get = DynamicLibrary.open('kernel32.dll')
+              .lookupFunction<
+                Int32 Function(Pointer<Uint8>),
+                int Function(Pointer<Uint8>)
+              >('GetSystemPowerStatus');
+          if (get(status) == 0) return null;
+          // SystemStatusFlag: 1 while battery saver is on.
+          return (saver: status[3] == 1, hot: false);
+        } finally {
+          calloc.free(status);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<double> readAudioLevel() async {
     if (!_isCapturing || _isPaused) return 0.04;
     if (_linux != null) return max(_lastMicLevel, _lastSystemLevel);
+    // Live frames carry their level: no call to the platform needed.
+    final lastPcm = _lastNativePcmAt;
+    if (lastPcm != null &&
+        DateTime.now().difference(lastPcm).inMilliseconds < 600) {
+      return max(_lastMicLevel, _lastSystemLevel).clamp(0.04, 1.0);
+    }
     if (_usingNative) {
       try {
         final level = await _channel.invokeMethod<double>('getAudioLevel');
