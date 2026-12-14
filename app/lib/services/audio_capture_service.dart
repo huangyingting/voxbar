@@ -525,6 +525,7 @@ class AudioCaptureService {
       if (engine != null) {
         _linux = linux;
         _usingNative = true;
+        _discardFallbackPcmSink();
         _startLevelPolling();
         diagnostics?.updateTelemetry(
           (cur) => cur.copyWith(
@@ -564,6 +565,7 @@ class AudioCaptureService {
       );
       if (result != null && result['ok'] == true) {
         _usingNative = true;
+        _discardFallbackPcmSink();
         final nativePath = (result['filePath'] as String?) ?? outPath;
         _currentOutputPath = nativePath;
         final engineLabel =
@@ -660,6 +662,25 @@ class AudioCaptureService {
       _fallbackPcmSink = null;
       diagnostics?.warn('audio', 'Could not open fallback PCM temp file: $e');
     }
+  }
+
+  /// The platform's capture writes the WAV itself: no second copy of the
+  /// audio from Dart (it was written to disk twice).
+  void _discardFallbackPcmSink() {
+    final sink = _fallbackPcmSink;
+    final path = _fallbackPcmPath;
+    _fallbackPcmSink = null;
+    _fallbackPcmPath = null;
+    _fallbackPcmBytesWritten = 0;
+    if (sink == null) return;
+    unawaited(
+      sink
+          .close()
+          .then((_) async {
+            if (path != null) await File(path).delete();
+          })
+          .catchError((Object _) {}),
+    );
   }
 
   Future<void> _finalizeFallbackWavIfNeeded(String? finalPath) async {
