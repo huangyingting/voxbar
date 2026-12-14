@@ -302,6 +302,55 @@ class WavCodec {
   }
 }
 
+/// How speech is told from noise where the user records: how sure Silero
+/// must be, the loudness gate without it, and the pause that ends a
+/// segment.
+class VadPreset {
+  const VadPreset({
+    required this.sileroProbability,
+    required this.speechThreshold,
+    required this.silenceTailMs,
+  });
+
+  final double sileroProbability;
+  final double speechThreshold;
+  final int silenceTailMs;
+
+  static const environments = ['quiet', 'normal', 'noisy', 'far'];
+
+  /// The preset for [environment], from the user's loudness gate
+  /// ([speechThreshold]) and pause ([silenceTailMs]).
+  static VadPreset of(
+    String environment, {
+    double speechThreshold = 0.015,
+    int silenceTailMs = 1100,
+  }) => switch (environment) {
+    // Soft voices count; little noise to mistake for speech.
+    'quiet' => VadPreset(
+      sileroProbability: 0.4,
+      speechThreshold: speechThreshold * 0.6,
+      silenceTailMs: silenceTailMs,
+    ),
+    // Chatter, music and clatter must not open segments.
+    'noisy' => VadPreset(
+      sileroProbability: 0.65,
+      speechThreshold: math.max(speechThreshold * 2.2, 0.03),
+      silenceTailMs: math.max(700, silenceTailMs - 200),
+    ),
+    // A lecturer across the room: quiet and with long pauses.
+    'far' => VadPreset(
+      sileroProbability: 0.35,
+      speechThreshold: speechThreshold * 0.5,
+      silenceTailMs: silenceTailMs + 300,
+    ),
+    _ => VadPreset(
+      sileroProbability: ChannelVadBuffer.sileroSpeechProbability,
+      speechThreshold: speechThreshold,
+      silenceTailMs: silenceTailMs,
+    ),
+  };
+}
+
 /// Per-channel speech segmenter modeled after TalkBar's `voice:segment`
 /// settled / overflow / flush cadence. Speech frames come from Silero VAD
 /// when [silero] is set, otherwise from an energy + zero-crossing gate.
@@ -314,6 +363,7 @@ class ChannelVadBuffer {
     this.minSegmentMs = 300,
     this.sampleRate = 16000,
     this.silero,
+    this.speechProbability = sileroSpeechProbability,
   });
 
   final AudioChannel channel;
@@ -326,8 +376,11 @@ class ChannelVadBuffer {
   /// Streaming Silero VAD (owned by the caller).
   final SileroVad? silero;
 
-  /// Silero probability above which a 32 ms window is speech.
+  /// Silero probability above which a 32 ms window is speech, by default.
   static const double sileroSpeechProbability = 0.5;
+
+  /// This buffer's: see [VadPreset].
+  double speechProbability;
 
   static const int maxActiveBufferBytes = 16 * 1024 * 1024; // 16 MiB OOM guard
 
@@ -363,7 +416,7 @@ class ChannelVadBuffer {
         samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate),
       );
       if (probs.isNotEmpty) _sileroProbability = probs.reduce(math.max);
-      isSpeechFrame = _sileroProbability >= sileroSpeechProbability;
+      isSpeechFrame = _sileroProbability >= speechProbability;
     } else {
       final zcr = computeZeroCrossingRate(frame.pcm16);
       // Speech: energy above threshold with a moderate zero-crossing rate.
@@ -832,6 +885,7 @@ class LiveTranscriptionService {
         'activeAsrModelId': effectiveSettings.activeAsrModelId,
         'resolvedModelPath': resolvedModelPath ?? '(missing)',
         'vadThreshold': effectiveSettings.vadSpeechThreshold,
+        'recordingEnvironment': effectiveSettings.recordingEnvironment,
         'privateAiMode': effectiveSettings.privateAiMode,
       },
     );
@@ -884,19 +938,26 @@ class LiveTranscriptionService {
       return vad;
     }
 
-    _micVad = ChannelVadBuffer(
-      channel: AudioChannel.mic,
+    final preset = VadPreset.of(
+      effectiveSettings.recordingEnvironment,
       speechThreshold: effectiveSettings.vadSpeechThreshold,
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
+    );
+    _micVad = ChannelVadBuffer(
+      channel: AudioChannel.mic,
+      speechThreshold: preset.speechThreshold,
+      silenceTailMs: preset.silenceTailMs,
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
       silero: openSilero(),
+      speechProbability: preset.sileroProbability,
     );
     _systemVad = ChannelVadBuffer(
       channel: AudioChannel.system,
-      speechThreshold: effectiveSettings.vadSpeechThreshold,
-      silenceTailMs: effectiveSettings.vadSilenceTailMs,
+      speechThreshold: preset.speechThreshold,
+      silenceTailMs: preset.silenceTailMs,
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
       silero: openSilero(),
+      speechProbability: preset.sileroProbability,
     );
     final directory =
         speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You');
@@ -2194,12 +2255,18 @@ class LiveTranscriptionService {
       undiarizedName: 'Speaker 1',
       onUpdate: (u) => assigned[u.turnId] = u,
     );
-    final vad = ChannelVadBuffer(
-      channel: channel,
+    final preset = VadPreset.of(
+      effectiveSettings.recordingEnvironment,
       speechThreshold: effectiveSettings.vadSpeechThreshold,
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
+    );
+    final vad = ChannelVadBuffer(
+      channel: channel,
+      speechThreshold: preset.speechThreshold,
+      silenceTailMs: preset.silenceTailMs,
       maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
       silero: silero,
+      speechProbability: preset.sileroProbability,
     );
 
     const bytesPer100ms = 16000 ~/ 10 * 2; // 3200 bytes

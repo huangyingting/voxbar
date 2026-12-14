@@ -7,6 +7,8 @@ import '../../services/export_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../notes/note_outputs.dart';
+import '../notes/subject_page.dart';
 import '../../l10n/ui_text.dart';
 
 /// Centered `VbModal` to create and manage workspace Topics with the
@@ -252,6 +254,7 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
   final _nameController = TextEditingController();
   final _descController = TextEditingController();
   String _colorHex = '#22C55E';
+  String _kind = SubjectKind.general;
   bool _showTrash = false;
 
   @override
@@ -269,8 +272,10 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
       name: name,
       description: _descController.text.trim(),
       colorHex: _colorHex,
+      kind: _kind,
     );
     _nameController.clear();
+    setState(() => _kind = SubjectKind.general);
     _descController.clear();
     if (!mounted) return;
     VbToast.show(
@@ -337,6 +342,34 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                         : 'Scope for related meetings and docs',
                   ),
                   const SizedBox(height: 10),
+                  // A subject keeps track of where things stand and
+                  // offers outputs made for it (customer history, exam
+                  // review…).
+                  Text(
+                    tx('What is it about?'),
+                    style: TextStyle(fontSize: 12.5, color: colors.inkMuted),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final k in SubjectKind.all)
+                        VbChip(
+                          label: SubjectKind.label(k, zh: zh),
+                          icon: subjectIcon(k),
+                          selected: _kind == k,
+                          compact: true,
+                          onTap: () => setState(() {
+                            _kind = k;
+                            if (k != SubjectKind.general) {
+                              _colorHex = SubjectsController.colorFor(k);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   VbColorSwatchPicker(
                     selectedHex: _colorHex,
                     onSelected: (t) => setState(() => _colorHex = t.hex),
@@ -387,11 +420,12 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                         radius: 10,
                         child: Row(
                           children: [
-                            VbColorDot(
+                            Icon(
+                              subjectIcon(project.kind),
+                              size: 16,
                               color: VbColorToken.resolveColor(
                                 project.colorHex,
                               ),
-                              size: 10,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -417,6 +451,17 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                                 ],
                               ),
                             ),
+                            if (!_showTrash)
+                              VbIconButton(
+                                icon: Icons.open_in_new_rounded,
+                                iconSize: 16,
+                                tooltip: tx('Open its page'),
+                                onPressed: () => SubjectPage.open(
+                                  context,
+                                  widget.state,
+                                  project.id,
+                                ),
+                              ),
                             if (_showTrash)
                               VbButton(
                                 label: zh ? '恢复' : 'Restore',
@@ -630,6 +675,12 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
     super.dispose();
   }
 
+  /// Labels the recorder gave a voice it couldn't name.
+  static final _unnamed = RegExp(
+    r'^(Speaker ?\d+|Others|Guest|Unknown|说话人 ?\d+|其他人)$',
+    caseSensitive: false,
+  );
+
   TextEditingController _nameFor(SessionSpeaker s) => _nameControllers
       .putIfAbsent(s.id, () => TextEditingController(text: s.name));
 
@@ -645,6 +696,10 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
         final zh = VoxStrings.of(widget.state.settings.uiLocale).isChinese;
         final session = widget.state.meetings.getSessionById(widget.sessionId);
         final speakers = session?.speakers ?? const <SessionSpeaker>[];
+        // Who was invited: one tap names a voice.
+        final names = session == null
+            ? const <String>[]
+            : widget.state.subjects.namesFor(session);
 
         return VbModalFrame(
           title: zh ? '发言人标签与合并' : 'Speaker Labels & AI Scope',
@@ -717,6 +772,32 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                                 ),
                               ],
                             ),
+                            if (names.isNotEmpty &&
+                                _unnamed.hasMatch(sp.name.trim())) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final n in names)
+                                    VbChip(
+                                      label: n,
+                                      icon: Icons.person_outline_rounded,
+                                      compact: true,
+                                      onTap: () async {
+                                        _nameFor(sp).text = n;
+                                        await widget.state.meetings
+                                            .renameSpeakerInSession(
+                                              sessionId: widget.sessionId,
+                                              speakerId: sp.id,
+                                              newName: n,
+                                              newRole: _roleFor(sp).text.trim(),
+                                            );
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 8),
                             Row(
                               children: [
@@ -1003,6 +1084,10 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                       label: tx('Markdown (.md)'),
                     ),
                     VbSelectOption(
+                      value: ExportFormat.docx,
+                      label: tx('Word document (.docx)'),
+                    ),
+                    VbSelectOption(
                       value: ExportFormat.html,
                       label: tx('Branded HTML (.html)'),
                     ),
@@ -1046,7 +1131,10 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                       icon: Icons.content_copy_rounded,
                       variant: VbButtonVariant.secondary,
                       size: VbButtonSize.sm,
-                      onPressed: () => _copyExport(session),
+                      // A Word file can't go on the clipboard.
+                      onPressed: _format == ExportFormat.docx
+                          ? null
+                          : () => _copyExport(session),
                     ),
                     VbButton(
                       label: zh ? '保存本地文件' : 'Save to file',

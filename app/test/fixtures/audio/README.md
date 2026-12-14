@@ -1,6 +1,6 @@
 # Multilingual Speech Test Fixtures
 
-Normalized 16 kHz, mono, 16-bit signed PCM (`pcm_s16le`) WAV audio fixtures used to verify VoxBar's WAV decoder, VAD pipeline, and local multilingual transcription (Cohere Transcribe via CrispASR, SenseVoice via sherpa-onnx) across 8 languages.
+Normalized 16 kHz, mono, 16-bit signed PCM (`pcm_s16le`) WAV audio fixtures used to verify VoxBar's WAV decoder, VAD pipeline, and local multilingual transcription (Cohere Transcribe via CrispASR, SenseVoice via sherpa-onnx) across 8 languages, plus Mandarin–English code-switching.
 
 ## Fixtures
 
@@ -15,6 +15,7 @@ Normalized 16 kHz, mono, 16-bit signed PCM (`pcm_s16le`) WAV audio fixtures used
 | `es.wav` | Spanish (`es`) | 2.45 s | 77 KB | `csukuangfj/sherpa-onnx-nemo-fast-conformer-ctc-be-de-en-es-fr-hr-it-pl-ru-uk-20k` (`test_wavs/es.wav`) | `Más vale, pájaro en mano que cien volando...` |
 | `fr.wav` | French (`fr`) | 3.58 s | 112 KB | `csukuangfj/sherpa-onnx-nemo-fast-conformer-ctc-be-de-en-es-fr-hr-it-pl-ru-uk-20k` (`test_wavs/fr.wav`) | `Les Ombrons d'hier ne gagnent pas les matchs d'aujourd'hui.` |
 | `de.wav` | German (`de`) | 2.75 s | 87 KB | `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` (`test_wavs/de.wav`) | `Alles hat ein Ende, nur die Wurst hat zwei.` |
+| `zh_en_codeswitch.wav` | Mandarin with English (`zh` + `en`) | 7.33 s | 229 KB | Synthesized with Azure AI Speech (`zh-CN-XiaoxiaoMultilingualNeural`) for VoxBar | `我们下周五之前要把 pricing proposal 发给客户，这个 deadline 很重要，记得 follow up 一下。` |
 
 ## Running the Local ASR Integration Test
 

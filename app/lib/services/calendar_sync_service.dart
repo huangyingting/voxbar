@@ -211,9 +211,10 @@ class CalendarSyncService {
       final attendees = <String>[
         for (final a in (map['attendees'] as List? ?? const []))
           if (a is Map && (a['displayName'] ?? a['email']) != null)
-            (a['displayName']?.toString().trim().isNotEmpty == true
-                ? a['displayName'].toString().trim()
-                : a['email'].toString().trim()),
+            Attendee.format(
+              a['displayName']?.toString() ?? '',
+              a['email']?.toString() ?? '',
+            ),
       ];
 
       var conferenceUri = '';
@@ -308,9 +309,10 @@ class CalendarSyncService {
       final attendees = <String>[
         for (final a in (map['attendees'] as List? ?? const []))
           if (a is Map && a['emailAddress'] is Map)
-            ((a['emailAddress']['name']?.toString().trim().isNotEmpty == true)
-                ? a['emailAddress']['name'].toString().trim()
-                : (a['emailAddress']['address']?.toString().trim() ?? '')),
+            Attendee.format(
+              a['emailAddress']['name']?.toString() ?? '',
+              a['emailAddress']['address']?.toString() ?? '',
+            ),
       ]..removeWhere((e) => e.isEmpty);
 
       final onlineMeeting = map['onlineMeeting'] as Map?;
@@ -509,10 +511,9 @@ class CalendarSyncService {
             RegExp(r'^mailto:', caseSensitive: false),
             '',
           );
-          final label = cnMatch?.group(1)?.replaceAll('"', '').trim();
-          attendees.add(
-            (label != null && label.isNotEmpty) ? label : cleanedMail,
-          );
+          final label = cnMatch?.group(1)?.replaceAll('"', '').trim() ?? '';
+          final attendee = Attendee.format(label, cleanedMail);
+          if (attendee.isNotEmpty) attendees.add(attendee);
         }
       }
 

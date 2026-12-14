@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/domain_models.dart';
+import '../services/ai_capabilities.dart';
 
 /// Accent color preset matching TalkBar's 9 selectable workspace accents.
 class AccentColorSpec {
@@ -207,15 +208,22 @@ class AppCatalogs {
     );
   }
 
+  /// Notes follow the topics discussed unless a format is chosen for the
+  /// note, its folder or its calendar series. The id of "no format".
+  static const String adaptiveFormatId = '';
+
+  /// The note shown as "Adaptive" in the format picker.
+  static const SessionTemplate adaptiveFormat = SessionTemplate(
+    id: adaptiveFormatId,
+    name: 'Adaptive',
+    description: 'Sections follow the topics discussed and your own notes.',
+    defaultAudioMode: AudioSourceMode.micAndSystem,
+    sections: [],
+    iconName: 'auto_awesome',
+  );
+
+  /// Fixed note formats, for teams that want the same sections every time.
   static const List<SessionTemplate> sessionTemplates = [
-    SessionTemplate(
-      id: 'call',
-      name: 'Call',
-      description: 'Client, partner, or external phone & video calls.',
-      defaultAudioMode: AudioSourceMode.micAndSystem,
-      sections: ['Overview', 'Key Takeaways', 'Action Items', 'Follow-ups'],
-      iconName: 'call',
-    ),
     SessionTemplate(
       id: 'meeting',
       name: 'Meeting',
@@ -232,12 +240,77 @@ class AppCatalogs {
       iconName: 'groups',
     ),
     SessionTemplate(
-      id: 'podcast',
-      name: 'Podcast',
-      description: 'Interviews, webinars, and long-form system audio.',
-      defaultAudioMode: AudioSourceMode.systemAudio,
-      sections: ['Core Thesis', 'Notable Quotes', 'Topics', 'Takeaways'],
-      iconName: 'podcasts',
+      id: 'sales',
+      name: 'Sales Call',
+      description: 'Discovery and deal calls: needs, budget, decision process, objections.',
+      defaultAudioMode: AudioSourceMode.micAndSystem,
+      sections: [
+        'Customer & Context',
+        'Pain Points & Goals',
+        'Budget & Timeline',
+        'Decision Process & Stakeholders',
+        'Objections & Competitors',
+        'Next Steps',
+      ],
+      iconName: 'handshake',
+    ),
+    SessionTemplate(
+      id: 'lecture',
+      name: 'Lecture',
+      description: 'Classes, courses and talks: concepts, definitions and what to review.',
+      defaultAudioMode: AudioSourceMode.microphone,
+      sections: [
+        'Key Concepts',
+        'Definitions & Terms',
+        'Examples & Formulas',
+        'Assignments & Deadlines',
+        'Questions to Review',
+      ],
+      iconName: 'school',
+    ),
+    SessionTemplate(
+      id: 'interview',
+      name: 'Job Interview',
+      description:
+          'Hiring interviews: background, evidence and a recommendation.',
+      defaultAudioMode: AudioSourceMode.micAndSystem,
+      sections: [
+        'Candidate Background',
+        'Strengths & Evidence',
+        'Concerns',
+        'Questions Asked',
+        'Recommendation',
+      ],
+      iconName: 'record_voice_over',
+    ),
+    SessionTemplate(
+      id: 'research',
+      name: 'User Research',
+      description:
+          'Customer and user interviews: workflows, pains, quotes, insights.',
+      defaultAudioMode: AudioSourceMode.micAndSystem,
+      sections: [
+        'Participant & Context',
+        'Current Workflow',
+        'Pain Points',
+        'Notable Quotes',
+        'Insights & Opportunities',
+      ],
+      iconName: 'manage_search',
+    ),
+    SessionTemplate(
+      id: 'formal',
+      name: 'Formal Minutes',
+      description: 'Agenda items, discussion, resolutions, owners and dates.',
+      defaultAudioMode: AudioSourceMode.micAndSystem,
+      sections: [
+        'Attendees',
+        'Agenda',
+        'Discussion by Item',
+        'Resolutions',
+        'Action Items, Owners & Deadlines',
+      ],
+      iconName: 'gavel',
     ),
     SessionTemplate(
       id: 'one_on_one',
@@ -248,22 +321,6 @@ class AppCatalogs {
       iconName: 'people_outline',
     ),
     SessionTemplate(
-      id: 'in_person',
-      name: 'In-person Meeting',
-      description: 'Room microphone capture for face-to-face conversations.',
-      defaultAudioMode: AudioSourceMode.microphone,
-      sections: ['Discussion', 'Decisions', 'Next Steps'],
-      iconName: 'mic',
-    ),
-    SessionTemplate(
-      id: 'interview',
-      name: 'Interview',
-      description: 'Candidate or customer discovery interviews with signals.',
-      defaultAudioMode: AudioSourceMode.micAndSystem,
-      sections: ['Strengths', 'Concerns', 'Key Signals', 'Recommendation'],
-      iconName: 'record_voice_over',
-    ),
-    SessionTemplate(
       id: 'standup',
       name: 'Daily Standup',
       description: 'Rapid progress updates, blockers, and daily priorities.',
@@ -272,12 +329,28 @@ class AppCatalogs {
       iconName: 'bolt',
     ),
     SessionTemplate(
-      id: 'sales',
-      name: 'Sales Discovery',
-      description: 'Customer pain points, budget, timeline, and next steps.',
+      id: 'call',
+      name: 'Call',
+      description: 'Client, partner, or external phone & video calls.',
       defaultAudioMode: AudioSourceMode.micAndSystem,
-      sections: ['Pain Points', 'Requirements', 'Objections', 'Next Steps'],
-      iconName: 'handshake',
+      sections: ['Overview', 'Key Takeaways', 'Action Items', 'Follow-ups'],
+      iconName: 'call',
+    ),
+    SessionTemplate(
+      id: 'in_person',
+      name: 'In-person Meeting',
+      description: 'Room microphone capture for face-to-face conversations.',
+      defaultAudioMode: AudioSourceMode.microphone,
+      sections: ['Discussion', 'Decisions', 'Next Steps'],
+      iconName: 'mic',
+    ),
+    SessionTemplate(
+      id: 'podcast',
+      name: 'Podcast',
+      description: 'Interviews, webinars, and long-form system audio.',
+      defaultAudioMode: AudioSourceMode.systemAudio,
+      sections: ['Core Thesis', 'Notable Quotes', 'Topics', 'Takeaways'],
+      iconName: 'podcasts',
     ),
   ];
 
@@ -365,44 +438,16 @@ class AppCatalogs {
         isBuiltIn: true,
         createdAt: DateTime(2026),
       ),
-    for (final (id, name, description, prompt) in const [
-      (
-        'skill_exec_summary',
-        'Executive recap',
-        'A short recap with decisions and owners.',
-        'Create a crisp executive recap: a one-paragraph summary, the top 3 decisions, and next steps with owners.',
-      ),
-      (
-        'skill_followup_email',
-        'Follow-up email',
-        'A ready-to-send recap email.',
-        'Draft a concise, friendly follow-up email summarizing agreed outcomes, action items with owners, and the next meeting date.',
-      ),
-      (
-        'skill_risk_audit',
-        'Risks & gaps',
-        'Unowned commitments, contradictions and open risks.',
-        'Audit the meeting for ambiguous ownership, unresolved questions, timeline risks and dependencies.',
-      ),
-      (
-        'skill_prd_extract',
-        'Requirements',
-        'Requirements, constraints and acceptance criteria.',
-        'Extract user requirements, technical constraints, non-goals and concrete acceptance criteria from the discussion.',
-      ),
-      (
-        'skill_coach',
-        'Communication coach',
-        'Talk-time balance, clarity and questions.',
-        'Analyze talk-time balance and clarity of commitments, and suggest 3 concrete communication improvements.',
-      ),
-    ])
+    // Outputs from one meeting, and outputs across a subject's meetings:
+    // their prompts are VoxBar Cloud's (prompts.json), shared with the app.
+    for (final o in AiCapabilities.outputs)
       SkillDefinition(
-        id: id,
-        name: name,
-        description: description,
-        promptTemplate: prompt,
-        scope: SkillScope.meeting,
+        id: o.id,
+        name: o.name,
+        description: o.description,
+        promptTemplate: o.prompt,
+        scope: o.scope == 'subject' ? SkillScope.workspace : SkillScope.meeting,
+        subjectKinds: o.kinds,
         isBuiltIn: true,
         createdAt: DateTime(2026),
       ),
@@ -418,12 +463,6 @@ class AppCatalogs {
         'Weekly digest',
         'Decisions, milestones and follow-ups from the past 7 days.',
         'Write a concise weekly progress brief grouped by project: decisions made, milestones, open risks and follow-ups.',
-      ),
-      (
-        'brief_project',
-        'Project status',
-        'Health, blockers and recent decisions.',
-        'Write a crisp project status update covering goals, recent decisions, blockers and next actions.',
       ),
     ])
       SkillDefinition(

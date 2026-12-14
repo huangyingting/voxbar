@@ -263,6 +263,40 @@ class CalendarScreen extends StatelessWidget {
     );
   }
 
+  /// Where the notes of this meeting, and of every meeting with its title,
+  /// go: a folder (a customer, course, project…), or none.
+  Future<void> _pickSeriesFolder(
+    BuildContext context,
+    CalendarEventRecord ev,
+  ) async {
+    final current = state.calendar.seriesFor(ev)?.defaultProjectId;
+    final picked = await VbPickerModal.show<String>(
+      context,
+      title: tx('Keep its notes in a folder'),
+      subtitle: tx('This meeting and the next ones with the same title.'),
+      selectedValue: current ?? '',
+      options: [
+        VbSelectOption<String>(
+          value: '',
+          label: tx('No folder'),
+          icon: Icons.folder_off_outlined,
+        ),
+        for (final p in state.meetings.projects)
+          if (!p.isTrashed)
+            VbSelectOption<String>(
+              value: p.id,
+              label: p.name,
+              subtitle: p.isSubject
+                  ? SubjectKind.label(p.kind, zh: state.isZh)
+                  : null,
+              icon: Icons.folder_outlined,
+            ),
+      ],
+    );
+    if (picked == null || picked == (current ?? '')) return;
+    await state.calendar.setSeriesFolder(ev, picked.isEmpty ? null : picked);
+  }
+
   /// Compact event row: date tile, details, one primary action ("Record
   /// now") and a ⋯ menu for preparation, snoozing, status and deletion.
   Widget _eventCard(
@@ -314,6 +348,8 @@ class CalendarScreen extends StatelessWidget {
             );
           case 'brief':
             openBrief();
+          case 'folder':
+            _pickSeriesFolder(context, ev);
           case 'snooze15':
             state.calendar.snoozeCalendarEvent(
               ev.id,
@@ -347,6 +383,14 @@ class CalendarScreen extends StatelessWidget {
           value: 'brief',
           label: brief != null ? tx('View Prep Brief') : tx('Prep Brief'),
           icon: Icons.auto_awesome_outlined,
+        ),
+        VbMenuItem(
+          value: 'folder',
+          label: tx('Keep its notes in a folder…'),
+          icon: Icons.folder_outlined,
+          subtitle: state.meetings
+              .projectById(state.calendar.seriesFor(ev)?.defaultProjectId)
+              ?.name,
         ),
         if (canCarryOver)
           VbMenuItem(
@@ -441,7 +485,7 @@ class CalendarScreen extends StatelessWidget {
     final meta = [
       txf('{0} min', [ev.durationMinutes]),
       if (ev.location.isNotEmpty) ev.location,
-      if (ev.attendees.isNotEmpty) ev.attendees.join(', '),
+      if (ev.attendees.isNotEmpty) ev.attendees.map(Attendee.name).join(', '),
     ].join(' · ');
 
     final badges = <Widget>[

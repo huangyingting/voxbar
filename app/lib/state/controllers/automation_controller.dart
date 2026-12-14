@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:math';
 
 import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
+import '../../services/ai_capabilities.dart';
 import '../../services/ai_router_service.dart';
 import '../../services/branded_share_service.dart';
 import '../../services/external_connectors_service.dart';
+import '../../services/meeting_docs.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
 
@@ -22,6 +25,11 @@ class AutomationController extends WorkspaceDomain {
     destinations = await db.listDestinations();
     exportHistory = await db.listExportHistory();
     shareLinks = await db.listShareLinks();
+    outputUsage = await db.listOutputUsage();
+    _dismissedOffers = {
+      ...((jsonDecode(await db.readKv(_dismissedOffersKey) ?? '[]') as List)
+          .map((e) => '$e')),
+    };
   }
 
   List<SkillDefinition> customSkills = [];
@@ -37,6 +45,12 @@ class AutomationController extends WorkspaceDomain {
   List<InstalledAiTool> installedAiTools = [];
 
   List<TelegramChatCandidate> detectedTelegramChats = [];
+
+  /// Outputs the user made, newest first.
+  List<OutputUsage> outputUsage = [];
+
+  static const _dismissedOffersKey = 'automation_offers_dismissed';
+  Set<String> _dismissedOffers = {};
 
   // ---- Skills ----
 
@@ -119,19 +133,77 @@ class AutomationController extends WorkspaceDomain {
     }
   }
 
-  /// Runs a meeting skill on [sessionId]: its summary, notes and transcript.
+  // ---- Outputs ----
+
+  /// Outputs the notes may suggest: the built-in outputs from one meeting,
+  /// then the user's own meeting skills.
+  List<OutputRefJson> get outputCatalog => [
+    for (final s in skills)
+      if (s.scope == SkillScope.meeting)
+        OutputRefJson(id: s.id, name: s.name, description: s.description),
+  ];
+
+  /// Produces an output from a meeting: its notes, items and transcript.
+  /// Without an AI model, a simple on-device version.
   Future<String?> runSkillOnSession(String skillId, String sessionId) async {
+    final skill = skillById(skillId);
     await meetings.ensureTurnsLoaded([sessionId]);
     final session = meetings.getSessionById(sessionId);
-    if (session == null) return null;
-    final context = [
-      'Meeting: ${session.title}',
-      if (session.summary != null) 'Summary: ${session.summary!.overview}',
-      if (session.liveNotes.trim().isNotEmpty) 'Notes: ${session.liveNotes}',
-      for (final t in meetings.turnsForSession(session.id))
-        '${t.speakerName}: ${t.text}',
-    ].join('\n');
-    return runSkillOnText(skillId, context, title: session.title);
+    if (skill == null || session == null) return null;
+    isBusy = true;
+    notifyListeners();
+    try {
+      final turns = meetings.turnsForSession(session.id);
+      final result = await aiRouter.runOutput(
+        request: OutputRequest(
+          id: skill.id,
+          instructions: skill.isBuiltIn ? '' : _instructions(skill),
+          language: MeetingDocs.language(settings, session),
+          meetings: [
+            MeetingDocs.of(
+              session,
+              items: tasks.actionItemsForSession(session.id),
+              turns: turns,
+              withTranscript: true,
+            ),
+          ],
+        ),
+        settings: settings,
+        providers: providers,
+        privateOnly: session.privateAiOnly,
+      );
+      final text = result.text;
+      if (text != null) {
+        await _recordUsage(skill.id, session);
+        return text;
+      }
+      // A refusal worth knowing (the plan, the allowance); otherwise quietly
+      // the on-device version.
+      final error = result.error;
+      if (error != null && error.code.isNotEmpty && error.code != 'network') {
+        message(error.userMessage);
+      }
+      return aiRouter.offlineSkill(
+        skill,
+        [
+          if (session.summary != null) session.summary!.overview,
+          if (session.liveNotes.trim().isNotEmpty) session.liveNotes,
+          for (final t in turns) '${t.speakerName}: ${t.text}',
+        ].join('\n'),
+        settings,
+        title: session.title,
+      );
+    } finally {
+      isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  String _instructions(SkillDefinition skill) {
+    final language = settings.translationLanguage.trim().isEmpty
+        ? 'English'
+        : settings.translationLanguage.trim();
+    return skill.promptTemplate.replaceAll('{language}', language);
   }
 
   /// Runs a meeting skill and saves the result as a document next to the
@@ -151,32 +223,101 @@ class AutomationController extends WorkspaceDomain {
     );
   }
 
-  /// Runs a workspace skill (a brief) and saves it as a document, limited to
-  /// one folder when [projectId] is set. Returns the document.
+  /// Workspace skills for a folder: the ones made for its kind of subject,
+  /// then the rest.
+  List<SkillDefinition> workspaceSkillsFor(Project? folder) {
+    final all = skillsFor(SkillScope.workspace);
+    if (folder == null) {
+      return [
+        for (final s in all)
+          if (s.subjectKinds.isEmpty) s,
+      ];
+    }
+    return [
+      for (final s in all)
+        if (s.subjectKinds.contains(folder.kind)) s,
+      for (final s in all)
+        if (s.subjectKinds.isEmpty) s,
+    ];
+  }
+
+  /// Runs a workspace skill and saves it as a document. For a folder it
+  /// reads that folder's meetings (a customer's history, a course's exam
+  /// review…); without one, the recent meetings, tasks and calendar.
   Future<NoteRecord?> runWorkspaceSkill(
     String skillId, {
     String? projectId,
   }) async {
     final skill = skillById(skillId);
     if (skill == null) return null;
+    final folder = meetings.projectById(projectId);
     isBusy = true;
     notifyListeners();
     try {
-      final sessions = meetings.activeSessions
-          .where((s) => projectId == null || s.projectId == projectId)
-          .toList();
-      final brief = await aiRouter.generateBrief(
-        skill: skill,
-        sessions: sessions,
-        actionItems: tasks.actionItems,
-        calendarEvents: calendar.upcomingCalendarEvents,
-        knowledgeCards: knowledge.knowledgeCards,
-        settings: settings,
-        providers: providers,
-      );
+      String? content;
+      if (folder != null) {
+        final withNotes = subjects
+            .sessionsIn(folder.id)
+            .where((s) => s.summary != null || s.liveNotes.trim().isNotEmpty)
+            .toList();
+        final sessions = subjects.shareable(withNotes, AiOperation.skillRun);
+        final recent = sessions.length > 40
+            ? sessions.sublist(sessions.length - 40)
+            : sessions;
+        if (recent.isEmpty) {
+          message(
+            withNotes.isEmpty
+                ? tx('This folder has no meeting notes yet.')
+                : tx(
+                    'Its meetings use Private AI, so they stay on this device.',
+                  ),
+          );
+          return null;
+        }
+        final result = await aiRouter.runOutput(
+          request: OutputRequest(
+            id: skill.id,
+            instructions: skill.isBuiltIn ? '' : _instructions(skill),
+            language: MeetingDocs.language(settings),
+            subject: SubjectRefJson(
+              name: folder.name,
+              kind: folder.isSubject ? folder.kind : 'project',
+            ),
+            meetings: [
+              for (final s in recent)
+                MeetingDocs.of(s, items: tasks.actionItemsForSession(s.id)),
+            ],
+          ),
+          settings: settings,
+          providers: providers,
+        );
+        content = result.text;
+        if (content == null) {
+          message(
+            result.error?.userMessage ??
+                tx(
+                  'Making this needs AI: sign in to VoxBar Cloud or add your own API key.',
+                ),
+          );
+          return null;
+        }
+        await _recordUsage(skill.id, null, folder: folder);
+      } else {
+        content = await aiRouter.generateBrief(
+          skill: skill,
+          sessions: meetings.activeSessions,
+          actionItems: tasks.actionItems,
+          calendarEvents: calendar.upcomingCalendarEvents,
+          knowledgeCards: knowledge.knowledgeCards,
+          settings: settings,
+          providers: providers,
+        );
+      }
       final note = await docs.createNote(
-        title: tx(skill.name),
-        content: brief,
+        title: folder == null
+            ? tx(skill.name)
+            : '${tx(skill.name)} · ${folder.name}',
+        content: content,
         projectId: projectId,
       );
       message(txf('Saved "{0}" to your notes.', [tx(skill.name)]));
@@ -188,6 +329,129 @@ class AutomationController extends WorkspaceDomain {
       isBusy = false;
       notifyListeners();
     }
+  }
+
+  // ---- Learning what the user makes ----
+
+  String _kindOf(SessionRecord? session, {Project? folder}) {
+    final f = folder ?? meetings.projectById(session?.projectId);
+    if (f != null && f.isSubject) return f.kind;
+    return session?.summary?.subject?.kind ?? '';
+  }
+
+  Future<void> _recordUsage(
+    String skillId,
+    SessionRecord? session, {
+    Project? folder,
+  }) async {
+    final usage = OutputUsage(
+      skillId: skillId,
+      subjectKind: _kindOf(session, folder: folder),
+      projectId: folder?.id ?? session?.projectId,
+      sessionId: session?.id,
+      createdAt: DateTime.now(),
+    );
+    try {
+      await db.addOutputUsage(usage);
+    } catch (_) {}
+    outputUsage = [usage, ...outputUsage];
+    notifyListeners();
+  }
+
+  /// The outputs to offer at the top of a meeting's notes, best first: the
+  /// notes' own suggestions, weighed by what this user makes for meetings
+  /// like it.
+  List<SuggestedOutput> nextOutputs(SessionRecord session, {int count = 3}) {
+    final kind = _kindOf(session);
+    final cutoff = DateTime.now().subtract(const Duration(days: 120));
+    final meetingSkills = {
+      for (final s in skills)
+        if (s.scope == SkillScope.meeting) s.id,
+    };
+    final score = <String, double>{};
+    final reason = <String, String>{};
+    final suggested = session.summary?.suggestedOutputs ?? const [];
+    for (var i = 0; i < suggested.length; i++) {
+      final id = suggested[i].skillId;
+      if (!meetingSkills.contains(id)) continue;
+      score[id] = (score[id] ?? 0) + 30 - i * 5;
+      reason[id] = suggested[i].reason;
+    }
+    final sameKind = <String, int>{};
+    final any = <String, int>{};
+    for (final u in outputUsage) {
+      if (u.createdAt.isBefore(cutoff) || !meetingSkills.contains(u.skillId)) {
+        continue;
+      }
+      any[u.skillId] = (any[u.skillId] ?? 0) + 1;
+      if (kind.isNotEmpty && u.subjectKind == kind) {
+        sameKind[u.skillId] = (sameKind[u.skillId] ?? 0) + 1;
+      }
+    }
+    sameKind.forEach((id, n) => score[id] = (score[id] ?? 0) + min(n, 5) * 4);
+    any.forEach((id, n) => score[id] = (score[id] ?? 0) + min(n, 5));
+    final ids = score.keys.toList()
+      ..sort((a, b) => score[b]!.compareTo(score[a]!));
+    return [
+      for (final id in ids.take(count))
+        SuggestedOutput(skillId: id, reason: reason[id] ?? ''),
+    ];
+  }
+
+  /// After the user made the same output for meetings about the same kind of
+  /// subject three times: an offer to make it after every such meeting.
+  ({String skillId, String kind})? automationOffer(SessionRecord session) {
+    final kind = _kindOf(session);
+    if (!SubjectKind.isSubject(kind)) return null;
+    final counts = <String, int>{};
+    for (final u in outputUsage) {
+      if (u.subjectKind == kind && u.sessionId != null) {
+        counts[u.skillId] = (counts[u.skillId] ?? 0) + 1;
+      }
+    }
+    for (final entry in counts.entries) {
+      final skill = skillById(entry.key);
+      if (entry.value < 3 ||
+          skill == null ||
+          skill.scope != SkillScope.meeting ||
+          _dismissedOffers.contains('${entry.key}|$kind') ||
+          rules.any((r) => r.skillId == entry.key && r.conditionKind == kind)) {
+        continue;
+      }
+      return (skillId: entry.key, kind: kind);
+    }
+    return null;
+  }
+
+  Future<AutomationRule> acceptAutomationOffer(
+    ({String skillId, String kind}) offer,
+  ) async {
+    final skill = skillById(offer.skillId);
+    final rule = await saveRule(
+      AutomationRule(
+        id: 'rule_${uuid.v4().substring(0, 8)}',
+        name: txf('{0} after {1} meetings', [
+          tx(skill?.name ?? offer.skillId),
+          SubjectKind.label(offer.kind, zh: isZh),
+        ]),
+        skillId: offer.skillId,
+        conditionKind: offer.kind,
+        createdAt: DateTime.now(),
+      ),
+    );
+    message(tx('Done: it will be made after each of these meetings.'));
+    return rule;
+  }
+
+  Future<void> dismissAutomationOffer(
+    ({String skillId, String kind}) offer,
+  ) async {
+    _dismissedOffers = {..._dismissedOffers, '${offer.skillId}|${offer.kind}'};
+    await db.writeKv(
+      _dismissedOffersKey,
+      jsonEncode(_dismissedOffers.toList()),
+    );
+    notifyListeners();
   }
 
   String? exportSkillJson(String skillId) {
@@ -246,6 +510,8 @@ class AutomationController extends WorkspaceDomain {
     bool saveAsNote = true,
     List<String> destinationIds = const [],
     bool anonymize = false,
+    String? conditionKind,
+    String? conditionProjectId,
   }) => saveRule(
     AutomationRule(
       id: 'rule_${uuid.v4().substring(0, 8)}',
@@ -254,6 +520,8 @@ class AutomationController extends WorkspaceDomain {
       saveAsNote: saveAsNote,
       destinationIds: destinationIds,
       anonymize: anonymize,
+      conditionKind: conditionKind,
+      conditionProjectId: conditionProjectId,
       createdAt: DateTime.now(),
     ),
   );
@@ -267,7 +535,11 @@ class AutomationController extends WorkspaceDomain {
   /// Runs every enabled rule for the meeting that just ended.
   Future<int> runRulesAfterMeeting(String sessionId) async {
     var ran = 0;
+    final folder = meetings.projectById(
+      meetings.getSessionById(sessionId)?.projectId,
+    );
     for (final rule in rules.where((r) => r.enabled).toList()) {
+      if (!rule.appliesTo(folder)) continue;
       await runRule(rule, sessionId);
       ran++;
     }

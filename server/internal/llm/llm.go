@@ -27,6 +27,9 @@ type Request struct {
 	Messages    []Message
 	MaxTokens   int
 	Temperature *float64
+	// JSON asks for one JSON object as the reply (OpenAI-compatible APIs
+	// enforce it; others rely on the prompt).
+	JSON bool
 }
 
 // Usage is the token count the upstream reported.
@@ -55,19 +58,67 @@ type Provider interface {
 
 // New returns the provider for an API type ("openai" or "anthropic").
 func New(kind, baseURL, apiKey string, client *http.Client) (Provider, error) {
+	return NewWithOptions(kind, Options{BaseURL: baseURL, APIKey: apiKey, Client: client})
+}
+
+// Options configures a provider.
+type Options struct {
+	BaseURL string
+	APIKey  string
+	Client  *http.Client
+	// Credential signs Azure requests with Microsoft Entra ID when there is
+	// no API key.
+	Credential TokenSource
+	// ReasoningEffort ("low", "medium", "high") for models that reason.
+	ReasoningEffort string
+}
+
+// TokenSource returns a bearer token for the upstream API.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
+// NewWithOptions returns the provider for an API type: "openai" (any
+// OpenAI-compatible API), "azure" (Azure OpenAI / Azure AI Foundry through
+// its OpenAI v1 API, signed with an API key or Entra ID) or "anthropic".
+func NewWithOptions(kind string, o Options) (Provider, error) {
+	client := o.Client
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Minute}
 	}
 	switch kind {
 	case "openai":
-		return &openAI{baseURL: baseURL, apiKey: apiKey, http: client}, nil
+		return &openAI{baseURL: o.BaseURL, apiKey: o.APIKey, http: client, reasoningEffort: o.ReasoningEffort}, nil
+	case "azure":
+		if o.APIKey == "" && o.Credential == nil {
+			return nil, errors.New("azure provider needs an API key or an Entra ID credential")
+		}
+		return &openAI{
+			baseURL:         o.BaseURL,
+			azureKey:        o.APIKey,
+			credential:      o.Credential,
+			http:            client,
+			reasoningEffort: o.ReasoningEffort,
+			// Current Azure models (GPT-5 and later) take
+			// max_completion_tokens and only their default temperature.
+			completionTokens: true,
+			noTemperature:    true,
+		}, nil
 	case "anthropic":
-		return &anthropic{baseURL: baseURL, apiKey: apiKey, http: client}, nil
+		return &anthropic{baseURL: o.BaseURL, apiKey: o.APIKey, http: client}, nil
 	}
 	return nil, fmt.Errorf("unknown provider type %q", kind)
 }
 
 func post(ctx context.Context, client *http.Client, url string, headers map[string]string, body any) (*http.Response, error) {
+	return postWith(ctx, client, url, func(context.Context) (map[string]string, error) { return headers, nil }, body)
+}
+
+func postWith(ctx context.Context, client *http.Client, url string, headersFor func(context.Context) (map[string]string, error), body any) (*http.Response, error) {
+	headers, err := headersFor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	data, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -123,15 +174,26 @@ type openAI struct {
 	baseURL string
 	apiKey  string
 	http    *http.Client
+
+	// Azure: an api-key header, or an Entra ID bearer token.
+	azureKey   string
+	credential TokenSource
+
+	completionTokens bool // send max_completion_tokens instead of max_tokens
+	noTemperature    bool // the model only takes its default temperature
+	reasoningEffort  string
 }
 
 type openAIRequest struct {
-	Model         string         `json:"model"`
-	Messages      []Message      `json:"messages"`
-	MaxTokens     int            `json:"max_tokens,omitempty"`
-	Temperature   *float64       `json:"temperature,omitempty"`
-	Stream        bool           `json:"stream,omitempty"`
-	StreamOptions map[string]any `json:"stream_options,omitempty"`
+	Model               string         `json:"model"`
+	Messages            []Message      `json:"messages"`
+	MaxTokens           int            `json:"max_tokens,omitempty"`
+	MaxCompletionTokens int            `json:"max_completion_tokens,omitempty"`
+	Temperature         *float64       `json:"temperature,omitempty"`
+	ReasoningEffort     string         `json:"reasoning_effort,omitempty"`
+	ResponseFormat      map[string]any `json:"response_format,omitempty"`
+	Stream              bool           `json:"stream,omitempty"`
+	StreamOptions       map[string]any `json:"stream_options,omitempty"`
 }
 
 type openAIUsage struct {
@@ -141,11 +203,22 @@ type openAIUsage struct {
 
 func (o *openAI) request(req Request, stream bool) openAIRequest {
 	r := openAIRequest{
-		Model:       req.Model,
-		Messages:    req.Messages,
-		MaxTokens:   req.MaxTokens,
-		Temperature: req.Temperature,
-		Stream:      stream,
+		Model:           req.Model,
+		Messages:        req.Messages,
+		Temperature:     req.Temperature,
+		ReasoningEffort: o.reasoningEffort,
+		Stream:          stream,
+	}
+	if o.completionTokens {
+		r.MaxCompletionTokens = req.MaxTokens
+	} else {
+		r.MaxTokens = req.MaxTokens
+	}
+	if o.noTemperature {
+		r.Temperature = nil
+	}
+	if req.JSON {
+		r.ResponseFormat = map[string]any{"type": "json_object"}
 	}
 	if stream {
 		r.StreamOptions = map[string]any{"include_usage": true}
@@ -153,15 +226,24 @@ func (o *openAI) request(req Request, stream bool) openAIRequest {
 	return r
 }
 
-func (o *openAI) headers() map[string]string {
-	if o.apiKey == "" {
-		return nil
+func (o *openAI) headers(ctx context.Context) (map[string]string, error) {
+	switch {
+	case o.azureKey != "":
+		return map[string]string{"api-key": o.azureKey}, nil
+	case o.credential != nil:
+		token, err := o.credential.Token(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("entra id token: %w", err)
+		}
+		return map[string]string{"Authorization": "Bearer " + token}, nil
+	case o.apiKey != "":
+		return map[string]string{"Authorization": "Bearer " + o.apiKey}, nil
 	}
-	return map[string]string{"Authorization": "Bearer " + o.apiKey}
+	return nil, nil
 }
 
 func (o *openAI) Complete(ctx context.Context, req Request) (string, Usage, error) {
-	resp, err := post(ctx, o.http, o.baseURL+"/chat/completions", o.headers(), o.request(req, false))
+	resp, err := postWith(ctx, o.http, o.baseURL+"/chat/completions", o.headers, o.request(req, false))
 	if err != nil {
 		return "", Usage{}, err
 	}
@@ -183,7 +265,7 @@ func (o *openAI) Complete(ctx context.Context, req Request) (string, Usage, erro
 }
 
 func (o *openAI) Stream(ctx context.Context, req Request, onDelta func(string) error) (Usage, error) {
-	resp, err := post(ctx, o.http, o.baseURL+"/chat/completions", o.headers(), o.request(req, true))
+	resp, err := postWith(ctx, o.http, o.baseURL+"/chat/completions", o.headers, o.request(req, true))
 	if err != nil {
 		return Usage{}, err
 	}

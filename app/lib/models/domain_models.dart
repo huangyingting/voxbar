@@ -15,6 +15,13 @@ List<dynamic> _safeDecodeList(String? raw) {
   return const [];
 }
 
+/// A note format id; '' (adaptive) for none or the old default ids, which
+/// never named a format.
+String _formatId(String? id) =>
+    const {null, 'tpl-general', 'general', 'tpl_general'}.contains(id)
+    ? ''
+    : id!;
+
 Map<String, dynamic>? _safeDecodeMap(String? raw) {
   if (raw == null || raw.isEmpty) return null;
   try {
@@ -380,6 +387,36 @@ class TranscriptEnhancementCandidate {
   }
 }
 
+/// The kinds of folder. A folder of a kind other than [general] is a
+/// subject: the meetings about one customer, course, project, hiring role or
+/// research study, with its state, timeline and outputs.
+class SubjectKind {
+  const SubjectKind._();
+
+  static const general = 'general';
+  static const customer = 'customer';
+  static const course = 'course';
+  static const project = 'project';
+  static const hiring = 'hiring';
+  static const research = 'research';
+
+  static const all = [general, customer, course, project, hiring, research];
+
+  /// Kinds a meeting can be about (all but [general]).
+  static const subjects = [customer, course, project, hiring, research];
+
+  static bool isSubject(String kind) => subjects.contains(kind);
+
+  static String label(String kind, {bool zh = false}) => switch (kind) {
+    customer => zh ? '客户' : 'Customer',
+    course => zh ? '课程' : 'Course',
+    project => zh ? '项目' : 'Project',
+    hiring => zh ? '招聘岗位' : 'Hiring',
+    research => zh ? '调研' : 'Research',
+    _ => zh ? '文件夹' : 'Folder',
+  };
+}
+
 class Project {
   const Project({
     required this.id,
@@ -390,6 +427,12 @@ class Project {
     this.isPinned = false,
     this.isTrashed = false,
     required this.createdAt,
+    this.kind = SubjectKind.general,
+    this.organizationId,
+    this.pinnedFormatId = '',
+    this.state = '',
+    this.stateHighlights = const [],
+    this.stateUpdatedAt,
   });
 
   final String id;
@@ -401,6 +444,24 @@ class Project {
   final bool isTrashed;
   final DateTime createdAt;
 
+  /// [SubjectKind]: a plain folder, or a customer, course, project, hiring
+  /// role or research study.
+  final String kind;
+
+  /// The company of a customer.
+  final String? organizationId;
+
+  /// Notes in this folder use this format instead of following the topics
+  /// (empty: adaptive).
+  final String pinnedFormatId;
+
+  /// Where things stand, written from the folder's meetings.
+  final String state;
+  final List<String> stateHighlights;
+  final DateTime? stateUpdatedAt;
+
+  bool get isSubject => SubjectKind.isSubject(kind);
+
   Project copyWith({
     String? name,
     String? colorHex,
@@ -408,6 +469,13 @@ class Project {
     String? workspaceId,
     bool? isPinned,
     bool? isTrashed,
+    String? kind,
+    String? organizationId,
+    bool clearOrganization = false,
+    String? pinnedFormatId,
+    String? state,
+    List<String>? stateHighlights,
+    DateTime? stateUpdatedAt,
   }) => Project(
     id: id,
     name: name ?? this.name,
@@ -417,6 +485,14 @@ class Project {
     isPinned: isPinned ?? this.isPinned,
     isTrashed: isTrashed ?? this.isTrashed,
     createdAt: createdAt,
+    kind: kind ?? this.kind,
+    organizationId: clearOrganization
+        ? null
+        : (organizationId ?? this.organizationId),
+    pinnedFormatId: pinnedFormatId ?? this.pinnedFormatId,
+    state: state ?? this.state,
+    stateHighlights: stateHighlights ?? this.stateHighlights,
+    stateUpdatedAt: stateUpdatedAt ?? this.stateUpdatedAt,
   );
 
   Map<String, Object?> toMap() => {
@@ -428,6 +504,12 @@ class Project {
     'is_pinned': isPinned ? 1 : 0,
     'is_trashed': isTrashed ? 1 : 0,
     'created_at': createdAt.millisecondsSinceEpoch,
+    'kind': kind,
+    'organization_id': organizationId,
+    'pinned_format_id': pinnedFormatId,
+    'state': state,
+    'state_highlights_json': jsonEncode(stateHighlights),
+    'state_updated_at': stateUpdatedAt?.millisecondsSinceEpoch,
   };
 
   static Project fromMap(Map<String, Object?> map) => Project(
@@ -441,6 +523,19 @@ class Project {
     createdAt: DateTime.fromMillisecondsSinceEpoch(
       (map['created_at'] as int?) ?? 0,
     ),
+    kind: SubjectKind.all.contains(map['kind'])
+        ? map['kind']! as String
+        : SubjectKind.general,
+    organizationId: map['organization_id'] as String?,
+    pinnedFormatId: (map['pinned_format_id'] as String?) ?? '',
+    state: (map['state'] as String?) ?? '',
+    stateHighlights: [
+      for (final h in _safeDecodeList(map['state_highlights_json'] as String?))
+        '$h',
+    ],
+    stateUpdatedAt: map['state_updated_at'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(map['state_updated_at']! as int),
   );
 }
 
@@ -621,6 +716,57 @@ class SummarySection {
   );
 }
 
+/// A concrete detail worth finding again (an amount, a date, a name), with
+/// when it was said.
+class KeyFact {
+  const KeyFact({required this.text, this.seconds = 0});
+
+  final String text;
+  final int seconds;
+
+  Map<String, dynamic> toJson() => {'text': text, 't': seconds};
+
+  static KeyFact fromJson(Map<String, dynamic> json) => KeyFact(
+    text: '${json['text'] ?? ''}'.trim(),
+    seconds: (json['t'] as num?)?.round() ?? 0,
+  );
+}
+
+/// An output (follow-up email, minutes, flashcards…) the notes suggest
+/// producing next.
+class SuggestedOutput {
+  const SuggestedOutput({required this.skillId, this.reason = ''});
+
+  final String skillId;
+  final String reason;
+
+  Map<String, dynamic> toJson() => {'id': skillId, 'reason': reason};
+
+  static SuggestedOutput fromJson(Map<String, dynamic> json) => SuggestedOutput(
+    skillId: '${json['id'] ?? ''}',
+    reason: '${json['reason'] ?? ''}'.trim(),
+  );
+}
+
+/// What a meeting is about: a customer, course, project, hiring role or
+/// research study (see [SubjectKind]).
+class SubjectRef {
+  const SubjectRef({required this.name, required this.kind});
+
+  final String name;
+  final String kind;
+
+  Map<String, dynamic> toJson() => {'name': name, 'kind': kind};
+
+  static SubjectRef? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final name = '${json['name'] ?? ''}'.trim();
+    final kind = '${json['kind'] ?? ''}'.trim();
+    if (name.isEmpty || !SubjectKind.isSubject(kind)) return null;
+    return SubjectRef(name: name, kind: kind);
+  }
+}
+
 /// AI meeting notes: an overview, the template's sections, decisions and
 /// open questions. Action items live on the session's [ActionItem]s.
 class SessionSummary {
@@ -636,10 +782,23 @@ class SessionSummary {
     required this.updatedAt,
     this.summaryLength = 'balanced',
     this.summaryLanguage = 'auto',
+    this.keyFacts = const [],
+    this.suggestedOutputs = const [],
+    this.subject,
   });
 
   final String overview;
   final List<String> _takeaways;
+
+  /// Amounts, dates, names… worth finding again, with when they were said.
+  final List<KeyFact> keyFacts;
+
+  /// Outputs worth producing next, most useful first.
+  final List<SuggestedOutput> suggestedOutputs;
+
+  /// What the meeting is about, as the notes saw it (a suggestion until the
+  /// meeting is in that subject's folder).
+  final SubjectRef? subject;
 
   /// The notes by section. Empty for on-device notes, which only have
   /// [takeaways].
@@ -669,7 +828,14 @@ class SessionSummary {
     DateTime? updatedAt,
     String? summaryLength,
     String? summaryLanguage,
+    List<KeyFact>? keyFacts,
+    List<SuggestedOutput>? suggestedOutputs,
+    SubjectRef? subject,
+    bool clearSubject = false,
   }) => SessionSummary(
+    keyFacts: keyFacts ?? this.keyFacts,
+    suggestedOutputs: suggestedOutputs ?? this.suggestedOutputs,
+    subject: clearSubject ? null : (subject ?? this.subject),
     overview: overview ?? this.overview,
     takeaways: takeaways ?? _takeaways,
     // New takeaways replace the sections they were flattened from.
@@ -752,6 +918,7 @@ class SessionSummary {
     } else {
       list(chinese ? '要点' : 'Key takeaways', _takeaways);
     }
+    list(chinese ? '关键信息' : 'Key facts', [for (final f in keyFacts) f.text]);
     list(chinese ? '决定' : 'Decisions', decisions);
     list(chinese ? '待解决的问题' : 'Open questions', openQuestions);
     return buf.toString().trimRight();
@@ -769,9 +936,22 @@ class SessionSummary {
     'updatedAt': updatedAt.millisecondsSinceEpoch,
     'summaryLength': summaryLength,
     'summaryLanguage': summaryLanguage,
+    if (keyFacts.isNotEmpty) 'keyFacts': [for (final f in keyFacts) f.toJson()],
+    if (suggestedOutputs.isNotEmpty)
+      'suggestedOutputs': [for (final o in suggestedOutputs) o.toJson()],
+    if (subject != null) 'subject': subject!.toJson(),
   };
 
   static SessionSummary fromJson(Map<String, dynamic> json) => SessionSummary(
+    keyFacts: [
+      for (final f in (json['keyFacts'] as List?) ?? const [])
+        if (f is Map<String, dynamic>) KeyFact.fromJson(f),
+    ].where((f) => f.text.isNotEmpty).toList(),
+    suggestedOutputs: [
+      for (final o in (json['suggestedOutputs'] as List?) ?? const [])
+        if (o is Map<String, dynamic>) SuggestedOutput.fromJson(o),
+    ].where((o) => o.skillId.isNotEmpty).toList(),
+    subject: SubjectRef.fromJson(json['subject']),
     overview: (json['overview'] as String?) ?? '',
     takeaways: List<String>.from((json['takeaways'] as List?) ?? const []),
     sections: [
@@ -2458,6 +2638,7 @@ class WorkspaceSettings {
     this.translationLanguage = '',
     this.cloudAiProviderId = '',
     this.vadSpeechThreshold = 0.015,
+    this.recordingEnvironment = 'normal',
     this.vadSilenceTailMs = 1100,
     this.vadMaxSegmentMs = 14000,
     this.inactivityAutoPauseSec = 120,
@@ -2519,7 +2700,7 @@ class WorkspaceSettings {
     this.azureSpeechRegion = 'eastus',
     this.azureSpeechEndpoint = '',
     this.defaultAudioMode = AudioSourceMode.micAndSystem,
-    this.defaultTemplateId = 'tpl-general',
+    this.defaultTemplateId = '',
   });
 
   final String workspaceName;
@@ -2550,6 +2731,10 @@ class WorkspaceSettings {
   /// connected one.
   final String cloudAiProviderId;
   final double vadSpeechThreshold;
+
+  /// Where the user records, which tunes how speech is told from noise:
+  /// quiet, normal, noisy (a café, an open office) or far (a lecture hall).
+  final String recordingEnvironment;
   final int vadSilenceTailMs;
   final int vadMaxSegmentMs;
   final int inactivityAutoPauseSec;
@@ -2637,6 +2822,7 @@ class WorkspaceSettings {
     String? translationLanguage,
     String? cloudAiProviderId,
     double? vadSpeechThreshold,
+    String? recordingEnvironment,
     int? vadSilenceTailMs,
     int? vadMaxSegmentMs,
     int? inactivityAutoPauseSec,
@@ -2697,6 +2883,7 @@ class WorkspaceSettings {
     translationLanguage: translationLanguage ?? this.translationLanguage,
     cloudAiProviderId: cloudAiProviderId ?? this.cloudAiProviderId,
     vadSpeechThreshold: vadSpeechThreshold ?? this.vadSpeechThreshold,
+    recordingEnvironment: recordingEnvironment ?? this.recordingEnvironment,
     vadSilenceTailMs: vadSilenceTailMs ?? this.vadSilenceTailMs,
     vadMaxSegmentMs: vadMaxSegmentMs ?? this.vadMaxSegmentMs,
     inactivityAutoPauseSec:
@@ -2767,6 +2954,7 @@ class WorkspaceSettings {
     'translationLanguage': translationLanguage,
     'cloudAiProviderId': cloudAiProviderId,
     'vadSpeechThreshold': vadSpeechThreshold,
+    'recordingEnvironment': recordingEnvironment,
     'vadSilenceTailMs': vadSilenceTailMs,
     'vadMaxSegmentMs': vadMaxSegmentMs,
     'inactivityAutoPauseSec': inactivityAutoPauseSec,
@@ -2839,6 +3027,7 @@ class WorkspaceSettings {
     cloudAiProviderId: (json['cloudAiProviderId'] as String?) ?? '',
     vadSpeechThreshold: ((json['vadSpeechThreshold'] as num?) ?? 0.015)
         .toDouble(),
+    recordingEnvironment: (json['recordingEnvironment'] as String?) ?? 'normal',
     vadSilenceTailMs: (json['vadSilenceTailMs'] as int?) ?? 1100,
     vadMaxSegmentMs: (json['vadMaxSegmentMs'] as int?) ?? 14000,
     inactivityAutoPauseSec: (json['inactivityAutoPauseSec'] as int?) ?? 120,
@@ -2918,7 +3107,7 @@ class WorkspaceSettings {
       (e) => e.name == json['defaultAudioMode'],
       orElse: () => AudioSourceMode.micAndSystem,
     ),
-    defaultTemplateId: (json['defaultTemplateId'] as String?) ?? 'tpl-general',
+    defaultTemplateId: _formatId(json['defaultTemplateId'] as String?),
   );
 }
 
@@ -3020,7 +3209,7 @@ class CalendarSeries {
     required this.name,
     this.description = '',
     this.cadence = 'weekly',
-    this.defaultTemplateId = 'tpl-general',
+    this.defaultTemplateId = '',
     String? defaultProjectId,
     String? projectId,
     List<String>? participantIds,
@@ -3059,7 +3248,7 @@ class CalendarSeries {
     name: (map['name'] as String?) ?? '',
     description: (map['description'] as String?) ?? '',
     cadence: (map['cadence'] as String?) ?? 'weekly',
-    defaultTemplateId: (map['default_template_id'] as String?) ?? 'tpl-general',
+    defaultTemplateId: _formatId(map['default_template_id'] as String?),
     defaultProjectId: map['default_project_id'] as String?,
     participantIds: _safeDecodeStringList(map['participants_json'] as String?),
     colorHex: (map['color_hex'] as String?) ?? '#D97706',
@@ -3067,6 +3256,51 @@ class CalendarSeries {
       (map['created_at'] as int?) ?? 0,
     ),
   );
+}
+
+/// A calendar attendee as stored on an event: `Name <email>`, a name, or an
+/// email.
+class Attendee {
+  const Attendee._();
+
+  static final _angle = RegExp(r'^(.*?)\s*<([^<>\s]+@[^<>\s]+)>$');
+
+  static String format(String name, String email) {
+    final n = name.trim();
+    final e = email.trim();
+    if (e.isEmpty || n == e) return n.isEmpty ? e : n;
+    return n.isEmpty ? e : '$n <$e>';
+  }
+
+  /// The person's name; from the email when there is none.
+  static String name(String attendee) {
+    final a = attendee.trim();
+    final m = _angle.firstMatch(a);
+    if (m != null) {
+      final n = m.group(1)!.replaceAll('"', '').trim();
+      return n.isNotEmpty ? n : nameFromEmail(m.group(2)!);
+    }
+    return a.contains('@') && !a.contains(' ') ? nameFromEmail(a) : a;
+  }
+
+  /// The email, or empty.
+  static String email(String attendee) {
+    final a = attendee.trim();
+    final m = _angle.firstMatch(a);
+    if (m != null) return m.group(2)!;
+    return a.contains('@') && !a.contains(' ') ? a : '';
+  }
+
+  /// "jo.lee@acme.com" → "Jo Lee".
+  static String nameFromEmail(String email) {
+    final local = email.split('@').first;
+    final name = local
+        .split(RegExp(r'[._-]+'))
+        .where((p) => p.isNotEmpty)
+        .map((p) => p[0].toUpperCase() + p.substring(1))
+        .join(' ');
+    return name.isEmpty ? email : name;
+  }
 }
 
 class CalendarEventRecord {
@@ -3206,6 +3440,7 @@ class SkillDefinition {
     this.scope = SkillScope.meeting,
     this.isBuiltIn = false,
     required this.createdAt,
+    this.subjectKinds = const [],
   });
 
   final String id;
@@ -3217,6 +3452,10 @@ class SkillDefinition {
   final SkillScope scope;
   final bool isBuiltIn;
   final DateTime createdAt;
+
+  /// A workspace skill made for a kind of subject (customer history for a
+  /// customer, exam review for a course…); empty: any folder.
+  final List<String> subjectKinds;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -3239,6 +3478,41 @@ class SkillDefinition {
   );
 }
 
+/// An output the user made: which, for what kind of subject, when.
+class OutputUsage {
+  const OutputUsage({
+    required this.skillId,
+    this.subjectKind = '',
+    this.projectId,
+    this.sessionId,
+    required this.createdAt,
+  });
+
+  final String skillId;
+  final String subjectKind;
+  final String? projectId;
+  final String? sessionId;
+  final DateTime createdAt;
+
+  Map<String, Object?> toMap() => {
+    'skill_id': skillId,
+    'subject_kind': subjectKind,
+    'project_id': projectId,
+    'session_id': sessionId,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
+
+  static OutputUsage fromMap(Map<String, Object?> map) => OutputUsage(
+    skillId: map['skill_id']! as String,
+    subjectKind: (map['subject_kind'] as String?) ?? '',
+    projectId: map['project_id'] as String?,
+    sessionId: map['session_id'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      (map['created_at'] as int?) ?? 0,
+    ),
+  );
+}
+
 /// Runs after each meeting ends: a skill whose result is saved as a note,
 /// and/or the meeting notes sent to destinations.
 class AutomationRule {
@@ -3254,6 +3528,8 @@ class AutomationRule {
     this.lastRunAt,
     this.lastStatus = '',
     required this.createdAt,
+    this.conditionKind,
+    this.conditionProjectId,
   });
 
   final String id;
@@ -3261,6 +3537,20 @@ class AutomationRule {
   final String? skillId;
   final bool saveAsNote;
   final List<String> destinationIds;
+
+  /// Runs only after meetings about this kind of subject ([SubjectKind]),
+  /// or only after meetings in this folder; after every meeting otherwise.
+  final String? conditionKind;
+  final String? conditionProjectId;
+
+  /// Whether the rule runs after a meeting in [folder] (null: no folder).
+  bool appliesTo(Project? folder) {
+    if (conditionProjectId != null && conditionProjectId != folder?.id) {
+      return false;
+    }
+    if (conditionKind != null && conditionKind != folder?.kind) return false;
+    return true;
+  }
 
   /// Replace people and company names in what is sent.
   final bool anonymize;
@@ -3281,7 +3571,16 @@ class AutomationRule {
     int? runCount,
     DateTime? lastRunAt,
     String? lastStatus,
+    String? conditionKind,
+    String? conditionProjectId,
+    bool clearCondition = false,
   }) => AutomationRule(
+    conditionKind: clearCondition
+        ? null
+        : (conditionKind ?? this.conditionKind),
+    conditionProjectId: clearCondition
+        ? null
+        : (conditionProjectId ?? this.conditionProjectId),
     id: id,
     name: name ?? this.name,
     skillId: clearSkill ? null : (skillId ?? this.skillId),
@@ -3307,9 +3606,13 @@ class AutomationRule {
     'last_run_at': lastRunAt?.millisecondsSinceEpoch,
     'last_status': lastStatus,
     'created_at': createdAt.millisecondsSinceEpoch,
+    'condition_kind': conditionKind,
+    'condition_project_id': conditionProjectId,
   };
 
   static AutomationRule fromMap(Map<String, Object?> map) => AutomationRule(
+    conditionKind: map['condition_kind'] as String?,
+    conditionProjectId: map['condition_project_id'] as String?,
     id: map['id']! as String,
     name: (map['name'] as String?) ?? '',
     skillId: map['skill_id'] as String?,

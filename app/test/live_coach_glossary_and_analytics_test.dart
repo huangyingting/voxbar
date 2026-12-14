@@ -319,7 +319,8 @@ Sink Input #7
       try {
         final recording = state.recording;
         await recording.setMeetingDetectorEnabled(true);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Waits for the startup check, which sees no call.
+        await recording.pollMeetingDetectorNow();
 
         // Teams plays the call while your microphone is off: a call, once
         // it lasts a little longer than with the microphone.
@@ -369,7 +370,8 @@ Sink Input #7
       try {
         final recording = state.recording;
         await recording.setMeetingDetectorEnabled(true);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Waits for the startup check, which sees no call.
+        await recording.pollMeetingDetectorNow();
         micUsers = ['C:#Program Files#Zoom#bin#Zoom.exe'];
         await recording.pollMeetingDetectorNow();
         await recording.pollMeetingDetectorNow();
@@ -416,7 +418,9 @@ Sink Input #7
         try {
           final recording = state.recording;
           await recording.setMeetingDetectorEnabled(true);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
+          // Before the call: this waits for the startup check, so the
+          // checks below are the first ones that see the call.
+          await recording.pollMeetingDetectorNow();
           micUsers = ['MSTeams_8wekyb3d8bbwe'];
           // One check is not a call yet (a device test, a voice message).
           expect(await recording.pollMeetingDetectorNow(), isNull);

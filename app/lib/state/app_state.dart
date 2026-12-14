@@ -41,6 +41,7 @@ import 'controllers/live_capture_store.dart';
 import 'controllers/model_controller.dart';
 import 'controllers/update_controller.dart';
 import 'controllers/settings_controller.dart';
+import 'controllers/subjects_controller.dart';
 import 'controllers/shell_controller.dart';
 
 import 'controllers/meetings_controller.dart';
@@ -71,6 +72,7 @@ export 'controllers/security_controller.dart';
 export 'controllers/system_controller.dart';
 export 'controllers/model_controller.dart';
 export 'controllers/settings_controller.dart';
+export 'controllers/subjects_controller.dart';
 export 'controllers/cloud_controller.dart';
 export 'controllers/shell_controller.dart';
 
@@ -248,6 +250,9 @@ class AppState extends ChangeNotifier {
   /// OS integration: tray, hotkeys, quick actions, presets, diagnostics.
   late final SystemController system = SystemController(this);
 
+  /// Customers, courses, projects…: linking meetings, where they stand.
+  late final SubjectsController subjects = SubjectsController(this);
+
   /// All workspace domain controllers.
   late final List<WorkspaceDomain> domains = [
     meetings,
@@ -261,6 +266,7 @@ class AppState extends ChangeNotifier {
     automation,
     security,
     system,
+    subjects,
   ];
 
   /// High-frequency recording state (meters, captions, clock, playback).
@@ -390,17 +396,28 @@ class AppState extends ChangeNotifier {
       if (_disposed) return;
       final enabled = settings.meetingRemindersEnabled;
       final events = calendar.calendarEvents;
+      final briefs = {
+        for (final e in events)
+          if (calendar.prepBriefForEvent(e.id) case final brief?)
+            e.id: MeetingReminderService.briefLine(brief.summaryMarkdown),
+      };
       final signature = [
         enabled,
         isZh,
         for (final e in events)
           '${e.id}/${e.startsAt.millisecondsSinceEpoch}/${e.reminderMinutes}/'
-              '${e.occurrenceStatus}/${e.linkedSessionId}/${e.title}',
+              '${e.occurrenceStatus}/${e.linkedSessionId}/${e.title}/'
+              '${briefs[e.id]}',
       ].join('|');
       if (signature == _reminderSignature) return;
       _reminderSignature = signature;
       unawaited(
-        meetingReminders.schedule(events, enabled: enabled, chinese: isZh),
+        meetingReminders.schedule(
+          events,
+          enabled: enabled,
+          chinese: isZh,
+          briefs: briefs,
+        ),
       );
     });
   }

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
 import '../../services/audio_capture_service.dart';
@@ -119,7 +120,8 @@ class RecordingController extends WorkspaceDomain {
 
   StreamSubscription<AudioChannelLevels>? _levelSub;
 
-  bool _meetingPollInFlight = false;
+  /// The check running now; the next one waits for it.
+  Future<DetectedMeetingApp?>? _meetingPoll;
 
   List<AudioDeviceInfo> audioDevices = [];
 
@@ -753,7 +755,7 @@ class RecordingController extends WorkspaceDomain {
                   RegExp(r'\.wav$', caseSensitive: false),
                   '',
                 ),
-          templateId: 'general',
+          templateId: AppCatalogs.adaptiveFormatId,
           status: SessionStatus.completed,
           audioMode: AudioSourceMode.uploadedFile,
           createdAt: DateTime.now(),
@@ -1536,7 +1538,21 @@ class RecordingController extends WorkspaceDomain {
   /// The prompt goes away when the call ends. While VoxBar records a
   /// detected call, the recording stops about a minute after the call ends.
   Future<DetectedMeetingApp?> pollMeetingDetectorNow() async {
-    if (_meetingPollInFlight) return detectedMeetingApp;
+    // One check at a time, each a real one: a check that overlapped
+    // another would miss a step of the streak.
+    while (_meetingPoll != null) {
+      await _meetingPoll;
+    }
+    final poll = _pollMeetingDetector();
+    _meetingPoll = poll;
+    try {
+      return await poll;
+    } finally {
+      if (identical(_meetingPoll, poll)) _meetingPoll = null;
+    }
+  }
+
+  Future<DetectedMeetingApp?> _pollMeetingDetector() async {
     final recordingCall = _callRecording;
     if (recordingCall != null &&
         activeLiveSessionId != recordingCall.sessionId) {
@@ -1551,45 +1567,38 @@ class RecordingController extends WorkspaceDomain {
       }
       return null;
     }
-    _meetingPollInFlight = true;
-    try {
-      final calls = (await meetingDetector.detectActiveMeetings())
-          .where(_countsAsCall)
-          .toList();
-      if (isDisposed) return null;
-      final ids = {for (final c in calls) c.appId};
-      _callStreaks.removeWhere((id, _) => !ids.contains(id));
-      for (final id in ids) {
-        _callStreaks[id] = (_callStreaks[id] ?? 0) + 1;
-      }
-      // A call that ended can prompt again next time.
-      _dismissedMeetingAppIds.removeWhere((id) => !ids.contains(id));
-
-      final recorded = _callRecording;
-      if (recorded != null) {
-        _callGoneChecks = ids.contains(recorded.appId)
-            ? 0
-            : _callGoneChecks + 1;
-        if (_callGoneChecks >= _callEndedChecks) await _stopEndedCall();
-        return null;
-      }
-
-      final found = calls
-          .where(
-            (c) =>
-                (_callStreaks[c.appId] ?? 0) >= (c.usingMic ? 2 : 3) &&
-                !_dismissedMeetingAppIds.contains(c.appId),
-          )
-          .firstOrNull;
-      if (found?.appId != detectedMeetingApp?.appId) {
-        detectedMeetingApp = found;
-        notifyListeners();
-        if (found != null) _notifyCall(found);
-      }
-      return found;
-    } finally {
-      _meetingPollInFlight = false;
+    final calls = (await meetingDetector.detectActiveMeetings())
+        .where(_countsAsCall)
+        .toList();
+    if (isDisposed) return null;
+    final ids = {for (final c in calls) c.appId};
+    _callStreaks.removeWhere((id, _) => !ids.contains(id));
+    for (final id in ids) {
+      _callStreaks[id] = (_callStreaks[id] ?? 0) + 1;
     }
+    // A call that ended can prompt again next time.
+    _dismissedMeetingAppIds.removeWhere((id) => !ids.contains(id));
+
+    final recorded = _callRecording;
+    if (recorded != null) {
+      _callGoneChecks = ids.contains(recorded.appId) ? 0 : _callGoneChecks + 1;
+      if (_callGoneChecks >= _callEndedChecks) await _stopEndedCall();
+      return null;
+    }
+
+    final found = calls
+        .where(
+          (c) =>
+              (_callStreaks[c.appId] ?? 0) >= (c.usingMic ? 2 : 3) &&
+              !_dismissedMeetingAppIds.contains(c.appId),
+        )
+        .firstOrNull;
+    if (found?.appId != detectedMeetingApp?.appId) {
+      detectedMeetingApp = found;
+      notifyListeners();
+      if (found != null) _notifyCall(found);
+    }
+    return found;
   }
 
   bool _countsAsCall(DetectedMeetingApp call) {
@@ -1877,7 +1886,7 @@ class RecordingController extends WorkspaceDomain {
         (m) => m.name == cp.audioMode,
         orElse: () => AudioSourceMode.microphone,
       ),
-      templateId: 'general',
+      templateId: AppCatalogs.adaptiveFormatId,
       speakers: const [],
       audioFilePath: (cp.audioPath ?? '').isEmpty ? null : cp.audioPath,
     );
@@ -1930,7 +1939,7 @@ class RecordingController extends WorkspaceDomain {
         : (isZh ? '我' : 'Me');
     return createSession(
       title: resolvedTitle,
-      templateId: 'general',
+      templateId: AppCatalogs.adaptiveFormatId,
       audioMode: AudioSourceMode.microphone,
       speakers: [
         SessionSpeaker(

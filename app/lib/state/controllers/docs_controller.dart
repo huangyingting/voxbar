@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../models/domain_models.dart';
+import '../../services/docx_writer.dart';
+import '../../services/export_service.dart';
+import '../../services/flashcards.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
 
@@ -49,6 +52,51 @@ class DocsController extends WorkspaceDomain {
     selectedNoteId = note.id;
     notifyListeners();
     return note;
+  }
+
+  /// The flashcards in a document (a "Flashcards" output), for Anki.
+  List<(String, String)> flashcardsIn(String noteId) => Flashcards.parse(
+    notes.where((n) => n.id == noteId).firstOrNull?.content ?? '',
+  );
+
+  /// Saves a document as a Word file, or its flashcards as an Anki CSV
+  /// ([anki]), in the exports folder. Returns the file's path.
+  Future<String?> exportNote(String noteId, {bool anki = false}) async {
+    final note = notes.where((n) => n.id == noteId).firstOrNull;
+    if (note == null) return null;
+    final title = note.title.trim().isEmpty
+        ? tx('Untitled document')
+        : note.title.trim();
+    try {
+      final String path;
+      if (anki) {
+        final cards = Flashcards.parse(note.content);
+        if (cards.isEmpty) {
+          message(tx('No "Q:" / "A:" cards in this document.'));
+          return null;
+        }
+        path = await ExportService.saveExportToFile(
+          content: Flashcards.toAnkiCsv(
+            cards,
+            tags: ['VoxBar', title.split(' · ').last],
+          ),
+          baseFileName: '$title anki',
+          extension: 'csv',
+        );
+      } else {
+        path = await ExportService.saveExportToFile(
+          bytes: DocxWriter.fromMarkdown(title, note.content),
+          baseFileName: title,
+          extension: 'docx',
+        );
+      }
+      message(txf('Saved {0}', [p.basename(path)]));
+      return path;
+    } catch (e) {
+      diagnostics.warn('docs', 'Export failed: $e');
+      message(txf('Could not save the file: {0}', [e]));
+      return null;
+    }
   }
 
   Future<void> saveNote(NoteRecord updated) async {

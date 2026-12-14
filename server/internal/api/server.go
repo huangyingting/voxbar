@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/huangyingting/voxbar/server/internal/auth"
 	"github.com/huangyingting/voxbar/server/internal/billing"
+	"github.com/huangyingting/voxbar/server/internal/capabilities"
 	"github.com/huangyingting/voxbar/server/internal/config"
 	"github.com/huangyingting/voxbar/server/internal/llm"
 	"github.com/huangyingting/voxbar/server/internal/store"
@@ -35,6 +37,8 @@ var Features = []string{
 	"polish",    // transcript proofreading
 	"brief",     // daily, weekly and pre-meeting briefs
 	"skill",     // custom AI skills
+	"output",    // built-in outputs: follow-up email, minutes, CRM update…
+	"subject",   // where a customer, course or project stands
 }
 
 func knownFeature(f string) bool {
@@ -71,10 +75,21 @@ type Server struct {
 // New builds a server from cfg.
 func New(cfg config.Config, st store.Store, log *slog.Logger) (*Server, error) {
 	providers := map[string]llm.Provider{}
+	var entra *llm.EntraToken
 	for name, p := range cfg.Models.Providers {
-		provider, err := llm.New(p.Type, p.BaseURL, p.APIKey, nil)
+		opts := llm.Options{BaseURL: p.BaseURL, APIKey: p.APIKey, ReasoningEffort: p.ReasoningEffort}
+		if p.Auth == "entra" && p.APIKey == "" {
+			if entra == nil {
+				var err error
+				if entra, err = llm.NewEntraToken(""); err != nil {
+					return nil, fmt.Errorf("provider %s: entra id: %w", name, err)
+				}
+			}
+			opts.Credential = entra
+		}
+		provider, err := llm.NewWithOptions(p.Type, opts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("provider %s: %w", name, err)
 		}
 		providers[name] = provider
 	}
@@ -117,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/account", s.authed(s.account))
 	mux.HandleFunc("DELETE /v1/account", s.authed(s.deleteAccount))
 	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.chat))
+	mux.HandleFunc("POST /v1/ai/run", s.authed(s.run))
 	mux.HandleFunc("POST /v1/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /v1/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /v1/billing/webhook", s.webhook)
@@ -445,31 +461,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, account store.Acco
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "This request is too long.")
 		return
 	}
-	planName, plan := s.plan(account)
-	if !plan.Includes(req.Feature) {
-		writeError(w, http.StatusForbidden, "upgrade_required", "This feature is part of VoxBar Pro.")
+	provider, model, ok := s.admit(w, r, account, req.Feature)
+	if !ok {
 		return
 	}
 	period := store.Period(s.now())
-	used, err := s.Store.Usage(r.Context(), account.ID, period)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
-		return
-	}
-	if plan.MonthlyTokens > 0 && used.Tokens() >= plan.MonthlyTokens {
-		writeError(w, http.StatusTooManyRequests, "quota_exceeded", "You've used this month's AI allowance.")
-		return
-	}
-	if !s.aiLimit.allow(account.ID, s.now()) {
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again in a minute.")
-		return
-	}
-	providerName, model, ok := s.Config.Models.Route(req.Feature, planName)
-	provider := s.Providers[providerName]
-	if !ok || provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "This feature is not available right now.")
-		return
-	}
 	maxTokens := req.MaxTokens
 	if maxTokens <= 0 || maxTokens > maxOutTokens {
 		maxTokens = maxOutTokens
@@ -526,6 +522,90 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, account store.Acco
 		return
 	}
 	_ = send(map[string]any{"done": true, "usage": record(usage, out.String())})
+}
+
+type runRequest struct {
+	Capability string          `json:"capability"`
+	Input      json.RawMessage `json:"input"`
+}
+
+// run serves the structured capabilities (notes, outputs, subject states,
+// briefs): the server builds the prompts and returns checked results.
+func (s *Server) run(w http.ResponseWriter, r *http.Request, account store.Account) {
+	var req runRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	feature, err := capabilities.Feature(req.Capability, req.Input)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if len([]rune(string(req.Input))) > maxPromptRune {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "This request is too long.")
+		return
+	}
+	provider, model, ok := s.admit(w, r, account, feature)
+	if !ok {
+		return
+	}
+	call := func(ctx context.Context, req llm.Request) (string, llm.Usage, error) {
+		req.Model = model
+		return provider.Complete(ctx, req)
+	}
+	result, usage, err := capabilities.Run(r.Context(), call, req.Capability, req.Input)
+	if usage.InputTokens > 0 || usage.OutputTokens > 0 {
+		ctx := context.WithoutCancel(r.Context())
+		if err := s.Store.AddUsage(ctx, account.ID, store.Period(s.now()), feature, usage.InputTokens, usage.OutputTokens); err != nil && s.Log != nil {
+			s.Log.Error("usage not recorded", "err", err)
+		}
+	}
+	switch {
+	case errors.Is(err, capabilities.ErrBadInput):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	case errors.Is(err, capabilities.ErrBadReply):
+		writeError(w, http.StatusBadGateway, "bad_reply", "The AI service returned an unusable answer. Try again.")
+		return
+	case err != nil:
+		s.upstreamFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"result": result,
+		"usage":  usageJSON{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens},
+	})
+}
+
+// admit checks that account may use feature now (plan, monthly allowance,
+// rate limit) and returns the model serving it; it writes the error
+// otherwise.
+func (s *Server) admit(w http.ResponseWriter, r *http.Request, account store.Account, feature string) (llm.Provider, string, bool) {
+	planName, plan := s.plan(account)
+	if !plan.Includes(feature) {
+		writeError(w, http.StatusForbidden, "upgrade_required", "This feature is part of VoxBar Pro.")
+		return nil, "", false
+	}
+	used, err := s.Store.Usage(r.Context(), account.ID, store.Period(s.now()))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return nil, "", false
+	}
+	if plan.MonthlyTokens > 0 && used.Tokens() >= plan.MonthlyTokens {
+		writeError(w, http.StatusTooManyRequests, "quota_exceeded", "You've used this month's AI allowance.")
+		return nil, "", false
+	}
+	if !s.aiLimit.allow(account.ID, s.now()) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again in a minute.")
+		return nil, "", false
+	}
+	providerName, model, ok := s.Config.Models.Route(feature, planName)
+	provider := s.Providers[providerName]
+	if !ok || provider == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "This feature is not available right now.")
+		return nil, "", false
+	}
+	return provider, model, true
 }
 
 func (s *Server) upstreamFailed(w http.ResponseWriter, err error) {

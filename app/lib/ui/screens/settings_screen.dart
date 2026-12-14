@@ -1364,6 +1364,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 : 'While recording, a floating bar with live captions, levels and controls appears when you leave the note.',
                           ),
                         ],
+                        const SizedBox(height: 10),
+                        // Presets first: where the user records, not
+                        // thresholds.
+                        VbSelect<String>(
+                          label: tx('Where you record'),
+                          value: settings.recordingEnvironment,
+                          fullWidth: true,
+                          options: [
+                            VbSelectOption(
+                              value: 'quiet',
+                              label: tx('Quiet room'),
+                            ),
+                            VbSelectOption(
+                              value: 'normal',
+                              label: tx('Meeting room or call'),
+                            ),
+                            VbSelectOption(
+                              value: 'noisy',
+                              label: tx('Noisy place (café, open office)'),
+                            ),
+                            VbSelectOption(
+                              value: 'far',
+                              label: tx('Far from the speaker (lecture hall)'),
+                            ),
+                          ],
+                          onChanged: (v) =>
+                              state.settingsController.updateSettings(
+                                settings.copyWith(recordingEnvironment: v),
+                              ),
+                        ),
                         if (!(state.models
                                 .liveLocalModelById(sileroVadModelId)
                                 ?.isInstalled ??

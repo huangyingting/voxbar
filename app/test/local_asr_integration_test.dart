@@ -31,6 +31,7 @@ const _allFixtures = [
   'es.wav',
   'fr.wav',
   'de.wav',
+  'zh_en_codeswitch.wav',
 ];
 
 String _fixturePath(String file) => 'test/fixtures/audio/$file';
@@ -168,6 +169,13 @@ void main() {
       _Fixture('ko.wav', 'ko', ['생각']),
       _Fixture('de.wav', 'de', ['wurst']),
       _Fixture('es.wav', 'es', ['pájaro']),
+      // Mandarin with English words, as in many meetings and classes.
+      _Fixture('zh_en_codeswitch.wav', 'zh', [
+        '客户',
+        'pricing proposal',
+        'deadline',
+        'follow up',
+      ]),
     ];
     for (final f in fixtures) {
       test('transcribes ${f.file} (${f.language})', () async {
@@ -214,6 +222,7 @@ void main() {
           // The default: the system's language plus English.
           ('en_jfk.wav', 'zh,en', 'country'),
           ('zh.wav', 'zh,en', '开放'),
+          ('zh_en_codeswitch.wav', 'zh,en', 'deadline'),
         ]) {
           final turns = await live.importWavBytes(
             wavBytes: File(_fixturePath(file)).readAsBytesSync(),
@@ -244,6 +253,7 @@ void main() {
       _Fixture('yue.wav', 'yue', ['意思']),
       _Fixture('ja.wav', 'ja', ['中学']),
       _Fixture('ko.wav', 'ko', ['생각']),
+      _Fixture('zh_en_codeswitch.wav', 'zh', ['客户', 'deadline', 'follow up']),
     ];
     for (final f in fixtures) {
       test('transcribes ${f.file} (${f.language})', () async {

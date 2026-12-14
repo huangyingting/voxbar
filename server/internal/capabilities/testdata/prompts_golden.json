@@ -1,0 +1,252 @@
+[
+  {
+    "name": "adaptive notes, English, with outputs and a subject",
+    "capability": "notes",
+    "input": {
+      "title": "ACME follow-up",
+      "date": "2026-12-14",
+      "language": "auto",
+      "length": "balanced",
+      "user_notes": "budget\ndecision maker",
+      "transcript": [
+        {
+          "t": 4,
+          "speaker": "Maya",
+          "text": "Thanks for joining."
+        },
+        {
+          "t": 31,
+          "speaker": "Tom",
+          "text": "Our budget is around twelve thousand dollars."
+        },
+        {
+          "t": 3725,
+          "speaker": "Tom",
+          "text": "  "
+        },
+        {
+          "t": 3726,
+          "speaker": "Tom",
+          "text": "Linda signs off."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "out_crm_update",
+          "name": "CRM update",
+          "description": "Deal fields to paste into your CRM."
+        }
+      ],
+      "subjects": [
+        {
+          "name": "ACME",
+          "kind": "customer"
+        }
+      ]
+    },
+    "system": "You are VoxBar and write meeting notes from a transcript and the notes the user typed during the meeting. Use only what was said or written: never invent names, numbers, dates or commitments. Speech recognition makes mistakes, so fix obvious mis-hearings from context. Reply with one JSON object and nothing else. Write everything, including section titles, in the language of the conversation.",
+    "user": "Meeting: ACME follow-up (2026-12-14)\n\nOrganise the notes by the topics actually discussed, in the order they came up, and title each section after its topic in 2-6 words. Merge small topics; do not make a section for small talk.\n\nThe user's notes, in their own words. They are the skeleton of the notes: keep their order, and every point they wrote must appear, filled out with what was said:\nbudget\ndecision maker\n\nTranscript (lines are \"[mm:ss] Speaker: text\"):\n[00:04] Maya: Thanks for joining.\n[00:31] Tom: Our budget is around twelve thousand dollars.\n[1:02:06] Tom: Linda signs off.\n\nWrite a 2-3 sentence overview and 2-5 bullets per section. List a decision only when it was agreed, and an action item only when someone committed to it; action items start with a verb. Homework and assignments in a class are action items. Resolve relative due dates (\"Friday\") against the meeting date. Key facts are concrete details worth finding again: amounts, prices, numbers, dates, deadlines, names, places; give each with the [mm:ss] time it was said (0 when unknown) and leave out facts already obvious from the overview.\n\nSuggest up to 3 things the user is likely to want to produce next, from this list only, most useful first, each with a reason of at most 10 words:\n- out_crm_update: CRM update (Deal fields to paste into your CRM.)\n\nSay what the meeting is about as a subject: the customer or company, course, project, job role or research study it belongs to, with its kind (customer, course, project, hiring or research); null for a general meeting with no such subject. Use the exact name of one of these existing subjects when it is the same one:\n- ACME (customer)\n\nJSON shape: {\"overview\": \"…\", \"sections\": [{\"title\": \"…\", \"bullets\": [\"…\"]}], \"key_facts\": [{\"text\": \"…\", \"t\": 0}], \"decisions\": [\"…\"], \"action_items\": [{\"title\": \"…\", \"owner\": \"name or empty\", \"due\": \"YYYY-MM-DD or empty\"}], \"open_questions\": [\"…\"], \"topics\": [\"2-5 short topics\"], \"suggested_outputs\": [{\"id\": \"…\", \"reason\": \"…\"}], \"subject\": {\"name\": \"…\", \"kind\": \"customer\"} or null}"
+  },
+  {
+    "name": "pinned format, Chinese, prep notes, no subjects, detailed",
+    "capability": "notes",
+    "input": {
+      "title": "微积分 第三讲",
+      "date": "2026-12-14",
+      "language": "zh-CN",
+      "length": "detailed",
+      "format": {
+        "name": "Lecture",
+        "sections": [
+          "Key Concepts",
+          "Assignments \u0026 Deadlines"
+        ],
+        "guidance": "Keep formulas as written."
+      },
+      "prep_notes": "复习第二章",
+      "transcript": [
+        {
+          "t": 3,
+          "speaker": "老师",
+          "text": "这节课我们讲导数的定义。"
+        }
+      ]
+    },
+    "system": "You are VoxBar and write meeting notes from a transcript and the notes the user typed during the meeting. Use only what was said or written: never invent names, numbers, dates or commitments. Speech recognition makes mistakes, so fix obvious mis-hearings from context. Reply with one JSON object and nothing else. Write everything, including section titles, in Simplified Chinese (简体中文).",
+    "user": "Meeting: 微积分 第三讲 (2026-12-14)\n\nNotes format: Lecture. Sections, in this order: Key Concepts, Assignments \u0026 Deadlines. Leave out a section the meeting did not cover.\n\nInstructions for this format: Keep formulas as written.\n\nPrep notes written before the meeting:\n复习第二章\n\nTranscript (lines are \"[mm:ss] Speaker: text\"):\n[00:03] 老师: 这节课我们讲导数的定义。\n\nBe thorough: a 3-5 sentence overview and as many bullets per section as the conversation supports, with specifics (names, numbers, dates, reasons). List a decision only when it was agreed, and an action item only when someone committed to it; action items start with a verb. Homework and assignments in a class are action items. Resolve relative due dates (\"Friday\") against the meeting date. Key facts are concrete details worth finding again: amounts, prices, numbers, dates, deadlines, names, places; give each with the [mm:ss] time it was said (0 when unknown) and leave out facts already obvious from the overview.\n\nSay what the meeting is about as a subject: the customer or company, course, project, job role or research study it belongs to, with its kind (customer, course, project, hiring or research); null for a general meeting with no such subject. Use the exact name of one of these existing subjects when it is the same one: (none yet)\n\nJSON shape: {\"overview\": \"…\", \"sections\": [{\"title\": \"…\", \"bullets\": [\"…\"]}], \"key_facts\": [{\"text\": \"…\", \"t\": 0}], \"decisions\": [\"…\"], \"action_items\": [{\"title\": \"…\", \"owner\": \"name or empty\", \"due\": \"YYYY-MM-DD or empty\"}], \"open_questions\": [\"…\"], \"topics\": [\"2-5 short topics\"], \"suggested_outputs\": [{\"id\": \"…\", \"reason\": \"…\"}], \"subject\": {\"name\": \"…\", \"kind\": \"customer\"} or null}"
+  },
+  {
+    "name": "notes without a transcript, in German",
+    "capability": "notes",
+    "input": {
+      "title": "Planung",
+      "date": "2026-12-14",
+      "language": "Deutsch",
+      "length": "concise",
+      "user_notes": "Budget klären"
+    },
+    "system": "You are VoxBar and write meeting notes from a transcript and the notes the user typed during the meeting. Use only what was said or written: never invent names, numbers, dates or commitments. Speech recognition makes mistakes, so fix obvious mis-hearings from context. Reply with one JSON object and nothing else. Write everything, including section titles, in Deutsch.",
+    "user": "Meeting: Planung (2026-12-14)\n\nOrganise the notes by the topics actually discussed, in the order they came up, and title each section after its topic in 2-6 words. Merge small topics; do not make a section for small talk.\n\nThe user's notes, in their own words. They are the skeleton of the notes: keep their order, and every point they wrote must appear, filled out with what was said:\nBudget klären\n\nNo transcript was recorded: write the notes from the user's notes.\n\nBe brief: a one-sentence overview and at most 3 bullets per section. List a decision only when it was agreed, and an action item only when someone committed to it; action items start with a verb. Homework and assignments in a class are action items. Resolve relative due dates (\"Friday\") against the meeting date. Key facts are concrete details worth finding again: amounts, prices, numbers, dates, deadlines, names, places; give each with the [mm:ss] time it was said (0 when unknown) and leave out facts already obvious from the overview.\n\nSay what the meeting is about as a subject: the customer or company, course, project, job role or research study it belongs to, with its kind (customer, course, project, hiring or research); null for a general meeting with no such subject. Use the exact name of one of these existing subjects when it is the same one: (none yet)\n\nJSON shape: {\"overview\": \"…\", \"sections\": [{\"title\": \"…\", \"bullets\": [\"…\"]}], \"key_facts\": [{\"text\": \"…\", \"t\": 0}], \"decisions\": [\"…\"], \"action_items\": [{\"title\": \"…\", \"owner\": \"name or empty\", \"due\": \"YYYY-MM-DD or empty\"}], \"open_questions\": [\"…\"], \"topics\": [\"2-5 short topics\"], \"suggested_outputs\": [{\"id\": \"…\", \"reason\": \"…\"}], \"subject\": {\"name\": \"…\", \"kind\": \"customer\"} or null}"
+  },
+  {
+    "name": "built-in output from one meeting",
+    "capability": "output",
+    "input": {
+      "id": "skill_followup_email",
+      "language": "auto",
+      "meetings": [
+        {
+          "title": "ACME follow-up",
+          "date": "2026-12-14",
+          "overview": "Pilot agreed.",
+          "attendees": [
+            "Maya",
+            "Tom"
+          ],
+          "sections": [
+            {
+              "title": "Pilot",
+              "bullets": [
+                "10 reps",
+                "March 3"
+              ]
+            }
+          ],
+          "key_facts": [
+            {
+              "text": "Budget 12k",
+              "t": 31
+            }
+          ],
+          "decisions": [
+            "Run a pilot"
+          ],
+          "action_items": [
+            {
+              "title": "Send the agreement",
+              "owner": "Maya",
+              "due": "2026-12-18"
+            },
+            {
+              "title": "Invite Linda",
+              "owner": "",
+              "due": ""
+            }
+          ],
+          "open_questions": [
+            "Who signs?"
+          ],
+          "user_notes": "budget",
+          "transcript": [
+            {
+              "t": 4,
+              "speaker": "Maya",
+              "text": "Thanks for joining."
+            }
+          ]
+        }
+      ]
+    },
+    "system": "You are VoxBar. You produce documents from the user's meetings. Use only what the meetings contain: never invent names, numbers, dates or commitments. Reply in Markdown, without a preamble. Write everything, including section titles, in the language of the conversation.",
+    "user": "Meeting: ACME follow-up (2026-12-14)\nAttendees: Maya, Tom\nOverview: Pilot agreed.\nPilot:\n- 10 reps\n- March 3\nKey facts:\n- [00:31] Budget 12k\nDecisions:\n- Run a pilot\nAction items:\n- Send the agreement (Maya) due 2026-12-18\n- Invite Linda\nOpen questions:\n- Who signs?\nUser's notes:\nbudget\n\nTranscript:\n[00:04] Maya: Thanks for joining.\n\n\nTask:\nDraft a concise, friendly follow-up email to the other participants: a subject line, a short thank-you, what was agreed, action items with owners and dates, and the next step or meeting. Use the participants' names when known."
+  },
+  {
+    "name": "custom skill across a subject's meetings",
+    "capability": "output",
+    "input": {
+      "id": "user_skill_1",
+      "instructions": "List every price mentioned.",
+      "language": "zh-TW",
+      "subject": {
+        "name": "ACME",
+        "kind": "customer"
+      },
+      "meetings": [
+        {
+          "title": "Intro",
+          "date": "2026-11-02",
+          "overview": "First call."
+        },
+        {
+          "title": "Pricing",
+          "date": "2026-12-01",
+          "overview": "Quote sent.",
+          "decisions": [
+            "Quote 12k"
+          ]
+        }
+      ]
+    },
+    "system": "You are VoxBar. You produce documents from the user's meetings. Use only what the meetings contain: never invent names, numbers, dates or commitments. Reply in Markdown, without a preamble. Write everything, including section titles, in Traditional Chinese (繁體中文).",
+    "user": "These are the meetings of customer \"ACME\", oldest first.\n\n## Intro (2026-11-02)\nOverview: First call.\n\n## Pricing (2026-12-01)\nOverview: Quote sent.\nDecisions:\n- Quote 12k\n\n\nTask:\nInstructions: List every price mentioned."
+  },
+  {
+    "name": "subject state with a previous state",
+    "capability": "subject_state",
+    "input": {
+      "subject": {
+        "name": "Calculus",
+        "kind": "course"
+      },
+      "language": "auto",
+      "previous": "Chapter 2 done.",
+      "meetings": [
+        {
+          "title": "Lecture 3",
+          "date": "2026-12-14",
+          "overview": "Derivatives.",
+          "action_items": [
+            {
+              "title": "Exercises 1-10",
+              "owner": "",
+              "due": "2026-12-23"
+            }
+          ]
+        }
+      ]
+    },
+    "system": "You keep a short, current picture of one course (a customer, course, project, hiring role or research study) from its meetings. Use only what the meetings say. Reply with one JSON object and nothing else. Write everything, including section titles, in the language of the conversation.",
+    "user": "Update where things stand for course \"Calculus\" in at most 80 words: the current situation, what was last agreed, and what happens next. Then list up to 5 highlights to remember (numbers, dates, commitments, open questions), each under 15 words.\n\nWhat was known before:\nChapter 2 done.\n\nMeetings, oldest first:\n## Lecture 3 (2026-12-14)\nOverview: Derivatives.\nAction items:\n- Exercises 1-10 due 2026-12-23\n\n\nJSON shape: {\"state\": \"…\", \"highlights\": [\"…\"]}"
+  },
+  {
+    "name": "prep brief with state and open items",
+    "capability": "prep_brief",
+    "input": {
+      "title": "ACME pilot review",
+      "starts_at": "2026-12-18 10:00",
+      "attendees": [
+        "Tom",
+        "Linda"
+      ],
+      "language": "auto",
+      "subject": {
+        "name": "ACME",
+        "kind": "customer"
+      },
+      "state": "Pilot agreed.",
+      "open_items": [
+        "Send the agreement (Maya)"
+      ],
+      "meetings": [
+        {
+          "title": "ACME follow-up",
+          "date": "2026-12-14",
+          "overview": "Pilot agreed."
+        }
+      ]
+    },
+    "system": "You are VoxBar and prepare the user for an upcoming meeting from what earlier meetings said. Be brief and concrete; use only the material given. Reply in Markdown. Write everything, including section titles, in the language of the conversation.",
+    "user": "Write a pre-meeting brief for \"ACME pilot review\" at 2026-12-18 10:00 with Tom, Linda: where things stand, what was agreed last time, open items (mark those owed by the other side), key facts to have at hand, and 3 questions to ask.\n\nIt is about customer \"ACME\".\n\nWhere things stand:\nPilot agreed.\n\nOpen items:\n- Send the agreement (Maya)\n\nEarlier meetings:\n## ACME follow-up (2026-12-14)\nOverview: Pilot agreed.\n"
+  },
+  {
+    "name": "prep brief for a first meeting",
+    "capability": "prep_brief",
+    "input": {
+      "title": "Intro with Globex",
+      "starts_at": "2026-12-20 15:00",
+      "language": "zh-CN"
+    },
+    "system": "You are VoxBar and prepare the user for an upcoming meeting from what earlier meetings said. Be brief and concrete; use only the material given. Reply in Markdown. Write everything, including section titles, in Simplified Chinese (简体中文).",
+    "user": "Write a pre-meeting brief for \"Intro with Globex\" at 2026-12-20 15:00 with the attendees: where things stand, what was agreed last time, open items (mark those owed by the other side), key facts to have at hand, and 3 questions to ask.\n\nThere are no earlier meetings about this: suggest an agenda and questions from the meeting title and attendees."
+  }
+]

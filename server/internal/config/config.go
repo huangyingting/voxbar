@@ -57,10 +57,20 @@ type Models struct {
 
 // Provider is an upstream model API.
 type Provider struct {
-	// Type is "openai" (any OpenAI-compatible API) or "anthropic".
-	Type      string `yaml:"type"`
-	BaseURL   string `yaml:"base_url"`
-	APIKeyEnv string `yaml:"api_key_env"`
+	// Type is "openai" (any OpenAI-compatible API), "azure" (Azure OpenAI /
+	// Azure AI Foundry, OpenAI v1 API) or "anthropic".
+	Type    string `yaml:"type"`
+	BaseURL string `yaml:"base_url"`
+	// BaseURLEnv names a variable that overrides BaseURL (deployment
+	// specific endpoints stay out of this file).
+	BaseURLEnv string `yaml:"base_url_env"`
+	APIKeyEnv  string `yaml:"api_key_env"`
+	// Auth "entra" signs Azure requests with Microsoft Entra ID (managed
+	// identity, workload identity, environment credentials or `az login`)
+	// when no API key is set.
+	Auth string `yaml:"auth"`
+	// ReasoningEffort ("low", "medium", "high") for models that reason.
+	ReasoningEffort string `yaml:"reasoning_effort"`
 	// APIKey is resolved from APIKeyEnv at load time.
 	APIKey string `yaml:"-"`
 }
@@ -146,11 +156,19 @@ func ParseModels(data []byte) (Models, error) {
 		return m, fmt.Errorf("models config: a \"default\" route is required")
 	}
 	for name, p := range m.Providers {
-		if p.Type != "openai" && p.Type != "anthropic" {
+		if p.Type != "openai" && p.Type != "azure" && p.Type != "anthropic" {
 			return m, fmt.Errorf("models config: provider %q has unknown type %q", name, p.Type)
+		}
+		if p.Auth != "" && p.Auth != "entra" {
+			return m, fmt.Errorf("models config: provider %q has unknown auth %q", name, p.Auth)
 		}
 		if p.APIKeyEnv != "" {
 			p.APIKey = os.Getenv(p.APIKeyEnv)
+		}
+		if p.BaseURLEnv != "" {
+			if v := os.Getenv(p.BaseURLEnv); v != "" {
+				p.BaseURL = v
+			}
 		}
 		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
 		m.Providers[name] = p

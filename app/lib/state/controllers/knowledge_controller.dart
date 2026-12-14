@@ -106,6 +106,24 @@ class KnowledgeController extends WorkspaceDomain {
     return candidates.length;
   }
 
+  /// Adds a company to Memory.
+  Future<OrganizationRecord> createOrganization({
+    required String name,
+    String website = '',
+  }) async {
+    final org = OrganizationRecord(
+      id: 'org_${uuid.v4().substring(0, 8)}',
+      name: name.trim(),
+      website: website.trim(),
+      createdAt: DateTime.now(),
+    );
+    await db.upsertOrganization(org);
+    organizations = [...organizations, org]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    notifyListeners();
+    return org;
+  }
+
   Future<void> approveSuggestion(
     KnowledgeSuggestion suggestion, {
     String? editedTitle,

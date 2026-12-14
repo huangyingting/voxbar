@@ -81,6 +81,7 @@ abstract class WorkspaceDomain extends ChangeNotifier {
   AutomationController get automation => app.automation;
   DictationController get dictation => app.dictation;
   SystemController get system => app.system;
+  SubjectsController get subjects => app.subjects;
 
   // ---- Lifecycle ----
 

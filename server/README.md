@@ -1,6 +1,6 @@
 # VoxBar Cloud (server)
 
-The Go service behind the app's AI features: email accounts, plans with a monthly AI allowance, Stripe billing, and one AI endpoint that sends each feature to the model configured for the caller's plan. The app sends the text a feature needs and gets the answer back; the server keeps token counts per feature and month, never the content.
+The Go service behind the app's AI features: email accounts, plans with a monthly AI allowance, Stripe billing, and the AI endpoints, which send each feature to the model configured for the caller's plan. The app's main AI capabilities (meeting notes, outputs, a subject's state, pre-meeting briefs) run here: the server owns their prompts, checks and repairs the model's JSON, and condenses long transcripts, so they can change without an app update. The server keeps token counts per feature and month, never the content.
 
 ## Run it
 
@@ -24,16 +24,28 @@ Without Docker: `VOXBAR_DEV=1 VOXBAR_JWT_SECRET=… OPENAI_API_KEY=… go run ./
 | `VOXBAR_TRUST_PROXY` | off | `1` behind a load balancer: client IP from `X-Forwarded-For`. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO` | – | Billing; upgrades are hidden in the app without them. |
 | Model keys | – | Whatever `api_key_env` names in `models.yaml` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`). |
+| `AZURE_OPENAI_BASE_URL` | – | With [`config/models.azure.yaml`](config/models.azure.yaml): `https://<resource>.openai.azure.com/openai/v1`. |
 
 ### Models, plans and routes
 
 [`config/models.yaml`](config/models.yaml) decides which model serves each feature:
 
-- **providers**: `openai` type (any OpenAI-compatible chat completions API: OpenAI, Azure, DeepSeek, Groq, OpenRouter, vLLM…) or `anthropic`.
+- **providers**: `openai` type (any OpenAI-compatible chat completions API: OpenAI, DeepSeek, Groq, OpenRouter, vLLM…), `azure` (Azure OpenAI / Azure AI Foundry, below) or `anthropic`. `base_url_env` reads the URL from the environment instead of `base_url`; `reasoning_effort` (`low`, `medium`, `high`) is passed to reasoning models.
 - **plans**: monthly token allowance and the features each plan includes (`"*"` = all). `free` is required; accounts without an active subscription use it.
 - **routes**: `provider/model` per feature and plan. A feature without its own route uses `default`; a plan without an entry uses the `free` one.
 
-Edit and restart to switch models; the app needs no update. Features the app sends: `summary`, `ask`, `dictation`, `notes`, `knowledge`, `catch_up`, `translate`, `polish`, `brief`, `skill`.
+Edit and restart to switch models; the app needs no update. Features the app sends: `summary`, `ask`, `dictation`, `notes`, `knowledge`, `catch_up`, `translate`, `polish`, `brief`, `skill`, `output`, `subject`.
+
+### Azure OpenAI with Microsoft Entra ID
+
+[`config/models.azure.yaml`](config/models.azure.yaml) runs every feature on an Azure deployment without keys. The server signs requests with `DefaultAzureCredential`: a managed identity or workload identity in Azure, `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_CLIENT_SECRET`, or `az login` on a developer machine. The identity needs the **Cognitive Services OpenAI User** role on the resource. Tokens are cached until five minutes before they expire.
+
+```bash
+AZURE_OPENAI_BASE_URL=https://<resource>.openai.azure.com/openai/v1 \
+VOXBAR_MODELS_CONFIG=config/models.azure.yaml go run ./cmd/voxbar-server
+```
+
+Model names are deployment names. Azure providers send `max_completion_tokens` and no temperature, which reasoning models require. Set `api_key_env` on the provider to use a key instead.
 
 ## API
 
@@ -47,6 +59,7 @@ Errors are `{"error": {"code", "message"}}`.
 | `GET /v1/account` | Email, plan, this month's usage and the plan's features. |
 | `DELETE /v1/account` | Deletes the account, its tokens and its usage. |
 | `POST /v1/ai/chat` | `{feature, messages: [{role, content}], max_tokens?, stream?}` → `{text, usage}`, or with `stream: true` server-sent events `{"delta": "…"}` … `{"done": true, "usage": …}`. Codes: `unknown_feature`, `upgrade_required` (403), `quota_exceeded` / `rate_limited` (429), `unavailable` (503: no model configured), `upstream_error` (502). |
+| `POST /v1/ai/run` | `{capability, input}` → `{result, usage}`. Runs one of the app's AI capabilities with the server's prompts, and returns validated JSON (one repair attempt when the model's reply isn't). Capabilities, with the plan feature they count against: `notes` (`summary`): adaptive meeting notes with key facts, decisions, action items, suggested outputs and the meeting's subject; `output` (`output` for built-in outputs, `skill` for the user's own): a follow-up email, formal minutes, CRM update, flashcards… from one meeting or all of a subject's; `subject_state` (`subject`): where a customer, course or project stands; `prep_brief` (`brief`): a brief for the next meeting about a subject. Codes as for chat, plus `bad_request` (unknown capability or malformed input), `too_large` (413) and `bad_reply` (502: the model's answer stayed unusable). |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal` | `{url}` of a Stripe Checkout page (upgrade to Pro) or the billing portal. |
 | `POST /v1/billing/webhook` | Stripe events (`checkout.session.completed`, `customer.subscription.*`), signature-checked. Point a Stripe webhook here. |
 | `GET /healthz` | Liveness. |
@@ -61,4 +74,13 @@ go test ./...                                   # in-memory store
 VOXBAR_TEST_DATABASE_URL=postgres://…/empty_db go test ./...   # also against Postgres
 ```
 
-`internal/api` (HTTP handlers), `internal/auth` (passwords, tokens), `internal/store` (memory + Postgres, `migrations/`), `internal/llm` (upstream clients), `internal/billing` (Stripe), `internal/config`.
+`internal/api` (HTTP handlers), `internal/auth` (passwords, tokens), `internal/store` (memory + Postgres, `migrations/`), `internal/llm` (upstream clients, Entra ID tokens), `internal/capabilities` (the AI capabilities and their prompts), `internal/billing` (Stripe), `internal/config`.
+
+The prompts live in [`internal/capabilities/prompts.json`](internal/capabilities/prompts.json), embedded in the server. The app keeps a copy for its own-key and on-device paths: after editing them, run `python3 ../app/tool/sync_ai_prompts.py` and `go test ./internal/capabilities -update` (which rewrites the golden prompts both sides test against).
+
+Against a real model (Azure, with `az login` and access to the deployment):
+
+```bash
+VOXBAR_AZURE_LIVE=1 AZURE_OPENAI_BASE_URL=https://<resource>.openai.azure.com/openai/v1 \
+AZURE_OPENAI_MODEL=<deployment> go test ./internal/llm ./internal/capabilities -run Live -v
+```

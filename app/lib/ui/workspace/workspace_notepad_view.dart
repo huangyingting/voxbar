@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/app_catalogs.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
@@ -13,6 +14,7 @@ import '../../services/live_transcription_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import '../notes/note_outputs.dart';
 import '../components/vb_native.dart';
 import '../foundation/state_selector.dart';
 import '../widgets/model_setup_sheet.dart';
@@ -306,6 +308,12 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       ],
     );
     if (skillId == null || !mounted) return;
+    await _runOutput(session, skillId);
+  }
+
+  /// Makes [skillId]'s output from this note and opens it.
+  Future<void> _runOutput(SessionRecord session, String skillId) async {
+    final state = widget.state;
     if (!await CloudAi.ensureAi(context, state)) return;
     final doc = await state.automation.runMeetingSkillToNote(
       skillId,
@@ -321,7 +329,10 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
       title: strings.gTemplate,
       selectedValue: session.templateId,
       options: [
-        for (final tpl in widget.state.meetings.sessionTemplates)
+        for (final tpl in [
+          AppCatalogs.adaptiveFormat,
+          ...widget.state.meetings.sessionTemplates,
+        ])
           VbSelectOption<String>(
             value: tpl.id,
             label: tx(tpl.name),
@@ -417,7 +428,12 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
         final isPaused = isLiveHere && session.status == SessionStatus.paused;
         final turns = state.meetings.visibleTurnsForSession(session.id);
         final folder = state.meetings.projectById(session.projectId);
-        final template = state.meetings.templateById(session.templateId);
+        // The note's own format, else its folder's.
+        final template = state.meetings.templateById(
+          session.templateId.isNotEmpty
+              ? session.templateId
+              : (folder?.pinnedFormatId ?? ''),
+        );
         final dateLabel = DateFormat(isZh ? 'M月d日 · HH:mm' : 'MMM d · h:mm a')
             .format(session.createdAt);
 
@@ -613,6 +629,18 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                 sessionId: session.id,
                               ),
                             ),
+                            if (session.calendarEventId != null)
+                              if (state.calendar.prepBriefForEvent(
+                                    session.calendarEventId!,
+                                  )
+                                  case final brief?)
+                                PrepBriefCard(
+                                  markdown: brief.summaryMarkdown,
+                                  // Open while it is still ahead.
+                                  initiallyOpen:
+                                      session.summary == null &&
+                                      session.durationSeconds < 600,
+                                ),
                             if (isLiveHere) ...[
                               const SizedBox(height: 16),
                               _LiveCaptionStrip(
@@ -704,6 +732,10 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                               ),
                                           onCopyMarkdown: () =>
                                               _copyMarkdown(session),
+                                          onRunOutput: (id) =>
+                                              _runOutput(session, id),
+                                          onMoreOutputs: () =>
+                                              _runSkill(session),
                                         );
                                   final transcriptWidget =
                                       _InlineTranscriptPane(
@@ -782,6 +814,8 @@ class _WorkspaceNotepadViewState extends State<WorkspaceNotepadView> {
                                       session,
                                     ),
                                 onCopyMarkdown: () => _copyMarkdown(session),
+                                onRunOutput: (id) => _runOutput(session, id),
+                                onMoreOutputs: () => _runSkill(session),
                               ),
                           ],
                         ),
@@ -1515,6 +1549,8 @@ class _EnhancedNotesBody extends StatelessWidget {
     required this.onEditSections,
     required this.onOpenExport,
     required this.onCopyMarkdown,
+    required this.onRunOutput,
+    required this.onMoreOutputs,
   });
 
   final AppState state;
@@ -1527,6 +1563,8 @@ class _EnhancedNotesBody extends StatelessWidget {
   final VoidCallback onEditSections;
   final VoidCallback onOpenExport;
   final VoidCallback onCopyMarkdown;
+  final ValueChanged<String> onRunOutput;
+  final VoidCallback onMoreOutputs;
 
   @override
   Widget build(BuildContext context) {
@@ -1634,6 +1672,14 @@ class _EnhancedNotesBody extends StatelessWidget {
               ),
           ],
         ),
+        const SizedBox(height: 12),
+        NoteSubjectChip(state: state, session: session),
+        NextOutputsStrip(
+          state: state,
+          session: session,
+          onRun: onRunOutput,
+          onMore: onMoreOutputs,
+        ),
         const SizedBox(height: 16),
         if (summary.overview.trim().isNotEmpty) ...[
           SelectableText(
@@ -1641,6 +1687,12 @@ class _EnhancedNotesBody extends StatelessWidget {
             style: TextStyle(fontSize: 15.5, height: 1.7, color: colors.ink),
           ),
           const SizedBox(height: 22),
+        ],
+        if (summary.keyFacts.isNotEmpty) ...[
+          _DocHeading(tx('Key facts')),
+          const SizedBox(height: 10),
+          KeyFactsList(state: state, session: session, facts: summary.keyFacts),
+          const SizedBox(height: 18),
         ],
         if (summary.sections.isNotEmpty)
           for (final section in summary.sections) ...[

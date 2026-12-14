@@ -1,6 +1,11 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart';
+
+import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
+import '../../services/meeting_docs.dart';
+import '../../services/ai_capabilities.dart';
 import '../../services/calendar_sync_service.dart';
 import '../../services/export_service.dart';
 import '../app_state.dart';
@@ -90,6 +95,50 @@ class CalendarController extends WorkspaceDomain {
     return ev;
   }
 
+  /// The series [event] belongs to: by id, or a recurring meeting from a
+  /// synced calendar, by its title.
+  CalendarSeries? seriesFor(CalendarEventRecord event) {
+    final byId = calendarSeries.where((s) => s.id == event.seriesId);
+    if (byId.isNotEmpty) return byId.first;
+    final title = event.title.trim().toLowerCase();
+    if (title.isEmpty) return null;
+    return calendarSeries
+        .where((s) => s.name.trim().toLowerCase() == title)
+        .firstOrNull;
+  }
+
+  /// Keeps the notes of every meeting like [event] (its series, or the same
+  /// title) in [projectId], with [formatId] when given; null [projectId]
+  /// stops it.
+  Future<void> setSeriesFolder(
+    CalendarEventRecord event,
+    String? projectId, {
+    String? formatId,
+  }) async {
+    final existing = seriesFor(event);
+    final series = CalendarSeries(
+      id: existing?.id ?? 'series_${uuid.v4().substring(0, 8)}',
+      name: existing?.name ?? event.title.trim(),
+      description: existing?.description ?? '',
+      cadence: existing?.cadence ?? 'weekly',
+      defaultTemplateId:
+          formatId ??
+          existing?.defaultTemplateId ??
+          AppCatalogs.adaptiveFormatId,
+      defaultProjectId: projectId,
+      participantIds: existing?.participantIds ?? const [],
+      colorHex: existing?.colorHex ?? '#D97706',
+      createdAt: existing?.createdAt ?? DateTime.now(),
+    );
+    await db.upsertCalendarSeries(series);
+    calendarSeries = [
+      for (final s in calendarSeries)
+        if (s.id != series.id) s,
+      series,
+    ];
+    notifyListeners();
+  }
+
   Future<void> deleteCalendarEvent(String id) async {
     await db.deleteCalendarEvent(id);
     calendarEvents = calendarEvents.where((e) => e.id != id).toList();
@@ -118,12 +167,7 @@ class CalendarController extends WorkspaceDomain {
       orElse: () => null,
     );
     if (ev == null) return null;
-    final series = ev.seriesId != null
-        ? calendarSeries.cast<CalendarSeries?>().firstWhere(
-            (s) => s?.id == ev.seriesId,
-            orElse: () => null,
-          )
-        : null;
+    final series = seriesFor(ev);
     final speakers = <SessionSpeaker>[
       SessionSpeaker(
         id: 'sp_me',
@@ -134,14 +178,14 @@ class CalendarController extends WorkspaceDomain {
       for (var i = 0; i < ev.attendees.length; i++)
         SessionSpeaker(
           id: 'sp_att_$i',
-          name: ev.attendees[i],
+          name: Attendee.name(ev.attendees[i]),
           colorHex: i.isEven ? '#2563EB' : '#16A34A',
           role: 'Attendee',
         ),
     ];
     final session = await recording.createSession(
       title: ev.title,
-      templateId: series?.defaultTemplateId ?? 'general',
+      templateId: series?.defaultTemplateId ?? AppCatalogs.adaptiveFormatId,
       audioMode: recording.defaultCaptureMode,
       speakers: speakers,
       projectId: ev.projectId ?? series?.defaultProjectId,
@@ -176,6 +220,19 @@ class CalendarController extends WorkspaceDomain {
   Future<MeetingPrepRecord> generateMeetingPrepForEvent(
     CalendarEventRecord event,
   ) async {
+    final subjectBrief = await _subjectBrief(event);
+    if (subjectBrief != null) {
+      await db.upsertMeetingPrep(subjectBrief);
+      meetingPreps = [
+        subjectBrief,
+        ...meetingPreps.where((b) => b.id != subjectBrief.id),
+      ];
+      notifyListeners();
+      message(
+        txf('Pre-meeting prep brief generated for "{0}".', [event.title]),
+      );
+      return subjectBrief;
+    }
     final brief = await meetingPrep.generatePrepBrief(
       event: event,
       contacts: knowledge.contacts,
@@ -192,8 +249,69 @@ class CalendarController extends WorkspaceDomain {
     );
     await db.upsertMeetingPrep(brief);
     meetingPreps = [brief, ...meetingPreps.where((b) => b.id != brief.id)];
+    notifyListeners();
     message(txf('Pre-meeting prep brief generated for "{0}".', [event.title]));
     return brief;
+  }
+
+  /// A brief for a meeting about a known subject (a customer, course,
+  /// project…): its state, its last meetings and its open items. Null when
+  /// the meeting has no subject, or no model answered.
+  Future<MeetingPrepRecord?> _subjectBrief(CalendarEventRecord event) async {
+    final folder = subjects.subjectForEvent(event);
+    if (folder == null) return null;
+    final sessions = subjects.shareable(
+      subjects.sessionsIn(folder.id).where((s) => s.summary != null),
+      AiOperation.briefGeneration,
+    );
+    final recent = sessions.length > 6
+        ? sessions.sublist(sessions.length - 6)
+        : sessions;
+    final open = subjects.openItemsOf(folder.id);
+    final text = await aiRouter.prepBrief(
+      request: PrepBriefRequest(
+        title: event.title,
+        startsAt: DateFormat('yyyy-MM-dd HH:mm').format(event.startsAt),
+        attendees: [for (final a in event.attendees) Attendee.name(a)],
+        language: MeetingDocs.language(settings),
+        subject: SubjectRefJson(
+          name: folder.name,
+          kind: folder.isSubject ? folder.kind : 'project',
+        ),
+        state: folder.state,
+        openItems: [
+          for (final i in open.take(12))
+            [
+              i.title,
+              if (i.owner.trim().isNotEmpty) i.owner,
+              if (i.dueDate != null)
+                DateFormat('yyyy-MM-dd').format(i.dueDate!),
+            ].join(', '),
+        ],
+        meetings: [
+          for (final s in recent)
+            MeetingDocs.of(s, items: tasks.actionItemsForSession(s.id)),
+        ],
+      ),
+      settings: settings,
+      providers: providers,
+    );
+    if (text == null) return null;
+    final now = DateTime.now();
+    return MeetingPrepRecord(
+      id: 'prep_${event.id}',
+      calendarEventId: event.id,
+      seriesId: event.seriesId,
+      title: 'Prep: ${event.title}',
+      summaryMarkdown: text,
+      talkingPoints: const [],
+      openTasksSummary: [for (final i in open.take(8)) i.title],
+      participantContactIds: const [],
+      sourceSessionIds: [for (final s in recent) s.id],
+      relevantMemoryIds: const [],
+      generatedAt: now,
+      updatedAt: now,
+    );
   }
 
   Future<List<MeetingPrepRecord>> runDueAutoMeetingPreps({

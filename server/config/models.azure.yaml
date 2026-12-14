@@ -1,0 +1,31 @@
+# Every feature on Azure OpenAI / Azure AI Foundry, signed with Microsoft
+# Entra ID (no keys): a managed identity or workload identity in Azure,
+# AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_CLIENT_SECRET, or `az login` on a
+# developer machine. The identity needs the "Cognitive Services OpenAI User"
+# role on the resource.
+#
+#   AZURE_OPENAI_BASE_URL=https://<resource>.openai.azure.com/openai/v1 \
+#   VOXBAR_MODELS_CONFIG=config/models.azure.yaml voxbar-server
+#
+# Model names are the deployment names.
+
+providers:
+  azure:
+    type: azure
+    base_url_env: AZURE_OPENAI_BASE_URL
+    auth: entra
+    # Set api_key_env to use a key instead.
+    reasoning_effort: low
+
+plans:
+  free:
+    monthly_tokens: 200000
+    features: [summary, ask, dictation, notes, knowledge, output, subject]
+  pro:
+    monthly_tokens: 5000000
+    features: ["*"]
+
+routes:
+  default:
+    free: azure/gpt-6-luna
+    pro: azure/gpt-6-luna

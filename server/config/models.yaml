@@ -17,7 +17,9 @@ providers:
 plans:
   free:
     monthly_tokens: 200000
-    features: [summary, ask, dictation, notes, knowledge]
+    # Meeting notes and their outputs (follow-up email, minutes, CRM update,
+    # study notes…), and where a customer, course or project stands.
+    features: [summary, ask, dictation, notes, knowledge, output, subject]
   pro:
     monthly_tokens: 5000000
     features: ["*"]

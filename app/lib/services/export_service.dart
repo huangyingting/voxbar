@@ -6,12 +6,23 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/domain_models.dart';
+import 'docx_writer.dart';
 
-enum ExportFormat { markdown, plainText, html, json, srt, vtt, mermaidMindmap }
+enum ExportFormat {
+  markdown,
+  docx,
+  plainText,
+  html,
+  json,
+  srt,
+  vtt,
+  mermaidMindmap,
+}
 
 class ExportService {
   static String extensionFor(ExportFormat format) => switch (format) {
     ExportFormat.markdown => 'md',
+    ExportFormat.docx => 'docx',
     ExportFormat.plainText => 'txt',
     ExportFormat.html => 'html',
     ExportFormat.json => 'json',
@@ -32,7 +43,9 @@ class ExportService {
     final activeTurns = turns.where((t) => !t.isExcluded).toList();
     String raw;
     switch (format) {
-      case ExportFormat.markdown:
+      // Word files are binary: see [exportSessionBytes]. As text, the
+      // Markdown they are written from.
+      case ExportFormat.markdown || ExportFormat.docx:
         raw = _toMarkdown(session, activeTurns, actionItems);
       case ExportFormat.plainText:
         raw = _toPlainText(session, activeTurns, actionItems);
@@ -54,6 +67,26 @@ class ExportService {
       contactNames: extraPeopleNames,
       orgNames: extraOrgNames,
     );
+  }
+
+  /// The exported file's bytes: a Word document for [ExportFormat.docx],
+  /// else the text of [exportSession].
+  static List<int> exportSessionBytes({
+    required SessionRecord session,
+    required List<TranscriptTurn> turns,
+    required List<ActionItem> actionItems,
+    required ExportFormat format,
+    bool anonymize = false,
+  }) {
+    final text = exportSession(
+      session: session,
+      turns: turns,
+      actionItems: actionItems,
+      format: format,
+      anonymize: anonymize,
+    );
+    if (format != ExportFormat.docx) return utf8.encode(text);
+    return DocxWriter.fromMarkdown(session.title, text);
   }
 
   /// Anonymizes emails, phone numbers, and named speakers/contacts/orgs for
@@ -254,13 +287,11 @@ class ExportService {
           final cnMatch = RegExp(r'CN=(?:"([^"]*)"|([^;:]+))')
               .firstMatch(keyPart);
           final rawCn = cnMatch?.group(1) ?? cnMatch?.group(2);
-          final name = rawCn != null
-              ? unesc(rawCn)
-              : value.replaceFirst(
-                  RegExp(r'^mailto:', caseSensitive: false),
-                  '',
-                );
-          if (name.trim().isNotEmpty) attendees.add(name.trim());
+          final attendee = Attendee.format(
+            rawCn != null ? unesc(rawCn) : '',
+            value.replaceFirst(RegExp(r'^mailto:', caseSensitive: false), ''),
+          );
+          if (attendee.isNotEmpty) attendees.add(attendee);
         } else {
           current[baseKey] = value;
         }
@@ -605,10 +636,11 @@ class ExportService {
     return buf.toString().trimRight();
   }
 
-  /// Writes exported text directly to disk in a local `voxbar_exports` folder
+  /// Writes exported text (or [bytes]) directly to disk in a local `voxbar_exports` folder
   /// (or an explicit [directory]) and returns the absolute saved file path.
   static Future<String> saveExportToFile({
-    required String content,
+    String content = '',
+    List<int>? bytes,
     required String baseFileName,
     required String extension,
     Directory? directory,
@@ -631,7 +663,11 @@ class ExportService {
     await targetDir.create(recursive: true);
     final filePath = p.join(targetDir.path, '${stem}_$stamp.$ext');
     final file = File(filePath);
-    await file.writeAsString(content, flush: true);
+    if (bytes != null) {
+      await file.writeAsBytes(bytes, flush: true);
+    } else {
+      await file.writeAsString(content, flush: true);
+    }
     return file.path;
   }
 }

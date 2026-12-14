@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
+import '../../services/meeting_reminder_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
+import 'note_outputs.dart';
+import 'subject_page.dart';
 import '../components/vb_native.dart';
 import '../foundation/state_selector.dart';
 import '../widgets/workspace_switcher.dart';
@@ -346,6 +349,12 @@ class _NotesListPaneState extends State<NotesListPane> {
                   _UpcomingCard(
                     event: upcoming.first,
                     zh: zh,
+                    brief: MeetingReminderService.briefLine(
+                      state.calendar
+                              .prepBriefForEvent(upcoming.first.id)
+                              ?.summaryMarkdown ??
+                          '',
+                    ),
                     label: strings.gTakeNotes,
                     onTakeNotes: () async {
                       final session = await state.calendar
@@ -355,6 +364,9 @@ class _NotesListPaneState extends State<NotesListPane> {
                   ),
                 if (_showTrash && notes.isNotEmpty)
                   _TrashBar(state: state, zh: zh, onEmptied: _clearFilters),
+                if (!_showTrash)
+                  if (state.meetings.projectById(_folderId) case final folder?)
+                    _SubjectBanner(state: state, folder: folder),
                 if (groups.isEmpty)
                   VbEmptyState(
                     icon: _showTrash
@@ -611,7 +623,7 @@ class _FilterRow extends StatelessWidget {
               tooltip: zh ? '按文件夹筛选' : 'Filter by folder',
               items: [
                 (null, Icons.inbox_outlined, zh ? '全部文件夹' : 'All folders'),
-                for (final f in folders) (f.id, Icons.folder_outlined, f.name),
+                for (final f in folders) (f.id, subjectIcon(f.kind), f.name),
                 (
                   '__new',
                   Icons.create_new_folder_outlined,
@@ -888,12 +900,16 @@ class _UpcomingCard extends StatelessWidget {
   const _UpcomingCard({
     required this.event,
     required this.zh,
+    this.brief = '',
     required this.label,
     required this.onTakeNotes,
   });
 
   final CalendarEventRecord event;
   final bool zh;
+
+  /// The first point of the meeting's prep brief.
+  final String brief;
   final String label;
   final VoidCallback onTakeNotes;
 
@@ -935,6 +951,13 @@ class _UpcomingCard extends StatelessWidget {
                     color: c.ink,
                   ),
                 ),
+                if (brief.isNotEmpty)
+                  Text(
+                    brief,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: c.inkSecondary),
+                  ),
               ],
             ),
           ),
@@ -1332,6 +1355,76 @@ class _ChatTrashTile extends StatelessWidget {
             onPressed: onRestore,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The open folder's page: what it is about and where things stand.
+class _SubjectBanner extends StatelessWidget {
+  const _SubjectBanner({required this.state, required this.folder});
+
+  final AppState state;
+  final Project folder;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vox;
+    final zh = state.isZh;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+      child: Material(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => SubjectPage.open(context, state, folder.id),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: c.border),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(subjectIcon(folder.kind), size: 18, color: c.olive),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${folder.name} · ${SubjectKind.label(folder.kind, zh: zh)}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: c.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        folder.state.isNotEmpty
+                            ? folder.state
+                            : tx(
+                                'Open its page: where things stand, outputs across its meetings, the next meeting.',
+                              ),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: c.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: c.inkMuted),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/app_catalogs.dart';
 import '../../l10n/ui_text.dart';
@@ -213,6 +214,15 @@ class _DocumentViewState extends State<DocumentView> {
             await state.docs.pickAndAttachFileToNote(note.id);
           case 'template_new':
             await TemplateEditor.show(context, state, document: true);
+          case 'docx' || 'anki':
+            _flush();
+            final path = await state.docs.exportNote(
+              note.id,
+              anki: action == 'anki',
+            );
+            if (path != null && DeviceKind.isComputer) {
+              unawaited(launchUrl(Uri.file(path)));
+            }
           case 'trash':
             _flush();
             await state.docs.deleteNote(note.id);
@@ -234,6 +244,17 @@ class _DocumentViewState extends State<DocumentView> {
           label: strings.attachFile,
           icon: Icons.attach_file_rounded,
         ),
+        VbMenuItem(
+          value: 'docx',
+          label: tx('Save as Word (.docx)'),
+          icon: Icons.description_outlined,
+        ),
+        if (state.docs.flashcardsIn(note.id).isNotEmpty)
+          VbMenuItem(
+            value: 'anki',
+            label: tx('Save cards for Anki (.csv)'),
+            icon: Icons.style_outlined,
+          ),
         for (final (i, name) in [
           ...AppCatalogs.noteTemplates.skip(1),
           for (final t in state.meetings.customNoteTemplates) t.name,

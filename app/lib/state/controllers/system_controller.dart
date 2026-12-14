@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../../data/local_database.dart';
+import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
 import '../../services/diagnostics_service.dart';
 import '../../services/native_platform_bridge.dart';
@@ -114,7 +115,7 @@ class SystemController extends WorkspaceDomain {
           recording.createSession(
             title:
                 'Quick Capture ${DateFormat('HH:mm').format(DateTime.now())}',
-            templateId: 'general',
+            templateId: AppCatalogs.adaptiveFormatId,
             audioMode: recording.defaultCaptureMode,
             speakers: [
               SessionSpeaker(

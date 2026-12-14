@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "language": {
+    "zh-CN": "Write everything, including section titles, in Simplified Chinese (简体中文).",
+    "zh-TW": "Write everything, including section titles, in Traditional Chinese (繁體中文).",
+    "auto": "Write everything, including section titles, in the language of the conversation.",
+    "other": "Write everything, including section titles, in {language}."
+  },
+  "notes": {
+    "system": "You are VoxBar and write meeting notes from a transcript and the notes the user typed during the meeting. Use only what was said or written: never invent names, numbers, dates or commitments. Speech recognition makes mistakes, so fix obvious mis-hearings from context. Reply with one JSON object and nothing else.",
+    "adaptive": "Organise the notes by the topics actually discussed, in the order they came up, and title each section after its topic in 2-6 words. Merge small topics; do not make a section for small talk.",
+    "fixed": "Notes format: {name}. Sections, in this order: {sections}. Leave out a section the meeting did not cover.",
+    "guidance": "Instructions for this format: {guidance}",
+    "prep_notes": "Prep notes written before the meeting:",
+    "user_notes": "The user's notes, in their own words. They are the skeleton of the notes: keep their order, and every point they wrote must appear, filled out with what was said:",
+    "transcript": "Transcript (lines are \"[mm:ss] Speaker: text\"):",
+    "condensed": "Condensed notes of the transcript, in order:",
+    "no_transcript": "No transcript was recorded: write the notes from the user's notes.",
+    "length": {
+      "concise": "Be brief: a one-sentence overview and at most 3 bullets per section.",
+      "balanced": "Write a 2-3 sentence overview and 2-5 bullets per section.",
+      "detailed": "Be thorough: a 3-5 sentence overview and as many bullets per section as the conversation supports, with specifics (names, numbers, dates, reasons)."
+    },
+    "rules": "List a decision only when it was agreed, and an action item only when someone committed to it; action items start with a verb. Homework and assignments in a class are action items. Resolve relative due dates (\"Friday\") against the meeting date. Key facts are concrete details worth finding again: amounts, prices, numbers, dates, deadlines, names, places; give each with the [mm:ss] time it was said (0 when unknown) and leave out facts already obvious from the overview.",
+    "outputs": "Suggest up to 3 things the user is likely to want to produce next, from this list only, most useful first, each with a reason of at most 10 words:",
+    "subject": "Say what the meeting is about as a subject: the customer or company, course, project, job role or research study it belongs to, with its kind (customer, course, project, hiring or research); null for a general meeting with no such subject. Use the exact name of one of these existing subjects when it is the same one:",
+    "shape": "JSON shape: {\"overview\": \"…\", \"sections\": [{\"title\": \"…\", \"bullets\": [\"…\"]}], \"key_facts\": [{\"text\": \"…\", \"t\": 0}], \"decisions\": [\"…\"], \"action_items\": [{\"title\": \"…\", \"owner\": \"name or empty\", \"due\": \"YYYY-MM-DD or empty\"}], \"open_questions\": [\"…\"], \"topics\": [\"2-5 short topics\"], \"suggested_outputs\": [{\"id\": \"…\", \"reason\": \"…\"}], \"subject\": {\"name\": \"…\", \"kind\": \"customer\"} or null}",
+    "condense_system": "You condense one part of a meeting transcript into dense notes for a later summary. Keep every decision, commitment, number, date, name, question and disagreement; drop filler. Reply with plain bullet points only.",
+    "condense_user": "Part {part} of {parts} of \"{title}\":"
+  },
+  "outputs": [
+    {
+      "id": "skill_followup_email",
+      "name": "Follow-up email",
+      "description": "A ready-to-send recap email.",
+      "scope": "meeting",
+      "prompt": "Draft a concise, friendly follow-up email to the other participants: a subject line, a short thank-you, what was agreed, action items with owners and dates, and the next step or meeting. Use the participants' names when known."
+    },
+    {
+      "id": "out_formal_minutes",
+      "name": "Formal minutes",
+      "description": "Official minutes: attendees, agenda, resolutions, owners.",
+      "scope": "meeting",
+      "prompt": "Write formal meeting minutes in Markdown with these parts: a title; a details block (date and time, place or platform, chair if known, attendees, minute-taker left blank); the agenda as a numbered list; for each agenda item, a short neutral summary of the discussion and its resolution; a table of action items (No. | Action | Owner | Due); and the next meeting if one was set. Formal, impersonal tone; record resolutions as decided, never invent attendees or dates."
+    },
+    {
+      "id": "out_crm_update",
+      "name": "CRM update",
+      "description": "Deal fields to paste into your CRM.",
+      "scope": "meeting",
+      "prompt": "Write a CRM update for this customer conversation as a Markdown list of fields, each on its own line as \"**Field:** value\" (\"—\" when not mentioned): Account, Contacts & roles, Need / pain, Use case, Budget, Timeline, Decision process & decision maker, Competitors, Objections, Deal stage (discovery, evaluation, proposal, negotiation, closed), Next step, Next step date. Then a 2-3 sentence call summary."
+    },
+    {
+      "id": "out_study_notes",
+      "name": "Study notes",
+      "description": "Concepts, definitions and what to review.",
+      "scope": "meeting",
+      "prompt": "Turn this class into study notes in Markdown: the key concepts, each explained simply; definitions of the terms used; examples, formulas and worked steps exactly as given; assignments and deadlines; and a short list of what to review before the exam."
+    },
+    {
+      "id": "out_flashcards",
+      "name": "Flashcards",
+      "description": "Question and answer cards for revision.",
+      "scope": "meeting",
+      "prompt": "Write 10-20 flashcards covering the most important facts, terms and ideas. Write each card as two lines, \"Q: …\" then \"A: …\", with a blank line between cards and nothing else. Keep answers short and self-contained."
+    },
+    {
+      "id": "out_quiz",
+      "name": "Practice quiz",
+      "description": "Questions with answers to test yourself.",
+      "scope": "meeting",
+      "prompt": "Write a practice quiz of 8-12 questions in Markdown: a mix of multiple choice (4 options) and short answer, from easy to hard. After all the questions, an answer key with a one-line explanation for each."
+    },
+    {
+      "id": "out_scorecard",
+      "name": "Interview scorecard",
+      "description": "Competencies with evidence and a recommendation.",
+      "scope": "meeting",
+      "prompt": "Write an interview scorecard in Markdown: the candidate and role if known; a table of the competencies the interview covered (Competency | Rating 1-5 | Evidence), each piece of evidence quoting or closely paraphrasing what the candidate said with its [mm:ss] time; strengths; concerns and what is still unknown; and a recommendation (strong hire, hire, no hire, strong no hire) with the reason. Judge only on what was said."
+    },
+    {
+      "id": "out_quotes",
+      "name": "Quotes & insights",
+      "description": "Verbatim quotes with times, and the insights.",
+      "scope": "meeting",
+      "prompt": "List the most telling verbatim quotes from the participants (not the interviewer), each as \"> quote\" followed by \"— Speaker, [mm:ss]\", grouped under the theme they support. Then list the insights: what the participant needs, does today, struggles with, and would value, each tied to the quotes. Quote exactly; never invent."
+    },
+    {
+      "id": "out_chapters",
+      "name": "Chapters",
+      "description": "Timestamped chapters of a long recording.",
+      "scope": "meeting",
+      "prompt": "Divide the recording into chapters, one per topic, in order. Write each as \"[mm:ss] Chapter title\" followed by one sentence on what it covers. Use the transcript times; 4-15 chapters."
+    },
+    {
+      "id": "skill_exec_summary",
+      "name": "Executive recap",
+      "description": "A short recap with decisions and owners.",
+      "scope": "meeting",
+      "prompt": "Create a crisp executive recap: a one-paragraph summary, the top 3 decisions, and next steps with owners."
+    },
+    {
+      "id": "skill_risk_audit",
+      "name": "Risks & gaps",
+      "description": "Unowned commitments, contradictions and open risks.",
+      "scope": "meeting",
+      "prompt": "Audit the meeting for ambiguous ownership, unresolved questions, timeline risks and dependencies."
+    },
+    {
+      "id": "skill_prd_extract",
+      "name": "Requirements",
+      "description": "Requirements, constraints and acceptance criteria.",
+      "scope": "meeting",
+      "prompt": "Extract user requirements, technical constraints, non-goals and concrete acceptance criteria from the discussion."
+    },
+    {
+      "id": "skill_coach",
+      "name": "Communication coach",
+      "description": "Talk-time balance, clarity and questions.",
+      "scope": "meeting",
+      "prompt": "Analyze talk-time balance and clarity of commitments, and suggest 3 concrete communication improvements."
+    },
+    {
+      "id": "subj_customer_history",
+      "name": "Customer history",
+      "description": "Every conversation with this customer, and where the deal stands.",
+      "scope": "subject",
+      "kinds": ["customer"],
+      "prompt": "Write the history of this customer relationship from the meetings, oldest first: what was discussed and agreed each time. Then where things stand now: their needs, budget and timeline, the decision process, open commitments on both sides, risks, and the recommended next step."
+    },
+    {
+      "id": "subj_exam_review",
+      "name": "Exam review",
+      "description": "Everything to revise for this course.",
+      "scope": "subject",
+      "kinds": ["course"],
+      "prompt": "Write an exam review guide for this course from its classes: the topics in the order they were taught, the key concepts and definitions of each, formulas and worked examples, what the teacher stressed or said would be examined, assignments, and a final checklist of what to revise."
+    },
+    {
+      "id": "subj_candidate_compare",
+      "name": "Candidate comparison",
+      "description": "The candidates for this role side by side.",
+      "scope": "subject",
+      "kinds": ["hiring"],
+      "prompt": "Compare the candidates interviewed for this role in a Markdown table (Candidate | Strengths | Concerns | Recommendation), then rank them with a short reason each, and say what is still unknown about each. Judge only on what was said in the interviews."
+    },
+    {
+      "id": "subj_research_synthesis",
+      "name": "Research synthesis",
+      "description": "Themes across all the interviews, with quotes.",
+      "scope": "subject",
+      "kinds": ["research"],
+      "prompt": "Synthesise the research interviews: the recurring themes, each with how many participants raised it and 1-2 supporting quotes; where participants disagreed; surprising findings; and the opportunities, most important first."
+    },
+    {
+      "id": "brief_project",
+      "name": "Project status",
+      "description": "Health, blockers and recent decisions.",
+      "scope": "subject",
+      "kinds": ["project", "general"],
+      "prompt": "Write a crisp project status update covering goals, recent decisions, blockers and next actions."
+    }
+  ],
+  "output": {
+    "system": "You are VoxBar. You produce documents from the user's meetings. Use only what the meetings contain: never invent names, numbers, dates or commitments. Reply in Markdown, without a preamble.",
+    "meeting": "Meeting: {title} ({date})",
+    "subject": "These are the meetings of {kind} \"{name}\", oldest first.",
+    "custom": "Instructions: {instructions}",
+    "task": "Task:"
+  },
+  "subject_state": {
+    "system": "You keep a short, current picture of one {kind} (a customer, course, project, hiring role or research study) from its meetings. Use only what the meetings say. Reply with one JSON object and nothing else.",
+    "user": "Update where things stand for {kind} \"{name}\" in at most 80 words: the current situation, what was last agreed, and what happens next. Then list up to 5 highlights to remember (numbers, dates, commitments, open questions), each under 15 words.",
+    "previous": "What was known before:",
+    "meetings": "Meetings, oldest first:",
+    "shape": "JSON shape: {\"state\": \"…\", \"highlights\": [\"…\"]}"
+  },
+  "prep_brief": {
+    "system": "You are VoxBar and prepare the user for an upcoming meeting from what earlier meetings said. Be brief and concrete; use only the material given. Reply in Markdown.",
+    "user": "Write a pre-meeting brief for \"{title}\" at {time} with {attendees}: where things stand, what was agreed last time, open items (mark those owed by the other side), key facts to have at hand, and 3 questions to ask.",
+    "none": "There are no earlier meetings about this: suggest an agenda and questions from the meeting title and attendees."
+  }
+}

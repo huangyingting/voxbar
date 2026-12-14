@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
+import '../../services/ai_capabilities.dart';
 import '../../services/ai_router_service.dart';
 import '../../services/export_service.dart';
 import '../../services/glossary_service.dart';
@@ -305,9 +306,11 @@ class MeetingsController extends WorkspaceDomain {
       ),
   ];
 
+  /// The note format [id]; adaptive for '' or a format that no longer
+  /// exists.
   SessionTemplate templateById(String id) => sessionTemplates.firstWhere(
     (t) => t.id == id,
-    orElse: () => AppCatalogs.sessionTemplates.first,
+    orElse: () => AppCatalogs.adaptiveFormat,
   );
 
   Project? projectById(String? id) {
@@ -347,7 +350,11 @@ class MeetingsController extends WorkspaceDomain {
     isBusy = true;
     notifyListeners();
     try {
-      final effectiveTemplateId = templateId ?? session.templateId;
+      final ownFormat = templateId ?? session.templateId;
+      // A note without its own format takes its folder's, if pinned.
+      final effectiveTemplateId = ownFormat.isNotEmpty
+          ? ownFormat
+          : (projectById(session.projectId)?.pinnedFormatId ?? '');
       final effectiveLength = summaryLength ?? session.summaryLength;
       final effectiveLanguage = summaryLanguage ?? session.summaryLanguage;
       final customTpl = customTemplates
@@ -376,6 +383,11 @@ class MeetingsController extends WorkspaceDomain {
         settings: settings,
         providers: providers,
         customPromptGuidance: customTpl?.promptHint ?? '',
+        outputs: automation.outputCatalog,
+        subjects: [
+          for (final p in subjects.all)
+            SubjectRefJson(name: p.name, kind: p.kind),
+        ],
       );
 
       final enrichedSummary = result.summary.copyWith(
@@ -384,7 +396,7 @@ class MeetingsController extends WorkspaceDomain {
       );
       // The session's tags stay; the notes' topics are only shown with them.
       final updated = session.copyWith(
-        templateId: effectiveTemplateId,
+        templateId: ownFormat,
         summaryLength: effectiveLength,
         summaryLanguage: effectiveLanguage,
         summary: enrichedSummary,
@@ -400,6 +412,7 @@ class MeetingsController extends WorkspaceDomain {
         summary: enrichedSummary,
       );
       await _replaceNotesItems(sessionId, result.extractedItems);
+      await subjects.afterNotes(sessionId);
       message(
         result.aiError != null
             ? txf('Wrote basic notes on this device. {0}', [
@@ -523,7 +536,7 @@ class MeetingsController extends WorkspaceDomain {
     await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
     if (session == null) return null;
-    final content = ExportService.exportSession(
+    final bytes = ExportService.exportSessionBytes(
       session: session,
       turns: turnsForSession(sessionId),
       actionItems: tasks.actionItems
@@ -533,7 +546,7 @@ class MeetingsController extends WorkspaceDomain {
       anonymize: anonymize,
     );
     final savedPath = await ExportService.saveExportToFile(
-      content: content,
+      bytes: bytes,
       baseFileName: session.title,
       extension: ExportService.extensionFor(format),
       directory: customDirectory != null ? Directory(customDirectory) : null,
@@ -796,7 +809,7 @@ class MeetingsController extends WorkspaceDomain {
     required String name,
     String profile = 'work',
     String icon = 'work_outline',
-    String defaultTemplateId = 'tpl_general',
+    String defaultTemplateId = AppCatalogs.adaptiveFormatId,
     String defaultLanguage = 'auto',
   }) async {
     final record = WorkspaceRecord(
@@ -912,6 +925,9 @@ class MeetingsController extends WorkspaceDomain {
     required String name,
     String description = '',
     String colorHex = '#D98A1C',
+    String kind = SubjectKind.general,
+    String? organizationId,
+    bool silent = false,
   }) async {
     final project = Project(
       id: 'proj_${uuid.v4().substring(0, 8)}',
@@ -920,11 +936,21 @@ class MeetingsController extends WorkspaceDomain {
       colorHex: colorHex,
       workspaceId: activeWorkspaceId,
       createdAt: DateTime.now(),
+      kind: kind,
+      organizationId: organizationId,
     );
     await db.upsertProject(project);
     projects = [project, ...projects];
-    message(txf('Created project "{0}".', [project.name]));
+    if (!silent) message(txf('Created project "{0}".', [project.name]));
+    notifyListeners();
     return project;
+  }
+
+  /// Saves a changed folder (its kind, company, pinned format or state).
+  Future<void> saveProject(Project project) async {
+    await db.upsertProject(project);
+    projects = [for (final p in projects) p.id == project.id ? project : p];
+    notifyListeners();
   }
 
   Future<void> trashProject(String projectId) async {

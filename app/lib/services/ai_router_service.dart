@@ -4,10 +4,13 @@ import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 
 import '../data/app_catalogs.dart';
 import '../l10n/ui_text.dart';
 import '../models/domain_models.dart';
+import 'ai_capabilities.dart';
+import 'local_insights.dart';
 
 /// Cooperative cancellation token for streaming AI generations.
 class AiStreamCancelToken {
@@ -392,7 +395,8 @@ class AiRouterService {
           uri,
           headers: headers,
           body: jsonEncode({
-            'temperature': 0.2,
+            // No temperature: current models (GPT-5 and later, reasoning
+            // models) only take their default.
             'messages': [
               {'role': 'system', 'content': safeSystem},
               {'role': 'user', 'content': safeUser},
@@ -427,7 +431,6 @@ class AiRouterService {
         headers: headers,
         body: jsonEncode({
           'model': provider.modelId,
-          'temperature': 0.2,
           'messages': [
             {'role': 'system', 'content': safeSystem},
             {'role': 'user', 'content': safeUser},
@@ -452,10 +455,6 @@ class AiRouterService {
     return null;
   }
 
-  /// Transcripts up to this long are written up in one request; longer
-  /// ones are condensed part by part first.
-  static const int _notesSinglePassChars = 120000;
-
   /// Writes AI meeting notes: an overview, the template's sections,
   /// decisions, action items and open questions, from the transcript and
   /// the notes the user typed. Falls back to the on-device extractive engine
@@ -467,6 +466,13 @@ class AiRouterService {
     required WorkspaceSettings settings,
     required List<AiProviderProfile> providers,
     String customPromptGuidance = '',
+
+    /// Outputs the notes may suggest producing next.
+    List<OutputRefJson> outputs = const [],
+
+    /// Existing subjects (customers, courses, projects…) the meeting may
+    /// belong to.
+    List<SubjectRefJson> subjects = const [],
   }) async {
     final provider = resolveProvider(
       settings: settings,
@@ -485,11 +491,9 @@ class AiRouterService {
         )
         .toList();
 
-    final transcriptLines = [
-      for (final t in includedTurns)
-        '[${t.timestampLabel}] ${t.speakerName}: ${t.text}',
-    ];
-    final transcriptText = transcriptLines.join('\n');
+    final transcriptText = [
+      for (final t in includedTurns) '${t.speakerName}: ${t.text}',
+    ].join('\n');
 
     final hasCjkTranscript =
         RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(transcriptText) ||
@@ -506,37 +510,79 @@ class AiRouterService {
     final isTraditionalZh =
         effectiveLang == 'zh-TW' || effectiveLang.contains('繁體');
 
-    final languageDirective = effectiveLang != 'auto'
-        ? (isTraditionalZh
-              ? ' Write the notes, including section titles, in Traditional Chinese (繁體中文).'
-              : useChinese
-              ? ' Write the notes, including section titles, in Simplified Chinese (简体中文).'
-              : ' Write the notes, including section titles, in $effectiveLang.')
-        : ' Write the notes, including section titles, in the language of the conversation.';
-
     final now = DateTime.now();
     final hasNotes = session.liveNotes.trim().isNotEmpty;
+    final offered = {for (final o in outputs) o.id};
     if (transcriptText.isNotEmpty || hasNotes) {
-      final draft = await _draftMeetingNotes(
-        provider: provider,
-        session: session,
-        template: template,
-        transcriptLines: transcriptLines,
-        settings: settings,
-        languageDirective: languageDirective,
-        customGuidance: customPromptGuidance,
+      final sections = [
+        for (final s in template.sections)
+          if (!_isBuiltInNotesPart(s)) s,
+      ];
+      final request = NotesRequest(
+        title: session.title,
+        date: DateFormat('yyyy-MM-dd').format(session.createdAt),
+        language: effectiveLang,
+        length:
+            session.summaryLength == 'balanced' ||
+                session.summaryLength == 'concise' ||
+                session.summaryLength == 'detailed'
+            ? session.summaryLength
+            : 'balanced',
+        // A pinned format: the same sections every time; otherwise they
+        // follow the topics.
+        format: template.sections.isEmpty
+            ? null
+            : FormatSpec(
+                name: template.name,
+                sections: sections.isEmpty ? const ['Key points'] : sections,
+                guidance: customPromptGuidance,
+              ),
+        userNotes: session.liveNotes,
+        prepNotes: session.prepNotes,
+        transcript: [
+          for (final t in includedTurns)
+            TranscriptLine(
+              seconds: t.startSeconds,
+              speaker: t.speakerName,
+              text: t.text,
+            ),
+        ],
+        outputs: outputs,
+        subjects: subjects,
       );
-      if (draft != null) {
+      final notes = await _writeNotes(
+        provider: provider,
+        settings: settings,
+        privateOnly: session.privateAiOnly,
+        request: request,
+      );
+      if (notes != null) {
         return AiSummaryResult(
           summary: SessionSummary(
-            overview: draft.overview,
-            takeaways: draft.takeaways,
-            sections: draft.sections,
-            decisions: draft.decisions,
-            openQuestions: draft.questions,
-            topics: draft.topics.isNotEmpty
-                ? draft.topics
+            overview: notes.overview,
+            sections: [
+              for (final s in notes.sections)
+                SummarySection(title: s.title, bullets: s.bullets),
+            ],
+            keyFacts: [
+              for (final f in notes.keyFacts)
+                KeyFact(text: f.text, seconds: f.seconds),
+            ],
+            decisions: notes.decisions,
+            openQuestions: notes.openQuestions,
+            topics: notes.topics.isNotEmpty
+                ? notes.topics
                 : _extractTopicsLocally(session, includedTurns),
+            suggestedOutputs: [
+              for (final o in notes.suggestedOutputs)
+                SuggestedOutput(skillId: o.id, reason: o.reason),
+            ],
+            subject: notes.subject == null
+                ? null
+                : SubjectRef(
+                    name: notes.subject!.name,
+                    kind: notes.subject!.kind,
+                  ),
             templateName: template.name,
             summaryLength: session.summaryLength,
             summaryLanguage: session.summaryLanguage,
@@ -545,7 +591,7 @@ class AiRouterService {
                 : '${provider.name} · ${provider.modelId}',
             updatedAt: now,
           ),
-          extractedItems: draft.toActionItems(session, now),
+          extractedItems: _itemsFromNotes(notes, session, now),
           usedRemoteEndpoint: !provider.isTrustedLocal,
         );
       }
@@ -641,6 +687,24 @@ class AiRouterService {
         takeaways: takeaways,
         decisions: decisions,
         topics: topics,
+        keyFacts: LocalInsights.keyFacts(includedTurns),
+        suggestedOutputs: [
+          for (final id in LocalInsights.suggestOutputs(
+            title: session.title,
+            text: '$transcriptText\n${session.liveNotes}',
+            durationSeconds: session.durationSeconds,
+            offered: offered,
+          ))
+            SuggestedOutput(skillId: id),
+        ],
+        subject: switch (LocalInsights.subjectIn(
+          title: session.title,
+          text: transcriptText,
+          subjects: subjects,
+        )) {
+          final s? => SubjectRef(name: s.name, kind: s.kind),
+          null => null,
+        },
         templateName: template.name,
         summaryLength: session.summaryLength,
         summaryLanguage: session.summaryLanguage,
@@ -676,117 +740,223 @@ class AiRouterService {
         s.contains('open question');
   }
 
-  /// Asks the model for meeting notes; `null` when no model answered.
-  Future<_NotesDraft?> _draftMeetingNotes({
+  /// Meeting notes from VoxBar Cloud (the server builds the prompt) or
+  /// from the user's own model (the same prompt, built here); null when no
+  /// model answered.
+  Future<NotesResult?> _writeNotes({
     required AiProviderProfile provider,
-    required SessionRecord session,
-    required SessionTemplate template,
-    required List<String> transcriptLines,
     required WorkspaceSettings settings,
-    required String languageDirective,
-    required String customGuidance,
+    required bool privateOnly,
+    required NotesRequest request,
   }) async {
-    Future<String?> ask(String system, String user, int maxTokens) =>
-        _tryChatCompletion(
-          provider: provider,
-          privateMode: settings.privateAiMode || session.privateAiOnly,
-          trustedLocalHosts: settings.trustedLocalHosts,
-          systemPrompt: system,
-          userPrompt: user,
-          maxTokens: maxTokens,
-          maxUserChars: _notesSinglePassChars + 20000,
-          timeout: const Duration(seconds: 180),
-        );
-
-    final transcript = transcriptLines.join('\n');
-    String evidence;
-    if (transcript.isEmpty) {
-      evidence =
-          'No transcript was recorded: write the notes from the '
-          "user's notes.";
-    } else if (transcript.length <= _notesSinglePassChars) {
-      evidence = 'Transcript (lines are "[mm:ss] Speaker: text"):\n$transcript';
-    } else {
+    final offered = {for (final o in request.outputs) o.id};
+    if (provider.type == AiProviderType.voxbarCloud) {
+      if (privateOnly || settings.privateAiMode) return null;
+      final result = await _cloudRun(
+        provider,
+        AiCapabilities.capNotes,
+        request.toJson(),
+      );
+      return result == null
+          ? null
+          : NotesResult.read(
+              result,
+              offered: offered,
+              subjects: request.subjects,
+            );
+    }
+    final privateMode = settings.privateAiMode || privateOnly;
+    var evidence = AiCapabilities.singlePassEvidence(request);
+    if (evidence == null) {
       // A long meeting: condense each part, then write the notes from the
       // condensed parts so nothing in the middle is cut off.
-      final parts = <String>[];
-      var part = StringBuffer();
-      for (final line in transcriptLines) {
-        if (part.length + line.length > _notesSinglePassChars ~/ 2 &&
-            part.isNotEmpty) {
-          parts.add(part.toString());
-          part = StringBuffer();
-        }
-        part.writeln(line);
-      }
-      if (part.isNotEmpty) parts.add(part.toString());
+      final parts = AiCapabilities.transcriptParts(request);
       final condensed = <String>[];
       for (var i = 0; i < parts.length; i++) {
-        final reply = await ask(
-          'You condense one part of a long meeting transcript into notes for '
-              'a later write-up. Keep every topic discussed, decision, '
-              'commitment (who will do what, by when), number, name, date, '
-              'open question and disagreement, with timestamps. Write terse '
-              'bullet points in the language of the transcript. Never add '
-              'anything that was not said.',
-          'Part ${i + 1} of ${parts.length} of "${session.title}":\n${parts[i]}',
-          3000,
+        final prompt = AiCapabilities.condensePrompt(
+          request.title,
+          i + 1,
+          parts.length,
+          parts[i],
+        );
+        final reply = await _tryChatCompletion(
+          provider: provider,
+          privateMode: privateMode,
+          trustedLocalHosts: settings.trustedLocalHosts,
+          systemPrompt: prompt.system,
+          userPrompt: prompt.user,
+          maxTokens: 4000,
+          maxUserChars: AiCapabilities.notesPartChars + 20000,
+          timeout: const Duration(seconds: 180),
         );
         if (reply == null || reply.trim().isEmpty) return null;
-        condensed.add('Part ${i + 1}:\n${reply.trim()}');
+        condensed.add(reply);
       }
-      evidence =
-          'Condensed notes of the transcript, in order:\n\n${condensed.join('\n\n')}';
+      evidence = AiCapabilities.condensedEvidence(condensed);
     }
-
-    final sections = [
-      for (final s in template.sections)
-        if (!_isBuiltInNotesPart(s)) s,
-    ];
-    final lengthDirective = switch (session.summaryLength) {
-      'concise' =>
-        'Be brief: a one-sentence overview and at most 3 bullets per section.',
-      'detailed' =>
-        'Be thorough: a 3-5 sentence overview and as many bullets per section '
-            'as the conversation supports, with specifics (names, numbers, '
-            'dates, reasons).',
-      _ => 'Write a 2-3 sentence overview and 2-5 bullets per section.',
-    };
-    final date = session.createdAt.toIso8601String().substring(0, 10);
-    final reply = await ask(
-      'You are VoxBar and write meeting notes from a transcript and the notes '
-      'the user typed during the meeting. Use only what was said or '
-      'written: never invent names, numbers, dates or commitments. Speech '
-      'recognition makes mistakes, so fix obvious mis-hearings from '
-      'context. Reply with one JSON object and nothing else.'
-      '$languageDirective',
-      [
-        'Meeting: ${session.title} ($date)',
-        'Notes template: ${template.name}',
-        'Sections, in this order: ${(sections.isEmpty ? const ['Key points'] : sections).join(', ')}',
-        if (customGuidance.trim().isNotEmpty)
-          'Instructions for this template: ${customGuidance.trim()}',
-        if (session.prepNotes.trim().isNotEmpty)
-          'Prep notes written before the meeting:\n${session.prepNotes.trim()}',
-        if (session.liveNotes.trim().isNotEmpty)
-          "The user's notes, in their own words. Every point they wrote must "
-              'appear in the notes, filled out with what was said:\n'
-              '${session.liveNotes.trim()}',
-        evidence,
-        '$lengthDirective Leave out a section the meeting did not cover. '
-            'List a decision only when it was agreed, and an action item only '
-            'when someone committed to it; action items start with a verb. '
-            'Resolve relative due dates ("Friday") against the meeting date.',
-        'JSON shape: {"overview": "…", "sections": [{"title": "…", '
-            '"bullets": ["…"]}], "decisions": ["…"], "action_items": '
-            '[{"title": "…", "owner": "name or empty", "due": "YYYY-MM-DD or '
-            'empty"}], "open_questions": ["…"], "topics": ["2-5 short '
-            'topics"]}',
-      ].join('\n\n'),
-      4000,
+    final prompt = AiCapabilities.notesPrompt(request, evidence);
+    String? lastReply;
+    final obj = await _askJson(
+      provider: provider,
+      settings: settings,
+      privateMode: privateMode,
+      system: prompt.system,
+      user: prompt.user,
+      maxTokens: 8000,
+      onReply: (r) => lastReply = r,
     );
+    if (obj != null) {
+      return NotesResult.read(
+        obj,
+        offered: offered,
+        subjects: request.subjects,
+      );
+    }
+    // A model that can't do JSON (a small local one): its prose still
+    // becomes notes, the paragraphs an overview and the bullets points.
+    final reply = lastReply;
     if (reply == null || reply.trim().isEmpty) return null;
-    return _NotesDraft.parse(reply);
+    final lines = reply
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final bullet = RegExp(r'^([-•*]|\d+[.)])\s+');
+    final points = [
+      for (final l in lines)
+        if (bullet.hasMatch(l)) l.replaceFirst(bullet, ''),
+    ];
+    return NotesResult(
+      overview: lines
+          .where((l) => !bullet.hasMatch(l) && !l.startsWith('#'))
+          .join(' '),
+      sections: points.isEmpty
+          ? const []
+          : [SectionJson(title: '', bullets: points)],
+      keyFacts: const [],
+      decisions: const [],
+      actionItems: const [],
+      openQuestions: const [],
+      topics: const [],
+      suggestedOutputs: const [],
+    );
+  }
+
+  /// Asks the user's own model for one JSON object, once more when the reply
+  /// isn't JSON.
+  Future<Map<String, dynamic>?> _askJson({
+    required AiProviderProfile provider,
+    required WorkspaceSettings settings,
+    required bool privateMode,
+    required String system,
+    required String user,
+    String feature = 'summary',
+    int maxTokens = 4000,
+    void Function(String reply)? onReply,
+  }) async {
+    var prompt = user;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final reply = await _tryChatCompletion(
+        provider: provider,
+        privateMode: privateMode,
+        trustedLocalHosts: settings.trustedLocalHosts,
+        systemPrompt: system,
+        userPrompt: prompt,
+        feature: feature,
+        maxTokens: maxTokens,
+        maxUserChars: 260000,
+        timeout: const Duration(seconds: 180),
+      );
+      if (reply == null) return null;
+      onReply?.call(reply);
+      final obj = AiCapabilities.extractJson(reply);
+      if (obj != null) return obj;
+      prompt =
+          '$user\n\nYour previous reply was not a valid JSON object. Reply with the JSON object only.';
+    }
+    return null;
+  }
+
+  /// Runs a capability on VoxBar Cloud (`POST /v1/ai/run`); the result, or
+  /// null with [_lastCloudError] saying why.
+  Future<Map<String, dynamic>?> _cloudRun(
+    AiProviderProfile provider,
+    String capability,
+    Map<String, dynamic> input, {
+    Duration timeout = const Duration(seconds: 300),
+  }) async {
+    _lastCloudError = '';
+    final token = await cloud?.accessToken();
+    if (token == null) {
+      _lastCloudError = 'signed_out';
+      return null;
+    }
+    final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final resp = await _postWithRetry(
+      Uri.parse('$base/v1/ai/run'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'capability': capability, 'input': input}),
+      timeout: timeout,
+    );
+    if (resp == null) {
+      _lastCloudError = 'network';
+      return null;
+    }
+    if (resp.statusCode != 200) {
+      _lastCloudError = _cloudErrorCode(resp.body);
+      cloud?.onCloudError(resp.statusCode, _lastCloudError);
+      return null;
+    }
+    try {
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      final result = data is Map ? data['result'] : null;
+      return result is Map<String, dynamic> ? result : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The notes' decisions, action items and open questions as the session's
+  /// items.
+  static List<ActionItem> _itemsFromNotes(
+    NotesResult notes,
+    SessionRecord session,
+    DateTime now,
+  ) {
+    var n = 0;
+    ActionItem item(
+      ActionItemKind kind,
+      String title, {
+      String owner = '',
+      DateTime? due,
+    }) => ActionItem(
+      id: 'ai_${session.id}_${now.millisecondsSinceEpoch}_${n++}',
+      sessionId: session.id,
+      projectId: session.projectId,
+      kind: kind,
+      title: title,
+      owner: owner,
+      dueDate: due,
+      status: kind == ActionItemKind.decision
+          ? ActionItemStatus.done
+          : ActionItemStatus.open,
+      fromSummary: true,
+      createdAt: now,
+    );
+    return [
+      for (final a in notes.actionItems)
+        item(
+          ActionItemKind.task,
+          a.title,
+          owner: a.owner,
+          due: a.due.isEmpty ? null : DateTime.tryParse(a.due),
+        ),
+      for (final d in notes.decisions) item(ActionItemKind.decision, d),
+      for (final q in notes.openQuestions) item(ActionItemKind.question, q),
+    ];
   }
 
   /// Deterministically extracts top domain keywords/facets from a session's
@@ -1235,6 +1405,156 @@ class AiRouterService {
     return _offlineSkill(skill, trimmed, title, language, settings);
   }
 
+  /// Produces an output (a follow-up email, minutes, flashcards…, or the
+  /// user's own meeting skill) from one meeting or a subject's meetings: on
+  /// VoxBar Cloud the server builds the prompt; with the user's own model the
+  /// same prompt is built here. Null text with the reason when no model
+  /// answered.
+  Future<({String? text, CloudAiException? error})> runOutput({
+    required OutputRequest request,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+    bool privateOnly = false,
+  }) async {
+    final provider = resolveProvider(
+      settings: settings,
+      providers: providers,
+      operation: AiOperation.skillRun,
+      sessionPrivateOnly: privateOnly,
+    );
+    final builtIn = AiCapabilities.output(request.id) != null;
+    String? text;
+    if (provider.type == AiProviderType.voxbarCloud) {
+      if (!settings.privateAiMode && !privateOnly) {
+        final result = await _cloudRun(
+          provider,
+          AiCapabilities.capOutput,
+          request.toJson(),
+        );
+        text = result?['text'] as String?;
+      }
+    } else {
+      final prompt = AiCapabilities.outputPrompt(request);
+      text = await _tryChatCompletion(
+        provider: provider,
+        privateMode: settings.privateAiMode || privateOnly,
+        trustedLocalHosts: settings.trustedLocalHosts,
+        systemPrompt: prompt.system,
+        userPrompt: prompt.user,
+        feature: builtIn ? 'output' : 'skill',
+        maxTokens: 6000,
+        maxUserChars: 260000,
+        timeout: const Duration(seconds: 180),
+      );
+    }
+    if (text != null && text.trim().isNotEmpty) {
+      return (text: AiCapabilities.stripFence(text), error: null);
+    }
+    return (
+      text: null,
+      error: CloudAiException(
+        provider.name,
+        code: provider.type == AiProviderType.voxbarCloud
+            ? _lastCloudError
+            : '',
+      ),
+    );
+  }
+
+  /// Where a subject (a customer, course, project…) stands, from its
+  /// meetings; null when no model answered.
+  Future<({String state, List<String> highlights})?> subjectState({
+    required SubjectStateRequest request,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+  }) async {
+    final provider = resolveProvider(
+      settings: settings,
+      providers: providers,
+      operation: AiOperation.briefGeneration,
+    );
+    Map<String, dynamic>? obj;
+    if (provider.type == AiProviderType.voxbarCloud) {
+      if (settings.privateAiMode) return null;
+      obj = await _cloudRun(
+        provider,
+        AiCapabilities.capSubjectState,
+        request.toJson(),
+      );
+    } else {
+      final prompt = AiCapabilities.subjectStatePrompt(request);
+      obj = await _askJson(
+        provider: provider,
+        settings: settings,
+        privateMode: settings.privateAiMode,
+        system: prompt.system,
+        user: prompt.user,
+        feature: 'subject',
+        maxTokens: 2000,
+      );
+    }
+    final state = '${obj?['state'] ?? ''}'.trim();
+    if (state.isEmpty) return null;
+    final highlights = [
+      for (final h in (obj?['highlights'] as List?) ?? const [])
+        if ('$h'.trim().isNotEmpty) '$h'.trim(),
+    ];
+    return (state: state, highlights: highlights.take(5).toList());
+  }
+
+  /// A brief for an upcoming meeting from what earlier meetings about the
+  /// same subject said; null when no model answered.
+  Future<String?> prepBrief({
+    required PrepBriefRequest request,
+    required WorkspaceSettings settings,
+    required List<AiProviderProfile> providers,
+  }) async {
+    final provider = resolveProvider(
+      settings: settings,
+      providers: providers,
+      operation: AiOperation.briefGeneration,
+    );
+    String? text;
+    if (provider.type == AiProviderType.voxbarCloud) {
+      if (settings.privateAiMode) return null;
+      final result = await _cloudRun(
+        provider,
+        AiCapabilities.capPrepBrief,
+        request.toJson(),
+      );
+      text = result?['text'] as String?;
+    } else {
+      final prompt = AiCapabilities.prepBriefPrompt(request);
+      text = await _tryChatCompletion(
+        provider: provider,
+        privateMode: settings.privateAiMode,
+        trustedLocalHosts: settings.trustedLocalHosts,
+        systemPrompt: prompt.system,
+        userPrompt: prompt.user,
+        feature: 'brief',
+        maxTokens: 3000,
+        maxUserChars: 130000,
+        timeout: const Duration(seconds: 120),
+      );
+    }
+    return text == null || text.trim().isEmpty
+        ? null
+        : AiCapabilities.stripFence(text);
+  }
+
+  /// The on-device stand-in for [skill] when no AI model answers.
+  String offlineSkill(
+    SkillDefinition skill,
+    String text,
+    WorkspaceSettings settings, {
+    String title = '',
+  }) {
+    final language = settings.translationLanguage.trim().isEmpty
+        ? 'English'
+        : settings.translationLanguage.trim();
+    return _offlineSkill(skill, text.trim(), title, language, settings);
+  }
+
   /// Simple on-device stand-ins when no AI model answers.
   String _offlineSkill(
     SkillDefinition skill,
@@ -1480,7 +1800,6 @@ class AiRouterService {
         ..body = jsonEncode({
           if (!isAzure) 'model': provider.modelId,
           'stream': true,
-          'temperature': 0.25,
           'messages': messages,
         });
       if (isAzure && provider.apiKey.trim().isNotEmpty) {
@@ -2558,119 +2877,6 @@ class AiRouterService {
 }
 
 /// Meeting notes as a model wrote them.
-class _NotesDraft {
-  _NotesDraft({
-    required this.overview,
-    this.sections = const [],
-    this.takeaways = const [],
-    this.decisions = const [],
-    this.actionItems = const [],
-    this.questions = const [],
-    this.topics = const [],
-  });
-
-  final String overview;
-  final List<SummarySection> sections;
-
-  /// Bullet points of a reply that was not JSON.
-  final List<String> takeaways;
-  final List<String> decisions;
-  final List<({String title, String owner, DateTime? due})> actionItems;
-  final List<String> questions;
-  final List<String> topics;
-
-  static List<String> _strings(Object? value) => [
-    if (value is List)
-      for (final v in value)
-        if (v is String && v.trim().isNotEmpty)
-          v.trim()
-        else if (v is Map)
-          for (final key in const ['title', 'text', 'question', 'decision'])
-            if (v[key] is String && (v[key] as String).trim().isNotEmpty)
-              (v[key] as String).trim(),
-  ];
-
-  /// Reads the JSON notes in [reply]; a reply that is not JSON becomes an
-  /// overview and bullet points.
-  static _NotesDraft parse(String reply) {
-    final json = AiRouterService._extractJsonMap(reply);
-    if (json == null) {
-      final lines = reply
-          .split('\n')
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .toList();
-      final bullet = RegExp(r'^([-•*]|\d+[.)])\s+');
-      return _NotesDraft(
-        overview: lines
-            .where((l) => !bullet.hasMatch(l) && !l.startsWith('#'))
-            .join(' '),
-        takeaways: [
-          for (final l in lines)
-            if (bullet.hasMatch(l)) l.replaceFirst(bullet, ''),
-        ],
-      );
-    }
-    return _NotesDraft(
-      overview: '${json['overview'] ?? ''}'.trim(),
-      sections: [
-        for (final s in (json['sections'] as List?) ?? const [])
-          if (s is Map)
-            SummarySection(
-              title: '${s['title'] ?? ''}'.trim(),
-              bullets: _strings(s['bullets'] ?? s['points']),
-            ),
-      ].where((s) => s.bullets.isNotEmpty).toList(),
-      decisions: _strings(json['decisions']),
-      actionItems: [
-        for (final a in (json['action_items'] as List?) ?? const [])
-          if (a is Map && '${a['title'] ?? ''}'.trim().isNotEmpty)
-            (
-              title: '${a['title']}'.trim(),
-              owner: '${a['owner'] ?? ''}'.trim(),
-              due: RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch('${a['due']}')
-                  ? DateTime.tryParse('${a['due']}'.substring(0, 10))
-                  : null,
-            )
-          else if (a is String && a.trim().isNotEmpty)
-            (title: a.trim(), owner: '', due: null),
-      ],
-      questions: _strings(json['open_questions']),
-      topics: _strings(json['topics']).take(5).toList(),
-    );
-  }
-
-  /// The decisions, action items and open questions as the session's items.
-  List<ActionItem> toActionItems(SessionRecord session, DateTime now) {
-    var n = 0;
-    ActionItem item(
-      ActionItemKind kind,
-      String title, {
-      String owner = '',
-      DateTime? due,
-    }) => ActionItem(
-      id: 'ai_${session.id}_${now.millisecondsSinceEpoch}_${n++}',
-      sessionId: session.id,
-      projectId: session.projectId,
-      kind: kind,
-      title: title,
-      owner: owner,
-      dueDate: due,
-      status: kind == ActionItemKind.decision
-          ? ActionItemStatus.done
-          : ActionItemStatus.open,
-      fromSummary: true,
-      createdAt: now,
-    );
-    return [
-      for (final a in actionItems)
-        item(ActionItemKind.task, a.title, owner: a.owner, due: a.due),
-      for (final d in decisions) item(ActionItemKind.decision, d),
-      for (final q in questions) item(ActionItemKind.question, q),
-    ];
-  }
-}
-
 /// A source for a question: a whole meeting, a stretch of a transcript, or
 /// part of a document, note or memory.
 class _Passage {

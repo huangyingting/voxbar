@@ -55,6 +55,9 @@ class MeetingReminderService {
   bool _ready = false;
   Timer? _desktopTimer;
   List<CalendarEventRecord> _events = const [];
+
+  /// A line from each meeting's prep brief, by event id.
+  Map<String, String> _briefs = const {};
   bool _chinese = false;
   final Set<String> _desktopShown = {};
 
@@ -182,10 +185,12 @@ class MeetingReminderService {
     List<CalendarEventRecord> events, {
     required bool enabled,
     required bool chinese,
+    Map<String, String> briefs = const {},
     DateTime? now,
   }) async {
     _chinese = chinese;
     _events = enabled ? events : const [];
+    _briefs = briefs;
     if (!_mobile || !_ready) return;
     try {
       await _plugin.cancelAllPendingNotifications();
@@ -248,14 +253,33 @@ class MeetingReminderService {
 
   String _body(CalendarEventRecord e) {
     final time = DateFormat('HH:mm').format(e.startsAt);
+    final String start;
     if (!_mobile) {
-      return _chinese
+      start = _chinese
           ? '$time 开始 · 打开 VoxBar 随会记笔记'
           : 'Starts at $time · Open VoxBar to take notes';
+    } else {
+      start = _chinese
+          ? '$time 开始 · 点「开始记录」随会记笔记'
+          : 'Starts at $time · Tap Record to take notes';
     }
-    return _chinese
-        ? '$time 开始 · 点「开始记录」随会记笔记'
-        : 'Starts at $time · Tap Record to take notes';
+    final brief = _briefs[e.id];
+    return brief == null || brief.isEmpty ? start : '$start\n$brief';
+  }
+
+  /// The line of a prep brief worth seeing in a reminder: its first point.
+  static String briefLine(String markdown) {
+    for (final raw in markdown.split('\n')) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final text = line
+          .replaceFirst(RegExp(r'^([-*+]|\d+[.)])\s+'), '')
+          .replaceAll(RegExp(r'\*\*|__|`'), '')
+          .trim();
+      if (text.isEmpty) continue;
+      return text.length <= 140 ? text : '${text.substring(0, 139)}…';
+    }
+    return '';
   }
 
   /// Desktop: shows a reminder once when a meeting is due.

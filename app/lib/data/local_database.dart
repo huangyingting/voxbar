@@ -91,6 +91,9 @@ class LocalDatabase {
         if (oldVersion < 9) {
           await _upgradeToV9(db);
         }
+        if (oldVersion < 10) {
+          await _upgradeToV10(db);
+        }
       },
     );
     Database db;
@@ -122,7 +125,7 @@ class LocalDatabase {
   }
 
   /// The schema version this build migrates databases to.
-  static const schemaVersion = 9;
+  static const schemaVersion = 10;
 
   /// Before an older workspace is migrated, a copy of it is kept next to it
   /// (`voxbar_workspace.v8.bak`), so a failed or faulty migration never
@@ -1041,6 +1044,7 @@ class LocalDatabase {
     await _createV5Tables(db);
     await _createV6Tables(db);
     await _createV9Tables(db);
+    await _upgradeToV10(db);
     await _addColumnIfMissing(
       db,
       'calendar_events',
@@ -1100,6 +1104,44 @@ class LocalDatabase {
       await db.execute('DROP TABLE IF EXISTS $table');
     }
     await _createV9Tables(db);
+  }
+
+  /// Subjects (folder kinds and state), pinned formats, automation
+  /// conditions, output usage; adaptive notes by default.
+  static Future<void> _upgradeToV10(Database db) async {
+    for (final (column, definition) in const [
+      ('kind', "TEXT NOT NULL DEFAULT 'general'"),
+      ('organization_id', 'TEXT'),
+      ('pinned_format_id', "TEXT NOT NULL DEFAULT ''"),
+      ('state', "TEXT NOT NULL DEFAULT ''"),
+      ('state_highlights_json', "TEXT NOT NULL DEFAULT '[]'"),
+      ('state_updated_at', 'INTEGER'),
+    ]) {
+      await _addColumnIfMissing(db, 'projects', column, definition);
+    }
+    await _addColumnIfMissing(db, 'automation_rules', 'condition_kind', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'automation_rules',
+      'condition_project_id',
+      'TEXT',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS output_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        skill_id TEXT NOT NULL,
+        subject_kind TEXT NOT NULL DEFAULT '',
+        project_id TEXT,
+        session_id TEXT,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    // Notes follow the topics unless a format is chosen: the old default
+    // template ids never existed (they fell back to "Call").
+    await db.execute(
+      "UPDATE sessions SET template_id = '' "
+      "WHERE template_id IN ('tpl-general', 'general', 'tpl_general')",
+    );
   }
 
   static Future<void> _createV9Tables(Database db) async {
@@ -2482,6 +2524,21 @@ class LocalDatabase {
 
   Future<void> deleteAutomationRule(String id) async {
     await _db.delete('automation_rules', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Records that an output was made (to suggest what the user makes).
+  Future<void> addOutputUsage(OutputUsage usage) async {
+    await _db.insert('output_usage', usage.toMap()..remove('id'));
+  }
+
+  /// The most recent output uses, newest first.
+  Future<List<OutputUsage>> listOutputUsage({int limit = 1000}) async {
+    final rows = await _db.query(
+      'output_usage',
+      orderBy: 'created_at DESC',
+      limit: limit,
+    );
+    return rows.map(OutputUsage.fromMap).toList();
   }
 
   Future<VaultSecurityConfig> loadVaultSecurity() async {

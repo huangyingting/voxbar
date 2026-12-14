@@ -104,7 +104,7 @@ class MeetingPrepService {
     final upcoming = calendarEvents.where((e) {
       if (e.endsAt.isBefore(now)) return false;
       return e.attendees.any(
-            (a) => contact.matchesSpeaker(a) || textMatches(a),
+            (a) => contact.matchesSpeaker(Attendee.name(a)) || textMatches(a),
           ) ||
           textMatches(e.title);
     }).toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
@@ -180,16 +180,11 @@ class MeetingPrepService {
     }
     for (final event in calendarEvents) {
       for (final attendee in event.attendees) {
-        if (attendee.contains('@')) {
-          final localPart = attendee.split('@').first;
-          final display = localPart
-              .split(RegExp(r'[._-]+'))
-              .where((p) => p.isNotEmpty)
-              .map((p) => p[0].toUpperCase() + p.substring(1))
-              .join(' ');
+        final email = Attendee.email(attendee);
+        if (email.isNotEmpty) {
           maybeAdd(
-            display.isEmpty ? attendee : display,
-            email: attendee.trim(),
+            Attendee.name(attendee),
+            email: email,
             note: 'Discovered from calendar event "${event.title}".',
           );
         } else {
@@ -224,7 +219,7 @@ class MeetingPrepService {
     for (final contact in contacts) {
       final matchesAttendee = event.attendees.any(
         (a) =>
-            contact.matchesSpeaker(a) ||
+            contact.matchesSpeaker(Attendee.name(a)) ||
             (contact.email.isNotEmpty &&
                 a.toLowerCase().contains(contact.email.toLowerCase())),
       );
@@ -352,7 +347,7 @@ class MeetingPrepService {
       final answer = await _aiRouter.answerGroundedQuestion(
         question:
             'Create a concise, executive Pre-Meeting Prep Brief in Markdown for the upcoming meeting "${event.title}" '
-            'with attendees: ${event.attendees.join(', ')}. Include: 1) Context from Prior Meetings, '
+            'with attendees: ${event.attendees.map(Attendee.name).join(', ')}. Include: 1) Context from Prior Meetings, '
             '2) Open Commitments, 3) Recommended Talking Points, and 4) Risks/Questions.',
         sessions: topSessions,
         turnsBySession: loadTurns != null
@@ -412,7 +407,9 @@ class MeetingPrepService {
       buf.writeln('- **Meeting Link:** ${event.meetingUrl}');
     }
     if (event.attendees.isNotEmpty) {
-      buf.writeln('- **Attendees:** ${event.attendees.join(', ')}');
+      buf.writeln(
+        '- **Attendees:** ${event.attendees.map(Attendee.name).join(', ')}',
+      );
     }
     buf.writeln();
 

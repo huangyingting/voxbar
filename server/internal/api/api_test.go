@@ -27,7 +27,7 @@ providers:
 plans:
   free:
     monthly_tokens: 1000
-    features: [summary, ask]
+    features: [summary, ask, output, subject]
   pro:
     monthly_tokens: 100000
     features: ["*"]
@@ -43,18 +43,27 @@ routes:
 // for and answers "hello world".
 type upstream struct {
 	models []string
+	// reply replaces "hello world" (for capabilities that want JSON).
+	reply string
+	// bodies are the request bodies received.
+	bodies []map[string]any
 }
 
 func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Model  string `json:"model"`
-		Stream bool   `json:"stream"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	u.models = append(u.models, req.Model)
-	if !req.Stream {
-		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"hello world"}}],
-			"usage":{"prompt_tokens":120,"completion_tokens":30}}`)
+	var raw map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&raw)
+	u.bodies = append(u.bodies, raw)
+	model, _ := raw["model"].(string)
+	stream, _ := raw["stream"].(bool)
+	u.models = append(u.models, model)
+	if !stream {
+		content := "hello world"
+		if u.reply != "" {
+			content = u.reply
+		}
+		data, _ := json.Marshal(content)
+		fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","content":%s}}],
+			"usage":{"prompt_tokens":120,"completion_tokens":30}}`, data)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
