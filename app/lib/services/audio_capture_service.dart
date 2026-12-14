@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -145,6 +146,13 @@ class AudioCaptureService {
 
   Stream<AudioLevelsSnapshot> get channelLevels => _levelsController.stream;
   Stream<AudioPcmFrame> get pcmFrames => _pcmController.stream;
+
+  /// Feeds [frame] to [pcmFrames] as if it had been captured, for tests and
+  /// benchmarks that replay recordings in real time.
+  @visibleForTesting
+  void debugEmitFrame(AudioPcmFrame frame) {
+    if (!_pcmController.isClosed) _pcmController.add(frame);
+  }
 
   PlatformAudioCapabilities get capability => capabilitiesForCurrentPlatform();
 

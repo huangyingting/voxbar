@@ -15,6 +15,7 @@ import 'background_compute.dart';
 import 'diagnostics_service.dart';
 import 'glossary_service.dart';
 import 'native_ffi_engine_service.dart';
+import 'performance_monitor.dart';
 import 'speaker_pipeline.dart';
 import 'transcription_languages.dart';
 
@@ -31,7 +32,8 @@ class VadSegment {
     required this.reason,
     this.startSample = 0,
     this.endSample = 0,
-  });
+    int? speechEndMs,
+  }) : speechEndMs = speechEndMs ?? endMs;
 
   final AudioChannel channel;
   final Uint8List pcm16;
@@ -43,6 +45,10 @@ class VadSegment {
 
   /// Position in the channel's audio, in 16 kHz samples (for diarization).
   final int startSample;
+
+  /// When the speech in it ended; [endMs] also counts the silence that
+  /// confirmed the end.
+  final int speechEndMs;
   final int endSample;
 
   int get durationMs => math.max(0, endMs - startMs);
@@ -531,6 +537,7 @@ class ChannelVadBuffer {
     final start = _segmentStartMs;
     final end = _currentEndMs;
     final peak = _peakRms;
+    final speechEnd = _lastSpeechMs > 0 ? _lastSpeechMs : end;
     final duration = end - start;
 
     _inSpeech = false;
@@ -552,6 +559,7 @@ class ChannelVadBuffer {
       reason: reason,
       startSample: _segmentStartSample,
       endSample: _samples,
+      speechEndMs: speechEnd,
     );
   }
 
@@ -872,6 +880,7 @@ class LiveTranscriptionService {
     _running = true;
     _paused = false;
     _lastSpeechAt = DateTime.now();
+    perf.begin();
 
     final resolvedModelPath = modelPathResolver?.call(
       effectiveSettings.activeAsrModelId,
@@ -1106,6 +1115,11 @@ class LiveTranscriptionService {
     _running = false;
     _paused = false;
     _activeSessionId = null;
+    if (perf.isRunning) {
+      final report = perf.end();
+      lastPerformance = report;
+      diagnostics?.info('perf', 'Recording performance', data: report.toJson());
+    }
     _closeSileroVads();
     unawaited(_finishSpeakerStreams());
     if (ffiEngine != null) {
@@ -1167,6 +1181,7 @@ class LiveTranscriptionService {
   void _enqueueSegment(VadSegment segment) {
     final sessionId = _activeSessionId;
     if (sessionId == null) return;
+    _queuedAtUs[segment] = _perfClock.elapsedMicroseconds;
     while (_pendingSegments.length >= maxPendingSegments) {
       _pendingSegments.removeFirst();
       _droppedSegments += 1;
@@ -1244,6 +1259,16 @@ class LiveTranscriptionService {
   /// Recording time already elapsed when this run started.
   int _startOffsetMs = 0;
 
+  /// Where this recording's time goes (Diagnostics; logged at stop).
+  final PerformanceMonitor perf = PerformanceMonitor();
+
+  /// The last finished recording's report.
+  PerformanceReport? lastPerformance;
+
+  /// When each segment was queued, for the end-of-speech → text latency.
+  final Expando<int> _queuedAtUs = Expando<int>();
+  final Stopwatch _perfClock = Stopwatch()..start();
+
   /// Recording time of each channel: the audio it has delivered, so pauses
   /// are left out.
   final Map<AudioChannel, int> _channelClockMs = {};
@@ -1253,6 +1278,15 @@ class LiveTranscriptionService {
 
   void _handlePcmFrame(AudioPcmFrame raw) {
     if (!_running || _paused) return;
+    final work = Stopwatch()..start();
+    try {
+      _handlePcmFrameTimed(raw);
+    } finally {
+      perf.recordFrameWork(work.elapsedMicroseconds);
+    }
+  }
+
+  void _handlePcmFrameTimed(AudioPcmFrame raw) {
     // Native capture stamps frames with wall-clock time; transcript turns
     // need the position in the recording. A channel's audio is counted
     // sample by sample, but some capture delivers nothing for silence (a
@@ -1374,6 +1408,11 @@ class LiveTranscriptionService {
         interim: true,
       );
       _lastInterimLatencyMs = sw.elapsedMilliseconds;
+      perf.recordDecode(
+        interim: true,
+        audioMs: segment.durationMs,
+        decodeMs: _lastInterimLatencyMs,
+      );
       // The first decode of a session measures the engine's speed.
       if (_measuredRealtimeFactor == null && result.text.trim().isNotEmpty) {
         _recordDecodeSpeed(
@@ -1456,6 +1495,11 @@ class LiveTranscriptionService {
         _usedFallbackInSession = false;
         _lastFallbackReason = null;
         _recordDecodeSpeed(sw.elapsedMilliseconds, segment.durationMs);
+        perf.recordDecode(
+          interim: false,
+          audioMs: segment.durationMs,
+          decodeMs: sw.elapsedMilliseconds,
+        );
       }
       final trimmedOut = result.text.trim();
       final isFallback = result.backend == 'offline-vad-fallback';
@@ -1522,6 +1566,15 @@ class LiveTranscriptionService {
       );
       if (_activeSessionId != sessionId) return;
       _safeEmitTurn(turn);
+      final queuedAt = _queuedAtUs[segment];
+      if (queuedAt != null) {
+        // The silence that confirmed the end, then queueing and decoding.
+        perf.recordTextLatency(
+          segment.endMs -
+              segment.speechEndMs +
+              (_perfClock.elapsedMicroseconds - queuedAt) ~/ 1000,
+        );
+      }
       if (speakers != null && voice != null) {
         speakers.track(
           turnId: turn.id,
@@ -2422,6 +2475,7 @@ class LiveTranscriptionService {
 
   Future<void> dispose() async {
     await stop(flush: false);
+    perf.dispose();
     await _speakersSettled;
     await _speakerUpdatesController.close();
     await _finalTurnsController.close();

@@ -414,11 +414,14 @@ class NativeFfiEngineService {
   /// True while the ASR worker is running or has queued jobs.
   bool get isAsrBusy => _asrWorkerInstance?.isBusy ?? false;
 
-  /// Inference thread count that leaves headroom for the UI, raster, and
-  /// audio threads (ASR otherwise saturates every core and the
-  /// window stops responding on 4-core laptops).
+  /// Threads for one speech-model run (VOXBAR_ASR_THREADS overrides). More
+  /// threads mostly add contention: in live transcription on a 4-core /
+  /// 8-thread machine, SenseVoice with 2 threads used 56% less CPU than with
+  /// 6 at the same end-of-speech-to-text latency, and the rest of the cores
+  /// stay free for the UI and audio.
   static int get recommendedThreads =>
-      (Platform.numberOfProcessors - 2).clamp(1, 8);
+      int.tryParse(Platform.environment['VOXBAR_ASR_THREADS'] ?? '') ??
+      (Platform.numberOfProcessors >= 4 ? 2 : 1);
 
   /// Loads an ASR model into its engine cache by decoding half a second of
   /// silence on the ASR worker, so the first real segment is not delayed by

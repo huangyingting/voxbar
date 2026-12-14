@@ -124,6 +124,10 @@ static OrtSession* vs_open_session(const char* path, int threads) {
   if (!vs_ok(g_ort->CreateSessionOptions(&so), "session options")) return NULL;
   vs_drop(g_ort->SetIntraOpNumThreads(so, threads > 0 && threads <= 32 ? threads : 2));
   vs_drop(g_ort->SetInterOpNumThreads(so, 1));
+  /* Idle pool threads sleep instead of spinning: these models run in short
+   * bursts (Silero every 32 ms), so spinning only burns CPU and battery. */
+  vs_drop(g_ort->AddSessionConfigEntry(so, "session.intra_op.allow_spinning", "0"));
+  vs_drop(g_ort->AddSessionConfigEntry(so, "session.inter_op.allow_spinning", "0"));
   vs_drop(g_ort->SetSessionGraphOptimizationLevel(so, ORT_ENABLE_ALL));
 #if defined(_WIN32)
   int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
