@@ -52,6 +52,10 @@ class MainActivity : FlutterActivity() {
         const val ACTION_QUICK_RECORD = "com.voxbar.voxbar.ACTION_QUICK_RECORD"
         const val ACTION_STOP_RECORDING = "com.voxbar.voxbar.ACTION_STOP_RECORDING"
         const val ACTION_TOGGLE_PAUSE = "com.voxbar.voxbar.ACTION_TOGGLE_PAUSE"
+
+        /** Debug builds only: the next microphone read fails, as when the
+         *  input goes away, to test that the recording recovers. */
+        const val ACTION_DEBUG_DROP_MIC = "com.voxbar.voxbar.ACTION_DEBUG_DROP_MIC"
         private const val REQ_PICK_FILE = 4101
         private const val REQ_MEDIA_PROJECTION = 4102
         private const val KEYSTORE_ALIAS = "voxbar_master_aes_gcm"
@@ -66,6 +70,7 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isRecording = AtomicBoolean(false)
     private val isPaused = AtomicBoolean(false)
+    private val dropMicOnce = AtomicBoolean(false)
     private val isMicMuted = AtomicBoolean(false)
     private val micEnabled = AtomicBoolean(true)
     @Volatile private var currentLevel: Double = 0.0
@@ -107,6 +112,12 @@ class MainActivity : FlutterActivity() {
             // The recording notification's buttons.
             ACTION_STOP_RECORDING -> {
                 pendingQuickAction = mapOf("action" to "stop_recording")
+                return
+            }
+            ACTION_DEBUG_DROP_MIC -> {
+                if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    dropMicOnce.set(true)
+                }
                 return
             }
             ACTION_TOGGLE_PAUSE -> {
@@ -706,7 +717,11 @@ class MainActivity : FlutterActivity() {
             try {
                 while (isRecording.get()) {
                     val r = recorder
-                    val read = r?.read(buffer, 0, buffer.size) ?: AudioRecord.ERROR_DEAD_OBJECT
+                    val read = if (dropMicOnce.getAndSet(false)) {
+                        AudioRecord.ERROR_DEAD_OBJECT
+                    } else {
+                        r?.read(buffer, 0, buffer.size) ?: AudioRecord.ERROR_DEAD_OBJECT
+                    }
                     if (read < 0) {
                         // The input went away (a headset connected or
                         // disconnected, the audio server restarted): open
