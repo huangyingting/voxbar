@@ -28,6 +28,12 @@ class VoxBarRecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Restarted by Android after the process was killed: nothing is
+        // recording any more, so no notification saying it is.
+        if (intent == null && !CaptureEngine.isRecording.get()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "VoxBar Recording"
         val includeSystem = intent?.getBooleanExtra(EXTRA_INCLUDE_SYSTEM, false) ?: false
 

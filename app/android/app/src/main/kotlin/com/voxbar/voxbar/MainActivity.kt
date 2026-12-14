@@ -32,6 +32,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -60,6 +61,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_MEDIA_PROJECTION = 4102
         private const val KEYSTORE_ALIAS = "voxbar_master_aes_gcm"
         private const val PREFS_SECRETS = "voxbar_secure_secrets"
+        private const val ENGINE_ID = "voxbar"
     }
 
     private val channelName = "com.voxbar.app/audio_capture"
@@ -68,28 +70,11 @@ class MainActivity : FlutterActivity() {
     private val backgroundChannelName = "com.voxbar.app/background_capture"
     private val securityChannelName = "com.voxbar.app/security"
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val isRecording = AtomicBoolean(false)
-    private val isPaused = AtomicBoolean(false)
-    private val dropMicOnce = AtomicBoolean(false)
-    private val isMicMuted = AtomicBoolean(false)
-    private val micEnabled = AtomicBoolean(true)
-    @Volatile private var currentLevel: Double = 0.0
-    @Volatile private var currentSystemLevel: Double = 0.0
-    @Volatile private var currentOutputPath: String = ""
-    @Volatile private var pcmSink: EventChannel.EventSink? = null
     @Volatile private var pendingQuickAction: Map<String, Any>? = null
-    private var captureThread: Thread? = null
-    private var systemCaptureThread: Thread? = null
     private var mediaPlayer: MediaPlayer? = null
-    private var mediaProjection: MediaProjection? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingProjectionResult: MethodChannel.Result? = null
 
-    // Screen-capture consent, redeemed for a MediaProjection only once the
-    // recording service runs as a mediaProjection foreground service
-    // (Android 14 rejects getMediaProjection() before that).
-    private var projectionGrantCode = 0
-    private var projectionGrant: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,7 +101,7 @@ class MainActivity : FlutterActivity() {
             }
             ACTION_DEBUG_DROP_MIC -> {
                 if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                    dropMicOnce.set(true)
+                    CaptureEngine.dropMicOnce.set(true)
                 }
                 return
             }
@@ -157,11 +142,11 @@ class MainActivity : FlutterActivity() {
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, pcmChannelName)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    pcmSink = events
+                    CaptureEngine.pcmSink = events
                 }
 
                 override fun onCancel(arguments: Any?) {
-                    pcmSink = null
+                    CaptureEngine.pcmSink = null
                 }
             })
 
@@ -171,8 +156,8 @@ class MainActivity : FlutterActivity() {
                     "startCapture" -> {
                         val outputPath = call.argument<String>("outputPath")
                             ?: File(cacheDir, "voxbar_capture.wav").absolutePath
-                        micEnabled.set(call.argument<Boolean>("micEnabled") ?: true)
-                        isMicMuted.set(false)
+                        CaptureEngine.micEnabled.set(call.argument<Boolean>("micEnabled") ?: true)
+                        CaptureEngine.isMicMuted.set(false)
                         // First recording: ask for the microphone, and start
                         // once the user answers.
                         if (ContextCompat.checkSelfPermission(
@@ -189,8 +174,11 @@ class MainActivity : FlutterActivity() {
                                 micPermissionRequest
                             )
                         } else {
-                            replyCapture(result, startAudioCapture(outputPath))
+                            replyCapture(result, CaptureEngine.start(this, outputPath))
                         }
+                    }
+                    "captureStatus" -> {
+                        result.success(CaptureEngine.status())
                     }
                     "requestMicPermission" -> {
                         if (ContextCompat.checkSelfPermission(
@@ -218,28 +206,33 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "pauseCapture" -> {
-                        isPaused.set(true)
-                        currentLevel = 0.0
+                        CaptureEngine.isPaused.set(true)
+                        CaptureEngine.currentLevel = 0.0
                         result.success(null)
                     }
                     "resumeCapture" -> {
-                        isPaused.set(false)
+                        CaptureEngine.isPaused.set(false)
                         result.success(null)
                     }
                     "stopCapture" -> {
-                        val path = stopAudioCapture()
+                        val path = CaptureEngine.stop()
                         result.success(mapOf("filePath" to path))
                     }
                     "getAudioLevel" -> {
-                        result.success(currentLevel)
+                        result.success(CaptureEngine.currentLevel)
                     }
                     "getAudioLevels" -> {
-                        result.success(mapOf("mic" to currentLevel, "system" to currentSystemLevel))
+                        result.success(
+                            mapOf(
+                                "mic" to CaptureEngine.currentLevel,
+                                "system" to CaptureEngine.currentSystemLevel
+                            )
+                        )
                     }
                     "setMicMuted" -> {
                         val muted = call.argument<Boolean>("muted") ?: false
-                        isMicMuted.set(muted)
-                        if (muted) currentLevel = 0.0
+                        CaptureEngine.isMicMuted.set(muted)
+                        if (muted) CaptureEngine.currentLevel = 0.0
                         result.success(muted)
                     }
                     "listDevices" -> {
@@ -379,8 +372,8 @@ class MainActivity : FlutterActivity() {
             val cb = pendingProjectionResult
             pendingProjectionResult = null
             if (resultCode == Activity.RESULT_OK && data != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                projectionGrantCode = resultCode
-                projectionGrant = data
+                CaptureEngine.projectionGrantCode = resultCode
+                CaptureEngine.projectionGrant = data
                 cb?.success(true)
             } else {
                 cb?.success(false)
@@ -627,7 +620,7 @@ class MainActivity : FlutterActivity() {
         result.success(
             mapOf(
                 "ok" to started,
-                "filePath" to currentOutputPath,
+                "filePath" to CaptureEngine.currentOutputPath,
                 "engine" to "Android AudioRecord (16kHz PCM)"
             )
         )
@@ -652,7 +645,7 @@ class MainActivity : FlutterActivity() {
         val (outputPath, result) = pendingCapture ?: return
         pendingCapture = null
         if (granted) {
-            replyCapture(result, startAudioCapture(outputPath))
+            replyCapture(result, CaptureEngine.start(this, outputPath))
         } else {
             result.success(
                 mapOf(
@@ -664,325 +657,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun startAudioCapture(outputPath: String): Boolean {
-        stopAudioCapture()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
 
-        val sampleRate = 16000
-        val channelConfig = AudioFormat.CHANNEL_IN_MONO
-        val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, encoding)
-            .coerceAtLeast(3200)
+    /** Whether this activity's destruction also ends the Flutter engine:
+     *  not while recording, so Dart keeps transcribing. */
+    private var destroyEngine = true
 
-        fun openRecorder(): AudioRecord? {
-            val r = try {
-                AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    sampleRate,
-                    channelConfig,
-                    encoding,
-                    minBuf * 2
-                )
-            } catch (_: Exception) {
-                return null
-            }
-            if (r.state != AudioRecord.STATE_INITIALIZED) {
-                r.release()
-                return null
-            }
-            return r
-        }
-
-        val first = openRecorder() ?: return false
-
-        currentOutputPath = outputPath
-        isRecording.set(true)
-        isPaused.set(false)
-        first.startRecording()
-        registerInputDeviceWatch()
-
-        captureThread = Thread {
-            var recorder: AudioRecord? = first
-            val outFile = File(outputPath)
-            outFile.parentFile?.mkdirs()
-            val raf = RandomAccessFile(outFile, "rw")
-            raf.setLength(0)
-            writeWavHeader(raf, sampleRate, 1, 16, 0)
-            var totalBytes = 0
-            val buffer = ShortArray(1600) // 100ms at 16kHz
-            try {
-                while (isRecording.get()) {
-                    val r = recorder
-                    val read = if (dropMicOnce.getAndSet(false)) {
-                        AudioRecord.ERROR_DEAD_OBJECT
-                    } else {
-                        r?.read(buffer, 0, buffer.size) ?: AudioRecord.ERROR_DEAD_OBJECT
-                    }
-                    if (read < 0) {
-                        // The input went away (a headset connected or
-                        // disconnected, the audio server restarted): open
-                        // the microphone again and keep the recording's
-                        // timeline by filling the gap with silence.
-                        android.util.Log.w("VoxBar", "Microphone read failed ($read); reopening")
-                        val lostAt = System.currentTimeMillis()
-                        r?.let {
-                            try { it.stop() } catch (_: Exception) {}
-                            it.release()
-                        }
-                        recorder = null
-                        var backoff = 100L
-                        while (isRecording.get() && recorder == null) {
-                            Thread.sleep(backoff)
-                            val again = openRecorder()
-                            if (again != null) {
-                                try {
-                                    again.startRecording()
-                                } catch (_: Exception) {}
-                                if (again.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                                    recorder = again
-                                } else {
-                                    again.release()
-                                }
-                            }
-                            backoff = min(backoff * 2, 2000L)
-                        }
-                        val gapBytes = (((System.currentTimeMillis() - lostAt) * sampleRate / 1000) * 2)
-                            .toInt().coerceIn(0, sampleRate * 2 * 60)
-                        if (gapBytes > 0 && !isPaused.get()) {
-                            raf.write(ByteArray(gapBytes))
-                            totalBytes += gapBytes
-                        }
-                        android.util.Log.i("VoxBar", "Microphone reopened after ${System.currentTimeMillis() - lostAt} ms")
-                        continue
-                    }
-                    val active = !isPaused.get() && micEnabled.get() && !isMicMuted.get()
-                    if (read > 0 && active) {
-                        var sumSq = 0.0
-                        val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
-                        for (i in 0 until read) {
-                            val s = buffer[i]
-                            val norm = s.toDouble() / 32768.0
-                            sumSq += norm * norm
-                            byteBuf.putShort(s)
-                        }
-                        val rms = sqrt(sumSq / read)
-                        currentLevel = min(1.0, (rms * 3.2).coerceAtLeast(0.02))
-                        val bytes = byteBuf.array()
-                        raf.write(bytes)
-                        totalBytes += bytes.size
-
-                        val sink = pcmSink
-                        if (sink != null) {
-                            val payload = mapOf(
-                                "channel" to "mic",
-                                "sampleRate" to sampleRate,
-                                "rms" to rms,
-                                "timestampMs" to System.currentTimeMillis(),
-                                "pcm16" to bytes
-                            )
-                            mainHandler.post { sink.success(payload) }
-                        }
-                    } else if (!active) {
-                        currentLevel = 0.0
-                        Thread.sleep(40)
-                    }
-                }
-            } finally {
-                writeWavHeader(raf, sampleRate, 1, 16, totalBytes)
-                raf.close()
-                recorder?.let {
-                    try { it.stop() } catch (_: Exception) {}
-                    it.release()
-                }
-                currentLevel = 0.0
-            }
-        }.also { it.start() }
-
-        // Android 10+ MediaProjection AudioPlaybackCapture for Zoom/Teams/WeChat/Meet system audio
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && projectionGrant != null) {
-            if (redeemProjectionGrant()) {
-                startAndroidSystemAudioCapture(sampleRate)
-            } else {
-                // The recording service may not have entered the foreground yet.
-                Handler(Looper.getMainLooper()).postDelayed({
-                    if (isRecording.get() && redeemProjectionGrant()) {
-                        startAndroidSystemAudioCapture(sampleRate)
-                    }
-                }, 500)
-            }
-        }
-
-        return true
-    }
-
-    /** Turns the stored consent into a MediaProjection; false to retry later. */
-    private fun redeemProjectionGrant(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        val grant = projectionGrant ?: return mediaProjection != null
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-            ?: return false
-        return try {
-            mediaProjection = mpm.getMediaProjection(projectionGrantCode, grant)
-            projectionGrant = null
-            mediaProjection != null
-        } catch (_: SecurityException) {
-            false
+    override fun provideFlutterEngine(context: Context): FlutterEngine {
+        val cache = FlutterEngineCache.getInstance()
+        return cache.get(ENGINE_ID) ?: FlutterEngine(context.applicationContext).also {
+            cache.put(ENGINE_ID, it)
         }
     }
 
-    private fun startAndroidSystemAudioCapture(sampleRate: Int) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val proj = mediaProjection ?: return
-        try {
-            val config = AudioPlaybackCaptureConfiguration.Builder(proj)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                .build()
-            val format = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                .build()
-            val minBuf = AudioRecord.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(3200)
-            val sysRecorder = AudioRecord.Builder()
-                .setAudioFormat(format)
-                .setBufferSizeInBytes(minBuf * 2)
-                .setAudioPlaybackCaptureConfig(config)
-                .build()
-            if (sysRecorder.state != AudioRecord.STATE_INITIALIZED) {
-                sysRecorder.release()
-                return
-            }
-            sysRecorder.startRecording()
-            systemCaptureThread = Thread {
-                val buf = ShortArray(1600)
-                try {
-                    while (isRecording.get()) {
-                        val read = sysRecorder.read(buf, 0, buf.size)
-                        val active = !isPaused.get()
-                        if (read > 0 && active) {
-                            var sumSq = 0.0
-                            val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
-                            for (i in 0 until read) {
-                                val s = buf[i]
-                                val norm = s.toDouble() / 32768.0
-                                sumSq += norm * norm
-                                byteBuf.putShort(s)
-                            }
-                            val rms = sqrt(sumSq / read)
-                            currentSystemLevel = min(1.0, (rms * 3.2).coerceAtLeast(0.0))
-                            val sink = pcmSink
-                            if (sink != null) {
-                                val payload = mapOf(
-                                    "channel" to "system",
-                                    "sampleRate" to sampleRate,
-                                    "rms" to rms,
-                                    "timestampMs" to System.currentTimeMillis(),
-                                    "pcm16" to byteBuf.array()
-                                )
-                                mainHandler.post { sink.success(payload) }
-                            }
-                        } else if (!active) {
-                            currentSystemLevel = 0.0
-                            Thread.sleep(40)
-                        }
-                    }
-                } finally {
-                    sysRecorder.stop()
-                    sysRecorder.release()
-                    currentSystemLevel = 0.0
-                }
-            }.also { it.start() }
-        } catch (_: Exception) {
-            currentSystemLevel = 0.0
-        }
-    }
-
-    /// Logs microphones coming and going (a Bluetooth or wired headset)
-    /// while recording; a lost input is reopened by the capture loop.
-    private var inputDeviceWatch: android.media.AudioDeviceCallback? = null
-
-    private fun registerInputDeviceWatch() {
-        if (inputDeviceWatch != null) return
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val watch = object : android.media.AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
-                for (d in added) if (d.isSource) {
-                    android.util.Log.i("VoxBar", "Input added: ${deviceTypeLabel(d.type)}")
-                }
-            }
-
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
-                for (d in removed) if (d.isSource) {
-                    android.util.Log.i("VoxBar", "Input removed: ${deviceTypeLabel(d.type)}")
-                }
-            }
-        }
-        am.registerAudioDeviceCallback(watch, mainHandler)
-        inputDeviceWatch = watch
-    }
-
-    private fun unregisterInputDeviceWatch() {
-        val watch = inputDeviceWatch ?: return
-        (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
-            ?.unregisterAudioDeviceCallback(watch)
-        inputDeviceWatch = null
-    }
-
-    private fun stopAudioCapture(): String {
-        isRecording.set(false)
-        unregisterInputDeviceWatch()
-        captureThread?.join(1500)
-        captureThread = null
-        systemCaptureThread?.join(1500)
-        systemCaptureThread = null
-        currentLevel = 0.0
-        currentSystemLevel = 0.0
-        // Each recording asks for screen-capture consent again (Android 14+).
-        try {
-            mediaProjection?.stop()
-        } catch (_: Exception) {}
-        mediaProjection = null
-        projectionGrant = null
-        return currentOutputPath
-    }
-
-    private fun writeWavHeader(
-        raf: RandomAccessFile,
-        sampleRate: Int,
-        channels: Int,
-        bitsPerSample: Int,
-        dataBytes: Int
-    ) {
-        val byteRate = sampleRate * channels * (bitsPerSample / 8)
-        val blockAlign = channels * (bitsPerSample / 8)
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-        header.put("RIFF".toByteArray())
-        header.putInt(36 + dataBytes)
-        header.put("WAVE".toByteArray())
-        header.put("fmt ".toByteArray())
-        header.putInt(16)
-        header.putShort(1)
-        header.putShort(channels.toShort())
-        header.putInt(sampleRate)
-        header.putInt(byteRate)
-        header.putShort(blockAlign.toShort())
-        header.putShort(bitsPerSample.toShort())
-        header.put("data".toByteArray())
-        header.putInt(dataBytes)
-        raf.seek(0)
-        raf.write(header.array())
-    }
+    override fun shouldDestroyEngineWithHost(): Boolean = destroyEngine
 
     override fun onDestroy() {
         pendingPickFileResult?.success(null)
@@ -990,12 +677,15 @@ class MainActivity : FlutterActivity() {
         pendingProjectionResult?.success(false)
         pendingProjectionResult = null
         stopMediaPlayer()
-        stopAudioCapture()
-        try {
-            mediaProjection?.stop()
-        } catch (_: Exception) {}
-        mediaProjection = null
-        stopService(Intent(this, VoxBarRecordingService::class.java))
+        // A recording goes on without the activity: the service keeps the
+        // process, the engine keeps Dart (and transcription) running, and
+        // the next activity shows it.
+        destroyEngine = !CaptureEngine.isRecording.get()
+        if (destroyEngine) {
+            CaptureEngine.stop()
+            stopService(Intent(this, VoxBarRecordingService::class.java))
+            FlutterEngineCache.getInstance().remove(ENGINE_ID)
+        }
         super.onDestroy()
     }
 }
