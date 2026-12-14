@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/scheduler.dart';
 
 /// CPU time this process has used, in seconds; null where it can't be read.
 class ProcessCpuTime {
@@ -101,6 +102,10 @@ class PerformanceReport {
     required this.interimDecodeSeconds,
     required this.textLatencyP50Ms,
     required this.textLatencyP95Ms,
+    this.uiFrames = 0,
+    this.uiBuildMs = 0,
+    this.uiRasterMs = 0,
+    this.uiWorstFrameMs = 0,
   });
 
   final double wallSeconds;
@@ -127,6 +132,14 @@ class PerformanceReport {
   /// From the end of speech to its text.
   final int textLatencyP50Ms;
   final int textLatencyP95Ms;
+
+  /// Frames the UI drew, and their build and raster time.
+  final int uiFrames;
+  final double uiBuildMs;
+  final double uiRasterMs;
+  final double uiWorstFrameMs;
+
+  double get uiFramesPerSecond => wallSeconds <= 0 ? 0 : uiFrames / wallSeconds;
 
   /// CPU seconds per minute of recording.
   double? get cpuPerMinute => cpuSeconds == null || wallSeconds <= 0
@@ -160,6 +173,14 @@ class PerformanceReport {
     'decodeMultiplier': decodeMultiplier.toStringAsFixed(2),
     'textLatencyP50Ms': textLatencyP50Ms,
     'textLatencyP95Ms': textLatencyP95Ms,
+    'uiFps': uiFramesPerSecond.toStringAsFixed(1),
+    'uiBuildMsPerFrame': uiFrames == 0
+        ? '0'
+        : (uiBuildMs / uiFrames).toStringAsFixed(2),
+    'uiRasterMsPerFrame': uiFrames == 0
+        ? '0'
+        : (uiRasterMs / uiFrames).toStringAsFixed(2),
+    'uiWorstFrameMs': uiWorstFrameMs.toStringAsFixed(1),
   };
 
   @override
@@ -190,6 +211,11 @@ class PerformanceMonitor {
   int _interimAudioMs = 0;
   int _interimDecodeMs = 0;
   final List<int> _textLatencies = [];
+  int _uiFrames = 0;
+  int _uiBuildUs = 0;
+  int _uiRasterUs = 0;
+  int _uiWorstUs = 0;
+  TimingsCallback? _timings;
 
   bool get isRunning => _wall.isRunning;
 
@@ -205,6 +231,11 @@ class PerformanceMonitor {
     _interimAudioMs = 0;
     _interimDecodeMs = 0;
     _textLatencies.clear();
+    _uiFrames = 0;
+    _uiBuildUs = 0;
+    _uiRasterUs = 0;
+    _uiWorstUs = 0;
+    _watchFrames();
     _cpuAtStart = ProcessCpuTime.seconds();
     _wall
       ..reset()
@@ -221,9 +252,43 @@ class PerformanceMonitor {
     });
   }
 
+  /// Frames the app drew, from the engine's frame timings (not in plain
+  /// Dart tests).
+  void _watchFrames() {
+    _unwatchFrames();
+    try {
+      final binding = SchedulerBinding.instance;
+      void onTimings(List<FrameTiming> timings) {
+        for (final t in timings) {
+          final build = t.buildDuration.inMicroseconds;
+          final raster = t.rasterDuration.inMicroseconds;
+          _uiFrames++;
+          _uiBuildUs += build;
+          _uiRasterUs += raster;
+          if (build + raster > _uiWorstUs) _uiWorstUs = build + raster;
+        }
+      }
+
+      binding.addTimingsCallback(onTimings);
+      _timings = onTimings;
+    } catch (_) {
+      // No Flutter binding (a plain Dart test).
+    }
+  }
+
+  void _unwatchFrames() {
+    final t = _timings;
+    if (t == null) return;
+    try {
+      SchedulerBinding.instance.removeTimingsCallback(t);
+    } catch (_) {}
+    _timings = null;
+  }
+
   /// Stops collecting and returns the report.
   PerformanceReport end() {
     final report = snapshot();
+    _unwatchFrames();
     _probe?.cancel();
     _probe = null;
     _wall.stop();
@@ -283,10 +348,15 @@ class PerformanceMonitor {
       interimDecodeSeconds: _interimDecodeMs / 1000,
       textLatencyP50Ms: _percentile(_textLatencies, 0.5),
       textLatencyP95Ms: _percentile(_textLatencies, 0.95),
+      uiFrames: _uiFrames,
+      uiBuildMs: _uiBuildUs / 1000,
+      uiRasterMs: _uiRasterUs / 1000,
+      uiWorstFrameMs: _uiWorstUs / 1000,
     );
   }
 
   void dispose() {
+    _unwatchFrames();
     _probe?.cancel();
     _probe = null;
   }

@@ -72,6 +72,21 @@ class AudioLevelsSnapshot {
   final double mic;
   final double system;
   double get combined => max(mic, system);
+
+  /// Levels to the nearest 2%: finer changes aren't visible on a meter.
+  AudioLevelsSnapshot get quantized => AudioLevelsSnapshot(
+    mic: (mic * 50).round() / 50,
+    system: (system * 50).round() / 50,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AudioLevelsSnapshot &&
+      other.mic == mic &&
+      other.system == system;
+
+  @override
+  int get hashCode => Object.hash(mic, system);
 }
 
 class AudioCaptureSessionResult {
@@ -156,8 +171,15 @@ class AudioCaptureService {
 
   PlatformAudioCapabilities get capability => capabilitiesForCurrentPlatform();
 
-  void _safeEmitLevels(AudioLevelsSnapshot snap) {
+  AudioLevelsSnapshot? _lastLevels;
+
+  /// Sends levels when they change (to 2%): in silence the meters don't
+  /// redraw.
+  void _safeEmitLevels(AudioLevelsSnapshot raw) {
     if (_disposed) return;
+    final snap = raw.quantized;
+    if (snap == _lastLevels) return;
+    _lastLevels = snap;
     if (!_levelsController.isClosed) _levelsController.add(snap);
     if (!_levelController.isClosed) _levelController.add(snap.combined);
   }
@@ -833,6 +855,7 @@ class AudioCaptureService {
 
   void _startLevelPolling() {
     _meterTimer?.cancel();
+    _lastLevels = null;
     _meterTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
       if (_disposed) return;
       if (!_isCapturing || _isPaused) {

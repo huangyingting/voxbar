@@ -1376,16 +1376,10 @@ class _LiveCaptionStrip extends StatelessWidget {
     final colors = context.vox;
     final needsSetup = state.recording.liveAsrNeedsSetup;
 
-    return ValueListenableBuilder<LivePartialTranscript?>(
-      valueListenable: state.live.partial,
-      builder: (context, partial, _) {
-        final interimText = partial?.text.trim() ?? '';
-        final displayText = interimText.isNotEmpty
-            ? interimText
-            : (latestTurn?.text.trim() ?? '');
-        final isInterim =
-            interimText.isNotEmpty && (partial?.isInterimResult ?? false);
-
+    // Only the caption text follows the live captions; the meter and the
+    // clock redraw on their own, each in its own layer.
+    return Builder(
+      builder: (context) {
         return InkWell(
           onTap: onOpenTranscript,
           borderRadius: BorderRadius.circular(14),
@@ -1406,14 +1400,16 @@ class _LiveCaptionStrip extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    ValueListenableBuilder<AudioLevelsSnapshot>(
-                      valueListenable: state.live.levels,
-                      builder: (context, levels, _) {
-                        return _AcousticBars(
-                          level: isRecording ? levels.combined : 0.0,
-                          color: isRecording ? colors.olive : colors.inkMuted,
-                        );
-                      },
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<AudioLevelsSnapshot>(
+                        valueListenable: state.live.levels,
+                        builder: (context, levels, _) {
+                          return _AcousticBars(
+                            level: isRecording ? levels.combined : 0.0,
+                            color: isRecording ? colors.olive : colors.inkMuted,
+                          );
+                        },
+                      ),
                     ),
                     Text(
                       isPaused
@@ -1435,14 +1431,16 @@ class _LiveCaptionStrip extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: colors.border),
                       ),
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: state.live.elapsedSeconds,
-                        builder: (context, seconds, _) => Text(
-                          _formatElapsed(seconds),
-                          style: VoxbarTypography.mono(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: colors.inkSecondary,
+                      child: RepaintBoundary(
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: state.live.elapsedSeconds,
+                          builder: (context, seconds, _) => Text(
+                            _formatElapsed(seconds),
+                            style: VoxbarTypography.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: colors.inkSecondary,
+                            ),
                           ),
                         ),
                       ),
@@ -1473,26 +1471,40 @@ class _LiveCaptionStrip extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  displayText.isNotEmpty
-                      ? displayText
-                      : (needsSetup
-                            ? (isZh
-                                  ? '未配置本地语音模型或云端 STT：音频正常采集，配置后立即显示实时文字。'
-                                  : 'Audio is capturing. Set up an on-device speech model or Cloud STT to see live text as you speak.')
-                            : (isZh
-                                  ? '正在聆听，说话时文字将实时出现在这里…'
-                                  : 'Listening… words appear here live as you speak.')),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.45,
-                    fontStyle: isInterim ? FontStyle.italic : FontStyle.normal,
-                    color: displayText.isNotEmpty
-                        ? colors.ink
-                        : colors.inkMuted,
-                  ),
+                ValueListenableBuilder<LivePartialTranscript?>(
+                  valueListenable: state.live.partial,
+                  builder: (context, partial, _) {
+                    final interimText = partial?.text.trim() ?? '';
+                    final displayText = interimText.isNotEmpty
+                        ? interimText
+                        : (latestTurn?.text.trim() ?? '');
+                    final isInterim =
+                        interimText.isNotEmpty &&
+                        (partial?.isInterimResult ?? false);
+                    return Text(
+                      displayText.isNotEmpty
+                          ? displayText
+                          : (needsSetup
+                                ? (isZh
+                                      ? '未配置本地语音模型或云端 STT：音频正常采集，配置后立即显示实时文字。'
+                                      : 'Audio is capturing. Set up an on-device speech model or Cloud STT to see live text as you speak.')
+                                : (isZh
+                                      ? '正在聆听，说话时文字将实时出现在这里…'
+                                      : 'Listening… words appear here live as you speak.')),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.45,
+                        fontStyle: isInterim
+                            ? FontStyle.italic
+                            : FontStyle.normal,
+                        color: displayText.isNotEmpty
+                            ? colors.ink
+                            : colors.inkMuted,
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -1521,9 +1533,10 @@ class _AcousticBars extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Levels arrive 5 times a second: stepping to them costs 5 frames,
+        // a tween to each would draw ~35 a second while someone talks.
         for (final h in heights)
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
+          Container(
             width: 2.5,
             height: h,
             margin: const EdgeInsets.only(right: 2),

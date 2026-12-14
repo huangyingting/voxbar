@@ -1081,6 +1081,7 @@ class LiveTranscriptionService {
     _usedFallbackInSession = false;
     _lastFallbackReason = null;
     _unreachableHttpBackoffUntil.clear();
+    _lastPartial.clear();
     _resetInterimState();
     _measuredRealtimeFactor = null;
 
@@ -1460,7 +1461,20 @@ class LiveTranscriptionService {
     }
   }
 
+  /// The last caption sent per channel: one that looks the same isn't sent
+  /// again (every 100 ms frame would otherwise redraw the captions).
+  final Map<AudioChannel, LivePartialTranscript> _lastPartial = {};
+
   void _safeEmitPartial(LivePartialTranscript partial) {
+    final last = _lastPartial[partial.channel];
+    if (last != null &&
+        last.text == partial.text &&
+        last.isActive == partial.isActive &&
+        last.isInterimResult == partial.isInterimResult &&
+        last.speakerLabel == partial.speakerLabel) {
+      return;
+    }
+    _lastPartial[partial.channel] = partial;
     if (!_partialsController.isClosed) {
       _partialsController.add(partial);
     }
@@ -1561,7 +1575,7 @@ class LiveTranscriptionService {
           speakerLabel: _speakerLabel(frame.channel),
           text: hasInterim
               ? interim
-              : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'} (${(vad.activeDurationMs / 1000).toStringAsFixed(1)}s)...',
+              : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'}…',
           rms: frame.rms,
           durationMs: vad.activeDurationMs,
           isActive: true,

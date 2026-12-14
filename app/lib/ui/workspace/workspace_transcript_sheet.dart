@@ -553,9 +553,9 @@ class _MiniLevelDots extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        // Stepped, not tweened: 5 frames a second instead of ~35.
         for (final h in bars)
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
+          Container(
             width: 3,
             height: 4 + (h * 10),
             margin: const EdgeInsets.only(right: 2),
