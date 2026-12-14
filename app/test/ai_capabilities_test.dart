@@ -139,7 +139,8 @@ void main() {
     if (!server.existsSync()) return; // app built outside the monorepo
     expect(
       aiPromptsJson.trim(),
-      server.readAsStringSync().trim(),
+      // Windows checkouts may turn line ends into CRLF.
+      server.readAsStringSync().replaceAll('\r\n', '\n').trim(),
       reason: 'run: python3 tool/sync_ai_prompts.py',
     );
   });

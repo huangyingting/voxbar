@@ -1,0 +1,4 @@
+# The AI prompts are compared byte for byte between the server and the app.
+server/internal/capabilities/prompts.json text eol=lf
+server/internal/capabilities/testdata/*.json text eol=lf
+app/lib/data/ai_prompts.g.dart text eol=lf
