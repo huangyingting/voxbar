@@ -20,8 +20,13 @@ import 'package:voxbar/services/native_ffi_engine_service.dart';
 ///   [VOXBAR_BENCH_MODEL=sensevoice-small-int8|cohere-transcribe-2-nano-q5_k] \
 ///   flutter test test/realtime_pipeline_benchmark_test.dart
 ///
-/// Needs the native shims in build/native and the models in
-/// ~/.local/share/voxbar/models, like local_asr_integration_test.dart.
+/// Needs the native shims in build/native (or VOXBAR_NATIVE_LIB_DIR) and the
+/// models in ~/.local/share/voxbar/models (or VOXBAR_SENSEVOICE_MODEL_DIR /
+/// VOXBAR_COHERE_MODEL_PATH), like local_asr_integration_test.dart; with
+/// VOXBAR_REQUIRE_NATIVE=1 a missing one fails the run instead of skipping.
+///
+/// Fails if live audio work holds up the UI isolate or text arrives late:
+/// the bounds CI checks (VOXBAR_BENCH_MAX_P95_MS overrides the latency one).
 void main() {
   final env = Platform.environment;
   final home = env['HOME'] ?? '';
@@ -31,13 +36,19 @@ void main() {
   final modelId = env['VOXBAR_BENCH_MODEL'] ?? 'sensevoice-small-int8';
   final seconds = int.tryParse(env['VOXBAR_BENCH_SECONDS'] ?? '') ?? 120;
   final paths = <String, String>{
-    'sensevoice-small-int8': '$modelsDir/sensevoice-small-int8',
+    'sensevoice-small-int8':
+        env['VOXBAR_SENSEVOICE_MODEL_DIR'] ??
+        '$modelsDir/sensevoice-small-int8',
     'cohere-transcribe-2-nano-q5_k':
+        env['VOXBAR_COHERE_MODEL_PATH'] ??
         '$modelsDir/cohere-transcribe-2-nano-q5_k.gguf',
     'silero-vad': 'assets/models/silero_vad.onnx',
   };
+  final maxP95Ms = int.tryParse(env['VOXBAR_BENCH_MAX_P95_MS'] ?? '') ?? 3000;
   final skip = env['VOXBAR_BENCH'] != '1'
       ? 'set VOXBAR_BENCH=1 to run (real time)'
+      : env['VOXBAR_REQUIRE_NATIVE'] == '1'
+      ? null
       : !File('$nativeDir/libvoxbar_sherpa.so').existsSync() ||
             FileSystemEntity.typeSync(paths[modelId] ?? '') ==
                 FileSystemEntityType.notFound
@@ -116,6 +127,12 @@ void main() {
         '[bench] $report\n',
       );
       expect(turns, isNotEmpty);
+      // The UI isolate only forwards frames (segmenting is on the pipeline
+      // isolate), and the event loop stays responsive.
+      expect(report.frameWorkMaxMs, lessThan(20), reason: '$report');
+      expect(report.loopLagP95Ms, lessThan(50), reason: '$report');
+      // Text follows the end of speech without a growing backlog.
+      expect(report.textLatencyP95Ms, lessThan(maxP95Ms), reason: '$report');
       await live.dispose();
       capture.dispose();
       await ffi.releaseCachedModels();

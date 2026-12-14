@@ -467,6 +467,10 @@ jobs:
           export VOXBAR_COHERE_MODEL_PATH="$(cygpath -w "$M/cohere-transcribe-2-nano-q5_k.gguf")"
           export VOXBAR_SENSEVOICE_MODEL_DIR="$(cygpath -w "$M/sensevoice-small-int8")"
           flutter test test/local_asr_integration_test.dart -r expanded
+          # Speech replayed in real time through the live pipeline: the UI
+          # isolate stays free and text keeps up with the speech.
+          VOXBAR_BENCH=1 VOXBAR_BENCH_SECONDS=120 \
+            flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
 
       - name: Live voxbar.exe startup, Win32 anti-hang responsiveness & clean WM_CLOSE test
         shell: pwsh
@@ -720,6 +724,22 @@ jobs:
         run: |
           bash scripts/fetch_test_models.sh ~/voxbar-test-models
           flutter test test/local_asr_integration_test.dart -r expanded
+
+      # Speech replayed in real time through the live pipeline: the UI
+      # isolate stays free and text keeps up with the speech.
+      - name: Real-time transcription benchmark
+        env:
+          VOXBAR_BENCH: '1'
+          VOXBAR_REQUIRE_NATIVE: '1'
+          VOXBAR_NATIVE_LIB_DIR: ${{ github.workspace }}/app/build/linux/x64/release/bundle/lib
+          VOXBAR_COHERE_MODEL_PATH: /home/runner/voxbar-test-models/cohere-transcribe-2-nano-q5_k.gguf
+          VOXBAR_SENSEVOICE_MODEL_DIR: /home/runner/voxbar-test-models/sensevoice-small-int8
+        run: |
+          # Ten minutes with the Light model, two with the Balanced one.
+          VOXBAR_BENCH_MODEL=sensevoice-small-int8 VOXBAR_BENCH_SECONDS=600 \
+            flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
+          VOXBAR_BENCH_MODEL=cohere-transcribe-2-nano-q5_k VOXBAR_BENCH_SECONDS=120 \
+            flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
 
       - name: Package Linux tarball
         run: tar -czf voxbar-linux-x64.tar.gz -C build/linux/x64/release/bundle .
