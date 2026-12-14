@@ -92,6 +92,7 @@ class PerformanceReport {
     required this.frameCount,
     required this.frameWorkMs,
     required this.frameWorkMaxMs,
+    this.slowFrameCount = 0,
     required this.loopLagP95Ms,
     required this.loopLagMaxMs,
     required this.finalCount,
@@ -117,6 +118,10 @@ class PerformanceReport {
   /// Time the UI isolate spent handling audio frames.
   final double frameWorkMs;
   final double frameWorkMaxMs;
+
+  /// Frames whose handling took over [PerformanceMonitor.slowFrameMs]: a
+  /// whole display frame of the UI isolate.
+  final int slowFrameCount;
 
   /// How late a 100 ms timer fired: the UI isolate being busy.
   final int loopLagP95Ms;
@@ -162,6 +167,7 @@ class PerformanceReport {
     'frames': frameCount,
     'frameWorkSharePct': (frameWorkShare * 100).toStringAsFixed(2),
     'frameWorkMaxMs': frameWorkMaxMs.toStringAsFixed(1),
+    'slowFrames': slowFrameCount,
     'loopLagP95Ms': loopLagP95Ms,
     'loopLagMaxMs': loopLagMaxMs,
     'finals': finalCount,
@@ -203,6 +209,10 @@ class PerformanceMonitor {
   int _frames = 0;
   int _frameWorkUs = 0;
   int _frameWorkMaxUs = 0;
+  int _slowFrames = 0;
+
+  /// A frame's handling over this blocks a whole 60 Hz display frame.
+  static const int slowFrameMs = 16;
   final List<int> _lags = [];
   int _finals = 0;
   int _finalAudioMs = 0;
@@ -223,6 +233,7 @@ class PerformanceMonitor {
     _frames = 0;
     _frameWorkUs = 0;
     _frameWorkMaxUs = 0;
+    _slowFrames = 0;
     _lags.clear();
     _finals = 0;
     _finalAudioMs = 0;
@@ -299,6 +310,7 @@ class PerformanceMonitor {
     _frames++;
     _frameWorkUs += microseconds;
     if (microseconds > _frameWorkMaxUs) _frameWorkMaxUs = microseconds;
+    if (microseconds > slowFrameMs * 1000) _slowFrames++;
   }
 
   void recordDecode({
@@ -338,6 +350,7 @@ class PerformanceMonitor {
       frameCount: _frames,
       frameWorkMs: _frameWorkUs / 1000,
       frameWorkMaxMs: _frameWorkMaxUs / 1000,
+      slowFrameCount: _slowFrames,
       loopLagP95Ms: _percentile(_lags, 0.95),
       loopLagMaxMs: _lags.isEmpty ? 0 : _lags.reduce(math.max),
       finalCount: _finals,

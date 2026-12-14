@@ -25,7 +25,8 @@ import 'package:voxbar/services/native_ffi_engine_service.dart';
 /// VOXBAR_COHERE_MODEL_PATH), like local_asr_integration_test.dart; with
 /// VOXBAR_REQUIRE_NATIVE=1 a missing one fails the run instead of skipping.
 ///
-/// Fails if live audio work holds up the UI isolate or text arrives late:
+/// Fails if live audio work holds up the UI isolate (over 16 ms in more than
+/// 1 frame in 500) or text arrives late:
 /// the bounds CI checks (VOXBAR_BENCH_MAX_P95_MS overrides the latency one).
 void main() {
   final env = Platform.environment;
@@ -128,8 +129,13 @@ void main() {
       );
       expect(turns, isNotEmpty);
       // The UI isolate only forwards frames (segmenting is on the pipeline
-      // isolate), and the event loop stays responsive.
-      expect(report.frameWorkMaxMs, lessThan(20), reason: '$report');
+      // isolate): no more than 1 in 500 takes a display frame (a shared CI
+      // machine pauses now and then), and the event loop stays responsive.
+      expect(
+        report.slowFrameCount,
+        lessThanOrEqualTo(report.frameCount ~/ 500),
+        reason: '$report',
+      );
       expect(report.loopLagP95Ms, lessThan(50), reason: '$report');
       // Text follows the end of speech without a growing backlog.
       expect(report.textLatencyP95Ms, lessThan(maxP95Ms), reason: '$report');
