@@ -79,6 +79,13 @@ class PipelineSpeakerCount extends PipelineEvent {
   final int samples;
 }
 
+/// Audio of a diarized channel left out of diarization: a long silence
+/// ([ChannelSpeakerTracker.skipAudio]).
+class PipelineSpeakerSkip extends PipelineEvent {
+  const PipelineSpeakerSkip(super.channel, this.samples);
+  final int samples;
+}
+
 /// Live audio's speech detection and segmenting on a long-lived isolate of
 /// its own: per 100 ms frame the resampling, Silero VAD, segment rules and
 /// speaker-tracker audio, which on a slow phone took up to ~40 ms of the UI
@@ -210,6 +217,10 @@ class AudioPipeline {
         _onEvent(
           PipelineSpeakerCount(AudioChannel.values[m[1]! as int], m[2]! as int),
         );
+      case 'speakerSkip':
+        _onEvent(
+          PipelineSpeakerSkip(AudioChannel.values[m[1]! as int], m[2]! as int),
+        );
       case 'flushed':
         _flushes.remove(m[1]! as int)?.complete([
           for (final s in m[2]! as List<Object?>)
@@ -277,6 +288,8 @@ void _pipelineMain(List<Object?> args) {
       ),
   };
 
+  final feeds = {for (final ch in speakerAudio) ch: _DiarizerFeed(ch, out)};
+
   final inbox = ReceivePort('voxbar-audio-pipeline-inbox');
   out.send(['ready', inbox.sendPort]);
   inbox.listen((message) {
@@ -293,26 +306,25 @@ void _pipelineMain(List<Object?> args) {
         final samples = vad.silero != null || wantsAudio
             ? pcm16To16kFloat(pcm, sampleRate)
             : null;
-        if (wantsAudio && samples != null) {
-          out.send([
-            'speakerAudio',
-            channel.index,
-            TransferableTypedData.fromList([samples]),
-          ]);
-        } else if (samples != null) {
+        if (!wantsAudio && samples != null) {
           out.send(['speakerCount', channel.index, samples.length]);
         }
         final wasSpeaking = vad.isSpeaking;
-        final completed = vad.ingestFrame(
-          AudioPcmFrame(
-            channel: channel,
-            sampleRate: sampleRate,
-            pcm16: pcm,
-            rms: m[4]! as double,
-            timestampMs: m[5]! as int,
-          ),
-          samples16k: samples,
+        final frame = AudioPcmFrame(
+          channel: channel,
+          sampleRate: sampleRate,
+          pcm16: pcm,
+          rms: m[4]! as double,
+          timestampMs: m[5]! as int,
         );
+        final completed = vad.ingestFrame(frame, samples16k: samples);
+        if (wantsAudio && samples != null) {
+          feeds[channel]!.add(
+            samples,
+            speech: vad.isSpeaking || completed != null,
+            endMs: frame.timestampMs + frame.durationMs,
+          );
+        }
         if (vad.isSpeaking != wasSpeaking) {
           out.send(['speaking', channel.index, vad.isSpeaking]);
         }
@@ -328,6 +340,9 @@ void _pipelineMain(List<Object?> args) {
           if (m[3] != null) vad.decodeRealtimeFactor = m[3]! as double;
         }
       case 'flush':
+        for (final feed in feeds.values) {
+          feed.skipHeld();
+        }
         final segments = <List<Object?>>[];
         for (final ch in AudioChannel.values) {
           final vad = vads[ch]!;
@@ -345,4 +360,53 @@ void _pipelineMain(List<Object?> args) {
         Isolate.exit();
     }
   });
+}
+
+/// A diarized channel's audio on its way to the speaker tracker: after
+/// [skipAfterMs] without speech it is left out (only its length is sent),
+/// keeping the last [heldFrames] frames so speech that starts again comes
+/// with the audio leading into it.
+class _DiarizerFeed {
+  _DiarizerFeed(this.channel, this.out);
+
+  final AudioChannel channel;
+  final SendPort out;
+
+  static const int skipAfterMs = 2000;
+  static const int heldFrames = 2;
+
+  int? _lastSpeechMs;
+  final List<Float32List> _held = [];
+
+  void add(Float32List samples, {required bool speech, required int endMs}) {
+    final last = _lastSpeechMs ??= endMs;
+    if (speech) _lastSpeechMs = endMs;
+    if (speech || endMs - last < skipAfterMs) {
+      for (final frame in _held) {
+        _send(frame);
+      }
+      _held.clear();
+      _send(samples);
+      return;
+    }
+    _held.add(samples);
+    if (_held.length > heldFrames) {
+      out.send(['speakerSkip', channel.index, _held.removeAt(0).length]);
+    }
+  }
+
+  /// Ends a silence: held frames are counted as skipped.
+  void skipHeld() {
+    for (final frame in _held) {
+      out.send(['speakerSkip', channel.index, frame.length]);
+    }
+    _held.clear();
+    _lastSpeechMs = null;
+  }
+
+  void _send(Float32List samples) => out.send([
+    'speakerAudio',
+    channel.index,
+    TransferableTypedData.fromList([samples]),
+  ]);
 }

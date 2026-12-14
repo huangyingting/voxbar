@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../models/domain_models.dart';
 import 'native_ffi_engine_service.dart';
 
@@ -397,6 +399,39 @@ class ChannelSpeakerTracker {
   /// Counts [samples] of audio without keeping it (no diarizer).
   void countAudio(int samples) => _samples += samples;
 
+  /// [samples] of the channel's audio left out of diarization (a long
+  /// silence): the diarizer hears the speech around it as continuous, and
+  /// turns are placed on its timeline without the gap.
+  void skipAudio(int samples) {
+    if (samples <= 0) return;
+    if (isDiarized && (_stream != null || _opening != null)) {
+      _sendBatch();
+      final last = _skipped.isEmpty ? null : _skipped.last;
+      if (last != null && last.$1 + last.$2 == _samples) {
+        _skipped[_skipped.length - 1] = (last.$1, last.$2 + samples);
+      } else {
+        _skipped.add((_samples, samples));
+      }
+    }
+    _samples += samples;
+  }
+
+  /// Audio left out of the current stream: (channel sample, length).
+  final List<(int, int)> _skipped = [];
+
+  @visibleForTesting
+  int streamPositionOf(int at) => _streamPosition(at);
+
+  /// Where channel sample [at] is in the current stream's audio.
+  int _streamPosition(int at) {
+    var position = at - _streamBase;
+    for (final (start, length) in _skipped) {
+      if (at <= start) break;
+      position -= math.min(length, at - start);
+    }
+    return position;
+  }
+
   void addAudio(Float32List samples) {
     if (!isDiarized) {
       _samples += samples.length;
@@ -412,6 +447,7 @@ class ChannelSpeakerTracker {
   void _ensureStream() {
     if (_stream != null || _opening != null) return;
     _streamBase = _samples;
+    _skipped.clear();
     _slots.clear();
     _opening = DiarizerStream.open(ffi!, diarizerModelPath!).then((s) {
       _stream = s;
@@ -475,8 +511,8 @@ class ChannelSpeakerTracker {
       _PendingTurn(
         turnId,
         provisional.id,
-        start - _streamBase,
-        end - _streamBase,
+        _streamPosition(start),
+        _streamPosition(end),
         useAudio,
       ),
     );

@@ -47,11 +47,11 @@ Int16List _pcm(String file) {
   return Int16List.sublistView(Uint8List.fromList(decoded.pcm16));
 }
 
-/// Halves of three voices, interleaved A B C A B C with 1.2 s pauses.
+/// Halves of three voices, interleaved A B C A B C with [pauseMs] pauses.
 /// Returns the WAV and each true speaker's time spans (seconds).
-(Uint8List, List<(int, double, double)>) _conversation() {
+(Uint8List, List<(int, double, double)>) _conversation({int pauseMs = 1200}) {
   final voices = [_pcm('en_jfk.wav'), _pcm('ja.wav'), _pcm('zh.wav')];
-  final gap = Int16List(19200);
+  final gap = Int16List(pauseMs * 16);
   final parts = <Int16List>[gap];
   final spans = <(int, double, double)>[];
   var t = gap.length;
@@ -151,7 +151,7 @@ void main() {
     late final NativeFfiEngineService ffi;
     late final LiveTranscriptionService live;
     late final AudioCaptureService capture;
-    final (wav, spans) = _conversation();
+    final (wav, conversationSpans) = _conversation();
 
     setUpAll(() async {
       ffi = NativeFfiEngineService(
@@ -195,7 +195,11 @@ void main() {
     );
 
     /// Each true speaker's turns share one speaker, and the three differ.
-    Map<int, String> expectSeparated(List<TranscriptTurn> turns) {
+    Map<int, String> expectSeparated(
+      List<TranscriptTurn> turns, [
+      List<(int, double, double)>? truth,
+    ]) {
+      final spans = truth ?? conversationSpans;
       expect(turns.length, greaterThanOrEqualTo(6));
       final bySpeaker = <int, Set<String>>{};
       for (final t in turns) {
@@ -226,50 +230,61 @@ void main() {
       );
     }
 
-    test('live recordings move turns to their diarized speakers', () async {
-      final capture = _FrameCapture();
-      final session = LiveTranscriptionService(
-        audioCapture: capture,
-        ffiEngine: ffi,
-        modelPathResolver: _installed,
-        diagnostics: diagnostics,
-      );
-      final turns = <String, TranscriptTurn>{};
-      final turnSub = session.finalTurns.listen((t) => turns[t.id] = t);
-      final updateSub = session.speakerUpdates.listen((u) {
-        final t = turns[u.turnId];
-        if (t != null) {
-          turns[u.turnId] = t.copyWith(
-            speakerId: u.speakerId,
-            speakerName: u.speakerName,
-          );
+    for (final pauseMs in const [1200, 4000]) {
+      // Pauses over 2 s are left out of diarization.
+      test('live recordings move turns to their diarized speakers '
+          '(${pauseMs}ms pauses)', () async {
+        final (wav, spans) = _conversation(pauseMs: pauseMs);
+        final capture = _FrameCapture();
+        final session = LiveTranscriptionService(
+          audioCapture: capture,
+          ffiEngine: ffi,
+          modelPathResolver: _installed,
+          diagnostics: diagnostics,
+        );
+        final turns = <String, TranscriptTurn>{};
+        final turnSub = session.finalTurns.listen((t) => turns[t.id] = t);
+        final updateSub = session.speakerUpdates.listen((u) {
+          final t = turns[u.turnId];
+          if (t != null) {
+            turns[u.turnId] = t.copyWith(
+              speakerId: u.speakerId,
+              speakerName: u.speakerName,
+            );
+          }
+        });
+        addTearDown(() async {
+          await turnSub.cancel();
+          await updateSub.cancel();
+          await session.dispose();
+          capture.dispose();
+        });
+        session.start(
+          sessionId: 'sess_live',
+          settings: const WorkspaceSettings(
+            activeAsrModelId: 'sensevoice-small-int8',
+            sttBackendMode: 'local',
+            privateAiMode: true,
+          ),
+          providers: const [],
+          audioMode: AudioSourceMode.systemAudio,
+        );
+        await capture.play(wav);
+        // Audio arrives faster than real time: let the pipeline and
+        // transcription catch up (idle for 1.5 s).
+        var idleSince = DateTime.now();
+        while (DateTime.now().difference(idleSince).inMilliseconds < 1500) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          if (session.queuedSegments > 0 ||
+              session.inFlightTranscriptions > 0) {
+            idleSince = DateTime.now();
+          }
         }
-      });
-      addTearDown(() async {
-        await turnSub.cancel();
-        await updateSub.cancel();
-        await session.dispose();
-        capture.dispose();
-      });
-      session.start(
-        sessionId: 'sess_live',
-        settings: const WorkspaceSettings(
-          activeAsrModelId: 'sensevoice-small-int8',
-          sttBackendMode: 'local',
-          privateAiMode: true,
-        ),
-        providers: const [],
-        audioMode: AudioSourceMode.systemAudio,
-      );
-      await capture.play(wav);
-      // Audio arrives faster than real time: let transcription catch up.
-      while (session.queuedSegments > 0 || session.inFlightTranscriptions > 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-      await session.stop(releaseModelsAsync: true);
-      await session.speakersSettled;
-      expectSeparated(turns.values.toList());
-    }, timeout: const Timeout(Duration(minutes: 5)));
+        await session.stop(releaseModelsAsync: true);
+        await session.speakersSettled;
+        expectSeparated(turns.values.toList(), spans);
+      }, timeout: const Timeout(Duration(minutes: 5)));
+    }
 
     test('names known people by their saved voices', () async {
       final first = SpeakerDirectory(sessionId: 'enroll', youName: 'You');
@@ -291,7 +306,11 @@ void main() {
         ),
       );
       for (final t in again) {
-        expect(t.speakerName, names[_speakerOf(t, spans)], reason: t.text);
+        expect(
+          t.speakerName,
+          names[_speakerOf(t, conversationSpans)],
+          reason: t.text,
+        );
       }
     }, timeout: const Timeout(Duration(minutes: 5)));
   });

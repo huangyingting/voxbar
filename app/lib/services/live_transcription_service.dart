@@ -422,6 +422,16 @@ class ChannelVadBuffer {
   /// This buffer's: see [VadPreset].
   double speechProbability;
 
+  /// Frames quieter than this (-90 dBFS) are silence without asking
+  /// Silero: an output playing nothing or a muted mic (exact zeros). Not
+  /// higher: quietly recorded speech can be under -60 dBFS and Silero still
+  /// hears it (FLEURS English lost a third of its words at -60 dBFS).
+  static const double silenceRms = 0.00003;
+
+  /// Silero still hears the start of a silence, so its state settles as
+  /// it would hearing all of it.
+  static const int silenceSettleMs = 300;
+
   /// Live recording: commit at natural pauses and report pause onsets.
   final bool realtime;
 
@@ -461,6 +471,11 @@ class ChannelVadBuffer {
   int _samples = 0; // 16 kHz samples seen on this channel
   int _segmentStartSample = 0;
   double _sileroProbability = 0;
+  int _silentMs = 0;
+  int _sileroSkipped = 0;
+
+  /// Samples per Silero decision (32 ms).
+  static const int sileroWindow = 512;
   bool _pauseSignaled = false;
   bool _pauseReady = false;
 
@@ -482,10 +497,25 @@ class ChannelVadBuffer {
     final vad = silero;
     final bool isSpeechFrame;
     final double score;
-    if (vad != null) {
-      final probs = vad.accept(
-        samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate),
-      );
+    final silent = rms < silenceRms;
+    _silentMs = silent ? _silentMs + frameMs : 0;
+    if (vad != null && silent && _silentMs > silenceSettleMs) {
+      // Digital silence that Silero has settled into: more of it changes
+      // nothing, so it isn't run.
+      _sileroProbability = 0;
+      isSpeechFrame = false;
+      score = 0;
+      _sileroSkipped += frameSamples;
+    } else if (vad != null) {
+      var input = samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate);
+      final phase = _sileroSkipped % sileroWindow;
+      if (phase > 0) {
+        // Silero judges 512-sample windows: the zeros it missed keep its
+        // windows where they would have been.
+        input = Float32List(phase + input.length)..setAll(phase, input);
+      }
+      _sileroSkipped = 0;
+      final probs = vad.accept(input);
       if (probs.isNotEmpty) _sileroProbability = probs.reduce(math.max);
       isSpeechFrame = _sileroProbability >= speechProbability;
       score = _sileroProbability;
@@ -1555,6 +1585,8 @@ class LiveTranscriptionService {
         _trackerFor(channel)?.addAudio(samples);
       case PipelineSpeakerCount(:final samples):
         _trackerFor(channel)?.countAudio(samples);
+      case PipelineSpeakerSkip(:final samples):
+        _trackerFor(channel)?.skipAudio(samples);
       case PipelineSpeaking(:final speaking):
         _speaking[channel] = speaking;
         _lastSpeechAt = DateTime.now();
