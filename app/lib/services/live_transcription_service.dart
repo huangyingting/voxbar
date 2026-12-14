@@ -2547,35 +2547,49 @@ class LiveTranscriptionService {
         sessionPrivateOnly == true && !settings.privateAiMode
         ? settings.copyWith(privateAiMode: true)
         : settings;
-    final decoded = await BackgroundCompute.run(
-      () => WavCodec.decodeWavTo16kMono(wavBytes),
-      debugLabel: 'wav_decode_16k_mono',
+    final preset = VadPreset.of(
+      effectiveSettings.recordingEnvironment,
+      speechThreshold: effectiveSettings.vadSpeechThreshold,
+      silenceTailMs: effectiveSettings.vadSilenceTailMs,
     );
     final sileroPath = modelPathResolver?.call(
       effectiveSettings.activeVadModelId,
     );
-    final silero = sileroPath == null
-        ? null
-        : ffiEngine?.openSileroVad(sileroPath);
-    try {
-      return await _importDecoded(
-        decoded: decoded,
-        silero: silero,
-        sessionId: sessionId,
-        settings: effectiveSettings,
-        providers: providers,
+    final audio = await _segmentInBackground(
+      wavBytes,
+      _ImportVadConfig(
         channel: channel,
-        directory:
-            speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You'),
-      );
-    } finally {
-      silero?.close();
-    }
+        speechThreshold: preset.speechThreshold,
+        silenceTailMs: preset.silenceTailMs,
+        maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
+        speechProbability: preset.sileroProbability,
+        shimPath: sileroPath == null ? null : ffiEngine?.speechShimPath,
+        sileroModelPath: sileroPath,
+      ),
+    );
+    return _importSegments(
+      audio: audio,
+      sessionId: sessionId,
+      settings: effectiveSettings,
+      providers: providers,
+      channel: channel,
+      directory:
+          speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You'),
+    );
   }
 
-  Future<List<TranscriptTurn>> _importDecoded({
-    required DecodedWavAudio decoded,
-    required SileroVad? silero,
+  /// Decodes and segments a recording on a background isolate: a long file
+  /// is tens of seconds of Silero work that would otherwise stall the UI.
+  static Future<_ImportAudio> _segmentInBackground(
+    Uint8List wavBytes,
+    _ImportVadConfig config,
+  ) => BackgroundCompute.run(
+    () => _segmentWav(wavBytes, config),
+    debugLabel: 'wav_import_segment',
+  );
+
+  Future<List<TranscriptTurn>> _importSegments({
+    required _ImportAudio audio,
     required String sessionId,
     required WorkspaceSettings settings,
     required List<AiProviderProfile> providers,
@@ -2595,93 +2609,47 @@ class LiveTranscriptionService {
       undiarizedName: 'Speaker 1',
       onUpdate: (u) => assigned[u.turnId] = u,
     );
-    final preset = VadPreset.of(
-      effectiveSettings.recordingEnvironment,
-      speechThreshold: effectiveSettings.vadSpeechThreshold,
-      silenceTailMs: effectiveSettings.vadSilenceTailMs,
-    );
-    final vad = ChannelVadBuffer(
-      channel: channel,
-      speechThreshold: preset.speechThreshold,
-      silenceTailMs: preset.silenceTailMs,
-      maxSegmentMs: effectiveSettings.vadMaxSegmentMs,
-      silero: silero,
-      speechProbability: preset.sileroProbability,
-    );
-
-    const bytesPer100ms = 16000 ~/ 10 * 2; // 3200 bytes
-    final segments = <VadSegment>[];
-    var timestampMs = 0;
-    var overallPeakRms = 0.0;
-
-    for (
-      var offset = 0;
-      offset < decoded.pcm16.length;
-      offset += bytesPer100ms
-    ) {
-      final end = math.min(decoded.pcm16.length, offset + bytesPer100ms);
-      final slice = decoded.pcm16.sublist(offset, end);
-      final rms = ChannelVadBuffer.computeRms(slice);
-      if (rms > overallPeakRms) overallPeakRms = rms;
-      final frame = AudioPcmFrame(
-        channel: channel,
-        sampleRate: decoded.sampleRate,
-        pcm16: slice,
-        rms: rms,
-        timestampMs: timestampMs,
-      );
-      final samples = silero != null || speakers.isDiarized
-          ? pcm16To16kFloat(slice, decoded.sampleRate)
-          : null;
-      if (samples != null) speakers.addAudio(samples);
-      final seg = vad.ingestFrame(frame, samples16k: samples);
-      if (seg != null) segments.add(seg);
-      timestampMs += frame.durationMs > 0 ? frame.durationMs : 100;
-    }
-    final flushed = vad.flush();
-    if (flushed != null) segments.add(flushed);
-
-    // If VAD found 0 segments on a recording that still contains audible audio
-    // (e.g. quiet mic gain), fall back to 30-second contiguous chunks so the
-    // user can compare against the live VAD pipeline when troubleshooting.
-    if (segments.isEmpty &&
-        decoded.pcm16.length >= 16000 * 2 * 3 ~/ 10 &&
-        overallPeakRms >= 0.002) {
-      const chunkBytes = 16000 * 2 * 30;
-      var cursorMs = 0;
-      for (var off = 0; off < decoded.pcm16.length; off += chunkBytes) {
-        final end = math.min(decoded.pcm16.length, off + chunkBytes);
-        final chunk = decoded.pcm16.sublist(off, end);
-        final chunkMs = (chunk.length * 1000) ~/ (16000 * 2);
-        segments.add(
-          VadSegment(
-            channel: channel,
-            pcm16: chunk,
-            sampleRate: decoded.sampleRate,
-            startMs: cursorMs,
-            endMs: cursorMs + math.max(100, chunkMs),
-            peakRms: ChannelVadBuffer.computeRms(chunk),
-            reason: VadTriggerReason.flush,
-            startSample: off ~/ 2,
-            endSample: end ~/ 2,
+    if (speakers.isDiarized) {
+      // A second at a time (the diarizer's batch), yielding now and then.
+      const bytesPerSecond = speechSampleRate * 2;
+      final pcm = audio.pcm16;
+      for (var off = 0, n = 0; off < pcm.length; off += bytesPerSecond, n++) {
+        speakers.addAudio(
+          pcm16To16kFloat(
+            Uint8List.sublistView(
+              pcm,
+              off,
+              math.min(pcm.length, off + bytesPerSecond),
+            ),
+            audio.sampleRate,
           ),
         );
-        cursorMs += chunkMs;
+        if (n % 60 == 59) await Future<void>.delayed(Duration.zero);
       }
+    } else {
+      speakers.countAudio(audio.pcm16.length ~/ 2);
+    }
+    final segments = audio.segments;
+
+    // If VAD found 0 segments on a recording that still contains audible
+    // audio (e.g. quiet mic gain), the file was cut into 30-second chunks so
+    // the user can compare against the live VAD pipeline when
+    // troubleshooting.
+    if (audio.chunkedWithoutSpeech) {
       diagnostics?.warn(
         'stt',
-        'WAV VAD found 0 segments (peakRms=${overallPeakRms.toStringAsFixed(4)}); falling back to ${segments.length} whole-file chunk(s)',
-        data: {'sessionId': sessionId, 'durationMs': timestampMs},
+        'WAV VAD found 0 segments (peakRms=${audio.peakRms.toStringAsFixed(4)}); falling back to ${segments.length} whole-file chunk(s)',
+        data: {'sessionId': sessionId, 'durationMs': audio.durationMs},
       );
     }
 
     diagnostics?.info(
       'stt',
-      'WAV transcription decoded ${decoded.pcm16.length} PCM bytes (${segments.length} segment(s))',
+      'WAV transcription decoded ${audio.pcm16.length} PCM bytes (${segments.length} segment(s))',
       data: {
         'sessionId': sessionId,
-        'durationMs': timestampMs,
-        'peakRms': double.parse(overallPeakRms.toStringAsFixed(4)),
+        'durationMs': audio.durationMs,
+        'peakRms': double.parse(audio.peakRms.toStringAsFixed(4)),
         'segments': segments.length,
       },
     );
@@ -2769,5 +2737,138 @@ class LiveTranscriptionService {
     await _partialsController.close();
     await _inactivityController.close();
     _client.close();
+  }
+}
+
+/// How an imported recording is segmented (sent to the import isolate).
+class _ImportVadConfig {
+  const _ImportVadConfig({
+    required this.channel,
+    required this.speechThreshold,
+    required this.silenceTailMs,
+    required this.maxSegmentMs,
+    required this.speechProbability,
+    this.shimPath,
+    this.sileroModelPath,
+  });
+
+  final AudioChannel channel;
+  final double speechThreshold;
+  final int silenceTailMs;
+  final int maxSegmentMs;
+  final double speechProbability;
+  final String? shimPath;
+  final String? sileroModelPath;
+}
+
+/// An imported recording, decoded and cut into speech segments.
+class _ImportAudio {
+  const _ImportAudio({
+    required this.pcm16,
+    required this.sampleRate,
+    required this.segments,
+    required this.peakRms,
+    required this.durationMs,
+    required this.chunkedWithoutSpeech,
+  });
+
+  final Uint8List pcm16;
+  final int sampleRate;
+  final List<VadSegment> segments;
+  final double peakRms;
+  final int durationMs;
+
+  /// No speech was found in audible audio, so [segments] are 30 s chunks.
+  final bool chunkedWithoutSpeech;
+}
+
+_ImportAudio _segmentWav(Uint8List wavBytes, _ImportVadConfig config) {
+  final decoded = WavCodec.decodeWavTo16kMono(wavBytes);
+  final shim = config.shimPath;
+  final model = config.sileroModelPath;
+  final silero = shim == null || model == null
+      ? null
+      : SileroVad.openAt(shim, model);
+  final channel = config.channel;
+  try {
+    final vad = ChannelVadBuffer(
+      channel: channel,
+      speechThreshold: config.speechThreshold,
+      silenceTailMs: config.silenceTailMs,
+      maxSegmentMs: config.maxSegmentMs,
+      silero: silero,
+      speechProbability: config.speechProbability,
+    );
+
+    const bytesPer100ms = 16000 ~/ 10 * 2; // 3200 bytes
+    final segments = <VadSegment>[];
+    var timestampMs = 0;
+    var overallPeakRms = 0.0;
+
+    for (
+      var offset = 0;
+      offset < decoded.pcm16.length;
+      offset += bytesPer100ms
+    ) {
+      final end = math.min(decoded.pcm16.length, offset + bytesPer100ms);
+      final slice = decoded.pcm16.sublist(offset, end);
+      final rms = ChannelVadBuffer.computeRms(slice);
+      if (rms > overallPeakRms) overallPeakRms = rms;
+      final frame = AudioPcmFrame(
+        channel: channel,
+        sampleRate: decoded.sampleRate,
+        pcm16: slice,
+        rms: rms,
+        timestampMs: timestampMs,
+      );
+      final seg = vad.ingestFrame(
+        frame,
+        samples16k: silero != null
+            ? pcm16To16kFloat(slice, decoded.sampleRate)
+            : null,
+      );
+      if (seg != null) segments.add(seg);
+      timestampMs += frame.durationMs > 0 ? frame.durationMs : 100;
+    }
+    final flushed = vad.flush();
+    if (flushed != null) segments.add(flushed);
+
+    final chunk =
+        segments.isEmpty &&
+        decoded.pcm16.length >= 16000 * 2 * 3 ~/ 10 &&
+        overallPeakRms >= 0.002;
+    if (chunk) {
+      const chunkBytes = 16000 * 2 * 30;
+      var cursorMs = 0;
+      for (var off = 0; off < decoded.pcm16.length; off += chunkBytes) {
+        final end = math.min(decoded.pcm16.length, off + chunkBytes);
+        final chunk = decoded.pcm16.sublist(off, end);
+        final chunkMs = (chunk.length * 1000) ~/ (16000 * 2);
+        segments.add(
+          VadSegment(
+            channel: channel,
+            pcm16: chunk,
+            sampleRate: decoded.sampleRate,
+            startMs: cursorMs,
+            endMs: cursorMs + math.max(100, chunkMs),
+            peakRms: ChannelVadBuffer.computeRms(chunk),
+            reason: VadTriggerReason.flush,
+            startSample: off ~/ 2,
+            endSample: end ~/ 2,
+          ),
+        );
+        cursorMs += chunkMs;
+      }
+    }
+    return _ImportAudio(
+      pcm16: decoded.pcm16,
+      sampleRate: decoded.sampleRate,
+      segments: segments,
+      peakRms: overallPeakRms,
+      durationMs: timestampMs,
+      chunkedWithoutSpeech: chunk,
+    );
+  } finally {
+    silero?.close();
   }
 }
