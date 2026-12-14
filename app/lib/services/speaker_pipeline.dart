@@ -394,6 +394,9 @@ class ChannelSpeakerTracker {
   String? get currentSpeakerName => (fixedSpeaker ?? _last)?.name;
 
   /// Feeds the channel's audio (every frame, speech or not).
+  /// Counts [samples] of audio without keeping it (no diarizer).
+  void countAudio(int samples) => _samples += samples;
+
   void addAudio(Float32List samples) {
     if (!isDiarized) {
       _samples += samples.length;

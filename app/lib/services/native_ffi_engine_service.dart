@@ -656,6 +656,10 @@ class NativeFfiEngineService {
       ? _loadedLibPaths[voxbarSherpaKey]
       : null;
 
+  /// The loaded speech shim (VAD, speaker and diarization models), for
+  /// isolates that open their own handles ([SileroVad.openAt]).
+  String? get speechShimPath => _speechShimPath;
+
   /// Whether the loaded sherpa shim runs VAD, speaker embeddings and
   /// diarization models.
   bool get isSpeechModelsReady => _speechShimPath != null;
@@ -1068,6 +1072,21 @@ typedef _VadHandleDart = void Function(Pointer<Void>);
 /// completed 32 ms window. Not thread-safe; use from one isolate.
 class SileroVad {
   SileroVad._(this._handle, this._accept, this._close);
+
+  /// Opens one on the calling isolate from the speech shim at [shimPath]
+  /// (see [NativeFfiEngineService.speechShimPath]); null when it fails.
+  static SileroVad? openAt(
+    String shimPath,
+    String modelPath, {
+    int threads = 1,
+  }) {
+    try {
+      preloadShimDependencies(shimPath);
+      return _open(DynamicLibrary.open(shimPath), modelPath, threads);
+    } catch (_) {
+      return null;
+    }
+  }
 
   static SileroVad? _open(DynamicLibrary lib, String modelPath, int threads) {
     final open = lib.lookupFunction<_VadOpenNative, _VadOpenDart>(

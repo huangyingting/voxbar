@@ -1,0 +1,348 @@
+import 'dart:async';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import '../models/domain_models.dart';
+import 'audio_capture_service.dart';
+import 'live_transcription_service.dart';
+import 'native_ffi_engine_service.dart';
+import 'speaker_pipeline.dart';
+
+/// How a channel's speech is found and cut, sent to the pipeline isolate.
+class PipelineChannelConfig {
+  const PipelineChannelConfig({
+    required this.speechThreshold,
+    required this.silenceTailMs,
+    required this.maxSegmentMs,
+    required this.speechProbability,
+    this.realtime = true,
+  });
+
+  final double speechThreshold;
+  final int silenceTailMs;
+  final int maxSegmentMs;
+  final double speechProbability;
+  final bool realtime;
+
+  List<Object?> _encode() => [
+    speechThreshold,
+    silenceTailMs,
+    maxSegmentMs,
+    speechProbability,
+    realtime,
+  ];
+
+  static PipelineChannelConfig _decode(List<Object?> v) =>
+      PipelineChannelConfig(
+        speechThreshold: v[0]! as double,
+        silenceTailMs: v[1]! as int,
+        maxSegmentMs: v[2]! as int,
+        speechProbability: v[3]! as double,
+        realtime: v[4]! as bool,
+      );
+}
+
+/// What the pipeline reports, in the order the audio produced it.
+sealed class PipelineEvent {
+  const PipelineEvent(this.channel);
+  final AudioChannel channel;
+}
+
+/// Speech started or stopped on a channel.
+class PipelineSpeaking extends PipelineEvent {
+  const PipelineSpeaking(super.channel, this.speaking);
+  final bool speaking;
+}
+
+/// A pause began: the speech so far (see [ChannelVadBuffer.takePauseOnset]).
+class PipelinePauseOnset extends PipelineEvent {
+  PipelinePauseOnset(this.segment) : super(segment.channel);
+  final VadSegment segment;
+}
+
+/// A finished segment.
+class PipelineSegment extends PipelineEvent {
+  PipelineSegment(this.segment) : super(segment.channel);
+  final VadSegment segment;
+}
+
+/// A frame of 16 kHz audio for the speaker tracker (diarized channels).
+class PipelineSpeakerAudio extends PipelineEvent {
+  const PipelineSpeakerAudio(super.channel, this.samples);
+  final Float32List samples;
+}
+
+/// How much audio a channel without diarization got (its tracker counts
+/// samples to place segments).
+class PipelineSpeakerCount extends PipelineEvent {
+  const PipelineSpeakerCount(super.channel, this.samples);
+  final int samples;
+}
+
+/// Live audio's speech detection and segmenting on a long-lived isolate of
+/// its own: per 100 ms frame the resampling, Silero VAD, segment rules and
+/// speaker-tracker audio, which on a slow phone took up to ~40 ms of the UI
+/// isolate's frame budget. The UI isolate only forwards frames and handles
+/// the events (segments, pause onsets, speech on/off).
+class AudioPipeline {
+  AudioPipeline._(this._onEvent);
+
+  final void Function(PipelineEvent event) _onEvent;
+  final ReceivePort _inbox = ReceivePort('voxbar-audio-pipeline');
+  SendPort? _send;
+  Isolate? _isolate;
+  final List<Object?> _early = [];
+  final Map<int, Completer<List<VadSegment>>> _flushes = {};
+  int _nextFlush = 0;
+  bool _closed = false;
+
+  /// Starts the pipeline; frames pushed before it is up are kept and sent
+  /// in order.
+  static AudioPipeline start({
+    required Map<AudioChannel, PipelineChannelConfig> channels,
+    required void Function(PipelineEvent event) onEvent,
+    String? shimPath,
+    String? sileroModelPath,
+    Set<AudioChannel> speakerAudio = const {},
+  }) {
+    final pipeline = AudioPipeline._(onEvent);
+    pipeline._inbox.listen(pipeline._receive);
+    unawaited(
+      Isolate.spawn<List<Object?>>(_pipelineMain, [
+        pipeline._inbox.sendPort,
+        [
+          for (final ch in AudioChannel.values)
+            (channels[ch] ?? channels.values.first)._encode(),
+        ],
+        shimPath,
+        sileroModelPath,
+        [for (final ch in speakerAudio) ch.index],
+      ], debugName: 'voxbar-audio-pipeline').then((isolate) {
+        pipeline._isolate = isolate;
+        if (pipeline._closed) isolate.kill(priority: Isolate.immediate);
+      }),
+    );
+    return pipeline;
+  }
+
+  void _post(List<Object?> message) {
+    if (_closed) return;
+    final send = _send;
+    if (send == null) {
+      _early.add(message);
+    } else {
+      send.send(message);
+    }
+  }
+
+  /// Sends one frame (its timestamp already in recording time).
+  void push(AudioPcmFrame frame) => _post([
+    'frame',
+    frame.channel.index,
+    frame.sampleRate,
+    TransferableTypedData.fromList([frame.pcm16]),
+    frame.rms,
+    frame.timestampMs,
+  ]);
+
+  /// Updates both channels' segmenting.
+  void configure({
+    int? maxSegmentMs,
+    bool? catchingUp,
+    double? decodeRealtimeFactor,
+  }) => _post(['config', maxSegmentMs, catchingUp, decodeRealtimeFactor]);
+
+  /// Ends any speech in progress on both channels and returns it, after
+  /// every frame pushed before.
+  Future<List<VadSegment>> flush() {
+    // Not up yet and given nothing: nothing to end.
+    if (_closed || (_send == null && _early.isEmpty)) {
+      return Future.value(const []);
+    }
+    final id = _nextFlush++;
+    final done = Completer<List<VadSegment>>();
+    _flushes[id] = done;
+    _post(['flush', id]);
+    return done.future;
+  }
+
+  /// Frees the pipeline (its Silero sessions and isolate).
+  Future<void> close() async {
+    if (_closed) return;
+    _post(['close']);
+    _closed = true;
+    for (final f in _flushes.values) {
+      if (!f.isCompleted) f.complete(const []);
+    }
+    _flushes.clear();
+    // Let the isolate close its native handles and exit; stop it if it
+    // hasn't.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    _isolate?.kill(priority: Isolate.beforeNextEvent);
+    _inbox.close();
+  }
+
+  void _receive(Object? message) {
+    final m = message! as List<Object?>;
+    switch (m[0]) {
+      case 'ready':
+        _send = m[1]! as SendPort;
+        for (final early in _early) {
+          _send!.send(early);
+        }
+        _early.clear();
+      case 'speaking':
+        _onEvent(
+          PipelineSpeaking(AudioChannel.values[m[1]! as int], m[2]! as bool),
+        );
+      case 'onset':
+        _onEvent(PipelinePauseOnset(_decodeSegment(m[1]! as List<Object?>)));
+      case 'segment':
+        _onEvent(PipelineSegment(_decodeSegment(m[1]! as List<Object?>)));
+      case 'speakerAudio':
+        _onEvent(
+          PipelineSpeakerAudio(
+            AudioChannel.values[m[1]! as int],
+            (m[2]! as TransferableTypedData).materialize().asFloat32List(),
+          ),
+        );
+      case 'speakerCount':
+        _onEvent(
+          PipelineSpeakerCount(AudioChannel.values[m[1]! as int], m[2]! as int),
+        );
+      case 'flushed':
+        _flushes.remove(m[1]! as int)?.complete([
+          for (final s in m[2]! as List<Object?>)
+            _decodeSegment(s! as List<Object?>),
+        ]);
+    }
+  }
+}
+
+List<Object?> _encodeSegment(VadSegment s) => [
+  s.channel.index,
+  TransferableTypedData.fromList([s.pcm16]),
+  s.sampleRate,
+  s.startMs,
+  s.endMs,
+  s.peakRms,
+  s.reason.index,
+  s.startSample,
+  s.endSample,
+  s.speechEndMs,
+];
+
+VadSegment _decodeSegment(List<Object?> v) => VadSegment(
+  channel: AudioChannel.values[v[0]! as int],
+  pcm16: (v[1]! as TransferableTypedData).materialize().asUint8List(),
+  sampleRate: v[2]! as int,
+  startMs: v[3]! as int,
+  endMs: v[4]! as int,
+  peakRms: v[5]! as double,
+  reason: VadTriggerReason.values[v[6]! as int],
+  startSample: v[7]! as int,
+  endSample: v[8]! as int,
+  speechEndMs: v[9]! as int,
+);
+
+void _pipelineMain(List<Object?> args) {
+  final out = args[0]! as SendPort;
+  final configs = (args[1]! as List<Object?>)
+      .map((c) => PipelineChannelConfig._decode(c! as List<Object?>))
+      .toList();
+  final shimPath = args[2] as String?;
+  final sileroModel = args[3] as String?;
+  final speakerAudio = {
+    for (final i in args[4]! as List<Object?>) AudioChannel.values[i! as int],
+  };
+
+  final silero = <SileroVad>[];
+  SileroVad? openSilero() {
+    if (shimPath == null || sileroModel == null) return null;
+    final vad = SileroVad.openAt(shimPath, sileroModel);
+    if (vad != null) silero.add(vad);
+    return vad;
+  }
+
+  final vads = {
+    for (final ch in AudioChannel.values)
+      ch: ChannelVadBuffer(
+        channel: ch,
+        speechThreshold: configs[ch.index].speechThreshold,
+        silenceTailMs: configs[ch.index].silenceTailMs,
+        maxSegmentMs: configs[ch.index].maxSegmentMs,
+        speechProbability: configs[ch.index].speechProbability,
+        realtime: configs[ch.index].realtime,
+        silero: openSilero(),
+      ),
+  };
+
+  final inbox = ReceivePort('voxbar-audio-pipeline-inbox');
+  out.send(['ready', inbox.sendPort]);
+  inbox.listen((message) {
+    final m = message! as List<Object?>;
+    switch (m[0]) {
+      case 'frame':
+        final channel = AudioChannel.values[m[1]! as int];
+        final sampleRate = m[2]! as int;
+        final pcm = (m[3]! as TransferableTypedData)
+            .materialize()
+            .asUint8List();
+        final vad = vads[channel]!;
+        final wantsAudio = speakerAudio.contains(channel);
+        final samples = vad.silero != null || wantsAudio
+            ? pcm16To16kFloat(pcm, sampleRate)
+            : null;
+        if (wantsAudio && samples != null) {
+          out.send([
+            'speakerAudio',
+            channel.index,
+            TransferableTypedData.fromList([samples]),
+          ]);
+        } else if (samples != null) {
+          out.send(['speakerCount', channel.index, samples.length]);
+        }
+        final wasSpeaking = vad.isSpeaking;
+        final completed = vad.ingestFrame(
+          AudioPcmFrame(
+            channel: channel,
+            sampleRate: sampleRate,
+            pcm16: pcm,
+            rms: m[4]! as double,
+            timestampMs: m[5]! as int,
+          ),
+          samples16k: samples,
+        );
+        if (vad.isSpeaking != wasSpeaking) {
+          out.send(['speaking', channel.index, vad.isSpeaking]);
+        }
+        final onset = vad.takePauseOnset();
+        if (onset != null) out.send(['onset', _encodeSegment(onset)]);
+        if (completed != null) {
+          out.send(['segment', _encodeSegment(completed)]);
+        }
+      case 'config':
+        for (final vad in vads.values) {
+          if (m[1] != null) vad.maxSegmentMs = m[1]! as int;
+          if (m[2] != null) vad.catchingUp = m[2]! as bool;
+          if (m[3] != null) vad.decodeRealtimeFactor = m[3]! as double;
+        }
+      case 'flush':
+        final segments = <List<Object?>>[];
+        for (final ch in AudioChannel.values) {
+          final vad = vads[ch]!;
+          final wasSpeaking = vad.isSpeaking;
+          final seg = vad.flush();
+          if (wasSpeaking) out.send(['speaking', ch.index, false]);
+          if (seg != null) segments.add(_encodeSegment(seg));
+        }
+        out.send(['flushed', m[1], segments]);
+      case 'close':
+        for (final vad in silero) {
+          vad.close();
+        }
+        inbox.close();
+        Isolate.exit();
+    }
+  });
+}

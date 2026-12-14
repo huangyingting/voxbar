@@ -130,8 +130,11 @@ void main() {
         _emitSpeechBurst(capture, startMs: 2000);
         _emitSpeechBurst(capture, startMs: 4000);
 
-        // Give the first request a tick to enter MockClient while segments 2 & 3 wait queued.
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        // Segments come from the audio pipeline's isolate: wait until the
+        // first request is in MockClient and segments 2 & 3 are queued.
+        for (var i = 0; i < 200 && service.queuedSegments < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
         expect(service.inFlightTranscriptions, 1);
         expect(service.queuedSegments, 2);
 
@@ -195,7 +198,9 @@ void main() {
           _emitSpeechBurst(capture, startMs: i * 2000);
         }
 
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (var i = 0; i < 200 && service.droppedSegments < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
         expect(service.queuedSegments, 2);
         expect(service.droppedSegments, 2);
 

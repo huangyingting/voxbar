@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../data/app_catalogs.dart';
 import '../models/domain_models.dart';
 import 'audio_capture_service.dart';
+import 'audio_pipeline.dart';
 import 'background_compute.dart';
 import 'diagnostics_service.dart';
 import 'glossary_service.dart';
@@ -876,9 +877,12 @@ class LiveTranscriptionService {
   StreamSubscription<AudioPcmFrame>? _pcmSub;
   Timer? _inactivityTimer;
 
-  late ChannelVadBuffer _micVad;
-  late ChannelVadBuffer _systemVad;
-  final List<SileroVad> _sileroVads = [];
+  /// Speech detection and segmenting, on its own isolate.
+  AudioPipeline? _pipeline;
+
+  /// Which channels have speech going on (from the pipeline).
+  final Map<AudioChannel, bool> _speaking = {};
+  bool _catchingUp = false;
   ChannelSpeakerTracker? _micSpeakers;
   ChannelSpeakerTracker? _systemSpeakers;
   SpeakerDirectory? _speakerDirectory;
@@ -999,13 +1003,10 @@ class LiveTranscriptionService {
     final next = prev == null ? rtf : prev * 0.6 + rtf * 0.4;
     _measuredRealtimeFactor = next;
     if (_running) {
-      final cap = _liveSegmentCapMs();
-      _micVad
-        ..maxSegmentMs = cap
-        ..decodeRealtimeFactor = next;
-      _systemVad
-        ..maxSegmentMs = cap
-        ..decodeRealtimeFactor = next;
+      _pipeline?.configure(
+        maxSegmentMs: _liveSegmentCapMs(),
+        decodeRealtimeFactor: next,
+      );
     }
   }
 
@@ -1150,40 +1151,13 @@ class LiveTranscriptionService {
       immediate: true,
     );
 
-    _closeSileroVads();
     final sileroPath = modelPathResolver?.call(
       effectiveSettings.activeVadModelId,
     );
-    SileroVad? openSilero() {
-      final vad = sileroPath == null
-          ? null
-          : ffiEngine?.openSileroVad(sileroPath);
-      if (vad != null) _sileroVads.add(vad);
-      return vad;
-    }
-
     final preset = VadPreset.of(
       effectiveSettings.recordingEnvironment,
       speechThreshold: effectiveSettings.vadSpeechThreshold,
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
-    );
-    _micVad = ChannelVadBuffer(
-      channel: AudioChannel.mic,
-      speechThreshold: preset.speechThreshold,
-      silenceTailMs: preset.silenceTailMs,
-      maxSegmentMs: _liveSegmentCapMs(),
-      silero: openSilero(),
-      speechProbability: preset.sileroProbability,
-      realtime: true,
-    );
-    _systemVad = ChannelVadBuffer(
-      channel: AudioChannel.system,
-      speechThreshold: preset.speechThreshold,
-      silenceTailMs: preset.silenceTailMs,
-      maxSegmentMs: _liveSegmentCapMs(),
-      silero: openSilero(),
-      speechProbability: preset.sileroProbability,
-      realtime: true,
     );
     final directory =
         speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You');
@@ -1202,6 +1176,29 @@ class LiveTranscriptionService {
       diarize: true,
       fixed: null,
       canBeYou: false,
+    );
+
+    // Speech detection and segmenting run on the pipeline's isolate; this
+    // one forwards frames and handles what it finds.
+    final previous = _pipeline;
+    if (previous != null) unawaited(previous.close());
+    _speaking.clear();
+    _catchingUp = false;
+    final channel = PipelineChannelConfig(
+      speechThreshold: preset.speechThreshold,
+      silenceTailMs: preset.silenceTailMs,
+      maxSegmentMs: _liveSegmentCapMs(),
+      speechProbability: preset.sileroProbability,
+    );
+    _pipeline = AudioPipeline.start(
+      channels: {for (final ch in AudioChannel.values) ch: channel},
+      shimPath: sileroPath == null ? null : ffiEngine?.speechShimPath,
+      sileroModelPath: sileroPath,
+      speakerAudio: {
+        for (final ch in AudioChannel.values)
+          if (_trackerFor(ch)?.isDiarized ?? false) ch,
+      },
+      onEvent: _onPipelineEvent,
     );
 
     _pcmSub = audioCapture.pcmFrames.listen(_handlePcmFrame);
@@ -1261,11 +1258,10 @@ class LiveTranscriptionService {
     }
   }
 
-  void _closeSileroVads() {
-    for (final vad in _sileroVads) {
-      vad.close();
-    }
-    _sileroVads.clear();
+  void _closePipeline() {
+    final pipeline = _pipeline;
+    _pipeline = null;
+    if (pipeline != null) unawaited(pipeline.close());
   }
 
   /// Ends the diarizer streams so every turn gets its final speaker.
@@ -1292,8 +1288,9 @@ class LiveTranscriptionService {
     _paused = true;
     _recordingClock.stop();
     _resetInterimState();
-    await _flushBothChannels();
-    unawaited(_finishSpeakerStreams());
+    // Paused at once; the speech in progress is transcribed as the
+    // pipeline hands it over.
+    unawaited(_flushBothChannels().then((_) => _finishSpeakerStreams()));
   }
 
   void resume() {
@@ -1337,7 +1334,7 @@ class LiveTranscriptionService {
       lastPerformance = report;
       diagnostics?.info('perf', 'Recording performance', data: report.toJson());
     }
-    _closeSileroVads();
+    _closePipeline();
     unawaited(_finishSpeakerStreams());
     if (ffiEngine != null) {
       if (releaseModelsAsync) {
@@ -1384,10 +1381,12 @@ class LiveTranscriptionService {
   }
 
   Future<void> _flushBothChannels() async {
-    final micSeg = _micVad.flush();
-    if (micSeg != null) _enqueueSegment(micSeg);
-    final sysSeg = _systemVad.flush();
-    if (sysSeg != null) _enqueueSegment(sysSeg);
+    final pipeline = _pipeline;
+    if (pipeline != null) {
+      for (final segment in await pipeline.flush()) {
+        _onSegment(segment);
+      }
+    }
     final pendingDrain = _drainTask;
     if (pendingDrain != null) {
       await pendingDrain;
@@ -1399,8 +1398,9 @@ class LiveTranscriptionService {
   void _updateCatchUp() {
     if (!_running) return;
     final behind = _pendingSegments.length >= 2;
-    _micVad.catchingUp = behind;
-    _systemVad.catchingUp = behind;
+    if (behind == _catchingUp) return;
+    _catchingUp = behind;
+    _pipeline?.configure(catchingUp: behind);
   }
 
   void _enqueueSegment(VadSegment segment) {
@@ -1543,76 +1543,81 @@ class LiveTranscriptionService {
       rms: raw.rms,
       timestampMs: clock,
     );
-    final vad = frame.channel == AudioChannel.mic ? _micVad : _systemVad;
-    final speakers = _trackerFor(frame.channel);
-    final samples = vad.silero != null || (speakers?.isDiarized ?? false)
-        ? pcm16To16kFloat(frame.pcm16, frame.sampleRate)
-        : null;
-    if (samples != null) speakers?.addAudio(samples);
-    final wasSpeaking = vad.isSpeaking;
-    final completed = vad.ingestFrame(frame, samples16k: samples);
-    if (vad.isSpeaking != wasSpeaking) {
-      diagnostics?.updateTelemetry(
-        (cur) => cur.copyWith(
-          vadMicSpeaking: frame.channel == AudioChannel.mic
-              ? vad.isSpeaking
-              : cur.vadMicSpeaking,
-          vadSystemSpeaking: frame.channel == AudioChannel.system
-              ? vad.isSpeaking
-              : cur.vadSystemSpeaking,
-        ),
-      );
-    }
+    _pipeline?.push(frame);
+  }
 
-    if (vad.isSpeaking) {
-      final now = DateTime.now();
-      _lastSpeechAt = now;
-      final interim = _latestInterimText[frame.channel];
-      final hasInterim = interim != null && interim.isNotEmpty;
-      _safeEmitPartial(
-        LivePartialTranscript(
-          channel: frame.channel,
-          speakerLabel: _speakerLabel(frame.channel),
-          text: hasInterim
-              ? interim
-              : 'Listening on ${frame.channel == AudioChannel.mic ? 'mic' : 'system audio'}…',
-          rms: frame.rms,
-          durationMs: vad.activeDurationMs,
-          isActive: true,
-          isInterimResult: hasInterim,
-        ),
-      );
+  /// What the pipeline found, in the order the audio produced it.
+  void _onPipelineEvent(PipelineEvent event) {
+    if (!_running) return;
+    final channel = event.channel;
+    switch (event) {
+      case PipelineSpeakerAudio(:final samples):
+        _trackerFor(channel)?.addAudio(samples);
+      case PipelineSpeakerCount(:final samples):
+        _trackerFor(channel)?.countAudio(samples);
+      case PipelineSpeaking(:final speaking):
+        _speaking[channel] = speaking;
+        _lastSpeechAt = DateTime.now();
+        diagnostics?.updateTelemetry(
+          (cur) => cur.copyWith(
+            vadMicSpeaking: channel == AudioChannel.mic
+                ? speaking
+                : cur.vadMicSpeaking,
+            vadSystemSpeaking: channel == AudioChannel.system
+                ? speaking
+                : cur.vadSystemSpeaking,
+          ),
+        );
+        if (speaking) {
+          final interim = _latestInterimText[channel];
+          final hasInterim = interim != null && interim.isNotEmpty;
+          _safeEmitPartial(
+            LivePartialTranscript(
+              channel: channel,
+              speakerLabel: _speakerLabel(channel),
+              text: hasInterim
+                  ? interim
+                  : 'Listening on ${channel == AudioChannel.mic ? 'mic' : 'system audio'}…',
+              rms: 0,
+              durationMs: 0,
+              isActive: true,
+              isInterimResult: hasInterim,
+            ),
+          );
+        }
+      case PipelinePauseOnset(:final segment):
+        // A pause may be the end: decode what was said so far now, so the
+        // text is ready when the pause is confirmed (or is the caption).
+        _speculate(channel, segment);
+      case PipelineSegment(:final segment):
+        _onSegment(segment);
     }
+  }
 
-    // A pause may be the end: decode what was said so far now, so the text
-    // is ready when the pause is confirmed (or is the caption if not).
-    final pause = vad.takePauseOnset();
-    if (pause != null) _speculate(frame.channel, pause);
-
-    if (completed != null) {
-      // The decode started at the pause is this segment's text when no
-      // speech came after it.
-      final speculation = _speculations[frame.channel];
-      if (speculation != null &&
-          speculation.segment.startSample == completed.startSample &&
-          speculation.segment.speechEndMs == completed.speechEndMs) {
-        speculation.reused = true;
-        _reusedDecode[completed] = speculation;
-      }
-      _resetInterimState(channel: frame.channel);
-      _safeEmitPartial(
-        LivePartialTranscript(
-          channel: frame.channel,
-          speakerLabel: _speakerLabel(frame.channel),
-          text: '',
-          rms: 0,
-          durationMs: 0,
-          isActive: false,
-          isInterimResult: false,
-        ),
-      );
-      _enqueueSegment(completed);
+  /// A finished segment: decoded already at its pause when no speech came
+  /// after it, otherwise queued.
+  void _onSegment(VadSegment completed) {
+    final channel = completed.channel;
+    final speculation = _speculations[channel];
+    if (speculation != null &&
+        speculation.segment.startSample == completed.startSample &&
+        speculation.segment.speechEndMs == completed.speechEndMs) {
+      speculation.reused = true;
+      _reusedDecode[completed] = speculation;
     }
+    _resetInterimState(channel: channel);
+    _safeEmitPartial(
+      LivePartialTranscript(
+        channel: channel,
+        speakerLabel: _speakerLabel(channel),
+        text: '',
+        rms: 0,
+        durationMs: 0,
+        isActive: false,
+        isInterimResult: false,
+      ),
+    );
+    _enqueueSegment(completed);
   }
 
   /// Starts decoding [segment], the speech up to a pause that just began,
@@ -1705,14 +1710,13 @@ class LiveTranscriptionService {
     );
     if (normalized.isEmpty) return;
     _latestInterimText[channel] = normalized;
-    final vad = channel == AudioChannel.mic ? _micVad : _systemVad;
     _safeEmitPartial(
       LivePartialTranscript(
         channel: channel,
         speakerLabel: _speakerLabel(channel),
         text: normalized,
         rms: segment.peakRms,
-        durationMs: vad.isSpeaking ? vad.activeDurationMs : segment.durationMs,
+        durationMs: segment.durationMs,
         isActive: true,
         isInterimResult: true,
       ),
@@ -1897,6 +1901,8 @@ class LiveTranscriptionService {
 
   void _checkInactivity() {
     if (!_running || _paused || _lastSpeechAt == null) return;
+    // Speech going on: speech events only mark when it starts and stops.
+    if (_speaking.values.any((s) => s)) _lastSpeechAt = DateTime.now();
     final silentSeconds = DateTime.now().difference(_lastSpeechAt!).inSeconds;
     final pauseThresholdSec = _settings.inactivityAutoPauseSec;
     final stopThresholdSec = _settings.inactivityAutoStopSec;
