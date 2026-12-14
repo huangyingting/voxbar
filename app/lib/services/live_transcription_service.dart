@@ -33,6 +33,7 @@ class VadSegment {
     this.startSample = 0,
     this.endSample = 0,
     int? speechEndMs,
+    this.echo = false,
   }) : speechEndMs = speechEndMs ?? endMs;
 
   final AudioChannel channel;
@@ -50,6 +51,10 @@ class VadSegment {
   /// confirmed the end.
   final int speechEndMs;
   final int endSample;
+
+  /// Mic speech that was only the system audio heard again (speakers): not
+  /// transcribed ([MicEchoCanceller]).
+  final bool echo;
 
   int get durationMs => math.max(0, endMs - startMs);
 }
@@ -1224,6 +1229,10 @@ class LiveTranscriptionService {
       channels: {for (final ch in AudioChannel.values) ch: channel},
       shimPath: sileroPath == null ? null : ffiEngine?.speechShimPath,
       sileroModelPath: sileroPath,
+      // The mic hears the system audio from the speakers: find its echo.
+      echoShimPath: audioMode == AudioSourceMode.micAndSystem
+          ? ffiEngine?.speechShimPath
+          : null,
       speakerAudio: {
         for (final ch in AudioChannel.values)
           if (_trackerFor(ch)?.isDiarized ?? false) ch,
@@ -1564,7 +1573,14 @@ class LiveTranscriptionService {
     // catches up with the recording time.
     final now = _startOffsetMs + _recordingClock.elapsedMilliseconds;
     var clock = _channelClockMs[raw.channel] ?? _startOffsetMs;
-    if (now - clock > 1500) clock = now - raw.durationMs;
+    if (now - clock > 1500) {
+      diagnostics?.info(
+        'audio',
+        'Channel caught up with the recording after a gap',
+        data: {'channel': raw.channel.name, 'gapMs': now - clock},
+      );
+      clock = now - raw.durationMs;
+    }
     _channelClockMs[raw.channel] = clock + raw.durationMs;
     final frame = AudioPcmFrame(
       channel: raw.channel,
@@ -1587,6 +1603,14 @@ class LiveTranscriptionService {
         _trackerFor(channel)?.countAudio(samples);
       case PipelineSpeakerSkip(:final samples):
         _trackerFor(channel)?.skipAudio(samples);
+      case PipelineEchoAlign(:final leadMs, :final relearn):
+        diagnostics?.info(
+          'vad',
+          relearn
+              ? 'Echo canceller looking for the echo again'
+              : 'Echo canceller followed a clock change',
+          data: {'referenceLeadMs': leadMs},
+        );
       case PipelineSpeaking(:final speaking):
         _speaking[channel] = speaking;
         _lastSpeechAt = DateTime.now();
@@ -1620,7 +1644,7 @@ class LiveTranscriptionService {
       case PipelinePauseOnset(:final segment):
         // A pause may be the end: decode what was said so far now, so the
         // text is ready when the pause is confirmed (or is the caption).
-        _speculate(channel, segment);
+        if (!segment.echo) _speculate(channel, segment);
       case PipelineSegment(:final segment):
         _onSegment(segment);
     }
@@ -1649,6 +1673,16 @@ class LiveTranscriptionService {
         isInterimResult: false,
       ),
     );
+    if (completed.echo) {
+      // The system audio heard again: its own channel has the words.
+      perf.recordEcho(completed.durationMs);
+      diagnostics?.info(
+        'vad',
+        'Mic segment is echo of the system audio; not transcribed',
+        data: {'durationMs': completed.durationMs},
+      );
+      return;
+    }
     _enqueueSegment(completed);
   }
 

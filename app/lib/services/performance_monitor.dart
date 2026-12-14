@@ -93,6 +93,8 @@ class PerformanceReport {
     required this.frameWorkMs,
     required this.frameWorkMaxMs,
     this.slowFrameCount = 0,
+    this.echoCount = 0,
+    this.echoAudioSeconds = 0,
     required this.loopLagP95Ms,
     required this.loopLagMaxMs,
     required this.finalCount,
@@ -122,6 +124,10 @@ class PerformanceReport {
   /// Frames whose handling took over [PerformanceMonitor.slowFrameMs]: a
   /// whole display frame of the UI isolate.
   final int slowFrameCount;
+
+  /// Mic segments that were the system audio's echo, not transcribed.
+  final int echoCount;
+  final double echoAudioSeconds;
 
   /// How late a 100 ms timer fired: the UI isolate being busy.
   final int loopLagP95Ms;
@@ -168,6 +174,8 @@ class PerformanceReport {
     'frameWorkSharePct': (frameWorkShare * 100).toStringAsFixed(2),
     'frameWorkMaxMs': frameWorkMaxMs.toStringAsFixed(1),
     'slowFrames': slowFrameCount,
+    'echoSegments': echoCount,
+    'echoAudioSeconds': echoAudioSeconds.toStringAsFixed(1),
     'loopLagP95Ms': loopLagP95Ms,
     'loopLagMaxMs': loopLagMaxMs,
     'finals': finalCount,
@@ -210,6 +218,8 @@ class PerformanceMonitor {
   int _frameWorkUs = 0;
   int _frameWorkMaxUs = 0;
   int _slowFrames = 0;
+  int _echoes = 0;
+  int _echoAudioMs = 0;
 
   /// A frame's handling over this blocks a whole 60 Hz display frame.
   static const int slowFrameMs = 16;
@@ -234,6 +244,8 @@ class PerformanceMonitor {
     _frameWorkUs = 0;
     _frameWorkMaxUs = 0;
     _slowFrames = 0;
+    _echoes = 0;
+    _echoAudioMs = 0;
     _lags.clear();
     _finals = 0;
     _finalAudioMs = 0;
@@ -306,6 +318,12 @@ class PerformanceMonitor {
     return report;
   }
 
+  /// A mic segment that was echo, of [audioMs], skipped.
+  void recordEcho(int audioMs) {
+    _echoes++;
+    _echoAudioMs += audioMs;
+  }
+
   void recordFrameWork(int microseconds) {
     _frames++;
     _frameWorkUs += microseconds;
@@ -351,6 +369,8 @@ class PerformanceMonitor {
       frameWorkMs: _frameWorkUs / 1000,
       frameWorkMaxMs: _frameWorkMaxUs / 1000,
       slowFrameCount: _slowFrames,
+      echoCount: _echoes,
+      echoAudioSeconds: _echoAudioMs / 1000,
       loopLagP95Ms: _percentile(_lags, 0.95),
       loopLagMaxMs: _lags.isEmpty ? 0 : _lags.reduce(math.max),
       finalCount: _finals,

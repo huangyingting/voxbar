@@ -1181,3 +1181,134 @@ class SileroVad {
     _capacity = 0;
   }
 }
+
+typedef _AecOpenNative = Pointer<Void> Function(Int32, Int32, Int32);
+typedef _AecOpenDart = Pointer<Void> Function(int, int, int);
+typedef _AecProcessNative = Int32 Function(
+  Pointer<Void>,
+  Pointer<Int16>,
+  Pointer<Int16>,
+  Pointer<Int16>,
+  Int32,
+);
+typedef _AecProcessDart = int Function(
+  Pointer<Void>,
+  Pointer<Int16>,
+  Pointer<Int16>,
+  Pointer<Int16>,
+  int,
+);
+
+typedef _AecPeakNative = Int32 Function(Pointer<Void>, Pointer<Float>);
+typedef _AecPeakDart = int Function(Pointer<Void>, Pointer<Float>);
+
+/// Removes the echo of a reference (the system audio, what the speakers
+/// play) from microphone audio with speexdsp's adaptive filter, over 16-bit
+/// mono at one sample rate. Not thread-safe; use from one isolate.
+class AcousticEchoCanceller {
+  AcousticEchoCanceller._(
+    this._handle,
+    this.frameSamples,
+    this._process,
+    this._peak,
+    this._reset,
+    this._close,
+  );
+
+  /// Opens one on the calling isolate from the speech shim at [shimPath];
+  /// null when it fails (or the shim predates echo cancellation).
+  /// [frameSamples] per step, [filterSamples] of echo tail.
+  static AcousticEchoCanceller? openAt(
+    String shimPath, {
+    int frameSamples = 160,
+    int filterSamples = 4000,
+    int sampleRate = 16000,
+  }) {
+    try {
+      preloadShimDependencies(shimPath);
+      final lib = DynamicLibrary.open(shimPath);
+      final open = lib.lookupFunction<_AecOpenNative, _AecOpenDart>(
+        'voxbar_aec_open',
+      );
+      final handle = open(frameSamples, filterSamples, sampleRate);
+      if (handle == nullptr) return null;
+      return AcousticEchoCanceller._(
+        handle,
+        frameSamples,
+        lib.lookupFunction<_AecProcessNative, _AecProcessDart>(
+          'voxbar_aec_process',
+        ),
+        lib.lookupFunction<_AecPeakNative, _AecPeakDart>('voxbar_aec_peak'),
+        lib.lookupFunction<_VadHandleNative, _VadHandleDart>(
+          'voxbar_aec_reset',
+        ),
+        lib.lookupFunction<_VadHandleNative, _VadHandleDart>(
+          'voxbar_aec_close',
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final int frameSamples;
+  Pointer<Void> _handle;
+  final _AecProcessDart _process;
+  final _AecPeakDart _peak;
+  final _VadHandleDart _reset;
+  final _VadHandleDart _close;
+  Pointer<Int16> _mic = nullptr;
+  Pointer<Int16> _ref = nullptr;
+  Pointer<Int16> _out = nullptr;
+  int _capacity = 0;
+
+  /// [mic] without the echo of [ref] (same length, a multiple of
+  /// [frameSamples]).
+  Int16List process(Int16List mic, Int16List ref) {
+    if (_handle == nullptr || mic.isEmpty) return Int16List.fromList(mic);
+    if (mic.length > _capacity) {
+      for (final p in [_mic, _ref, _out]) {
+        if (p != nullptr) calloc.free(p);
+      }
+      _capacity = mic.length;
+      _mic = calloc<Int16>(_capacity);
+      _ref = calloc<Int16>(_capacity);
+      _out = calloc<Int16>(_capacity);
+    }
+    _mic.asTypedList(mic.length).setAll(0, mic);
+    _ref.asTypedList(mic.length).setAll(0, ref);
+    final frames = _process(_handle, _mic, _ref, _out, mic.length);
+    if (frames < 0) return Int16List.fromList(mic);
+    return Int16List.fromList(_out.asTypedList(mic.length));
+  }
+
+  /// Where the learned echo path is strongest (samples behind the
+  /// reference) and the share of its energy there (near 0: nothing
+  /// learned); null on failure.
+  (int, double)? peak() {
+    if (_handle == nullptr) return null;
+    final share = calloc<Float>();
+    try {
+      final at = _peak(_handle, share);
+      return at < 0 ? null : (at, share.value);
+    } finally {
+      calloc.free(share);
+    }
+  }
+
+  /// Forgets the learned echo path.
+  void reset() {
+    if (_handle != nullptr) _reset(_handle);
+  }
+
+  void close() {
+    if (_handle == nullptr) return;
+    _close(_handle);
+    _handle = nullptr;
+    for (final p in [_mic, _ref, _out]) {
+      if (p != nullptr) calloc.free(p);
+    }
+    _mic = _ref = _out = nullptr;
+    _capacity = 0;
+  }
+}

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../models/domain_models.dart';
 import 'audio_capture_service.dart';
+import 'echo_canceller.dart';
 import 'live_transcription_service.dart';
 import 'native_ffi_engine_service.dart';
 import 'speaker_pipeline.dart';
@@ -79,6 +80,15 @@ class PipelineSpeakerCount extends PipelineEvent {
   final int samples;
 }
 
+/// The mic's echo canceller moved its reference ([leadMs] ahead of the
+/// mic), keeping what it learned or starting over ([relearn]).
+class PipelineEchoAlign extends PipelineEvent {
+  const PipelineEchoAlign(this.leadMs, {required this.relearn})
+    : super(AudioChannel.mic);
+  final int leadMs;
+  final bool relearn;
+}
+
 /// Audio of a diarized channel left out of diarization: a long silence
 /// ([ChannelSpeakerTracker.skipAudio]).
 class PipelineSpeakerSkip extends PipelineEvent {
@@ -111,6 +121,7 @@ class AudioPipeline {
     String? shimPath,
     String? sileroModelPath,
     Set<AudioChannel> speakerAudio = const {},
+    String? echoShimPath,
   }) {
     final pipeline = AudioPipeline._(onEvent);
     pipeline._inbox.listen(pipeline._receive);
@@ -124,6 +135,7 @@ class AudioPipeline {
         shimPath,
         sileroModelPath,
         [for (final ch in speakerAudio) ch.index],
+        echoShimPath,
       ], debugName: 'voxbar-audio-pipeline').then((isolate) {
         pipeline._isolate = isolate;
         if (pipeline._closed) isolate.kill(priority: Isolate.immediate);
@@ -217,6 +229,8 @@ class AudioPipeline {
         _onEvent(
           PipelineSpeakerCount(AudioChannel.values[m[1]! as int], m[2]! as int),
         );
+      case 'echoAlign':
+        _onEvent(PipelineEchoAlign(m[1]! as int, relearn: m[2]! as bool));
       case 'speakerSkip':
         _onEvent(
           PipelineSpeakerSkip(AudioChannel.values[m[1]! as int], m[2]! as int),
@@ -230,7 +244,7 @@ class AudioPipeline {
   }
 }
 
-List<Object?> _encodeSegment(VadSegment s) => [
+List<Object?> _encodeSegment(VadSegment s, {bool echo = false}) => [
   s.channel.index,
   TransferableTypedData.fromList([s.pcm16]),
   s.sampleRate,
@@ -241,6 +255,7 @@ List<Object?> _encodeSegment(VadSegment s) => [
   s.startSample,
   s.endSample,
   s.speechEndMs,
+  echo,
 ];
 
 VadSegment _decodeSegment(List<Object?> v) => VadSegment(
@@ -254,6 +269,7 @@ VadSegment _decodeSegment(List<Object?> v) => VadSegment(
   startSample: v[7]! as int,
   endSample: v[8]! as int,
   speechEndMs: v[9]! as int,
+  echo: v[10]! as bool,
 );
 
 void _pipelineMain(List<Object?> args) {
@@ -266,6 +282,18 @@ void _pipelineMain(List<Object?> args) {
   final speakerAudio = {
     for (final i in args[4]! as List<Object?>) AudioChannel.values[i! as int],
   };
+  final echoShim = args[5] as String?;
+  final aec = echoShim == null
+      ? null
+      : AcousticEchoCanceller.openAt(
+          echoShim,
+          filterSamples: MicEchoCanceller.filterSamples,
+        );
+  final echo = aec == null ? null : MicEchoCanceller(aec)
+    ?..onRealign = (lead, relearn) => out.send(['echoAlign', lead, relearn]);
+  bool isEcho(VadSegment s) =>
+      s.channel == AudioChannel.mic &&
+      (echo?.isEcho(s.startMs, s.speechEndMs) ?? false);
 
   final silero = <SileroVad>[];
   SileroVad? openSilero() {
@@ -317,6 +345,14 @@ void _pipelineMain(List<Object?> args) {
           rms: m[4]! as double,
           timestampMs: m[5]! as int,
         );
+        if (echo != null) {
+          final pcm16k = _int16At16k(pcm, sampleRate, samples);
+          if (channel == AudioChannel.system) {
+            echo.addSystem(frame.timestampMs, pcm16k);
+          } else {
+            echo.addMic(frame.timestampMs, pcm16k);
+          }
+        }
         final completed = vad.ingestFrame(frame, samples16k: samples);
         if (wantsAudio && samples != null) {
           feeds[channel]!.add(
@@ -329,9 +365,14 @@ void _pipelineMain(List<Object?> args) {
           out.send(['speaking', channel.index, vad.isSpeaking]);
         }
         final onset = vad.takePauseOnset();
-        if (onset != null) out.send(['onset', _encodeSegment(onset)]);
+        if (onset != null) {
+          out.send(['onset', _encodeSegment(onset, echo: isEcho(onset))]);
+        }
         if (completed != null) {
-          out.send(['segment', _encodeSegment(completed)]);
+          out.send([
+            'segment',
+            _encodeSegment(completed, echo: isEcho(completed)),
+          ]);
         }
       case 'config':
         for (final vad in vads.values) {
@@ -343,19 +384,21 @@ void _pipelineMain(List<Object?> args) {
         for (final feed in feeds.values) {
           feed.skipHeld();
         }
+        echo?.flush();
         final segments = <List<Object?>>[];
         for (final ch in AudioChannel.values) {
           final vad = vads[ch]!;
           final wasSpeaking = vad.isSpeaking;
           final seg = vad.flush();
           if (wasSpeaking) out.send(['speaking', ch.index, false]);
-          if (seg != null) segments.add(_encodeSegment(seg));
+          if (seg != null) segments.add(_encodeSegment(seg, echo: isEcho(seg)));
         }
         out.send(['flushed', m[1], segments]);
       case 'close':
         for (final vad in silero) {
           vad.close();
         }
+        echo?.close();
         inbox.close();
         Isolate.exit();
     }
@@ -408,5 +451,16 @@ class _DiarizerFeed {
     'speakerAudio',
     channel.index,
     TransferableTypedData.fromList([samples]),
+  ]);
+}
+
+/// A frame as 16 kHz 16-bit samples: the bytes themselves at 16 kHz.
+Int16List _int16At16k(Uint8List pcm, int sampleRate, Float32List? samples16k) {
+  if (sampleRate == 16000 && pcm.offsetInBytes.isEven) {
+    return pcm.buffer.asInt16List(pcm.offsetInBytes, pcm.length ~/ 2);
+  }
+  final samples = samples16k ?? pcm16To16kFloat(pcm, sampleRate);
+  return Int16List.fromList([
+    for (final v in samples) (v.clamp(-1.0, 1.0) * 32767).round(),
   ]);
 }

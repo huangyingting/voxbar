@@ -467,6 +467,8 @@ jobs:
           export VOXBAR_COHERE_MODEL_PATH="$(cygpath -w "$M/cohere-transcribe-2-nano-q5_k.gguf")"
           export VOXBAR_SENSEVOICE_MODEL_DIR="$(cygpath -w "$M/sensevoice-small-int8")"
           flutter test test/local_asr_integration_test.dart -r expanded
+          # The mic's echo of the system audio is found; the user isn't.
+          flutter test test/echo_cancellation_test.dart -r expanded
           # Speech replayed in real time through the live pipeline: the UI
           # isolate stays free and text keeps up with the speech.
           VOXBAR_BENCH=1 VOXBAR_BENCH_SECONDS=120 \
@@ -724,6 +726,8 @@ jobs:
         run: |
           bash scripts/fetch_test_models.sh ~/voxbar-test-models
           flutter test test/local_asr_integration_test.dart -r expanded
+          # The mic's echo of the system audio is found; the user isn't.
+          flutter test test/echo_cancellation_test.dart -r expanded
 
       # Speech replayed in real time through the live pipeline: the UI
       # isolate stays free and text keeps up with the speech.

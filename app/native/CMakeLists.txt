@@ -67,6 +67,26 @@ if(VOXBAR_TARGET STREQUAL "sherpa")
   add_library(voxbar_sherpa SHARED voxbar_ffi_shim.c)
   voxbar_configure_common(voxbar_sherpa "voxbar_sherpa")
 
+  # Acoustic echo cancellation for the microphone (speexdsp, vendored).
+  set(_voxbar_speexdsp "${CMAKE_CURRENT_SOURCE_DIR}/third_party/speexdsp")
+  set(_voxbar_speexdsp_sources
+    "${_voxbar_speexdsp}/mdf.c"
+    "${_voxbar_speexdsp}/fftwrap.c"
+    "${_voxbar_speexdsp}/smallft.c"
+  )
+  target_sources(voxbar_sherpa PRIVATE voxbar_aec.c ${_voxbar_speexdsp_sources})
+  target_include_directories(voxbar_sherpa PRIVATE
+    "${_voxbar_speexdsp}" "${_voxbar_speexdsp}/include")
+  set_source_files_properties(${_voxbar_speexdsp_sources} PROPERTIES
+    COMPILE_DEFINITIONS HAVE_CONFIG_H)
+  if(MSVC)
+    set_source_files_properties(${_voxbar_speexdsp_sources} PROPERTIES
+      COMPILE_OPTIONS "/w")
+  else()
+    set_source_files_properties(${_voxbar_speexdsp_sources} PROPERTIES
+      COMPILE_OPTIONS "-w")
+  endif()
+
   if(VOXBAR_SHERPA_INCLUDE_DIR AND VOXBAR_SHERPA_LIBS)
     target_include_directories(voxbar_sherpa PRIVATE "${VOXBAR_SHERPA_INCLUDE_DIR}")
     target_link_libraries(voxbar_sherpa PRIVATE ${VOXBAR_SHERPA_LIBS})
