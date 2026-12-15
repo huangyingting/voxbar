@@ -786,8 +786,10 @@ jobs:
           flutter test -r expanded --tags native --concurrency 1
 
       # Speed on Apple Silicon (the runner is a virtual M1), next to Linux's
-      # and Windows' in the run's summary. A VM has no Neural Engine and its
-      # GPU is virtual: this measures the CPU path.
+      # and Windows' in the run's summary. A VM has no Neural Engine, and its
+      # GPU is a paravirtual one that Cohere Transcribe (Metal) runs on at
+      # a fraction of a Mac's speed: its numbers are recorded, its latency
+      # bound loosened.
       - name: Real-time transcription benchmark
         env:
           VOXBAR_BENCH: '1'
@@ -798,6 +800,7 @@ jobs:
           VOXBAR_BENCH_MODEL=sensevoice-small-int8 VOXBAR_BENCH_SECONDS=300 \
             flutter test -r expanded test/native/realtime_benchmark_test.dart
           VOXBAR_BENCH_MODEL=cohere-transcribe-2-nano-q5_k VOXBAR_BENCH_SECONDS=120 \
+          VOXBAR_BENCH_MAX_P95_MS=15000 \
             flutter test -r expanded test/native/realtime_benchmark_test.dart
 
       - name: Launch VoxBar.app and check it keeps running
