@@ -246,9 +246,13 @@ void main() {
         );
         await capture.play(wav);
         // Audio arrives faster than real time: let the pipeline and
-        // transcription catch up (idle for 1.5 s).
+        // transcription catch up. Speech detection may still be working
+        // through the audio while nothing is queued (slow CI machines), so
+        // wait for all six turns, up to a limit, then for 1.5 s of quiet.
+        final deadline = DateTime.now().add(const Duration(minutes: 2));
         var idleSince = DateTime.now();
-        while (DateTime.now().difference(idleSince).inMilliseconds < 1500) {
+        while (DateTime.now().difference(idleSince).inMilliseconds < 1500 ||
+            (turns.length < 6 && DateTime.now().isBefore(deadline))) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           if (session.queuedSegments > 0 ||
               session.inFlightTranscriptions > 0) {
