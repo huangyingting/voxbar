@@ -67,6 +67,7 @@ class CloudAiException implements Exception {
     final ours = !const {
       'quota_exceeded',
       'upgrade_required',
+      'app_update_required',
       'signed_out',
       'unauthorized',
       'network',
@@ -83,6 +84,7 @@ class CloudAiException implements Exception {
       "You've used this month's AI allowance. Upgrade to Pro for more.",
     ),
     'upgrade_required' => tx('This feature is part of VoxBar Pro.'),
+    'app_update_required' => tx('Update VoxBar to keep using VoxBar Cloud.'),
     'signed_out' || 'unauthorized' => tx('Sign in to VoxBar Cloud again.'),
     'network' => tx('VoxBar Cloud is not reachable. Check your connection.'),
     'rate_limited' => tx('Too many requests. Try again in a minute.'),

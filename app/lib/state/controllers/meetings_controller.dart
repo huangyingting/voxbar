@@ -461,6 +461,7 @@ class MeetingsController extends WorkspaceDomain {
   static bool cloudRetryable(String code) => !const {
     'quota_exceeded',
     'upgrade_required',
+    'app_update_required',
     'signed_out',
     'unauthorized',
   }.contains(code);

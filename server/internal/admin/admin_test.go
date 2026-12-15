@@ -77,11 +77,17 @@ func TestStatsSummarizeWhatAppsReported(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	acct, _ := st.CreateAccount(ctx, "ada@example.com", "hash")
+	_ = st.AddUsage(ctx, acct.ID, "2026-12", "summary", 1000, 200)
 	var out strings.Builder
 	if err := Stats(ctx, st, &out, 30, now); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		"Accounts: 1 (1 new in 30 days)",
+		"Plans: free 1",
+		"Used AI in 2026-12: 1 accounts",
+		"summary            1 requests        1000 in        200 out tokens",
 		"Installs: 2 (3 reports)",
 		"Versions: 1.4.57 2",
 		"Platforms: macos 1, windows 1",

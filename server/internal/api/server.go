@@ -75,6 +75,7 @@ type Server struct {
 	feedbackLimit  *limiter
 	telemetryLimit *limiter
 	metrics        *serverMetrics
+	status         *statusFile
 }
 
 // New builds a server from cfg.
@@ -132,20 +133,25 @@ func (s *Server) Handler() http.Handler {
 		s.Version = "dev"
 	}
 	s.metrics = newServerMetrics(s.Version)
+	s.status = &statusFile{path: s.Config.StatusFile}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /metrics", s.metricsHandler)
-	mux.HandleFunc("POST /v1/auth/signup", s.limitIP(s.signup))
-	mux.HandleFunc("POST /v1/auth/login", s.limitIP(s.login))
-	mux.HandleFunc("POST /v1/auth/refresh", s.limitIP(s.refresh))
+	mux.HandleFunc("GET /v1/status", s.statusHandler)
+	// Too old an app is asked to update before it signs in or uses AI;
+	// signing out and deleting the account always work.
+	current := s.requireCurrentApp
+	mux.HandleFunc("POST /v1/auth/signup", current(s.limitIP(s.signup)))
+	mux.HandleFunc("POST /v1/auth/login", current(s.limitIP(s.login)))
+	mux.HandleFunc("POST /v1/auth/refresh", current(s.limitIP(s.refresh)))
 	mux.HandleFunc("POST /v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /v1/account", s.authed(s.account))
 	mux.HandleFunc("DELETE /v1/account", s.authed(s.deleteAccount))
-	mux.HandleFunc("POST /v1/ai/chat", s.authed(s.chat))
-	mux.HandleFunc("POST /v1/ai/run", s.authed(s.run))
+	mux.HandleFunc("POST /v1/ai/chat", current(s.authed(s.chat)))
+	mux.HandleFunc("POST /v1/ai/run", current(s.authed(s.run)))
 	mux.HandleFunc("POST /v1/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /v1/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /v1/billing/webhook", s.webhook)

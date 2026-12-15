@@ -113,6 +113,15 @@ class _FakeServer {
         if (!_authorized(r)) return _error(401, 'unauthorized');
         refreshToken = null;
         return http.Response('', 204);
+      case 'GET /v1/status':
+        return _json({
+          'notice': {
+            'level': 'warning',
+            'en': 'AI answers are slow right now.',
+            'zh': 'AI 回答当前较慢。',
+          },
+          'min_app_version': '1.4.60',
+        });
       case 'POST /v1/feedback':
         feedback.add({...body, 'signedIn': _authorized(r)});
         return _json({'id': '1a2b3c4d0000', 'reference': 'FB-1A2B3C4D'}, 201);
@@ -425,6 +434,36 @@ void main() {
       state.system.buildSupportReport(),
       isNot(contains('ada@example.com')),
     );
+  });
+
+  test('the operators\' notice is shown until closed; a refusal for an '
+      'old app asks for an update', () async {
+    final state = await newState();
+    await state.cloud.refreshStatus();
+    expect(state.cloud.notice(zh: false), 'AI answers are slow right now.');
+    expect(state.cloud.notice(zh: true), 'AI 回答当前较慢。');
+    expect(state.cloud.noticeIsWarning, isTrue);
+    state.cloud.dismissNotice(zh: false);
+    expect(state.cloud.notice(zh: false), isEmpty);
+
+    // Development builds have no version to compare; a refusal still tells.
+    expect(state.cloud.appUpdateRequired, isFalse);
+    await state.cloud.signIn('ada@example.com', 'correct horse');
+    server
+      ..plan = 'pro'
+      ..chatError = 'app_update_required';
+    final error = await state.aiRouter
+        .translateLines(
+          provider: AppCatalogs.voxbarCloudProvider,
+          lines: const ['hola'],
+          language: 'Spanish',
+        )
+        .then<CloudAiException?>(
+          (_) => null,
+          onError: (Object e) => e as CloudAiException,
+        );
+    expect(error!.userMessage, 'Update VoxBar to keep using VoxBar Cloud.');
+    expect(state.cloud.appUpdateRequired, isTrue);
   });
 
   test(

@@ -6,7 +6,7 @@ AI meeting notes for Windows, macOS, Linux, Android and iOS. Speech recognition 
 | --- | --- |
 | [`app/`](app/README.md) | The Flutter app: recording, on-device speech models (ASR, VAD, speaker separation), notes, tasks, calendar, knowledge. |
 | [`server/`](server/README.md) | VoxBar Cloud, a Go service: accounts (email + password), plans and monthly AI allowances, Stripe billing, and the AI endpoint that routes each feature to a model configured on the server. |
-| `docs/` | Product, architecture and UI design notes. |
+| `docs/` | Product, architecture and UI design notes, and [running VoxBar Cloud](docs/OPERATIONS.md). |
 
 ## How the pieces fit
 

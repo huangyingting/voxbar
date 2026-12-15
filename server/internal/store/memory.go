@@ -231,6 +231,33 @@ func (m *Memory) FeedbackByRef(_ context.Context, ref string) (Feedback, error) 
 	return Feedback{}, ErrAmbiguous
 }
 
+func (m *Memory) AccountStats(_ context.Context, period string, since, now time.Time) (AccountStats, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := AccountStats{Plans: map[string]int64{}, Features: map[string]FeatureUse{}}
+	for _, a := range m.accounts {
+		st.Accounts++
+		if !a.CreatedAt.Before(since) {
+			st.NewAccounts++
+		}
+		st.Plans[a.EffectivePlan(now)]++
+	}
+	active := map[string]bool{}
+	for k, u := range m.usage {
+		if k[1] != period {
+			continue
+		}
+		active[k[0]] = true
+		f := st.Features[k[2]]
+		f.Requests += u.Requests
+		f.InputTokens += u.InputTokens
+		f.OutputTokens += u.OutputTokens
+		st.Features[k[2]] = f
+	}
+	st.Active = int64(len(active))
+	return st, nil
+}
+
 func (m *Memory) AddTelemetry(_ context.Context, t Telemetry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

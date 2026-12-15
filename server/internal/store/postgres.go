@@ -269,6 +269,53 @@ func (p *Postgres) FeedbackByRef(ctx context.Context, ref string) (Feedback, err
 	return Feedback{}, ErrAmbiguous
 }
 
+func (p *Postgres) AccountStats(ctx context.Context, period string, since, now time.Time) (AccountStats, error) {
+	st := AccountStats{Plans: map[string]int64{}, Features: map[string]FeatureUse{}}
+	if err := p.pool.QueryRow(ctx,
+		`SELECT count(*), count(*) FILTER (WHERE created_at >= $1) FROM accounts`, since,
+	).Scan(&st.Accounts, &st.NewAccounts); err != nil {
+		return st, err
+	}
+	rows, err := p.pool.Query(ctx,
+		`SELECT CASE WHEN plan <> 'free' AND plan_expires_at IS NOT NULL AND plan_expires_at < $1
+		             THEN 'free' ELSE plan END AS effective, count(*)
+		 FROM accounts GROUP BY effective`, now)
+	if err != nil {
+		return st, err
+	}
+	for rows.Next() {
+		var plan string
+		var n int64
+		if err := rows.Scan(&plan, &n); err != nil {
+			rows.Close()
+			return st, err
+		}
+		st.Plans[plan] = n
+	}
+	rows.Close()
+	if err := p.pool.QueryRow(ctx,
+		`SELECT count(DISTINCT account_id) FROM usage WHERE period = $1`, period,
+	).Scan(&st.Active); err != nil {
+		return st, err
+	}
+	rows, err = p.pool.Query(ctx,
+		`SELECT feature, sum(requests), sum(input_tokens), sum(output_tokens)
+		 FROM usage WHERE period = $1 GROUP BY feature`, period)
+	if err != nil {
+		return st, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var feature string
+		var f FeatureUse
+		if err := rows.Scan(&feature, &f.Requests, &f.InputTokens, &f.OutputTokens); err != nil {
+			return st, err
+		}
+		st.Features[feature] = f
+	}
+	return st, rows.Err()
+}
+
 func (p *Postgres) AddTelemetry(ctx context.Context, t Telemetry) error {
 	data, err := json.Marshal(t)
 	if err != nil {

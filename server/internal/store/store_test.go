@@ -88,6 +88,15 @@ func TestStores(t *testing.T) {
 				t.Fatalf("usage: %+v %v", u, err)
 			}
 
+			stats, err := st.AccountStats(ctx, "2026-12", time.Now().Add(-time.Hour), time.Now())
+			if err != nil || stats.Accounts != 1 || stats.NewAccounts != 1 || stats.Plans["pro"] != 1 ||
+				stats.Active != 1 || stats.Features["summary"].Requests != 2 || stats.Features["ask"].InputTokens != 100 {
+				t.Fatalf("account stats: %+v %v", stats, err)
+			}
+			if later, _ := st.AccountStats(ctx, "2026-12", time.Now(), end.Add(time.Hour)); later.Plans["free"] != 1 || later.NewAccounts != 0 {
+				t.Fatalf("lapsed plan: %+v", later)
+			}
+
 			if err := st.Ping(ctx); err != nil {
 				t.Fatalf("ping: %v", err)
 			}

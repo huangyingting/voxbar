@@ -34,6 +34,9 @@ type Config struct {
 	// MetricsToken guards /metrics (Authorization: Bearer); without one
 	// there is no /metrics.
 	MetricsToken string
+	// StatusFile is the JSON notice and minimum app version the apps are
+	// told (GET /v1/status); re-read when it changes.
+	StatusFile string
 
 	Stripe Stripe
 	Models Models
@@ -108,6 +111,7 @@ func Load() (Config, error) {
 		AIRequestsPerMinute:   envInt("VOXBAR_AI_RPM", 30),
 		AuthRequestsPerMinute: envInt("VOXBAR_AUTH_RPM", 10),
 		MetricsToken:          os.Getenv("VOXBAR_METRICS_TOKEN"),
+		StatusFile:            os.Getenv("VOXBAR_STATUS_FILE"),
 		Stripe: Stripe{
 			SecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
 			WebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),

@@ -10,11 +10,16 @@ import (
 	"github.com/huangyingting/voxbar/server/internal/store"
 )
 
-// Stats prints what the opted-in apps reported over the last [days]:
-// who reports (versions, platforms), how healthy it is (crash-free
-// installs, failed recordings and transcriptions, speed per model) and
-// what is used (operations and their failures, error codes).
+// Stats prints how VoxBar Cloud is used (accounts, plans, this month's AI
+// use per feature) and what the opted-in apps reported over the last
+// [days]: who reports (versions, platforms), how healthy it is
+// (crash-free installs, failed recordings and transcriptions, speed per
+// model) and what is used (operations and their failures, error codes).
 func Stats(ctx context.Context, st store.Store, w io.Writer, days int, now time.Time) error {
+	if err := accountStats(ctx, st, w, days, now); err != nil {
+		return err
+	}
+	fmt.Fprintln(w)
 	reports, err := st.TelemetrySince(ctx, now.AddDate(0, 0, -days))
 	if err != nil {
 		return err
@@ -115,6 +120,39 @@ func Stats(ctx context.Context, st store.Store, w io.Writer, days int, now time.
 	if len(errors) > 0 {
 		fmt.Fprintf(w, "\nErrors: %s\n", top(errors, 10))
 	}
+	return nil
+}
+
+func accountStats(ctx context.Context, st store.Store, w io.Writer, days int, now time.Time) error {
+	period := store.Period(now)
+	a, err := st.AccountStats(ctx, period, now.AddDate(0, 0, -days), now)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "VoxBar Cloud\n")
+	fmt.Fprintf(w, "  Accounts: %d (%d new in %d days)\n", a.Accounts, a.NewAccounts, days)
+	plans := top(a.Plans, 8)
+	if plans == "" {
+		plans = "–"
+	}
+	fmt.Fprintf(w, "  Plans: %s\n", plans)
+	fmt.Fprintf(w, "  Used AI in %s: %d accounts\n", period, a.Active)
+	if len(a.Features) == 0 {
+		return nil
+	}
+	names := sortedKeys(a.Features)
+	sort.SliceStable(names, func(i, j int) bool {
+		return a.Features[names[i]].Requests > a.Features[names[j]].Requests
+	})
+	var requests, in, out int64
+	for _, k := range names {
+		f := a.Features[k]
+		requests += f.Requests
+		in += f.InputTokens
+		out += f.OutputTokens
+		fmt.Fprintf(w, "  %-12s %7d requests %11d in %10d out tokens\n", k, f.Requests, f.InputTokens, f.OutputTokens)
+	}
+	fmt.Fprintf(w, "  %-12s %7d requests %11d in %10d out tokens\n", "total", requests, in, out)
 	return nil
 }
 

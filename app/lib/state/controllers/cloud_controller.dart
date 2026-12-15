@@ -7,6 +7,7 @@ import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
 import '../../services/voxbar_cloud_api.dart';
 import 'settings_controller.dart';
+import '../../services/update_service.dart';
 
 /// Where the VoxBar Cloud refresh token is kept between launches.
 abstract interface class CloudSecretStore {
@@ -161,7 +162,51 @@ class CloudController extends ChangeNotifier implements CloudSession {
       _accessToken = null;
     } else if (code == 'quota_exceeded' || code == 'upgrade_required') {
       unawaited(refreshAccount());
+    } else if (code == 'app_update_required' && !_updateRequired) {
+      _updateRequired = true;
+      _notify();
     }
+  }
+
+  /// What VoxBar Cloud last told every app (a notice, the minimum version).
+  ServiceStatus status = ServiceStatus.none;
+
+  /// The notice the user closed (until it changes).
+  String _dismissedNotice = '';
+  bool _updateRequired = false;
+
+  /// Asks VoxBar Cloud for its notice and the oldest version it serves.
+  Future<void> refreshStatus() async {
+    try {
+      status = await api.status(baseUrl);
+      _notify();
+    } on CloudApiException {
+      // Unreachable: keep what it said last.
+    }
+  }
+
+  /// The operators' notice to show, or empty.
+  String notice({required bool zh}) {
+    final text = status.notice(zh: zh);
+    return text == _dismissedNotice ? '' : text;
+  }
+
+  bool get noticeIsWarning => status.noticeLevel == 'warning';
+
+  void dismissNotice({required bool zh}) {
+    _dismissedNotice = status.notice(zh: zh);
+    _notify();
+  }
+
+  /// Whether this version is older than VoxBar Cloud still serves (it
+  /// said so, or refused a request for it).
+  bool get appUpdateRequired {
+    if (_updateRequired) return true;
+    const version = UpdateService.appVersion;
+    final min = status.minAppVersion;
+    return version.isNotEmpty &&
+        min.isNotEmpty &&
+        UpdateService.isNewer(min, version);
   }
 
   /// Opens Stripe Checkout for VoxBar Pro.

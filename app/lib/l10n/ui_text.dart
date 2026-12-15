@@ -373,7 +373,13 @@ class UiText {
     'Edit Rule': '编辑规则',
     'Enable Launch at Login': '开机自动启动',
     'Enable System Tray': '启用系统托盘',
-    'Helps make VoxBar better: weekly counts of recordings, crashes and features used, never your notes, transcripts or audio. You can change this in Settings › Privacy.': '帮助改进 VoxBar：每周统计录音次数、崩溃和功能使用情况，绝不包含你的笔记、转写或录音。可在“设置 › 隐私”中更改。',
+    'Update VoxBar to keep using VoxBar Cloud.':
+        '请更新 VoxBar 以继续使用 VoxBar Cloud。',
+    'Update VoxBar to keep using VoxBar Cloud': '请更新 VoxBar 以继续使用 VoxBar Cloud',
+    "This version is too old for VoxBar Cloud's AI features. Recording, transcription and your notes keep working on this device.":
+        '此版本过旧，无法使用 VoxBar Cloud 的 AI 功能。录音、转写和笔记在本设备上照常可用。',
+    'Helps make VoxBar better: weekly counts of recordings, crashes and features used, never your notes, transcripts or audio. You can change this in Settings › Privacy.':
+        '帮助改进 VoxBar：每周统计录音次数、崩溃和功能使用情况，绝不包含你的笔记、转写或录音。可在“设置 › 隐私”中更改。',
     'Share anonymous usage statistics': '分享匿名使用统计',
     'Once a week: the app version and platform, how many recordings worked or failed, crashes, how fast speech recognition runs, and which features are used. No notes, transcripts, audio, names or emails. Off unless you turn it on.':
         '每周一次：应用版本和平台、录音成功或失败的次数、崩溃、语音识别的速度，以及使用了哪些功能。不含笔记、转写、录音、姓名或邮箱。默认关闭。',

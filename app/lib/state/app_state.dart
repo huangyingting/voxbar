@@ -359,6 +359,11 @@ class AppState extends ChangeNotifier {
       runStartupTask(models.refreshNativeFfiEnginesAsync);
       runStartupTask(_watchNativeCrashes);
       runStartupTask(_startUsageStats);
+      runStartupTask(cloud.refreshStatus);
+      _statusTimer = Timer.periodic(
+        const Duration(minutes: 30),
+        (_) => unawaited(cloud.refreshStatus()),
+      );
       runStartupTask(recording.refreshAudioDevices);
       runStartupTask(() => models.runDeviceBenchmark(silent: true));
       runStartupTask(recording.pruneExpiredSessionAudio);
@@ -415,6 +420,7 @@ class AppState extends ChangeNotifier {
   }
 
   Timer? _usageStatsTimer;
+  Timer? _statusTimer;
   UsageStats? _usageStats;
 
   void _syncUsageStats() =>
@@ -569,6 +575,7 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _catchUpTimer?.cancel();
     _usageStatsTimer?.cancel();
+    _statusTimer?.cancel();
     settingsController.removeListener(_syncUsageStats);
     final stats = _usageStats;
     if (stats != null) {

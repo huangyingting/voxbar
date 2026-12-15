@@ -76,6 +76,12 @@ class UpdateController extends ChangeNotifier {
     if (update != null) await openUrl(update.pageUrl);
   }
 
+  /// The newest release's page (the one found, or the latest).
+  Future<void> openLatest() => openUrl(
+    available?.pageUrl ??
+        Uri.parse('https://github.com/huangyingting/voxbar/releases/latest'),
+  );
+
   Future<void> dismiss() async {
     final update = available;
     if (update == null) return;

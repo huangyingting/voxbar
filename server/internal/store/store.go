@@ -48,6 +48,23 @@ type Usage struct {
 	ByFeature    map[string]int64 // total tokens per feature
 }
 
+// AccountStats is how VoxBar Cloud is used: accounts, plans, and AI use in
+// a billing period.
+type AccountStats struct {
+	Accounts    int64
+	NewAccounts int64            // created since the given time
+	Plans       map[string]int64 // effective plan (a lapsed one is free)
+	Active      int64            // accounts that used AI in the period
+	Features    map[string]FeatureUse
+}
+
+// FeatureUse is one feature's AI use in a period.
+type FeatureUse struct {
+	Requests     int64
+	InputTokens  int64
+	OutputTokens int64
+}
+
 // Feedback is a problem report sent from the app.
 type Feedback struct {
 	ID string
@@ -101,6 +118,10 @@ type Store interface {
 	// FeedbackByRef finds a report by its ID, its start or its reference
 	// (FB-…); ErrAmbiguous when the start matches more than one.
 	FeedbackByRef(ctx context.Context, ref string) (Feedback, error)
+
+	// AccountStats sums up accounts (new since [since], plans at [now]) and
+	// the AI use in [period].
+	AccountStats(ctx context.Context, period string, since, now time.Time) (AccountStats, error)
 
 	// AddTelemetry keeps an install's statistics for a week, replacing
 	// what it sent for that week before.

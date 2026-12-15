@@ -163,6 +163,8 @@ class _NotesListPaneState extends State<NotesListPane> {
       readiness.sttReady,
       s.recording.detectedMeetingApp?.appId,
       s.updates.available?.version,
+      s.cloud.appUpdateRequired,
+      s.cloud.notice(zh: s.isZh),
       if (_query.trim().isNotEmpty) s.meetings.transcriptSearchMatches,
     ];
   }
@@ -317,6 +319,32 @@ class _NotesListPaneState extends State<NotesListPane> {
                         : 'Download an on-device speech model (~0.2–1.5 GB) or add a cloud key so recordings turn into text.',
                     actionLabel: zh ? '去设置' : 'Set up',
                     onAction: widget.onOpenModelSetup,
+                  ),
+                if (state.cloud.appUpdateRequired)
+                  _NoticeCard(
+                    icon: Icons.system_update_alt_rounded,
+                    tone: c.followUpAmber,
+                    title: tx('Update VoxBar to keep using VoxBar Cloud'),
+                    body: tx(
+                      "This version is too old for VoxBar Cloud's AI features. Recording, transcription and your notes keep working on this device.",
+                    ),
+                    actionLabel: tx('Download'),
+                    onAction: state.updates.openLatest,
+                  ),
+                if (state.cloud.notice(zh: zh) case final notice
+                    when notice.isNotEmpty)
+                  _NoticeCard(
+                    icon: state.cloud.noticeIsWarning
+                        ? Icons.warning_amber_rounded
+                        : Icons.campaign_outlined,
+                    tone: state.cloud.noticeIsWarning
+                        ? c.followUpAmber
+                        : c.accent,
+                    title: 'VoxBar Cloud',
+                    body: notice,
+                    bodyLines: 4,
+                    onDismiss: () => state.cloud.dismissNotice(zh: zh),
+                    dismissTooltip: tx('Close'),
                   ),
                 if (state.updates.available case final update?)
                   _NoticeCard(
@@ -764,18 +792,20 @@ class _NoticeCard extends StatelessWidget {
     required this.tone,
     required this.title,
     required this.body,
-    required this.actionLabel,
-    required this.onAction,
+    this.actionLabel,
+    this.onAction,
     this.onDismiss,
     this.dismissTooltip,
+    this.bodyLines = 2,
   });
 
   final IconData icon;
   final Color tone;
   final String title;
   final String body;
-  final String actionLabel;
-  final VoidCallback onAction;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final int bodyLines;
   final VoidCallback? onDismiss;
   final String? dismissTooltip;
 
@@ -810,7 +840,7 @@ class _NoticeCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   body,
-                  maxLines: 2,
+                  maxLines: bodyLines,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
@@ -823,12 +853,13 @@ class _NoticeCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           // Beside the text, so the card stays short above the list.
-          VbButton(
-            label: actionLabel,
-            variant: VbButtonVariant.secondary,
-            size: VbButtonSize.xs,
-            onPressed: onAction,
-          ),
+          if (actionLabel != null && onAction != null)
+            VbButton(
+              label: actionLabel!,
+              variant: VbButtonVariant.secondary,
+              size: VbButtonSize.xs,
+              onPressed: onAction,
+            ),
           if (onDismiss != null)
             VbIconButton(
               icon: Icons.close_rounded,

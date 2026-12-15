@@ -21,6 +21,41 @@ class CloudApiException implements Exception {
   String toString() => message;
 }
 
+/// What VoxBar Cloud tells every app (`GET /v1/status`): a notice from
+/// the operators, and the oldest app version it still serves.
+class ServiceStatus {
+  const ServiceStatus({
+    this.noticeLevel = '',
+    this.noticeEn = '',
+    this.noticeZh = '',
+    this.minAppVersion = '',
+  });
+
+  factory ServiceStatus.fromJson(Map<String, dynamic> json) {
+    final notice = json['notice'] is Map ? json['notice'] as Map : const {};
+    return ServiceStatus(
+      noticeLevel: '${notice['level'] ?? ''}',
+      noticeEn: '${notice['en'] ?? ''}',
+      noticeZh: '${notice['zh'] ?? ''}',
+      minAppVersion: '${json['min_app_version'] ?? ''}',
+    );
+  }
+
+  static const none = ServiceStatus();
+
+  /// `info` or `warning`.
+  final String noticeLevel;
+  final String noticeEn;
+  final String noticeZh;
+  final String minAppVersion;
+
+  /// The notice in the UI's language (the other when only it is given).
+  String notice({required bool zh}) {
+    final first = zh ? noticeZh : noticeEn;
+    return first.isNotEmpty ? first : (zh ? noticeEn : noticeZh);
+  }
+}
+
 /// Access and refresh tokens from signing in.
 class CloudTokens {
   const CloudTokens({
@@ -196,6 +231,10 @@ class VoxbarCloudApi {
     '/v1/billing/checkout',
     token: token,
   ).then((json) => '${json['url']}');
+
+  /// What VoxBar Cloud tells every app: a notice and the minimum version.
+  Future<ServiceStatus> status(String baseUrl) =>
+      _send('GET', baseUrl, '/v1/status').then(ServiceStatus.fromJson);
 
   /// Sends a problem report ([token] when signed in); its reference
   /// (`FB-1A2B3C4D`).
