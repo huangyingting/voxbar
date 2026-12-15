@@ -128,6 +128,9 @@ static OrtSession* vs_open_session(const char* path, int threads) {
    * bursts (Silero every 32 ms), so spinning only burns CPU and battery. */
   vs_drop(g_ort->AddSessionConfigEntry(so, "session.intra_op.allow_spinning", "0"));
   vs_drop(g_ort->AddSessionConfigEntry(so, "session.inter_op.allow_spinning", "0"));
+  if (voxbar_int8_needs_precise_kernels()) {
+    vs_drop(g_ort->AddSessionConfigEntry(so, "session.x64quantprecision", "1"));
+  }
   vs_drop(g_ort->SetSessionGraphOptimizationLevel(so, ORT_ENABLE_ALL));
 #if defined(_WIN32)
   int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);

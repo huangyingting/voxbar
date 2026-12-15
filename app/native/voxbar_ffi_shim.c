@@ -86,6 +86,40 @@ static int voxbar_str_eq(const char* a, const char* b) {
 }
 #endif
 
+#if defined(_M_X64) || defined(__x86_64__)
+#if defined(_MSC_VER)
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
+#endif
+
+/* x86 without VNNI (AVX2, or AVX-512 without it: most AMD before Zen 4,
+ * Intel before Ice Lake): onnxruntime's fast kernel for INT8 models with
+ * signed weights overflows there, and the model outputs garbage. */
+int voxbar_int8_needs_precise_kernels(void) {
+#if defined(_M_X64) || defined(__x86_64__)
+#if defined(_MSC_VER)
+  int s[4]; /* eax, ebx, ecx, edx */
+  __cpuidex(s, 0, 0);
+  if (s[0] < 7) return 1;
+  __cpuidex(s, 7, 0);
+  if (s[2] & (1 << 11)) return 0; /* AVX512_VNNI */
+  __cpuidex(s, 7, 1);
+  return (s[0] & (1 << 4)) ? 0 : 1; /* AVX_VNNI */
+#else
+  unsigned int r[4] = {0, 0, 0, 0}; /* eax, ebx, ecx, edx */
+  if (__get_cpuid_max(0, NULL) < 7) return 1;
+  __cpuid_count(7, 0, r[0], r[1], r[2], r[3]);
+  if (r[2] & (1u << 11)) return 0; /* AVX512_VNNI */
+  __cpuid_count(7, 1, r[0], r[1], r[2], r[3]);
+  return (r[0] & (1u << 4)) ? 0 : 1; /* AVX_VNNI */
+#endif
+#else
+  return 0;
+#endif
+}
+
 /* Per-thread description of the most recent failure so Dart can surface why a
  * call returned NULL (model load failure vs. decode failure vs. bad input)
  * instead of silently falling back. Read it via voxbar_last_error() from the
@@ -823,6 +857,9 @@ static const char* voxbar_sherpa_provider(const char* dir) {
   if (!f) return "cpu";
   int ok = fputs("SessionConfig.session.intra_op.allow_spinning=0\n"
                  "SessionConfig.session.inter_op.allow_spinning=0\n", f) >= 0;
+  if (ok && voxbar_int8_needs_precise_kernels()) {
+    ok = fputs("SessionConfig.session.x64quantprecision=1\n", f) >= 0;
+  }
   ok = fclose(f) == 0 && ok;
   if (!ok) return "cpu";
   n = snprintf(g_sherpa_provider, sizeof(g_sherpa_provider), "cpu:%s", path);
