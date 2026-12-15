@@ -11,7 +11,7 @@ void main() {
   final files = {
     for (final f in Directory('lib/ui').listSync(recursive: true))
       if (f is File && f.path.endsWith('.dart'))
-        f.path.replaceAll(r'\\', '/'): f.readAsStringSync(),
+        f.path.replaceAll(r'\', '/'): f.readAsStringSync(),
   };
   bool inComponents(String path) => path.startsWith('lib/ui/components/');
 
