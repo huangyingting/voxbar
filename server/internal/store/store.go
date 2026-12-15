@@ -7,12 +7,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 )
 
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrEmailTaken = errors.New("email already registered")
+	ErrAmbiguous  = errors.New("more than one match")
 )
 
 // Account is a VoxBar Cloud user.
@@ -46,6 +48,29 @@ type Usage struct {
 	ByFeature    map[string]int64 // total tokens per feature
 }
 
+// Feedback is a problem report sent from the app.
+type Feedback struct {
+	ID string
+	// AccountID is the sender's account when they were signed in.
+	AccountID string
+	// Client is the app's X-VoxBar-Client (version, platform).
+	Client string
+	// Contact is how the sender asked to be answered (optional).
+	Contact string
+	Message string
+	// Report is the app's sanitized diagnostic report (optional).
+	Report    string
+	CreatedAt time.Time
+}
+
+// Reference is what the sender is told to quote: FB- and the ID's start.
+func (f Feedback) Reference() string {
+	if len(f.ID) < 8 {
+		return "FB-" + strings.ToUpper(f.ID)
+	}
+	return "FB-" + strings.ToUpper(f.ID[:8])
+}
+
 // Tokens is the period's total token count.
 func (u Usage) Tokens() int64 { return u.InputTokens + u.OutputTokens }
 
@@ -69,9 +94,27 @@ type Store interface {
 	AddUsage(ctx context.Context, accountID, period, feature string, input, output int64) error
 	Usage(ctx context.Context, accountID, period string) (Usage, error)
 
+	// AddFeedback keeps a problem report (f.ID set by the caller).
+	AddFeedback(ctx context.Context, f Feedback) error
+	// ListFeedback returns up to limit reports, newest first.
+	ListFeedback(ctx context.Context, limit int) ([]Feedback, error)
+	// FeedbackByRef finds a report by its ID, its start or its reference
+	// (FB-…); ErrAmbiguous when the start matches more than one.
+	FeedbackByRef(ctx context.Context, ref string) (Feedback, error)
+
 	// Ping checks the store answers (readiness).
 	Ping(ctx context.Context) error
 	Close()
+}
+
+// FeedbackPrefix is the ID start a reference (FB-1A2B3C4D, or the ID
+// itself) stands for.
+func FeedbackPrefix(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if len(ref) > 3 && strings.EqualFold(ref[:3], "FB-") {
+		ref = ref[3:]
+	}
+	return strings.ToLower(ref)
 }
 
 // Period is the billing period (calendar month, UTC) containing t.

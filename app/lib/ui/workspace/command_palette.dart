@@ -36,20 +36,29 @@ class CommandPalette extends StatefulWidget {
     super.key,
     required this.state,
     required this.onNewNote,
+    this.onReportProblem,
   });
 
   final AppState state;
   final VoidCallback onNewNote;
 
+  /// Opens "Report a problem" (from the page that opened the palette).
+  final VoidCallback? onReportProblem;
+
   static Future<void> show(
     BuildContext context,
     AppState state, {
     required VoidCallback onNewNote,
+    VoidCallback? onReportProblem,
   }) => VbModal.show<void>(
     context,
     maxWidth: 620,
     maxHeightFraction: 0.72,
-    builder: (_) => CommandPalette(state: state, onNewNote: onNewNote),
+    builder: (_) => CommandPalette(
+      state: state,
+      onNewNote: onNewNote,
+      onReportProblem: onReportProblem,
+    ),
   );
 
   @override
@@ -133,6 +142,13 @@ class _CommandPaletteState extends State<CommandPalette> {
         title: tx('Ask AI about your meetings'),
         run: () => shell.goTo(AppDestination.ask),
       ),
+      if (widget.onReportProblem != null)
+        _Hit(
+          group: tx('Actions'),
+          icon: Icons.support_agent_rounded,
+          title: tx('Report a problem'),
+          run: widget.onReportProblem!,
+        ),
       _Hit(
         group: tx('Actions'),
         icon: Icons.keyboard_voice_outlined,

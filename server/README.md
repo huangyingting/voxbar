@@ -63,6 +63,7 @@ Errors are `{"error": {"code", "message", "request_id"}}`. Every response carrie
 | `POST /v1/ai/run` | `{capability, input}` → `{result, usage}`. Runs one of the app's AI capabilities with the server's prompts, and returns validated JSON (one repair attempt when the model's reply isn't). Capabilities, with the plan feature they count against: `notes` (`summary`): adaptive meeting notes with key facts, decisions, action items, suggested outputs and the meeting's subject; `output` (`output` for built-in outputs, `skill` for the user's own): a follow-up email, formal minutes, CRM update, flashcards… from one meeting or all of a subject's; `subject_state` (`subject`): where a customer, course or project stands; `prep_brief` (`brief`): a brief for the next meeting about a subject. Codes as for chat, plus `bad_request` (unknown capability or malformed input), `too_large` (413) and `bad_reply` (502: the model's answer stayed unusable). |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal` | `{url}` of a Stripe Checkout page (upgrade to Pro) or the billing portal. |
 | `POST /v1/billing/webhook` | Stripe events (`checkout.session.completed`, `customer.subscription.*`), signature-checked. Point a Stripe webhook here. |
+| `POST /v1/feedback` | `{message, contact?, report?}` → `{id, reference}` (`FB-1A2B3C4D`). A problem report from the app; works signed out, and is tied to the account (and deleted with it) when signed in. At most 5 per IP in 10 minutes; message ≤ 5000 characters, report ≤ 512 KB. Codes: `empty`, `too_large`, `rate_limited`. |
 | `GET /healthz` | Liveness, with the build's `version`. |
 | `GET /readyz` | Readiness: 503 `not_ready` while the database doesn't answer. |
 | `GET /metrics` | Prometheus metrics (with `VOXBAR_METRICS_TOKEN`; see Observe it). |
@@ -96,6 +97,15 @@ Levels: `ERROR` for the server's own 5xx (and recovered panics, with the stack),
 | `voxbar_build_info` | `version`, `go` |
 
 Set the version when building: `docker build --build-arg VERSION=1.4.60 .`
+
+## Operator commands
+
+Run against the database in `VOXBAR_DATABASE_URL` (in a container: `docker compose exec server /voxbar-server feedback`):
+
+| Command | |
+| --- | --- |
+| `voxbar-server feedback [-n 20]` | The newest problem reports: reference, time, account (or signed out), app version and platform, first line. |
+| `voxbar-server feedback show FB-1A2B3C4D` | One report in full, with its diagnostic report. |
 
 ## Develop
 

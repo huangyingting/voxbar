@@ -15,6 +15,7 @@ import '../screens/settings_screen.dart';
 import '../widgets/model_setup_sheet.dart';
 import '../workspace/cloud_ai.dart';
 import '../workspace/workspace_diagnostics_sheet.dart';
+import '../widgets/report_problem.dart';
 
 class _CategoryInfo {
   const _CategoryInfo(
@@ -378,6 +379,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 variant: VbButtonVariant.secondary,
                 size: VbButtonSize.sm,
                 onPressed: () => WorkspaceDiagnosticsSheet.show(context, state),
+              ),
+            ],
+          ),
+          _ActionCard(
+            icon: Icons.support_agent_rounded,
+            title: tx('Report a problem'),
+            subtitle: tx(
+              'Tell the VoxBar team what went wrong, with a diagnostic report (no notes, transcripts or audio). You get a reference to quote.',
+            ),
+            actions: [
+              VbButton(
+                label: tx('Report a problem'),
+                icon: Icons.send_rounded,
+                variant: VbButtonVariant.secondary,
+                size: VbButtonSize.sm,
+                onPressed: () => ReportProblemSheet.show(context, state),
               ),
             ],
           ),

@@ -7,8 +7,10 @@ import 'package:path/path.dart' as p;
 import '../../data/local_database.dart';
 import '../../data/app_catalogs.dart';
 import '../../models/domain_models.dart';
+import '../../services/crash_reporter.dart';
 import '../../services/diagnostics_service.dart';
 import '../../services/native_platform_bridge.dart';
+import '../../services/op_trace.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
 
@@ -79,6 +81,77 @@ class SystemController extends WorkspaceDomain {
     return DiagnosticsService.openInFileExplorer(target);
   }
 
+  /// The diagnostic report support needs: the app and device, the
+  /// settings and models in use, the account's plan, crashes and the last
+  /// recording's performance, then the diagnostics log's report. No notes,
+  /// transcripts, names, emails or keys.
+  String buildSupportReport() {
+    final s = settings;
+    final hw = models.hardwareProfile;
+    final ramMb = models.deviceBenchmark?.probe.totalRamMb ?? 0;
+    final account = app.cloud.account;
+    final installed = [
+      for (final m in models.localModels)
+        if (m.isInstalled) m.id,
+    ];
+    final lt = liveTranscription;
+    final perf = lt.perf.isRunning ? lt.perf.snapshot() : lt.lastPerformance;
+    final buf = StringBuffer()
+      ..writeln('=== VoxBar Support Report ===')
+      ..writeln('App: ${OpTrace.client}')
+      ..writeln(
+        'OS: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      )
+      ..writeln(
+        'Device: ${hw.cpuCores} cores, '
+        '${ramMb > 0 ? '${(ramMb / 1024).toStringAsFixed(1)} GB' : '~${hw.estimatedRamGb} GB'} RAM, '
+        '${hw.tierLabel}',
+      )
+      ..writeln('Locale: ${Platform.localeName} (UI ${s.uiLocale})')
+      ..writeln()
+      ..writeln('--- Settings ---')
+      ..writeln(
+        'Speech: ${s.sttBackendMode}, ASR ${s.activeAsrModelId}, '
+        'VAD ${s.activeVadModelId}, diarization ${s.diarizationModel} '
+        '(${s.speakerMode}), language ${s.transcriptionLanguage}',
+      )
+      ..writeln(
+        'Recording: ${s.defaultAudioMode.name}, place ${s.recordingEnvironment}, '
+        'keep audio ${s.keepAudioLocally}, low power ${s.lowPowerMode}',
+      )
+      ..writeln(
+        'AI: private mode ${s.privateAiMode}, '
+        'VoxBar Cloud ${account == null ? 'signed out' : 'plan ${account.plan}'}',
+      )
+      ..writeln('Installed models: ${installed.join(', ')}')
+      ..writeln()
+      ..writeln('--- Health ---')
+      ..writeln('Errors since launch: ${CrashReporter.count}');
+    if (perf != null) buf.writeln('Last recording: $perf');
+    buf
+      ..writeln()
+      ..write(diagnostics.buildDiagnosticReport());
+    return DiagnosticsService.redact(buf.toString());
+  }
+
+  /// Sends a problem report to VoxBar Cloud (signed in or not), with the
+  /// support report when [includeReport]; returns its reference.
+  Future<String> sendProblemReport({
+    required String message,
+    String contact = '',
+    bool includeReport = true,
+  }) async {
+    final cloud = app.cloud;
+    final token = cloud.signedIn ? await cloud.accessToken() : null;
+    return cloud.api.sendFeedback(
+      cloud.baseUrl,
+      token: token,
+      message: message,
+      contact: contact,
+      report: includeReport ? buildSupportReport() : '',
+    );
+  }
+
   /// Writes a sanitized diagnostic report to `<appSupport>/logs` and returns
   /// the saved file path.
   Future<String?> exportDiagnosticReportToFile() async {
@@ -91,8 +164,7 @@ class SystemController extends WorkspaceDomain {
           .replaceAll(':', '-')
           .replaceAll('.', '-');
       final outPath = p.join(dirPath, 'voxbar-diagnostic-report-$stamp.txt');
-      await File(outPath)
-          .writeAsString(diagnostics.buildDiagnosticReport(maxRecentLogs: 300));
+      await File(outPath).writeAsString(buildSupportReport());
       diagnostics.info(
         'diagnostics',
         'Exported diagnostic report',

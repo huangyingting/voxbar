@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,6 +17,7 @@ type Memory struct {
 	accounts map[string]Account
 	tokens   map[string]refresh
 	usage    map[[3]string]Usage // account, period, feature
+	feedback []Feedback
 }
 
 func (m *Memory) now() time.Time {
@@ -122,6 +124,13 @@ func (m *Memory) DeleteAccount(_ context.Context, accountID string) error {
 			delete(m.usage, k)
 		}
 	}
+	kept := m.feedback[:0]
+	for _, f := range m.feedback {
+		if f.AccountID != accountID {
+			kept = append(kept, f)
+		}
+	}
+	m.feedback = kept
 	return nil
 }
 
@@ -180,6 +189,45 @@ func (m *Memory) Usage(_ context.Context, accountID, period string) (Usage, erro
 		total.ByFeature[k[2]] += u.Tokens()
 	}
 	return total, nil
+}
+
+func (m *Memory) AddFeedback(_ context.Context, f Feedback) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if f.CreatedAt.IsZero() {
+		f.CreatedAt = m.now().UTC()
+	}
+	m.feedback = append(m.feedback, f)
+	return nil
+}
+
+func (m *Memory) ListFeedback(_ context.Context, limit int) ([]Feedback, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Feedback
+	for i := len(m.feedback) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, m.feedback[i])
+	}
+	return out, nil
+}
+
+func (m *Memory) FeedbackByRef(_ context.Context, ref string) (Feedback, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	prefix := FeedbackPrefix(ref)
+	var found []Feedback
+	for _, f := range m.feedback {
+		if prefix != "" && strings.HasPrefix(f.ID, prefix) {
+			found = append(found, f)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return Feedback{}, ErrNotFound
+	case 1:
+		return found[0], nil
+	}
+	return Feedback{}, ErrAmbiguous
 }
 
 // Ping always answers.

@@ -70,9 +70,10 @@ type Server struct {
 	// Version is the build's version (reported by /healthz and /metrics).
 	Version string
 
-	aiLimit   *limiter
-	authLimit *limiter
-	metrics   *serverMetrics
+	aiLimit       *limiter
+	authLimit     *limiter
+	feedbackLimit *limiter
+	metrics       *serverMetrics
 }
 
 // New builds a server from cfg.
@@ -124,6 +125,7 @@ func (s *Server) now() time.Time {
 func (s *Server) Handler() http.Handler {
 	s.aiLimit = newLimiter(s.Config.AIRequestsPerMinute, time.Minute)
 	s.authLimit = newLimiter(s.Config.AuthRequestsPerMinute, time.Minute)
+	s.feedbackLimit = newFeedbackLimiter()
 	if s.Version == "" {
 		s.Version = "dev"
 	}
@@ -145,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /v1/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /v1/billing/webhook", s.webhook)
+	mux.HandleFunc("POST /v1/feedback", s.limitFeedback(s.feedback))
 	return s.observe(mux)
 }
 

@@ -194,6 +194,22 @@ class VoxbarCloudApi {
     token: token,
   ).then((json) => '${json['url']}');
 
+  /// Sends a problem report ([token] when signed in); its reference
+  /// (`FB-1A2B3C4D`).
+  Future<String> sendFeedback(
+    String baseUrl, {
+    String? token,
+    required String message,
+    String contact = '',
+    String report = '',
+  }) => _send(
+    'POST',
+    baseUrl,
+    '/v1/feedback',
+    token: token,
+    body: {'message': message, 'contact': contact, 'report': report},
+  ).then((json) => '${json['reference']}');
+
   /// The Stripe page for managing the subscription.
   Future<String> portalUrl(String baseUrl, String token) => _send(
     'POST',

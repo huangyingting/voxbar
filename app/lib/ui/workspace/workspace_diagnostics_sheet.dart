@@ -12,6 +12,7 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../components/vb_native.dart';
+import '../widgets/report_problem.dart';
 
 enum DiagnosticsTab { pipeline, operations, audio, logs }
 
@@ -166,7 +167,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
   }
 
   Future<void> _handleCopyReport(bool isZh) async {
-    final report = widget.state.diagnostics.buildDiagnosticReport();
+    final report = widget.state.system.buildSupportReport();
     await Clipboard.setData(ClipboardData(text: report));
     if (!mounted) return;
     VbToast.show(
@@ -381,6 +382,13 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      VbButton(
+                        label: tx('Report a problem'),
+                        icon: Icons.support_agent_rounded,
+                        size: VbButtonSize.sm,
+                        onPressed: () =>
+                            ReportProblemSheet.show(context, widget.state),
+                      ),
                       VbButton(
                         label: isZh ? '复制报告' : 'Copy Report',
                         icon: Icons.content_copy_rounded,

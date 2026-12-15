@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/huangyingting/voxbar/server/internal/admin"
 	"github.com/huangyingting/voxbar/server/internal/api"
 	"github.com/huangyingting/voxbar/server/internal/config"
 	"github.com/huangyingting/voxbar/server/internal/store"
@@ -21,11 +23,38 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := command(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("version", version)
 	if err := run(log); err != nil {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// command runs an operator command (see admin.Usage) against the
+// database in VOXBAR_DATABASE_URL.
+func command(args []string) error {
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		fmt.Println(admin.Usage)
+		return nil
+	}
+	url := os.Getenv("VOXBAR_DATABASE_URL")
+	if url == "" {
+		return errors.New("VOXBAR_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	st, err := store.OpenPostgres(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return admin.Run(ctx, st, args, os.Stdout)
 }
 
 func run(log *slog.Logger) error {

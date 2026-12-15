@@ -205,6 +205,69 @@ func (p *Postgres) Usage(ctx context.Context, accountID, period string) (Usage, 
 	return total, rows.Err()
 }
 
+func (p *Postgres) AddFeedback(ctx context.Context, f Feedback) error {
+	var account any
+	if f.AccountID != "" {
+		account = f.AccountID
+	}
+	_, err := p.pool.Exec(ctx,
+		`INSERT INTO feedback (id, account_id, client, contact, message, report)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		f.ID, account, f.Client, f.Contact, f.Message, f.Report)
+	return err
+}
+
+func (p *Postgres) ListFeedback(ctx context.Context, limit int) ([]Feedback, error) {
+	rows, err := p.pool.Query(ctx,
+		`SELECT id, COALESCE(account_id, ''), client, contact, message, report, created_at
+		 FROM feedback ORDER BY created_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Feedback
+	for rows.Next() {
+		var f Feedback
+		if err := rows.Scan(&f.ID, &f.AccountID, &f.Client, &f.Contact, &f.Message, &f.Report, &f.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) FeedbackByRef(ctx context.Context, ref string) (Feedback, error) {
+	prefix := FeedbackPrefix(ref)
+	if prefix == "" {
+		return Feedback{}, ErrNotFound
+	}
+	rows, err := p.pool.Query(ctx,
+		`SELECT id, COALESCE(account_id, ''), client, contact, message, report, created_at
+		 FROM feedback WHERE id LIKE $1 || '%' LIMIT 2`, prefix)
+	if err != nil {
+		return Feedback{}, err
+	}
+	defer rows.Close()
+	var found []Feedback
+	for rows.Next() {
+		var f Feedback
+		if err := rows.Scan(&f.ID, &f.AccountID, &f.Client, &f.Contact, &f.Message, &f.Report, &f.CreatedAt); err != nil {
+			return Feedback{}, err
+		}
+		found = append(found, f)
+	}
+	if err := rows.Err(); err != nil {
+		return Feedback{}, err
+	}
+	switch len(found) {
+	case 0:
+		return Feedback{}, ErrNotFound
+	case 1:
+		return found[0], nil
+	}
+	return Feedback{}, ErrAmbiguous
+}
+
 // Ping checks the database answers.
 func (p *Postgres) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
 

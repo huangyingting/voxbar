@@ -30,6 +30,7 @@ import '../widgets/global_chat_drawer.dart';
 import '../widgets/model_setup_sheet.dart';
 import 'workspace_diagnostics_sheet.dart';
 import 'workspace_notepad_view.dart';
+import '../widgets/report_problem.dart';
 
 /// Responsive application shell.
 ///
@@ -150,8 +151,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   bool get _zh => state.settings.uiLocale.startsWith('zh');
 
-  void _openPalette() =>
-      CommandPalette.show(context, state, onNewNote: _createNewNote);
+  void _openPalette() => CommandPalette.show(
+    context,
+    state,
+    onNewNote: _createNewNote,
+    onReportProblem: () => ReportProblemSheet.show(context, state),
+  );
 
   Future<void> _openModelSetup() => ModelSetupSheet.show(context, state);
 

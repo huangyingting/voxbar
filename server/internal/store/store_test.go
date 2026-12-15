@@ -88,8 +88,35 @@ func TestStores(t *testing.T) {
 				t.Fatalf("usage: %+v %v", u, err)
 			}
 
+			if err := st.Ping(ctx); err != nil {
+				t.Fatalf("ping: %v", err)
+			}
+			for _, f := range []Feedback{
+				{ID: "aaaa0000feed0001", Message: "signed out", Contact: "x@example.com"},
+				{ID: "aaaa0000feed0002", AccountID: a.ID, Message: "signed in", Report: "report", Client: "voxbar/1"},
+			} {
+				if err := st.AddFeedback(ctx, f); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+			list, err := st.ListFeedback(ctx, 10)
+			if err != nil || len(list) != 2 || list[0].Message != "signed in" || list[0].Report != "report" ||
+				list[1].AccountID != "" || list[1].CreatedAt.IsZero() {
+				t.Fatalf("list: %+v %v", list, err)
+			}
+			if f, err := st.FeedbackByRef(ctx, "FB-AAAA0000FEED0002"); err != nil || f.Client != "voxbar/1" {
+				t.Fatalf("by ref: %+v %v", f, err)
+			}
+			if _, err := st.FeedbackByRef(ctx, "aaaa0000"); !errors.Is(err, ErrAmbiguous) {
+				t.Fatalf("ambiguous: %v", err)
+			}
+
 			if err := st.DeleteAccount(ctx, a.ID); err != nil {
 				t.Fatal(err)
+			}
+			if list, _ := st.ListFeedback(ctx, 10); len(list) != 1 || list[0].Message != "signed out" {
+				t.Fatalf("feedback after account deletion: %+v", list)
 			}
 			if u, _ := st.Usage(ctx, a.ID, "2026-12"); u.Tokens() != 0 {
 				t.Fatal("usage survived account deletion")

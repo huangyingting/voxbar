@@ -37,6 +37,9 @@ class _FakeServer {
   final paths = <String>[];
   final headers = <Map<String, String>>[];
 
+  /// Problem reports received.
+  final feedback = <Map<String, dynamic>>[];
+
   /// Answers `/v1/ai/chat` with this error code instead.
   String? chatError;
 
@@ -110,6 +113,9 @@ class _FakeServer {
         if (!_authorized(r)) return _error(401, 'unauthorized');
         refreshToken = null;
         return http.Response('', 204);
+      case 'POST /v1/feedback':
+        feedback.add({...body, 'signedIn': _authorized(r)});
+        return _json({'id': '1a2b3c4d0000', 'reference': 'FB-1A2B3C4D'}, 201);
       case 'POST /v1/billing/checkout':
         if (!_authorized(r)) return _error(401, 'unauthorized');
         return _json({'url': 'https://checkout.stripe.com/c/pay/cs_test'});
@@ -360,6 +366,65 @@ void main() {
           onError: (Object e) => e as CloudAiException,
         );
     expect(quota!.userMessage, isNot(contains('ref')));
+  });
+
+  test('a problem report goes to VoxBar Cloud with the support report, '
+      'which holds no content, emails or keys', () async {
+    final state = await newState();
+    await state.settingsController.upsertProvider(
+      const AiProviderProfile(
+        id: 'my-openai',
+        name: 'My OpenAI',
+        type: AiProviderType.openAiCompatible,
+        baseUrl: 'https://api.openai.com/v1',
+        modelId: 'gpt-x',
+        apiKey: 'sk-secret-key-1234567890abcdef',
+      ),
+    );
+    await state.recording.createSession(
+      title: 'Acquisition of Northwind',
+      templateId: AppCatalogs.adaptiveFormatId,
+      audioMode: AudioSourceMode.microphone,
+      speakers: const [],
+      startImmediately: false,
+    );
+
+    // Signed out: an email for a reply.
+    final ref = await state.system.sendProblemReport(
+      message: 'The transcript stopped.',
+      contact: 'reply@example.com',
+    );
+    expect(ref, 'FB-1A2B3C4D');
+    final sent = server.feedback.single;
+    expect(sent['message'], 'The transcript stopped.');
+    expect(sent['contact'], 'reply@example.com');
+    expect(sent['signedIn'], isFalse);
+    final report = sent['report'] as String;
+    for (final part in [
+      'App: voxbar/',
+      'Device: ',
+      'Speech: ',
+      'Installed models: ',
+      '=== VoxBar Diagnostic Report ===',
+    ]) {
+      expect(report, contains(part));
+    }
+    expect(report, isNot(contains('Northwind')));
+    expect(report, isNot(contains('sk-secret-key')));
+    expect(server.headers.last['X-VoxBar-Client'], startsWith('voxbar/'));
+
+    // Signed in: with the account, without the report when not wanted.
+    await state.cloud.signIn('ada@example.com', 'correct horse');
+    await state.system.sendProblemReport(
+      message: 'Summary failed (ref 3f9a1c2b)',
+      includeReport: false,
+    );
+    expect(server.feedback.last['signedIn'], isTrue);
+    expect(server.feedback.last['report'], '');
+    expect(
+      state.system.buildSupportReport(),
+      isNot(contains('ada@example.com')),
+    );
   });
 
   test(
