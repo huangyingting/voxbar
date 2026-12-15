@@ -767,6 +767,21 @@ jobs:
           # One file at a time: the live tests replay speech in real time.
           flutter test -r expanded --tags native --concurrency 1
 
+      # Speed on Apple Silicon (the runner is a virtual M1), next to Linux's
+      # and Windows' in the run's summary. A VM has no Neural Engine and its
+      # GPU is virtual: this measures the CPU path.
+      - name: Real-time transcription benchmark
+        env:
+          VOXBAR_BENCH: '1'
+          VOXBAR_REQUIRE_NATIVE: '1'
+        run: |
+          export VOXBAR_MODELS_DIR="$HOME/voxbar-test-models"
+          export VOXBAR_NATIVE_LIB_DIR="$PWD/build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
+          VOXBAR_BENCH_MODEL=sensevoice-small-int8 VOXBAR_BENCH_SECONDS=300 \
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
+          VOXBAR_BENCH_MODEL=cohere-transcribe-2-nano-q5_k VOXBAR_BENCH_SECONDS=120 \
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
+
       - name: Launch VoxBar.app and check it keeps running
         run: |
           APP="build/macos/Build/Products/Release/VoxBar.app"
