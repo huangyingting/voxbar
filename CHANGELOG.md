@@ -4,6 +4,8 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 
 ## Unreleased
 
+## 1.5.0 — 2026-12-15
+
 ### Releases and distribution
 - Two channels. Every change on `main` updates a **nightly** pre-release, which the app doesn't offer as an update. **Stable** releases are published deliberately. Release notes list the changes since the previous stable release. (#23)
 - New downloads: a Windows installer (per user, no administrator rights) and a Linux AppImage. An Android App Bundle is built for Google Play. (#24)
