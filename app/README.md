@@ -1,6 +1,6 @@
 # VoxBar app
 
-Cross-platform AI meeting notes built in Flutter for **iOS, Android, Windows, and Linux**, with full **Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`)**, and 16-locale support. Speech recognition runs on the device; AI features run on VoxBar Cloud ([`../server`](../server/README.md)) or the user's own API key.
+Cross-platform AI meeting notes built in Flutter for **iOS, Android, Windows, macOS, and Linux**, with full **Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`)**, and 16-locale support. Speech recognition runs on the device; AI features run on VoxBar Cloud ([`../server`](../server/README.md)) or the user's own API key.
 
 ## Highlights
 
@@ -11,7 +11,7 @@ Cross-platform AI meeting notes built in Flutter for **iOS, Android, Windows, an
 - **Meeting Capture, Diarization & Audio Workflows**:
   - Silero VAD segmentation, Sortformer / Nemotron 3 speaker diarization and WeSpeaker voice identity (see Speakers below), live compact HUD, WAV/M4A import, synced transcript scrubber, and crash-safe recording recovery (continue, finish or keep an interrupted recording).
 - **Live AI (VoxBar Pro or your own key)**: a live note gets **Catch me up** (a recap of the last few minutes, plus anything waiting on you) and transcripts get **Translate** (line by line, continuing while recording) and **Polish** (fixes misheard words and punctuation as a reviewable word diff, with undo). Only the transcript you use them on is sent; notes marked private never are.
-  - Native OS integrations: Android Foreground Service + MediaProjection system audio + Quick Settings Tile + Share/Document Picker; iOS ReplayKit Broadcast Extension + Share Extension + AppIntents Action Button + File/Share bridges; Windows WASAPI loopback + System Tray + Global Hotkeys + Win32 File Picker & DPAPI; Linux PulseAudio/PipeWire mic + output monitor and call detection.
+  - Native OS integrations: Android Foreground Service + MediaProjection system audio + Quick Settings Tile + Share/Document Picker; iOS ReplayKit Broadcast Extension + Share Extension + AppIntents Action Button + File/Share bridges; Windows WASAPI loopback + System Tray + Global Hotkeys + Win32 File Picker & DPAPI; macOS AVAudioEngine mic + ScreenCaptureKit system audio + menu-bar item + global hotkeys + Core Audio call detection; Linux PulseAudio/PipeWire mic + output monitor, AppIndicator tray, X11 global hotkeys and call detection.
 - **One place for each job** (5 main places + 2 tools):
   - **Notes**: meetings and documents in one list (filter by type, folder or tag), one trash for meetings, documents and Ask AI conversations. A document's AI menu runs text skills.
   - **Tasks** (tasks, decisions, questions; tags shared with notes), **Calendar** (sync, pre-meeting prep, series detected from repeated titles), **Ask AI** (one conversation component in the page, a note's Ask sheet and the Ctrl+J drawer; every conversation is kept), **Memory** (review inbox, memory cards with their links, people & companies, imported files).
@@ -52,7 +52,15 @@ Without these DLLs the app still runs, but on-device transcription is unavailabl
 - **Recording** uses PulseAudio or PipeWire's PulseAudio server through `parec` (from `pulseaudio-utils`; `pw-record` as a fallback): the microphone is the default source, system audio the default output's monitor. Without either tool VoxBar says so when a recording starts. Call detection reads `pactl list source-outputs` / `sink-inputs`; notifications use `notify-send`.
 - **Speech libraries**: build `libvoxbar_sherpa.so` / `libvoxbar_crispasr.so` with their runtimes (`libsherpa-onnx-c-api.so`, `libonnxruntime.so`, and CrispASR's libraries under `crispasr/`) into one folder, and `VOXBAR_LINUX_NATIVE_DIR=<folder> flutter build linux` bundles them into `lib/`. Release builds in CI do the same after the build.
 - **Install**: the release tarball holds the app and `install.sh`, which copies it to `~/.local/opt/voxbar` and adds a launcher and icon (`./install.sh --uninstall` removes them; notes stay in `~/.local/share/voxbar`).
+- **Tray and hotkeys**: the tray icon is an AppIndicator (`libayatana-appindicator3-1`, loaded when the tray is turned on; VoxBar starts without it). Global hotkeys are X11 key grabs; under Wayland the desktop's own keyboard settings have to bind them.
 - App icons for every platform come from `tool/make_icons.py`.
+
+### macOS
+
+- **Apple Silicon, macOS 13+**, shipped as `voxbar-macos-arm64.dmg` on GitHub Releases. It is ad-hoc signed, not notarized (no Apple Developer ID yet): the first launch needs right-click › Open, or on macOS 15 System Settings › Privacy & Security › Open Anyway. Because the signature changes with every build, macOS asks for the permissions again after an update, and secrets live in a `0600` file (`~/Library/Application Support/com.voxbar.app/.keystore`) rather than the Keychain, which would ask for the login password each time.
+- **Recording**: the microphone through AVAudioEngine (following device changes such as AirPods), and what the Mac plays through ScreenCaptureKit, without VoxBar's own sound. System audio needs the *Screen & System Audio Recording* permission, which applies after VoxBar is reopened; without it VoxBar records the microphone and says where to allow it.
+- **Desktop**: menu-bar item (VoxBar keeps running there when the window is closed), global hotkeys (Ctrl in a shortcut is ⌘; the record hotkey is ⌃⌥R), launch at login, call detection from Core Audio's list of apps using the microphone (macOS 14.2+), Touch ID for the app lock. Imported recordings decode with Apple's codecs.
+- **Speech libraries**: CI builds `libvoxbar_sherpa.dylib` / `libvoxbar_crispasr.dylib` for arm64 and copies them with sherpa-onnx's and CrispASR's dylibs into `VoxBar.app/Contents/Frameworks`.
 
 ## Speech Models
 

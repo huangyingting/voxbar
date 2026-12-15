@@ -1,6 +1,6 @@
 # VoxBar
 
-AI meeting notes for Windows, Linux, Android and iOS. Speech recognition runs on the device; summaries, questions and the other AI features run on **VoxBar Cloud** (or on your own API key).
+AI meeting notes for Windows, macOS, Linux, Android and iOS. Speech recognition runs on the device; summaries, questions and the other AI features run on **VoxBar Cloud** (or on your own API key).
 
 | Directory | What it is |
 | --- | --- |
@@ -39,4 +39,4 @@ docker compose up --build            # API on http://localhost:8080
 
 Point a development build at a local server by editing the VoxBar Cloud provider address under Settings › Speech & models › Advanced › AI Providers.
 
-CI (`.github/workflows/ci_and_release.yml`) analyzes and tests both, builds the app for Android, Windows, Linux and iOS, and publishes releases.
+CI (`.github/workflows/ci_and_release.yml`) analyzes and tests both, builds the app for Android, Windows, macOS, Linux and iOS, and publishes releases.

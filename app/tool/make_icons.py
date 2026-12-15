@@ -1,6 +1,6 @@
 """Draws the VoxBar app icon (white sound bars on the olive accent) and
-writes it for every platform: Android (legacy and adaptive), iOS, Windows
-and Linux.
+writes it for every platform: Android (legacy and adaptive), iOS, macOS,
+Windows and Linux.
 
 Usage (from app/): python3 tool/make_icons.py
 Needs Pillow.
@@ -86,6 +86,15 @@ def main():
         dims, scale = fname[len("Icon-App-"):-len(".png")].split("@")
         px = round(float(dims.split("x")[0]) * int(scale[:-1]))
         icon(px, rounded=False).convert("RGB").save(os.path.join(ios, fname))
+
+    # macOS: the rounded square inset in a transparent canvas, as Apple's
+    # icons are (824 of 1024).
+    mac = os.path.join(root, "macos/Runner/Assets.xcassets/AppIcon.appiconset")
+    for px in [16, 32, 64, 128, 256, 512, 1024]:
+        inner = round(px * 824 / 1024)
+        canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        canvas.alpha_composite(icon(inner), ((px - inner) // 2, (px - inner) // 2))
+        canvas.save(os.path.join(mac, f"app_icon_{px}.png"))
 
     # Windows: one .ico with the usual sizes.
     big = icon(256)
