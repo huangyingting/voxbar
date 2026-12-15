@@ -36,7 +36,7 @@ AI meeting notes for Windows, macOS, Linux, Android and iOS. Speech recognition 
 # App (Flutter SDK required)
 cd app && flutter pub get && flutter run
 
-# Server (Go 1.26, or Docker)
+# Server (Go 1.27, or Docker)
 cd server && cp .env.example .env   # set VOXBAR_JWT_SECRET and a model API key
 docker compose up --build            # API on http://localhost:8080
 ```

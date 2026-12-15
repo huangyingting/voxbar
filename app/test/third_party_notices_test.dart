@@ -20,6 +20,20 @@ void main() {
     expect(missing, isEmpty, reason: 'add them to third_party_notices.dart');
   });
 
+  test('every model downloads from VoxBar\'s mirror at a pinned commit', () {
+    final pinned = RegExp(
+      r'^https://huggingface\.co/huangyingting/voxbar-models/resolve/[0-9a-f]{40}/',
+    );
+    final elsewhere = [
+      for (final m in AppCatalogs.localModels) ...[
+        if (!pinned.hasMatch(m.downloadUrl)) m.downloadUrl,
+        for (final f in m.files)
+          if (!pinned.hasMatch(f.downloadUrl)) f.downloadUrl,
+      ],
+    ];
+    expect(elsewhere, isEmpty);
+  });
+
   test('every notice names a catalog model that exists', () {
     final ids = {for (final m in AppCatalogs.localModels) m.id};
     final stale = [

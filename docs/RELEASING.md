@@ -81,7 +81,7 @@ Base64 for a secret: `base64 -w0 file` (Linux) or `base64 -i file` (macOS); `gh 
 ## Keeping the pipeline healthy
 
 - **Flutter** is pinned by `FLUTTER_VERSION` at the top of the workflow. To upgrade, change it there, use the same version locally, run `flutter test`, and refresh the goldens (below).
-- **Go**: CI and the image use the newest Go 1.26 patch release, so standard-library security fixes arrive by themselves.
+- **Go**: CI and the image use the newest Go 1.27 patch release, so standard-library security fixes arrive by themselves.
 - **Golden tests** (`app/test/golden`) compare screenshots of the design system and the first screen at phone and desktop sizes. They run on Linux only. After an intended visual change:
   ```bash
   cd app && flutter test --update-goldens --tags golden

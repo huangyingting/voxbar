@@ -166,11 +166,12 @@ jobs:
       VOXBAR_TEST_DATABASE_URL: postgres://voxbar:voxbar@localhost:5432/voxbar_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The newest Go 1.26 patch release, as the image's golang:1.26 is: the
+
+      # The newest Go 1.27 patch release, as the image's golang:1.27 is: the
       # standard library's security fixes come with it.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26'
+          go-version: '1.27'
           check-latest: true
           cache-dependency-path: server/go.sum
 

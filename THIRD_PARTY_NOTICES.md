@@ -14,7 +14,7 @@ VoxBar includes, or downloads on request, the third-party components below. Each
 
 ## Speech models
 
-Silero VAD ships with the app. The others are downloaded when the user picks a speech preset or a model, from pinned revisions with SHA-256 verification. The app shows each model's license next to its download.
+Silero VAD ships with the app. The others are downloaded when the user picks a speech preset or a model, from VoxBar's byte-for-byte mirror [huangyingting/voxbar-models](https://huggingface.co/huangyingting/voxbar-models) at a pinned commit, with SHA-256 verification. The mirror carries the same license texts and notices. The app shows each model's license next to its download.
 
 | Component | License | Source | Notice |
 | --- | --- | --- | --- |

@@ -26,16 +26,17 @@ get() { # url file sha256
   mv "$2.part" "$2"
 }
 
-HF=https://huggingface.co
-get "$HF/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf" \
+# VoxBar's mirror on Hugging Face, at the commit the app downloads from.
+HF=https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf
+get "$HF/cohere-transcribe-2-nano/cohere-transcribe-2-nano-q5_k.gguf" \
   "$DIR/cohere-transcribe-2-nano-q5_k.gguf" \
   3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe
-SV="$HF/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+SV="$HF/sensevoice-small-int8"
 get "$SV/model.int8.onnx" "$DIR/sensevoice-small-int8/sensevoice-small.int8.onnx" \
   c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51
 get "$SV/tokens.txt" "$DIR/sensevoice-small-int8/tokens.txt" \
   f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc
-get "$HF/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/baseline.onnx" \
+get "$HF/dpdfnet/baseline.onnx" \
   "$DIR/dpdfnet_baseline.onnx" \
   371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0
 ls -l "$DIR" "$DIR/sensevoice-small-int8"
