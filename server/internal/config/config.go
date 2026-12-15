@@ -31,6 +31,10 @@ type Config struct {
 	AIRequestsPerMinute   int
 	AuthRequestsPerMinute int
 
+	// MetricsToken guards /metrics (Authorization: Bearer); without one
+	// there is no /metrics.
+	MetricsToken string
+
 	Stripe Stripe
 	Models Models
 }
@@ -103,6 +107,7 @@ func Load() (Config, error) {
 		RefreshTokenTTL:       60 * 24 * time.Hour,
 		AIRequestsPerMinute:   envInt("VOXBAR_AI_RPM", 30),
 		AuthRequestsPerMinute: envInt("VOXBAR_AUTH_RPM", 10),
+		MetricsToken:          os.Getenv("VOXBAR_METRICS_TOKEN"),
 		Stripe: Stripe{
 			SecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
 			WebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),

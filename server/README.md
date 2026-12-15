@@ -22,6 +22,7 @@ Without Docker: `VOXBAR_DEV=1 VOXBAR_JWT_SECRET=… OPENAI_API_KEY=… go run ./
 | `VOXBAR_PUBLIC_URL` | `https://voxbar.app` | Where Stripe sends people back after checkout. |
 | `VOXBAR_AI_RPM` / `VOXBAR_AUTH_RPM` | 30 / 10 | Requests per minute per account (AI) and per IP (sign-in). |
 | `VOXBAR_TRUST_PROXY` | off | `1` behind a load balancer: client IP from `X-Forwarded-For`. |
+| `VOXBAR_METRICS_TOKEN` | – | Enables `GET /metrics` for `Authorization: Bearer <token>` (Prometheus text). |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO` | – | Billing; upgrades are hidden in the app without them. |
 | Model keys | – | Whatever `api_key_env` names in `models.yaml` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`). |
 | `AZURE_OPENAI_BASE_URL` | – | With [`config/models.azure.yaml`](config/models.azure.yaml): `https://<resource>.openai.azure.com/openai/v1`. |
@@ -49,7 +50,7 @@ Model names are deployment names. Azure providers send `max_completion_tokens` a
 
 ## API
 
-Errors are `{"error": {"code", "message"}}`.
+Errors are `{"error": {"code", "message", "request_id"}}`. Every response carries `X-Request-ID` (the app's own when it sends a valid one); the app shows its first characters as the reference a user can quote, and the same ID is in the server's log line for the request.
 
 | Endpoint | |
 | --- | --- |
@@ -62,9 +63,39 @@ Errors are `{"error": {"code", "message"}}`.
 | `POST /v1/ai/run` | `{capability, input}` → `{result, usage}`. Runs one of the app's AI capabilities with the server's prompts, and returns validated JSON (one repair attempt when the model's reply isn't). Capabilities, with the plan feature they count against: `notes` (`summary`): adaptive meeting notes with key facts, decisions, action items, suggested outputs and the meeting's subject; `output` (`output` for built-in outputs, `skill` for the user's own): a follow-up email, formal minutes, CRM update, flashcards… from one meeting or all of a subject's; `subject_state` (`subject`): where a customer, course or project stands; `prep_brief` (`brief`): a brief for the next meeting about a subject. Codes as for chat, plus `bad_request` (unknown capability or malformed input), `too_large` (413) and `bad_reply` (502: the model's answer stayed unusable). |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal` | `{url}` of a Stripe Checkout page (upgrade to Pro) or the billing portal. |
 | `POST /v1/billing/webhook` | Stripe events (`checkout.session.completed`, `customer.subscription.*`), signature-checked. Point a Stripe webhook here. |
-| `GET /healthz` | Liveness. |
+| `GET /healthz` | Liveness, with the build's `version`. |
+| `GET /readyz` | Readiness: 503 `not_ready` while the database doesn't answer. |
+| `GET /metrics` | Prometheus metrics (with `VOXBAR_METRICS_TOKEN`; see Observe it). |
 
 Authenticated endpoints take `Authorization: Bearer <access_token>`.
+
+## Observe it
+
+**Logs** are JSON lines on stdout, each with the build `version`. One `request` line per request (health checks and scrapes only when they fail):
+
+| Field | |
+| --- | --- |
+| `request_id`, `trace_id` | The request, and the app operation it belongs to (from the app's W3C `traceparent`; retries share it). |
+| `route`, `status`, `ms`, `error` | The route pattern (`POST /v1/ai/chat`), status, duration and error code. |
+| `account`, `client` | The account ID, and the app's `X-VoxBar-Client` (`voxbar/1.4.57 (macos 15.1; arm64; zh)`). |
+| `feature`, `provider`, `model`, `input_tokens`, `output_tokens`, `upstream_ms`, `first_token_ms`, `upstream_error` | AI requests: what ran on which model, its tokens and timings, and why the model failed. |
+
+Levels: `ERROR` for the server's own 5xx (and recovered panics, with the stack), `WARN` for model failures and 429s, `INFO` otherwise. Request bodies, prompts, answers, emails and IP addresses are never logged.
+
+**Metrics** (`GET /metrics`):
+
+| Metric | Labels |
+| --- | --- |
+| `voxbar_http_requests_total` | `route`, `status`, `code` |
+| `voxbar_http_request_duration_seconds` | `route` |
+| `voxbar_http_requests_in_flight`, `voxbar_panics_total` | – |
+| `voxbar_ai_requests_total` | `feature`, `model`, `outcome` (`ok` or the error code) |
+| `voxbar_ai_tokens_total` | `feature`, `model`, `direction` |
+| `voxbar_ai_upstream_seconds`, `voxbar_ai_first_token_seconds` | `model` |
+| `voxbar_stripe_webhooks_total` | `type`, `outcome` |
+| `voxbar_build_info` | `version`, `go` |
+
+Set the version when building: `docker build --build-arg VERSION=1.4.60 .`
 
 ## Develop
 

@@ -109,6 +109,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, srv: srv, upstream: up, store: st, now: time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)}
 	srv.Now = func() time.Time { return h.now }
 	srv.Tokens.Now = srv.Now
+	st.Now = srv.Now
 	h.api = httptest.NewServer(srv.Handler())
 	t.Cleanup(h.api.Close)
 	return h

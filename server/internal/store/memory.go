@@ -9,10 +9,20 @@ import (
 // Memory is an in-memory Store for tests and local development. Data is
 // lost when the process exits.
 type Memory struct {
+	// Now is the clock (tests set the server's); time.Now when nil.
+	Now func() time.Time
+
 	mu       sync.Mutex
 	accounts map[string]Account
 	tokens   map[string]refresh
 	usage    map[[3]string]Usage // account, period, feature
+}
+
+func (m *Memory) now() time.Time {
+	if m.Now != nil {
+		return m.Now()
+	}
+	return time.Now()
 }
 
 type refresh struct {
@@ -41,7 +51,7 @@ func (m *Memory) CreateAccount(_ context.Context, email, passwordHash string) (A
 		Email:        email,
 		PasswordHash: passwordHash,
 		Plan:         "free",
-		CreatedAt:    time.Now().UTC(),
+		CreatedAt:    m.now().UTC(),
 	}
 	m.accounts[a.ID] = a
 	return a, nil
@@ -127,7 +137,7 @@ func (m *Memory) ConsumeRefreshToken(_ context.Context, tokenHash string) (strin
 	defer m.mu.Unlock()
 	t, ok := m.tokens[tokenHash]
 	delete(m.tokens, tokenHash)
-	if !ok || time.Now().After(t.expiresAt) {
+	if !ok || m.now().After(t.expiresAt) {
 		return "", ErrNotFound
 	}
 	return t.accountID, nil
@@ -171,5 +181,8 @@ func (m *Memory) Usage(_ context.Context, accountID, period string) (Usage, erro
 	}
 	return total, nil
 }
+
+// Ping always answers.
+func (m *Memory) Ping(context.Context) error { return nil }
 
 func (m *Memory) Close() {}

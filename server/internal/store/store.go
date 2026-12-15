@@ -69,6 +69,8 @@ type Store interface {
 	AddUsage(ctx context.Context, accountID, period, feature string, input, output int64) error
 	Usage(ctx context.Context, accountID, period string) (Usage, error)
 
+	// Ping checks the store answers (readiness).
+	Ping(ctx context.Context) error
 	Close()
 }
 

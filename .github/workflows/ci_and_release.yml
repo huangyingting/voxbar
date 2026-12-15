@@ -98,7 +98,7 @@ jobs:
         run: go test -race ./...
 
       - name: Build the container image
-        run: docker build -t voxbar-server .
+        run: docker build --build-arg VERSION="$(git rev-parse --short HEAD)" -t voxbar-server .
 
   build-android:
     name: Build Android APK

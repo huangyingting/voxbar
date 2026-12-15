@@ -67,9 +67,12 @@ type Server struct {
 	Now       func() time.Time
 	// TrustProxy takes the client IP from X-Forwarded-For.
 	TrustProxy bool
+	// Version is the build's version (reported by /healthz and /metrics).
+	Version string
 
 	aiLimit   *limiter
 	authLimit *limiter
+	metrics   *serverMetrics
 }
 
 // New builds a server from cfg.
@@ -121,10 +124,16 @@ func (s *Server) now() time.Time {
 func (s *Server) Handler() http.Handler {
 	s.aiLimit = newLimiter(s.Config.AIRequestsPerMinute, time.Minute)
 	s.authLimit = newLimiter(s.Config.AuthRequestsPerMinute, time.Minute)
+	if s.Version == "" {
+		s.Version = "dev"
+	}
+	s.metrics = newServerMetrics(s.Version)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
+	mux.HandleFunc("GET /readyz", s.ready)
+	mux.HandleFunc("GET /metrics", s.metricsHandler)
 	mux.HandleFunc("POST /v1/auth/signup", s.limitIP(s.signup))
 	mux.HandleFunc("POST /v1/auth/login", s.limitIP(s.login))
 	mux.HandleFunc("POST /v1/auth/refresh", s.limitIP(s.refresh))
@@ -136,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /v1/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /v1/billing/webhook", s.webhook)
-	return s.logRequests(mux)
+	return s.observe(mux)
 }
 
 // ---- helpers ----
@@ -144,6 +153,8 @@ func (s *Server) Handler() http.Handler {
 type apiError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// RequestID is what to quote to support (also the X-Request-ID header).
+	RequestID string `json:"request_id,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -153,7 +164,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]apiError{"error": {Code: code, Message: message}})
+	e := apiError{Code: code, Message: message}
+	if sw, ok := w.(*statusWriter); ok && sw.trace != nil {
+		sw.trace.ErrorCode = code
+		e.RequestID = sw.trace.RequestID
+	}
+	writeJSON(w, status, map[string]apiError{"error": e})
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -168,30 +184,25 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	wrote  bool
+	trace  *trace
 }
 
 func (w *statusWriter) WriteHeader(status int) {
 	w.status = status
+	w.wrote = true
 	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(b)
 }
 
 func (w *statusWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
-}
-
-// logRequests logs method, path, status and time; never bodies.
-func (s *Server) logRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(sw, r)
-		if s.Log != nil {
-			s.Log.Info("request", "method", r.Method, "path", r.URL.Path,
-				"status", sw.status, "ms", time.Since(start).Milliseconds())
-		}
-	})
 }
 
 func (s *Server) clientIP(r *http.Request) string {
@@ -236,6 +247,7 @@ func (s *Server) authed(next func(http.ResponseWriter, *http.Request, store.Acco
 			writeError(w, http.StatusUnauthorized, "unauthorized", "This account no longer exists.")
 			return
 		}
+		traceOf(r).Account = account.ID
 		next(w, r, account)
 	}
 }
@@ -472,6 +484,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, account store.Acco
 	}
 	call := llm.Request{Model: model, Messages: req.Messages, MaxTokens: maxTokens, Temperature: req.Temperature}
 
+	t := traceOf(r)
 	record := func(usage llm.Usage, output string) usageJSON {
 		// Estimate when the upstream doesn't report usage (~4 chars a token).
 		if usage.InputTokens == 0 {
@@ -483,15 +496,18 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, account store.Acco
 		// The request is done: count it even if the client went away.
 		ctx := context.WithoutCancel(r.Context())
 		if err := s.Store.AddUsage(ctx, account.ID, period, req.Feature, usage.InputTokens, usage.OutputTokens); err != nil && s.Log != nil {
-			s.Log.Error("usage not recorded", "err", err)
+			s.Log.Error("usage not recorded", "request_id", t.RequestID, "err", err)
 		}
+		t.InputTokens, t.OutputTokens = usage.InputTokens, usage.OutputTokens
 		return usageJSON{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens}
 	}
 
+	started := time.Now()
 	if !req.Stream {
 		text, usage, err := provider.Complete(r.Context(), call)
+		t.UpstreamMs = msSince(started)
 		if err != nil {
-			s.upstreamFailed(w, err)
+			s.upstreamFailed(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"text": text, "usage": record(usage, text)})
@@ -514,11 +530,19 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, account store.Acco
 	}
 	var out strings.Builder
 	usage, err := provider.Stream(r.Context(), call, func(delta string) error {
+		if out.Len() == 0 {
+			t.FirstTokenMs = msSince(started)
+		}
 		out.WriteString(delta)
 		return send(map[string]string{"delta": delta})
 	})
+	t.UpstreamMs = msSince(started)
 	if err != nil && out.Len() == 0 {
-		_ = send(map[string]apiError{"error": {Code: "upstream_error", Message: "The AI service is not responding. Try again."}})
+		t.ErrorCode = "upstream_error"
+		t.UpstreamErr = upstreamDetail(err)
+		_ = send(map[string]apiError{"error": {
+			Code: "upstream_error", Message: "The AI service is not responding. Try again.", RequestID: t.RequestID,
+		}})
 		return
 	}
 	_ = send(map[string]any{"done": true, "usage": record(usage, out.String())})
@@ -553,11 +577,15 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, account store.Accou
 		req.Model = model
 		return provider.Complete(ctx, req)
 	}
+	t := traceOf(r)
+	started := time.Now()
 	result, usage, err := capabilities.Run(r.Context(), call, req.Capability, req.Input)
+	t.UpstreamMs = msSince(started)
+	t.InputTokens, t.OutputTokens = usage.InputTokens, usage.OutputTokens
 	if usage.InputTokens > 0 || usage.OutputTokens > 0 {
 		ctx := context.WithoutCancel(r.Context())
 		if err := s.Store.AddUsage(ctx, account.ID, store.Period(s.now()), feature, usage.InputTokens, usage.OutputTokens); err != nil && s.Log != nil {
-			s.Log.Error("usage not recorded", "err", err)
+			s.Log.Error("usage not recorded", "request_id", t.RequestID, "err", err)
 		}
 	}
 	switch {
@@ -568,7 +596,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, account store.Accou
 		writeError(w, http.StatusBadGateway, "bad_reply", "The AI service returned an unusable answer. Try again.")
 		return
 	case err != nil:
-		s.upstreamFailed(w, err)
+		s.upstreamFailed(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -581,6 +609,8 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, account store.Accou
 // rate limit) and returns the model serving it; it writes the error
 // otherwise.
 func (s *Server) admit(w http.ResponseWriter, r *http.Request, account store.Account, feature string) (llm.Provider, string, bool) {
+	t := traceOf(r)
+	t.Feature = feature
 	planName, plan := s.plan(account)
 	if !plan.Includes(feature) {
 		writeError(w, http.StatusForbidden, "upgrade_required", "This feature is part of VoxBar Pro.")
@@ -600,6 +630,7 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request, account store.Acc
 		return nil, "", false
 	}
 	providerName, model, ok := s.Config.Models.Route(feature, planName)
+	t.Provider, t.Model = providerName, model
 	provider := s.Providers[providerName]
 	if !ok || provider == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "This feature is not available right now.")
@@ -608,11 +639,20 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request, account store.Acc
 	return provider, model, true
 }
 
-func (s *Server) upstreamFailed(w http.ResponseWriter, err error) {
-	if s.Log != nil {
-		s.Log.Warn("upstream failed", "err", err)
-	}
+// upstreamFailed answers that the model failed; why goes in the request's
+// log line.
+func (s *Server) upstreamFailed(w http.ResponseWriter, r *http.Request, err error) {
+	traceOf(r).UpstreamErr = upstreamDetail(err)
 	writeError(w, http.StatusBadGateway, "upstream_error", "The AI service is not responding. Try again.")
+}
+
+// upstreamDetail is an upstream error for the log: one line, bounded.
+func upstreamDetail(err error) string {
+	msg := strings.Join(strings.Fields(err.Error()), " ")
+	if len(msg) > 300 {
+		msg = msg[:300]
+	}
+	return msg
 }
 
 // ---- billing ----
@@ -700,9 +740,12 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		// Stripe retries failed deliveries.
+		s.metrics.webhooks.Inc(event.Type, "failed")
+		traceOf(r).UpstreamErr = err.Error()
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	s.metrics.webhooks.Inc(event.Type, "ok")
 	w.WriteHeader(http.StatusOK)
 }
 

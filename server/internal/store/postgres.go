@@ -205,4 +205,7 @@ func (p *Postgres) Usage(ctx context.Context, accountID, period string) (Usage, 
 	return total, rows.Err()
 }
 
+// Ping checks the database answers.
+func (p *Postgres) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
+
 func (p *Postgres) Close() { p.pool.Close() }

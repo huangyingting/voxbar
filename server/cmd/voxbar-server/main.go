@@ -17,8 +17,11 @@ import (
 	"github.com/huangyingting/voxbar/server/internal/store"
 )
 
+// version is set at build time (-ldflags "-X main.version=1.4.60").
+var version = "dev"
+
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("version", version)
 	if err := run(log); err != nil {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
@@ -51,6 +54,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	srv.TrustProxy = os.Getenv("VOXBAR_TRUST_PROXY") == "1"
+	srv.Version = version
 	if srv.Stripe == nil {
 		log.Warn("Stripe is not configured: upgrades are off")
 	}
