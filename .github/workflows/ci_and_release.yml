@@ -488,7 +488,10 @@ jobs:
           # The test runner is not voxbar.exe: let Windows find the shims'
           # DLLs next to them, as it does for the app.
           export PATH="$PWD/build/windows/x64/runner/Release:$PATH"
-          flutter test -r expanded --exclude-tags golden
+          flutter test -r expanded --exclude-tags golden,native
+          # One file at a time: the live tests replay speech in real time, and
+          # the echo canceller's timing suffers when they share the CPU.
+          flutter test -r expanded --tags native --concurrency 1
           # Speech replayed in real time through the live pipeline: the UI
           # isolate stays free and text keeps up with the speech.
           VOXBAR_BENCH=1 VOXBAR_BENCH_SECONDS=120 \
@@ -589,7 +592,8 @@ jobs:
           VOXBAR_MODELS_DIR: /home/runner/voxbar-test-models
         run: |
           bash scripts/fetch_test_models.sh "$VOXBAR_MODELS_DIR"
-          flutter test -r expanded --tags native
+          # One file at a time: the live tests replay speech in real time.
+          flutter test -r expanded --tags native --concurrency 1
 
       # Speech replayed in real time through the live pipeline: the UI
       # isolate stays free and text keeps up with the speech.
@@ -759,7 +763,9 @@ jobs:
           export VOXBAR_MODELS_DIR="$HOME/voxbar-test-models"
           export VOXBAR_NATIVE_LIB_DIR="$PWD/build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
           bash scripts/fetch_test_models.sh "$VOXBAR_MODELS_DIR"
-          flutter test -r expanded --exclude-tags golden
+          flutter test -r expanded --exclude-tags golden,native
+          # One file at a time: the live tests replay speech in real time.
+          flutter test -r expanded --tags native --concurrency 1
 
       - name: Launch VoxBar.app and check it keeps running
         run: |

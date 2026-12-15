@@ -72,7 +72,7 @@ flutter test test/services/mcp_server_test.dart   # one file
 ```bash
 scripts/build_native_runtimes.sh linux             # → build/native
 scripts/fetch_test_models.sh ~/voxbar-test-models  # ~1.8 GB, from VoxBar's model mirror
-VOXBAR_MODELS_DIR=~/voxbar-test-models flutter test --tags native
+VOXBAR_MODELS_DIR=~/voxbar-test-models flutter test --tags native --concurrency 1
 ```
 
 - `VOXBAR_NATIVE_LIB_DIR` picks another library folder, such as a release bundle's `lib/`.
