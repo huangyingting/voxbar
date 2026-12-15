@@ -40,8 +40,14 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+    // Windows keeps a file open a moment after a recording stops.
+    for (var attempt = 1; await tempDir.exists(); attempt++) {
+      try {
+        await tempDir.delete(recursive: true);
+      } on FileSystemException {
+        if (attempt == 10) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
     }
   });
 

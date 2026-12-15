@@ -37,7 +37,7 @@ Where the time goes, in the standard setting:
 
 ## Notes on the speech runtimes
 
-- onnxruntime 1.25 and later (sherpa-onnx 2.x ships 1.28) run dynamically quantized MatMuls with *unsigned* INT8 weights about 2× slower on x86 than 1.24 ([microsoft/onnxruntime#34035](https://github.com/microsoft/onnxruntime/issues/34035)). The SenseVoice model was re-quantized with signed weights (`sensevoice-small-int8/model.s8.int8.onnx` in the model mirror, made by its `tools/quantize_int8.py`), which is as fast as before and closer to the FP32 model's text. Quantize new ONNX models with signed weights.
+- onnxruntime 1.25 and later (sherpa-onnx 2.x ships 1.28) run dynamically quantized MatMuls with *unsigned* INT8 weights about 2× slower on x86 than 1.24 ([microsoft/onnxruntime#34035](https://github.com/microsoft/onnxruntime/issues/34035)). The SenseVoice model was re-quantized with signed weights (`sensevoice-small-int8/model.s8.int8.onnx` in the model mirror, made by its `tools/quantize_int8.py`), which is as fast as before and closer to the FP32 model's text. Quantize new ONNX models with signed weights. On x86 without VNNI (AVX2: AMD before Zen 4, Intel before Ice Lake) onnxruntime's fast kernel for signed weights overflows, so there the sessions ask for its exact kernel (`session.x64quantprecision`), which is as fast as the unsigned model was.
 - The Sortformer step length is a parameter of `voxbar_diar_open` (`chunk_frames`, 0 for the model's own).
 
 ## Measuring
