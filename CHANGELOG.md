@@ -4,6 +4,25 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 
 ## Unreleased
 
+### App
+- Speech models download from VoxBar's own mirror on Hugging Face (`huangyingting/voxbar-models`, pinned and checksummed) instead of third-party repositories.
+- "Never" for the app lock's auto-lock really means never; it used to lock after a minute.
+- The local MCP server only answers local MCP clients: requests from web pages (another Origin, DNS rebinding, text/plain posts) are refused. (#30)
+- Restoring an encrypted backup no longer depends on the Documents folder being available.
+
+### Server
+- Go 1.27.
+
+### Releases and operations
+- An Azure template (Container Apps, Postgres, 30-day logs, status share) and ready-made Prometheus alert rules. (#29)
+- The server image carries an SBOM; the nightly release is updated in place, without a notification for each commit. (#29)
+
+### Project
+- `main` requires the *CI result* check. Dependabot patch and minor updates merge by themselves once green; a weekly watch reports newer Flutter and speech runtimes. A lint job covers formatting, scripts, workflows, doc links, alert rules and the template, and the coverage floors are app 65% and server 75%. (#29)
+- One build script per platform for the speech libraries, used by CI and developers, with versions in one file. (#29)
+- Every native test runs in CI on Windows, Linux and macOS with real models, including speaker separation, which never ran there before. Tests are organized by area, with new tests for the app lock, backups, the MCP server, the interrupted-recording dialog, tokens and Stripe webhooks. (#30)
+- CONTRIBUTING.md, a docs index, issue forms and a pull-request template; the obsolete feature plan is gone. (#31)
+
 ## 1.5.0 — 2026-12-15
 
 ### Releases and distribution

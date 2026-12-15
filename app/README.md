@@ -30,40 +30,14 @@ Cross-platform AI meeting notes built in Flutter for **iOS, Android, Windows, ma
   - Hardware-backed OS keystore master key wrapping (Android KeyStore AES-GCM, iOS Keychain, Windows DPAPI, Linux atomic `0600` user keystore) + authenticated `.voxdb.enc` database sealing and ZIP-slip-safe `.voxvault` backups.
   - End-to-end encrypted cross-device sync over self-hosted **WebDAV** or direct **LAN Wi-Fi** peer server (`EncryptedSyncService` with constant-time HMAC auth and rate limiting).
 
-## Development & Verification
+## Development
 
-```bash
-flutter analyze
-flutter test                      # on Linux this includes the golden (screenshot) tests
-flutter test --exclude-tags golden  # elsewhere: goldens are made on Linux
-flutter build linux --debug
-```
-
-After an intended visual change, refresh the goldens with `flutter test --update-goldens --tags golden` (on Linux) and look at the images before committing them. Releases, signing and CI are described in [docs/RELEASING.md](../docs/RELEASING.md).
-
-To cross-compile the native FFI shared libraries (`libvoxbar_crispasr.so`, `libvoxbar_sherpa.so` / `.xcframework`):
-
-```bash
-./scripts/build_native_runtimes.sh
-```
-
-For Android, `scripts/build_android_native.sh [arm64-v8a|x86_64 …]` builds both shims with the NDK into `android/app/src/main/jniLibs/<abi>` (release APKs are built for arm64-v8a and x86_64). `tool/android_stt/` runs the app on an emulator and feeds speech into its microphone for end-to-end speech tests.
-
-
-On Windows, build and stage both shims (plus sherpa-onnx/CrispASR runtime DLLs and the MSVC CRT) once; every later `flutter run -d windows` / `flutter build windows` bundles them next to `voxbar.exe` from `windows/native_libs/`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_native_runtimes.ps1
-```
-
-Without these DLLs the app still runs, but on-device transcription is unavailable (the model setup sheet and the Diagnostics panel name the missing library).
-
-Releases ship `voxbar-windows-x64-setup.exe` (an Inno Setup installer from `windows/installer/voxbar.iss`; per user, no administrator rights; notes in `%APPDATA%` stay when it is uninstalled) and the same app as a ZIP.
+Setting up, building the speech libraries, running each kind of test and what CI checks: [CONTRIBUTING.md](../CONTRIBUTING.md). Releases and signing: [docs/RELEASING.md](../docs/RELEASING.md). Platform notes follow.
 
 ### Linux
 
 - **Recording** uses PulseAudio or PipeWire's PulseAudio server through `parec` (from `pulseaudio-utils`; `pw-record` as a fallback): the microphone is the default source, system audio the default output's monitor. Without either tool VoxBar says so when a recording starts. Call detection reads `pactl list source-outputs` / `sink-inputs`; notifications use `notify-send`.
-- **Speech libraries**: build `libvoxbar_sherpa.so` / `libvoxbar_crispasr.so` with their runtimes (`libsherpa-onnx-c-api.so`, `libonnxruntime.so`, and CrispASR's libraries under `crispasr/`) into one folder, and `VOXBAR_LINUX_NATIVE_DIR=<folder> flutter build linux` bundles them into `lib/`. Release builds in CI do the same after the build.
+- **Speech libraries**: `scripts/build_native_runtimes.sh linux DIR` builds `libvoxbar_sherpa.so` / `libvoxbar_crispasr.so` and stages them with their runtimes (`libsherpa-onnx-c-api.so`, `libonnxruntime.so`, CrispASR's libraries under `crispasr/`); `VOXBAR_LINUX_NATIVE_DIR=DIR flutter build linux` bundles them into `lib/`, as release builds do.
 - **Install**: `voxbar-linux-x86_64.AppImage` runs as is. The release tarball holds the app and `install.sh`, which copies it to `~/.local/opt/voxbar` and adds a launcher and icon (`./install.sh --uninstall` removes them; notes stay in `~/.local/share/voxbar`).
 - **Tray and hotkeys**: the tray icon is an AppIndicator (`libayatana-appindicator3-1`, loaded when the tray is turned on; VoxBar starts without it). Global hotkeys are X11 key grabs; under Wayland the desktop's own keyboard settings have to bind them.
 - App icons for every platform come from `tool/make_icons.py`.
@@ -73,7 +47,7 @@ Releases ship `voxbar-windows-x64-setup.exe` (an Inno Setup installer from `wind
 - **Apple Silicon, macOS 13+**, shipped as `voxbar-macos-arm64.dmg` on GitHub Releases. It is ad-hoc signed, not notarized (no Apple Developer ID yet; CI notarizes as soon as the certificate is configured, see docs/RELEASING.md): the first launch needs right-click › Open, or on macOS 15 System Settings › Privacy & Security › Open Anyway. Because the signature changes with every build, macOS asks for the permissions again after an update, and secrets live in a `0600` file (`~/Library/Application Support/com.voxbar.app/.keystore`) rather than the Keychain, which would ask for the login password each time.
 - **Recording**: the microphone through AVAudioEngine (following device changes such as AirPods), and what the Mac plays through ScreenCaptureKit, without VoxBar's own sound. System audio needs the *Screen & System Audio Recording* permission, which applies after VoxBar is reopened; without it VoxBar records the microphone and says where to allow it.
 - **Desktop**: menu-bar item (VoxBar keeps running there when the window is closed), global hotkeys (Ctrl in a shortcut is ⌘; the record hotkey is ⌃⌥R), launch at login, call detection from Core Audio's list of apps using the microphone (macOS 14.2+), Touch ID for the app lock. Imported recordings decode with Apple's codecs.
-- **Speech libraries**: CI builds `libvoxbar_sherpa.dylib` / `libvoxbar_crispasr.dylib` for arm64 and copies them with sherpa-onnx's and CrispASR's dylibs into `VoxBar.app/Contents/Frameworks`.
+- **Speech libraries**: `scripts/build_native_runtimes.sh macos DIR` builds `libvoxbar_sherpa.dylib` / `libvoxbar_crispasr.dylib` for arm64; release builds copy them with sherpa-onnx's and CrispASR's dylibs into `VoxBar.app/Contents/Frameworks`.
 
 ## Speech Models
 
@@ -100,7 +74,7 @@ Local Whisper, Parakeet v3, Canary 180M Flash and the Cohere Nano Q8_0 / INT4 bu
 
 ## Speakers (VAD, Diarization, Voice Identity)
 
-The same models TalkBar 0.3.7 uses, run in-process by `voxbar_sherpa` on the onnxruntime that sherpa-onnx loads (`native/voxbar_speech.c`):
+Run in-process by `voxbar_sherpa` on the onnxruntime that sherpa-onnx loads (`native/voxbar_speech.c`); downloaded from VoxBar's mirror ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists their licenses):
 
 | Model | Role |
 | --- | --- |
@@ -112,7 +86,7 @@ The same models TalkBar 0.3.7 uses, run in-process by `voxbar_sherpa` on the onn
 
 - **Choice** (Settings › Recording): *Speakers* = just me / up to 4 / more than 4; *Speaker detection model* = Automatic (Sortformer up to 4 speakers, Nemotron 3 for more), Sortformer, or Nemotron 3. Each choice falls back to another installed diarizer; without one, speakers are not separated.
 - **Channels**: with Mic + System audio the microphone is "You" and system audio is diarized; a microphone-only recording is diarized as one room.
-- **Live**: turns appear immediately and move to their speaker once the diarizer has processed their audio (Sortformer 4-speaker: 10 s; 8-speaker and Nemotron 3: 30 s), as in TalkBar. A new diarizer voice is matched against the session's earlier speakers and saved voiceprints before a new "Speaker N" is created.
+- **Live**: turns appear immediately and move to their speaker once the diarizer has processed their audio (Sortformer 4-speaker: 10 s; 8-speaker and Nemotron 3: 30 s). A new diarizer voice is matched against the session's earlier speakers and saved voiceprints before a new "Speaker N" is created.
 - **Voiceprints**: each session speaker stores a normalized WeSpeaker embedding; renaming a speaker saves it under that name, and mic-channel speech teaches the app your own voice.
 
 Verified on a 67 s FLEURS conversation of four voices (4-core CPU): every diarizer assigns all turns correctly; the native code matches the Python reference (Sortformer to 1e-6, Silero bit-exact); RTF Sortformer 0.06, Nemotron 3 0.013, Silero 0.006; WeSpeaker scores 0.81–0.91 for the same speaker and ≤ 0.20 for different speakers.

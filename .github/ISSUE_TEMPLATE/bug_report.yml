@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in VoxBar doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The quickest way to give us everything we need is **Report a problem** in the app (Settings › Diagnostics): it sends a diagnostic report (no notes, transcripts or audio) and gives you a reference like `FB-1A2B3C4D` to paste below.
+        Security problems: please report them privately instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Report reference
+      description: The FB- reference from Report a problem, or the (ref …) shown with an AI error.
+      placeholder: FB-1A2B3C4D
+  - type: input
+    id: version
+    attributes:
+      label: VoxBar version
+      description: Settings › About.
+      placeholder: "1.5.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Windows, macOS, Linux, Android, iOS, VoxBar Cloud (server)]
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and device
+      placeholder: Windows 11 on a ThinkPad X1, Android 15 on a Pixel 8…
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Speech setup
+      options: [Light, Balanced, Best quality, Chosen by hand, Cloud speech-to-text, Not sure]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start a recording with Mic + System audio
+        2. …

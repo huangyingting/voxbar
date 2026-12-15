@@ -14,20 +14,51 @@ How to run, watch and fix the server in [`server/`](../server/README.md) once pe
 
 ## Deploy
 
-CI publishes the server image with every release (see [RELEASING.md](RELEASING.md)): `ghcr.io/huangyingting/voxbar-server:<version>`, plus `:nightly` for nightly builds and `:latest` for stable ones. Each image has a build-provenance attestation (`gh attestation verify oci://ghcr.io/huangyingting/voxbar-server:<version> -R huangyingting/voxbar`). Production runs stable versions only.
+CI publishes the server image with every release (see [RELEASING.md](RELEASING.md)): `ghcr.io/huangyingting/voxbar-server:<version>`, plus `:nightly` for nightly builds and `:latest` for stable ones. Each image carries an SBOM and has a build-provenance attestation (`gh attestation verify oci://ghcr.io/huangyingting/voxbar-server:<version> -R huangyingting/voxbar`). Production runs stable versions only. The version is in every log line, `/healthz` and `voxbar_build_info`.
 
-1. Pick the image: `ghcr.io/huangyingting/voxbar-server:1.4.70`. To build one by hand: `docker build --build-arg VERSION=1.4.70 -t voxbar-server:1.4.70 server/`. The version is in every log line, `/healthz` and `voxbar_build_info`.
-2. Configure it (README › Configuration): at least `VOXBAR_JWT_SECRET`, `VOXBAR_DATABASE_URL` and a model key. Set `VOXBAR_METRICS_TOKEN` to enable `/metrics`, and `VOXBAR_STATUS_FILE` (a mounted file or config map) to be able to post notices.
-3. Probes: liveness `GET /healthz`, readiness `GET /readyz` (503 while Postgres doesn't answer).
-4. Roll out one instance first, watch its 5xx and model errors for ten minutes, then the rest.
+### On Azure (the template)
 
-**Rollback:** run the previous image (`az containerapp update … --image ghcr.io/huangyingting/voxbar-server:<previous>`, or re-run the previous release's *deploy-server* job). Schema changes are additive (a column or table is never dropped in the release that stops using it), so the previous version runs on the newer schema.
+[`server/deploy/azure/main.bicep`](../server/deploy/azure/main.bicep) describes one environment (`staging` or `production`). It creates:
 
-### Continuous deployment (Azure Container Apps)
+- Log Analytics, keeping logs 30 days as the privacy policy says;
+- the Container Apps environment and app, with probes on `/healthz` and `/readyz` and 1 to 3 replicas;
+- a managed identity for Azure OpenAI with Entra ID;
+- Postgres Flexible Server, with point-in-time backups for 7 days (staging) or 30 days (production);
+- a file share holding the status file.
 
-The workflow's *deploy-server* job updates a container app after each published release: **staging** gets every nightly, **production** every stable release. Then it waits until `/healthz` reports the new version and `/readyz` answers. It signs in to Azure with OpenID Connect, so no Azure password is stored in GitHub. Until the variables below exist, the job is skipped.
+CI builds and lints the template on every push.
 
-One-time setup (a resource group, Postgres and the container apps are assumed to exist; the container app needs the secrets from step 2 above):
+```bash
+az group create -n voxbar-production -l eastus2
+az deployment group create -g voxbar-production -f server/deploy/azure/main.bicep -p \
+  environmentName=production \
+  jwtSecret="$(openssl rand -hex 32)" \
+  postgresPassword="<a strong password>" \
+  metricsToken="$(openssl rand -hex 16)" \
+  modelKeys='{"OPENAI_API_KEY": "sk-…", "ANTHROPIC_API_KEY": "sk-ant-…"}' \
+  stripeSecretKey=… stripeWebhookSecret=… stripePricePro=price_… \
+  publicUrl=https://cloud.voxbar.app
+```
+
+- Keep the generated secrets in your password manager: the template sets them, but there is no other copy.
+- The outputs give the app's address (`url`), the managed identity (`identityPrincipalId`) and the status share. For Azure OpenAI with Entra ID, grant the identity *Cognitive Services OpenAI User* on the resource, and pick a models config that uses it (`modelsConfig=/config/models.azure.yaml`).
+- Point your domain at the app (`az containerapp hostname add` / `bind`). Point Stripe's webhook at `https://<domain>/v1/billing/webhook`.
+- **Status file**: upload `status.json` to the status share (`az storage file upload --share-name voxbar-status …`). The server reads it within seconds; an empty `{}` clears the notice.
+- **Private networking**: the template opens Postgres to Azure services only. For a private network, put the environment and Postgres in a virtual network.
+
+### Elsewhere
+
+1. Run the image with at least `VOXBAR_JWT_SECRET`, `VOXBAR_DATABASE_URL` and a model key (README › Configuration). Set `VOXBAR_METRICS_TOKEN` to enable `/metrics`, and `VOXBAR_STATUS_FILE` (a mounted file) to be able to post notices.
+2. Probes: liveness `GET /healthz`, readiness `GET /readyz` (503 while Postgres doesn't answer).
+3. Roll out one instance first, watch its 5xx and model errors for ten minutes, then the rest.
+
+**Rollback:** run the previous image (`az containerapp update … --image ghcr.io/huangyingting/voxbar-server:<previous>`, or re-run the previous release's *Deploy VoxBar Cloud* job). Schema changes are additive (a column or table is never dropped in the release that stops using it), so the previous version runs on the newer schema.
+
+### Continuous deployment
+
+The workflow's *Deploy VoxBar Cloud* job updates the container app after each published release: **staging** gets every nightly, **production** every stable release. Then it waits until `/healthz` reports the new version and `/readyz` answers. It signs in to Azure with OpenID Connect, so no Azure password is stored in GitHub. Until the variables below exist, the job is skipped.
+
+One-time setup, after deploying the template to both environments:
 
 ```bash
 APP_ID=$(az ad app create --display-name voxbar-github-deploy --query appId -o tsv)
@@ -38,27 +69,25 @@ for env in staging production; do
     \"issuer\": \"https://token.actions.githubusercontent.com\",
     \"subject\": \"repo:huangyingting/voxbar:environment:$env\",
     \"audiences\": [\"api://AzureADTokenExchange\"]}"
+  az role assignment create --assignee "$APP_ID" --role Contributor \
+    --scope "$(az group show -n voxbar-$env --query id -o tsv)"
 done
-az role assignment create --assignee "$APP_ID" --role Contributor \
-  --scope "/subscriptions/<subscription>/resourceGroups/<resource group>"
 
 gh variable set AZURE_CLIENT_ID --body "$APP_ID"
 gh variable set AZURE_TENANT_ID --body "$(az account show --query tenantId -o tsv)"
 gh variable set AZURE_SUBSCRIPTION_ID --body "$(az account show --query id -o tsv)"
 for env in staging production; do
   gh variable set CONTAINERAPP_NAME --env "$env" --body "voxbar-$env"
-  gh variable set CONTAINERAPP_RESOURCE_GROUP --env "$env" --body "<resource group>"
-  gh variable set CLOUD_URL --env "$env" --body "https://<the app's address>"
+  gh variable set CONTAINERAPP_RESOURCE_GROUP --env "$env" --body "voxbar-$env"
+  gh variable set CLOUD_URL --env "$env" --body "https://<the environment's address>"
 done
 ```
 
-- In the repository's **Settings › Environments › production**, add yourself as a required reviewer, so a stable release waits for your approval before it reaches production.
-- If the image package on GHCR is private, give the container app a registry login: `az containerapp registry set --server ghcr.io --username <user> --password <token with read:packages>`.
-- Keep logs (Log Analytics) for **30 days**, as the privacy policy says.
+In the repository's **Settings › Environments › production**, add yourself as a required reviewer, so a stable release waits for your approval before it reaches production.
 
 ## Watch
 
-Scrape `/metrics` with `Authorization: Bearer $VOXBAR_METRICS_TOKEN`. Suggested alerts:
+Scrape `/metrics` (job `voxbar`) with `Authorization: Bearer $VOXBAR_METRICS_TOKEN`. The alerts below are ready to load as Prometheus rules in [`server/deploy/prometheus/alerts.yml`](../server/deploy/prometheus/alerts.yml) (CI checks them with `promtool`, including unit tests). On Azure Monitor, use them with Azure Monitor managed service for Prometheus.
 
 | Alert | Expression (PromQL) | Meaning |
 | --- | --- | --- |

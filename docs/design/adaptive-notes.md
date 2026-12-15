@@ -1,3 +1,5 @@
+# Adaptive notes, outputs and context memory
+
 > **Status:** implemented (issue #3, closed). The capture track's phone checks (90-minute endurance, pocket recording, Bluetooth headsets) continue in #4.
 
 ## Summary

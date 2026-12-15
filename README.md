@@ -6,7 +6,7 @@ AI meeting notes for Windows, macOS, Linux, Android and iOS. Speech recognition 
 | --- | --- |
 | [`app/`](app/README.md) | The Flutter app: recording, on-device speech models (ASR, VAD, speaker separation), notes, tasks, calendar, knowledge. |
 | [`server/`](server/README.md) | VoxBar Cloud, a Go service: accounts (email + password), plans and monthly AI allowances, Stripe billing, and the AI endpoint that routes each feature to a model configured on the server. |
-| `docs/` | Product, architecture and UI design notes, [running VoxBar Cloud](docs/OPERATIONS.md), [releasing](docs/RELEASING.md), and the [privacy policy](docs/legal/privacy.md) and [terms of service](docs/legal/terms.md). |
+| [`docs/`](docs/README.md) | Product, architecture and UI design notes, [running VoxBar Cloud](docs/OPERATIONS.md), [releasing](docs/RELEASING.md), and the [privacy policy](docs/legal/privacy.md) and [terms of service](docs/legal/terms.md). |
 
 ## How the pieces fit
 
@@ -43,7 +43,7 @@ docker compose up --build            # API on http://localhost:8080
 
 Point a development build at a local server by editing the VoxBar Cloud provider address under Settings › Speech & models › Advanced › AI Providers.
 
-CI (`.github/workflows/ci_and_release.yml`) tests every commit, builds the app for Android, Windows, macOS, Linux and iOS, and publishes a nightly pre-release from `main`. Stable releases, the server image and deployment are described in [docs/RELEASING.md](docs/RELEASING.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
+To build, test and contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). CI (`.github/workflows/ci_and_release.yml`) tests every commit, builds the app for Android, Windows, macOS, Linux and iOS, and publishes a nightly pre-release from `main`. Stable releases, the server image and deployment are described in [docs/RELEASING.md](docs/RELEASING.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

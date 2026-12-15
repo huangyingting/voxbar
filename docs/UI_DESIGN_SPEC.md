@@ -22,7 +22,7 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 
 ### Component inventory (`lib/ui/components/`, one import: `vb_components.dart`)
 
-Use these; the Material widgets underneath them are an implementation detail. `test/design_system_test.dart` fails when a screen uses Material buttons, chips or dialogs, or hard-coded colours, directly.
+Use these; the Material widgets underneath them are an implementation detail. `test/ui/design_system_test.dart` fails when a screen uses Material buttons, chips or dialogs, or hard-coded colours, directly.
 
 | Need | Use | Notes |
 | --- | --- | --- |

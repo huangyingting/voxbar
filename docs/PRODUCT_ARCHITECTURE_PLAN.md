@@ -132,7 +132,7 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 - [ ] Task destinations (Jira, Linear).
 
 ### Phase 4 — VoxBar Cloud Launch (overseas first)
-- [x] Server image on GHCR with each release; continuous deployment to Azure Container Apps (nightly → staging, stable → production) once configured.
+- [x] Server image on GHCR with each release; an Azure template (`server/deploy/azure/main.bicep`) and continuous deployment to Azure Container Apps (nightly → staging, stable → production) once configured; Prometheus alert rules (`server/deploy/prometheus/alerts.yml`).
 - [ ] Production deployment (managed Postgres, TLS, secrets), Stripe live mode with prices per region, and the voxbar.app checkout landing pages.
 - [ ] Privacy policy and terms: drafts in [legal/](legal/) need the operator's details and a legal review.
 - [ ] Email verification and password reset; Sign in with Apple / Google.
