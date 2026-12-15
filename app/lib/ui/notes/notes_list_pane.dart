@@ -529,9 +529,9 @@ class _NotesListPaneState extends State<NotesListPane> {
         padding: const EdgeInsets.symmetric(horizontal: 24),
         decoration: BoxDecoration(
           color: c.liveRed,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(VbRadius.lg),
         ),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+        child: Icon(Icons.delete_outline_rounded, color: c.onColor),
       ),
       onDismissed: (_) async {
         VbNative.haptic();
@@ -757,7 +757,7 @@ class _MenuChip<T> extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: active ? c.oliveSoft : c.surface,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(VbRadius.sm),
           border: Border.all(color: active ? c.oliveBorder : c.border),
         ),
         child: Row(
@@ -771,7 +771,7 @@ class _MenuChip<T> extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: VbFont.label,
                   fontWeight: FontWeight.w600,
                   color: active ? c.ink : c.inkSecondary,
                 ),
@@ -817,7 +817,7 @@ class _NoticeCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       decoration: BoxDecoration(
         color: tone.withAlpha(22),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(color: tone.withAlpha(90)),
       ),
       child: Row(
@@ -832,7 +832,7 @@ class _NoticeCard extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: FontWeight.w700,
                     color: c.ink,
                   ),
@@ -843,7 +843,7 @@ class _NoticeCard extends StatelessWidget {
                   maxLines: bodyLines,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: VbFont.small,
                     height: 1.35,
                     color: c.inkSecondary,
                   ),
@@ -892,12 +892,12 @@ class _LiveReturnCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: c.liveRed.withAlpha(18),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(VbRadius.lg),
             border: Border.all(color: c.liveRed.withAlpha(80)),
           ),
           child: Row(
@@ -914,7 +914,7 @@ class _LiveReturnCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -923,7 +923,7 @@ class _LiveReturnCard extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: VbFont.caption,
                   fontWeight: FontWeight.w600,
                   color: c.liveRed,
                 ),
@@ -962,7 +962,7 @@ class _UpcomingCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 9, 9, 9),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(color: c.border),
       ),
       child: Row(
@@ -986,7 +986,7 @@ class _UpcomingCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -996,7 +996,10 @@ class _UpcomingCard extends StatelessWidget {
                     brief,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: c.inkSecondary),
+                    style: TextStyle(
+                      fontSize: VbFont.small,
+                      color: c.inkSecondary,
+                    ),
                   ),
               ],
             ),
@@ -1035,7 +1038,7 @@ class _TrashBar extends StatelessWidget {
           Expanded(
             child: Text(
               zh ? '可以恢复，或永久删除' : 'Restore items or delete them permanently',
-              style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+              style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
             ),
           ),
           VbButton(
@@ -1104,14 +1107,14 @@ class NoteListTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
         color: selected ? c.surface : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(VbRadius.md),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(VbRadius.md),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               border: Border.all(
                 color: selected ? c.oliveBorder : Colors.transparent,
               ),
@@ -1141,7 +1144,7 @@ class NoteListTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: VbFont.bodyStrong,
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w600,
@@ -1179,7 +1182,7 @@ class NoteListTile extends StatelessWidget {
                           ? '$time · ${_shortDuration(note.durationSeconds)}'
                           : time,
                       style: VoxbarTypography.mono(
-                        fontSize: 10.5,
+                        fontSize: VbFont.micro,
                         fontWeight: FontWeight.w400,
                         color: c.inkMuted,
                       ),
@@ -1192,7 +1195,10 @@ class NoteListTile extends StatelessWidget {
                     preview.replaceAll('\n', ' '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: c.inkSecondary),
+                    style: TextStyle(
+                      fontSize: VbFont.small,
+                      color: c.inkSecondary,
+                    ),
                   ),
                 ],
                 if (topics.isNotEmpty || onRestore != null) ...[
@@ -1275,14 +1281,14 @@ class _DocumentTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
         color: selected ? c.surface : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(VbRadius.md),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(VbRadius.md),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               border: Border.all(
                 color: selected ? c.oliveBorder : Colors.transparent,
               ),
@@ -1308,7 +1314,7 @@ class _DocumentTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: VbFont.bodyStrong,
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w600,
@@ -1321,7 +1327,10 @@ class _DocumentTile extends StatelessWidget {
                           preview,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: c.inkSecondary),
+                          style: TextStyle(
+                            fontSize: VbFont.small,
+                            color: c.inkSecondary,
+                          ),
                         ),
                       ],
                     ],
@@ -1340,7 +1349,7 @@ class _DocumentTile extends StatelessWidget {
                   Text(
                     time,
                     style: VoxbarTypography.mono(
-                      fontSize: 10.5,
+                      fontSize: VbFont.micro,
                       fontWeight: FontWeight.w400,
                       color: c.inkMuted,
                     ),
@@ -1381,7 +1390,7 @@ class _ChatTrashTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: VbFont.bodyStrong,
                 fontWeight: FontWeight.w600,
                 color: c.ink,
               ),
@@ -1415,14 +1424,14 @@ class _SubjectBanner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(4, 6, 4, 4),
       child: Material(
         color: c.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(VbRadius.lg),
           onTap: () => SubjectPage.open(context, state, folder.id),
           child: Container(
             padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(VbRadius.lg),
               border: Border.all(color: c.border),
             ),
             child: Row(
@@ -1437,7 +1446,7 @@ class _SubjectBanner extends StatelessWidget {
                       Text(
                         '${folder.name} · ${SubjectKind.label(folder.kind, zh: zh)}',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: VbFont.body,
                           fontWeight: FontWeight.w700,
                           color: c.ink,
                         ),
@@ -1452,7 +1461,7 @@ class _SubjectBanner extends StatelessWidget {
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: VbFont.small,
                           height: 1.4,
                           color: c.inkSecondary,
                         ),

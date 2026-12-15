@@ -713,7 +713,7 @@ class _EmptyNoteDetail extends StatelessWidget {
                 Text(
                   zh ? '记录你的第一场会议' : 'Capture your first meeting',
                   style: TextStyle(
-                    fontSize: 22,
+                    fontSize: VbFont.display,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
                     color: c.ink,
@@ -732,7 +732,9 @@ class _EmptyNoteDetail extends StatelessWidget {
                               height: 44,
                               decoration: BoxDecoration(
                                 color: c.oliveSoft,
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(
+                                  VbRadius.lg,
+                                ),
                               ),
                               child: Icon(steps[i].$1, color: c.olive),
                             ),
@@ -740,7 +742,7 @@ class _EmptyNoteDetail extends StatelessWidget {
                             Text(
                               '${i + 1}. ${steps[i].$2}',
                               style: TextStyle(
-                                fontSize: 13.5,
+                                fontSize: VbFont.bodyStrong,
                                 fontWeight: FontWeight.w600,
                                 color: c.ink,
                               ),
@@ -754,7 +756,7 @@ class _EmptyNoteDetail extends StatelessWidget {
                                 steps[i].$3,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: VbFont.small,
                                   height: 1.4,
                                   color: c.inkSecondary,
                                 ),
@@ -779,7 +781,7 @@ class _EmptyNoteDetail extends StatelessWidget {
                     zh
                         ? 'Ctrl+N 新建 · Ctrl+K 搜索 · Ctrl+J AI 助手'
                         : 'Ctrl+N new · Ctrl+K search · Ctrl+J AI assistant',
-                    style: TextStyle(fontSize: 12, color: c.inkMuted),
+                    style: TextStyle(fontSize: VbFont.small, color: c.inkMuted),
                   ),
                 ],
               ],
@@ -840,7 +842,7 @@ class _VaultLockViewState extends State<_VaultLockView> {
                       height: 40,
                       decoration: BoxDecoration(
                         color: colors.accentSoft,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(VbRadius.md),
                       ),
                       child: Icon(
                         Icons.lock_rounded,
@@ -865,7 +867,7 @@ class _VaultLockViewState extends State<_VaultLockView> {
                           Text(
                             isZh ? '输入本地主口令以解密会议记录与记忆库。' : 'Enter your local passphrase to unlock notes and memory.',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: VbFont.label,
                               color: colors.inkSecondary,
                             ),
                           ),
@@ -886,7 +888,7 @@ class _VaultLockViewState extends State<_VaultLockView> {
                   Text(
                     isZh ? '口令不正确，请重试。' : 'Incorrect passphrase. Try again.',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: VbFont.small,
                       fontWeight: FontWeight.w600,
                       color: colors.liveRed,
                     ),

@@ -69,7 +69,7 @@ class _VbButtonState extends State<VbButton> {
       VbButtonSize.xs => (
         height: 28,
         hPad: 9,
-        fontSize: 11.5,
+        fontSize: VbFont.caption,
         iconSize: 13.5,
         radius: 8,
         gap: 5,
@@ -77,7 +77,7 @@ class _VbButtonState extends State<VbButton> {
       VbButtonSize.sm => (
         height: 34,
         hPad: 12,
-        fontSize: 12.5,
+        fontSize: VbFont.label,
         iconSize: 15,
         radius: 9,
         gap: 6,
@@ -85,7 +85,7 @@ class _VbButtonState extends State<VbButton> {
       VbButtonSize.md => (
         height: 40,
         hPad: 15,
-        fontSize: 13.5,
+        fontSize: VbFont.bodyStrong,
         iconSize: 16,
         radius: 10,
         gap: 7,
@@ -111,9 +111,7 @@ class _VbButtonState extends State<VbButton> {
       );
     }
 
-    final onOlive = c.olive.computeLuminance() > 0.42
-        ? const Color(0xFF161907)
-        : Colors.white;
+    final onOlive = c.olive.computeLuminance() > 0.42 ? c.onAccent : c.onColor;
 
     final ({Color bg, Color hoverBg, Color fg, Color? border}) style =
         switch (widget.variant) {
@@ -439,7 +437,7 @@ class _VbSwitchState extends State<VbSwitch> {
               padding: const EdgeInsets.all(2.5),
               decoration: BoxDecoration(
                 color: trackColor,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(VbRadius.pill),
                 border: Border.all(color: borderColor, width: 1),
               ),
               child: AnimatedAlign(
@@ -454,8 +452,8 @@ class _VbSwitchState extends State<VbSwitch> {
                   decoration: BoxDecoration(
                     color: widget.value
                         ? (c.olive.computeLuminance() > 0.42
-                              ? const Color(0xFF161907)
-                              : Colors.white)
+                              ? c.onAccent
+                              : c.onColor)
                         : c.surface,
                     shape: BoxShape.circle,
                     boxShadow: [
@@ -500,7 +498,7 @@ class VbSwitchTile extends StatelessWidget {
     final c = context.vox;
     return InkWell(
       onTap: onChanged != null ? () => onChanged!(!value) : null,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(VbRadius.md),
       child: Padding(
         padding: padding,
         child: Row(
@@ -511,7 +509,7 @@ class VbSwitchTile extends StatelessWidget {
                 height: 30,
                 decoration: BoxDecoration(
                   color: value ? c.oliveSoft : c.elevated,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(VbRadius.sm),
                 ),
                 child: Icon(
                   leadingIcon,
@@ -529,7 +527,7 @@ class VbSwitchTile extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: VbFont.bodyStrong,
                       fontWeight: FontWeight.w600,
                       color: c.ink,
                     ),
@@ -539,7 +537,7 @@ class VbSwitchTile extends StatelessWidget {
                     Text(
                       subtitle!,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: VbFont.small,
                         color: c.inkMuted,
                         height: 1.35,
                       ),
@@ -612,7 +610,7 @@ class VbSegmentedControl<T> extends StatelessWidget {
                 o.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: c.ink),
+                style: TextStyle(fontSize: VbFont.body, color: c.ink),
               ),
             ),
         },
@@ -734,7 +732,7 @@ class _VbSegmentItemState<T> extends State<_VbSegmentItem<T>> {
                   ),
                   decoration: BoxDecoration(
                     color: widget.selected ? c.oliveSoft : c.canvas,
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(VbRadius.pill),
                   ),
                   child: Text(
                     widget.option.badge!,
@@ -820,7 +818,7 @@ class _VbChipState extends State<VbChip> {
         color: Colors.transparent,
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(VbRadius.pill),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             padding: EdgeInsets.symmetric(
@@ -829,7 +827,7 @@ class _VbChipState extends State<VbChip> {
             ),
             decoration: BoxDecoration(
               color: bg,
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(VbRadius.pill),
               border: Border.all(color: border),
             ),
             child: Row(
@@ -976,7 +974,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(VbRadius.md),
           onTap: () async {
             final picked = await VbPickerModal.show<T>(
               context,
@@ -1001,7 +999,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
             ),
             decoration: BoxDecoration(
               color: _hovered ? c.elevated : c.surface,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               border: Border.all(
                 color: _hovered
                     ? Color.alphaBlend(c.ink.withAlpha(34), c.border)
@@ -1060,7 +1058,7 @@ class _VbSelectState<T> extends State<VbSelect<T>> {
         Text(
           widget.label!,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: VbFont.label,
             fontWeight: FontWeight.w600,
             color: c.ink,
           ),
@@ -1186,7 +1184,7 @@ class VbMenuButton<T> extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: VbFont.body,
                         fontWeight: FontWeight.w500,
                         color: fg,
                       ),
@@ -1215,7 +1213,7 @@ class VbMenuButton<T> extends StatelessWidget {
       elevation: 8,
       shadowColor: Colors.black.withAlpha(c.isDark ? 120 : 34),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         side: BorderSide(color: c.border),
       ),
       items: entries,
@@ -1348,7 +1346,7 @@ class _VbInputState extends State<VbInput> {
           Text(
             widget.label!,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: VbFont.label,
               fontWeight: FontWeight.w600,
               color: c.ink,
             ),
@@ -1388,19 +1386,19 @@ class _VbInputState extends State<VbInput> {
                 : null,
             suffixIcon: suffixWidget,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               borderSide: BorderSide(
                 color: widget.errorText != null ? c.liveRed : c.border,
               ),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               borderSide: BorderSide(
                 color: widget.errorText != null ? c.liveRed : c.border,
               ),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               borderSide: BorderSide(
                 color: widget.errorText != null ? c.liveRed : c.olive,
                 width: 1.5,
@@ -1412,13 +1410,13 @@ class _VbInputState extends State<VbInput> {
           const SizedBox(height: 5),
           Text(
             widget.errorText!,
-            style: TextStyle(fontSize: 11.5, color: c.liveRed),
+            style: TextStyle(fontSize: VbFont.caption, color: c.liveRed),
           ),
         ] else if (widget.helperText != null) ...[
           const SizedBox(height: 5),
           Text(
             widget.helperText!,
-            style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+            style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
           ),
         ],
       ],
@@ -1467,7 +1465,7 @@ class VbProgressBar extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: VbFont.caption,
                       fontWeight: FontWeight.w500,
                       color: c.inkSecondary,
                     ),
@@ -1487,7 +1485,7 @@ class VbProgressBar extends StatelessWidget {
           const SizedBox(height: 5),
         ],
         ClipRRect(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(VbRadius.pill),
           child: Container(
             height: height,
             color: c.elevated,
@@ -1506,7 +1504,7 @@ class VbProgressBar extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           color: p.fg,
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(VbRadius.pill),
                         ),
                       ),
                     ),
@@ -1564,7 +1562,7 @@ class _VbChoiceCardState extends State<VbChoiceCard> {
         ),
         decoration: BoxDecoration(
           color: c.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(VbRadius.xl),
           border: Border.all(
             color: _hovered && enabled ? tone.border : c.border,
           ),
@@ -1581,7 +1579,7 @@ class _VbChoiceCardState extends State<VbChoiceCard> {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(VbRadius.xl),
             onTap: enabled ? widget.onPressed : null,
             child: Opacity(
               opacity: widget.onPressed == null && !widget.busy ? 0.5 : 1,
@@ -1615,7 +1613,7 @@ class _VbChoiceCardState extends State<VbChoiceCard> {
                           Text(
                             widget.title,
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: VbFont.body,
                               fontWeight: FontWeight.w600,
                               color: c.ink,
                             ),
@@ -1625,7 +1623,7 @@ class _VbChoiceCardState extends State<VbChoiceCard> {
                             Text(
                               widget.caption!,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: VbFont.caption,
                                 height: 1.3,
                                 color: c.inkMuted,
                               ),

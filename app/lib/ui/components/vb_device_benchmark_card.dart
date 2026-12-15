@@ -82,7 +82,10 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
                     : (isChinese
                           ? '运行设备基准测试，获取最适合的本地 / 混合模型建议'
                           : 'Run hardware benchmark for tailored local/hybrid recommendations'),
-                style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
+                style: TextStyle(
+                  fontSize: VbFont.label,
+                  color: colors.inkSecondary,
+                ),
               ),
             ),
             if (!isRunning)
@@ -115,7 +118,7 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
                 child: Text(
                   r.strategyTitle(isZh: isChinese),
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: FontWeight.w700,
                     color: colors.ink,
                   ),
@@ -164,7 +167,7 @@ class VbDeviceBenchmarkCard extends StatelessWidget {
           Text(
             isChinese ? r.asrReasonZh : r.asrReasonEn,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: VbFont.small,
               height: 1.45,
               color: colors.inkSecondary,
             ),

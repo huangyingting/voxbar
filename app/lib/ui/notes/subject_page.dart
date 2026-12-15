@@ -87,7 +87,7 @@ class SubjectPage extends StatelessWidget {
                     folder.name,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 18,
+                      fontSize: VbFont.heading,
                       fontWeight: FontWeight.w700,
                       color: c.ink,
                     ),
@@ -123,7 +123,10 @@ class SubjectPage extends StatelessWidget {
                                 .firstOrNull
                                 ?.name,
                         ].join(' · '),
-                        style: TextStyle(fontSize: 13, color: c.inkMuted),
+                        style: TextStyle(
+                          fontSize: VbFont.body,
+                          color: c.inkMuted,
+                        ),
                       ),
                       const SizedBox(height: 14),
                       _StateCard(state: state, folder: folder),
@@ -190,7 +193,10 @@ class SubjectPage extends StatelessWidget {
                           tx(
                             'No meetings here yet. Meetings added to this folder appear here.',
                           ),
-                          style: TextStyle(fontSize: 13, color: c.inkMuted),
+                          style: TextStyle(
+                            fontSize: VbFont.body,
+                            color: c.inkMuted,
+                          ),
                         ),
                       for (final (date, id, title, detail) in timeline)
                         _TimelineRow(
@@ -351,7 +357,7 @@ class _Heading extends StatelessWidget {
     child: Text(
       text.toUpperCase(),
       style: TextStyle(
-        fontSize: 11.5,
+        fontSize: VbFont.caption,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.7,
         color: context.vox.inkMuted,
@@ -374,7 +380,7 @@ class _StateCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.border),
       ),
       child: Column(
@@ -386,7 +392,7 @@ class _StateCard extends StatelessWidget {
                 child: Text(
                   tx('Where things stand'),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: VbFont.reading,
                     fontWeight: FontWeight.w700,
                     color: c.ink,
                   ),
@@ -395,7 +401,7 @@ class _StateCard extends StatelessWidget {
               if (updated != null)
                 Text(
                   DateFormat('MMM d, HH:mm').format(updated),
-                  style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                  style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
                 ),
               VbIconButton(
                 icon: Icons.refresh_rounded,
@@ -430,7 +436,11 @@ class _StateCard extends StatelessWidget {
                   : tx(
                       'Choose what this folder is about (a customer, course, project…) to keep track of where things stand.',
                     ),
-              style: TextStyle(fontSize: 13, color: c.inkMuted, height: 1.5),
+              style: TextStyle(
+                fontSize: VbFont.body,
+                color: c.inkMuted,
+                height: 1.5,
+              ),
             )
           else ...[
             SelectableText(
@@ -460,7 +470,7 @@ class _StateCard extends StatelessWidget {
                         child: Text(
                           h,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: VbFont.bodyStrong,
                             height: 1.5,
                             color: c.inkSecondary,
                           ),
@@ -490,7 +500,7 @@ class _NextMeetingCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
       decoration: BoxDecoration(
         color: c.oliveSoft.withAlpha(110),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.oliveBorder),
       ),
       child: Column(
@@ -505,7 +515,7 @@ class _NextMeetingCard extends StatelessWidget {
                   '${tx('Next meeting')}: ${event.title} · '
                   '${DateFormat('EEE MMM d, HH:mm').format(event.startsAt)}',
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: VbFont.bodyStrong,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -524,7 +534,7 @@ class _NextMeetingCard extends StatelessWidget {
           ),
           if (brief != null) ...[
             const SizedBox(height: 8),
-            VbMarkdownText(brief.summaryMarkdown, fontSize: 13.5),
+            VbMarkdownText(brief.summaryMarkdown, fontSize: VbFont.bodyStrong),
           ],
         ],
       ),
@@ -543,7 +553,7 @@ class _OpenItemRow extends StatelessWidget {
     final question = item.kind == ActionItemKind.question;
     return InkWell(
       onTap: question ? null : () => state.tasks.toggleActionItemDone(item),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(VbRadius.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(
@@ -565,7 +575,11 @@ class _OpenItemRow extends StatelessWidget {
                   if (item.dueDate != null)
                     DateFormat('MMM d').format(item.dueDate!),
                 ].join(' · '),
-                style: TextStyle(fontSize: 14, height: 1.45, color: c.ink),
+                style: TextStyle(
+                  fontSize: VbFont.reading,
+                  height: 1.45,
+                  color: c.ink,
+                ),
               ),
             ),
           ],
@@ -594,7 +608,7 @@ class _TimelineRow extends StatelessWidget {
     final c = context.vox;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(VbRadius.md),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         child: Row(
@@ -604,7 +618,10 @@ class _TimelineRow extends StatelessWidget {
               width: 74,
               child: Text(
                 DateFormat('MMM d').format(date),
-                style: VoxbarTypography.mono(fontSize: 12, color: c.inkMuted),
+                style: VoxbarTypography.mono(
+                  fontSize: VbFont.small,
+                  color: c.inkMuted,
+                ),
               ),
             ),
             Padding(
@@ -624,7 +641,7 @@ class _TimelineRow extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: VbFont.reading,
                       fontWeight: FontWeight.w600,
                       color: c.ink,
                     ),
@@ -635,7 +652,7 @@ class _TimelineRow extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: VbFont.body,
                         height: 1.45,
                         color: c.inkSecondary,
                       ),

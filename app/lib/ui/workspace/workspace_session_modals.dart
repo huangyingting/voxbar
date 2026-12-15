@@ -111,7 +111,7 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                 Text(
                   zh ? '颜色' : 'Color',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: VbFont.small,
                     fontWeight: FontWeight.w600,
                     color: colors.inkSecondary,
                   ),
@@ -137,7 +137,7 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                   Text(
                     zh ? '已有标签 (${topics.length})' : 'Tags (${topics.length})',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: VbFont.small,
                       fontWeight: FontWeight.w600,
                       color: colors.inkSecondary,
                     ),
@@ -180,7 +180,7 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                                   Text(
                                     topic.name,
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: VbFont.body,
                                       fontWeight: FontWeight.w600,
                                       color: colors.ink,
                                     ),
@@ -189,7 +189,7 @@ class _TopicManagerBodyState extends State<_TopicManagerBody> {
                                     Text(
                                       topic.description,
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: VbFont.caption,
                                         color: colors.inkMuted,
                                       ),
                                     ),
@@ -347,7 +347,10 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                   // review…).
                   Text(
                     tx('What is it about?'),
-                    style: TextStyle(fontSize: 12.5, color: colors.inkMuted),
+                    style: TextStyle(
+                      fontSize: VbFont.label,
+                      color: colors.inkMuted,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -435,7 +438,7 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                                   Text(
                                     project.name,
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: VbFont.body,
                                       fontWeight: FontWeight.w600,
                                       color: colors.ink,
                                     ),
@@ -444,7 +447,7 @@ class _ProjectManagerBodyState extends State<_ProjectManagerBody> {
                                     Text(
                                       project.description,
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: VbFont.caption,
                                         color: colors.inkMuted,
                                       ),
                                     ),
@@ -583,7 +586,7 @@ class _SummarySectionEditorBodyState extends State<_SummarySectionEditorBody> {
     child: Text(
       text,
       style: TextStyle(
-        fontSize: 12.5,
+        fontSize: VbFont.label,
         fontWeight: FontWeight.w600,
         color: context.vox.inkSecondary,
       ),
@@ -799,7 +802,7 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                                   child: Text(
                                     zh ? '从 AI 摘要与提问中排除该发言人' : 'Exclude this speaker from AI summaries & Q&A',
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: VbFont.small,
                                       color: colors.inkSecondary,
                                     ),
                                   ),
@@ -826,7 +829,7 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                     Text(
                       zh ? '合并重复发言人' : 'Merge duplicate speakers',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         fontWeight: FontWeight.w600,
                         color: colors.inkSecondary,
                       ),
@@ -1063,7 +1066,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                 Text(
                   zh ? '导出格式' : 'Format',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: VbFont.small,
                     fontWeight: FontWeight.w600,
                     color: colors.inkSecondary,
                   ),
@@ -1155,7 +1158,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                   Text(
                     tx('Send to'),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: VbFont.small,
                       fontWeight: FontWeight.w600,
                       color: colors.inkSecondary,
                     ),
@@ -1187,7 +1190,7 @@ class _ExportShareBodyState extends State<_ExportShareBody> {
                         ? '已生成的分享 (${shares.length})'
                         : 'Active shares (${shares.length})',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: VbFont.small,
                       fontWeight: FontWeight.w600,
                       color: colors.inkSecondary,
                     ),

@@ -50,12 +50,12 @@ class AppNavigationRail extends StatelessWidget {
                 height: 34,
                 decoration: BoxDecoration(
                   color: c.olive,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.graphic_eq_rounded,
                   size: 19,
-                  color: Colors.white,
+                  color: c.onAccent,
                 ),
               ),
             ),
@@ -69,13 +69,13 @@ class AppNavigationRail extends StatelessWidget {
                 label: isChinese ? '搜索' : 'Search',
                 child: InkWell(
                   onTap: onSearch,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                   child: Container(
                     width: 50,
                     height: 30,
                     decoration: BoxDecoration(
                       color: c.surface,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(VbRadius.md),
                       border: Border.all(color: c.border),
                     ),
                     child: Icon(
@@ -166,7 +166,7 @@ class _RailItem extends StatelessWidget {
         label: info.label(isChinese),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(VbRadius.lg),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: SizedBox(
@@ -243,7 +243,7 @@ class _RailStatusButton extends StatelessWidget {
                 : 'No speech or AI model available yet — tap to set up'),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: SizedBox(
@@ -276,7 +276,7 @@ class _RailStatusButton extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: VbFont.micro,
                     fontWeight: FontWeight.w600,
                     color: ready ? c.inkMuted : color,
                   ),
@@ -395,7 +395,7 @@ class AppBottomNavigation extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(VbRadius.lg),
                     onTap: () {
                       Navigator.of(ctx).pop();
                       onSearch!();
@@ -405,7 +405,7 @@ class AppBottomNavigation extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
                         color: c.elevated,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(VbRadius.lg),
                         border: Border.all(color: c.border),
                       ),
                       child: Row(
@@ -436,7 +436,7 @@ class AppBottomNavigation extends StatelessWidget {
                       color: info.destination == selected
                           ? c.oliveSoft
                           : c.elevated,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(VbRadius.md),
                     ),
                     child: Icon(info.icon, size: 20, color: c.olive),
                   ),

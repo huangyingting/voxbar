@@ -48,7 +48,7 @@ class VbMarkdownText extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: c.elevated,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(VbRadius.sm),
               border: Border.all(color: c.border),
             ),
             child: Text(

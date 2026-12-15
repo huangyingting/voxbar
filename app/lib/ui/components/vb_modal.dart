@@ -209,7 +209,7 @@ class VbModalFrame extends StatelessWidget {
                   height: 34,
                   decoration: BoxDecoration(
                     color: palette.bg,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(VbRadius.md),
                     border: Border.all(color: palette.border),
                   ),
                   child: Icon(icon, size: 17, color: palette.fg),
@@ -249,7 +249,7 @@ class VbModalFrame extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: VbFont.label,
                           color: c.inkMuted,
                           height: 1.35,
                         ),
@@ -362,7 +362,7 @@ class VbConfirmModal {
         body: Text(
           message,
           style: TextStyle(
-            fontSize: 13.5,
+            fontSize: VbFont.bodyStrong,
             color: ctx.vox.inkSecondary,
             height: 1.5,
           ),
@@ -500,7 +500,10 @@ class _VbPickerModalState<T> extends State<VbPickerModal<T>> {
                     ),
                     child: Text(
                       tx(widget.emptyLabel),
-                      style: TextStyle(fontSize: 13, color: c.inkMuted),
+                      style: TextStyle(
+                        fontSize: VbFont.body,
+                        color: c.inkMuted,
+                      ),
                     ),
                   )
                 : ListView.separated(
@@ -554,7 +557,7 @@ class _VbPickerRowState<T> extends State<_VbPickerRow<T>> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(VbRadius.md),
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 110),
@@ -563,7 +566,7 @@ class _VbPickerRowState<T> extends State<_VbPickerRow<T>> {
               color: widget.selected
                   ? c.oliveSoft
                   : (_hovered ? c.elevated : Colors.transparent),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               border: Border.all(
                 color: widget.selected ? c.oliveBorder : Colors.transparent,
               ),
@@ -598,7 +601,7 @@ class _VbPickerRowState<T> extends State<_VbPickerRow<T>> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: VbFont.bodyStrong,
                           fontWeight: widget.selected
                               ? FontWeight.w600
                               : FontWeight.w500,
@@ -612,7 +615,7 @@ class _VbPickerRowState<T> extends State<_VbPickerRow<T>> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: VbFont.small,
                             color: c.inkMuted,
                             height: 1.35,
                           ),

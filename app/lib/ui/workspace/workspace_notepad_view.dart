@@ -1211,7 +1211,7 @@ class _ViewTab extends StatelessWidget {
       waitDuration: const Duration(milliseconds: 500),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(VbRadius.sm),
         child: Container(
           height: 52,
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1232,7 +1232,7 @@ class _ViewTab extends StatelessWidget {
                 Text(
                   label!,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: fg,
                   ),
@@ -1247,12 +1247,12 @@ class _ViewTab extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: selected ? colors.oliveSoft : colors.elevated,
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(VbRadius.pill),
                   ),
                   child: Text(
                     '$count',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: VbFont.micro,
                       fontWeight: FontWeight.w600,
                       color: fg,
                     ),
@@ -1313,7 +1313,7 @@ class _MetaPill extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: VbFont.label,
               fontWeight: highlight ? FontWeight.w600 : FontWeight.w400,
               color: highlight ? colors.olive : colors.inkMuted,
             ),
@@ -1325,7 +1325,7 @@ class _MetaPill extends StatelessWidget {
         ? content
         : InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(VbRadius.xs),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               child: content,
@@ -1382,12 +1382,12 @@ class _LiveCaptionStrip extends StatelessWidget {
       builder: (context) {
         return InkWell(
           onTap: onOpenTranscript,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(VbRadius.xl),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
               color: colors.canvas,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(VbRadius.xl),
               border: Border.all(
                 color: isRecording ? colors.oliveBorder : colors.border,
               ),
@@ -1416,7 +1416,7 @@ class _LiveCaptionStrip extends StatelessWidget {
                           ? (isZh ? '录音已暂停' : 'Paused')
                           : (isZh ? '实时转写中' : 'Live transcript'),
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: VbFont.small,
                         fontWeight: FontWeight.w600,
                         color: isRecording ? colors.olive : colors.inkSecondary,
                       ),
@@ -1428,7 +1428,7 @@ class _LiveCaptionStrip extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: colors.surface.withAlpha(210),
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(VbRadius.pill),
                         border: Border.all(color: colors.border),
                       ),
                       child: RepaintBoundary(
@@ -1456,7 +1456,7 @@ class _LiveCaptionStrip extends StatelessWidget {
                       Text(
                         isZh ? '查看全部 ($turnCount)' : 'View all ($turnCount)',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: VbFont.caption,
                           color: colors.inkMuted,
                         ),
                       ),
@@ -1494,7 +1494,7 @@ class _LiveCaptionStrip extends StatelessWidget {
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: VbFont.bodyStrong,
                         height: 1.45,
                         fontStyle: isInterim
                             ? FontStyle.italic
@@ -1555,7 +1555,10 @@ class _LiveNoticeRow extends StatelessWidget {
                 : tx(
                     'The microphone is in use by a call; recording goes on when it is free.',
                   ),
-            style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
+            style: TextStyle(
+              fontSize: VbFont.label,
+              color: colors.inkSecondary,
+            ),
           ),
           if (still) ...[
             VbButton(
@@ -1673,7 +1676,7 @@ class _EnhancedNotesBody extends StatelessWidget {
             Text(
               strings.gEnhancedEmptyTitle,
               style: TextStyle(
-                fontSize: 18,
+                fontSize: VbFont.heading,
                 fontWeight: FontWeight.w700,
                 color: colors.ink,
                 letterSpacing: -0.3,
@@ -1770,7 +1773,10 @@ class _EnhancedNotesBody extends StatelessWidget {
                   tx(
                     'Basic notes for now: the AI notes are written when VoxBar can reach the cloud.',
                   ),
-                  style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
+                  style: TextStyle(
+                    fontSize: VbFont.label,
+                    color: colors.inkSecondary,
+                  ),
                 ),
               ),
             ],
@@ -1821,7 +1827,7 @@ class _EnhancedNotesBody extends StatelessWidget {
           for (final task in tasks)
             InkWell(
               onTap: () => state.tasks.toggleActionItemDone(task),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(VbRadius.sm),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
@@ -1866,7 +1872,7 @@ class _EnhancedNotesBody extends StatelessWidget {
                                   ]),
                               ].join(' · '),
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: VbFont.small,
                                 color: colors.inkMuted,
                               ),
                             ),
@@ -1935,7 +1941,7 @@ class _DocBullets extends StatelessWidget {
                   child: SelectableText(
                     item,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: VbFont.title,
                       height: 1.6,
                       color: colors.ink,
                     ),
@@ -1960,7 +1966,7 @@ class _DocHeading extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 12,
+        fontSize: VbFont.small,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.7,
         color: colors.inkMuted,
@@ -2013,7 +2019,7 @@ class _FloatingActionPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: colors.pillSurface,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(VbRadius.pill),
         border: Border.all(color: colors.border),
         boxShadow: [
           BoxShadow(
@@ -2041,7 +2047,7 @@ class _FloatingActionPill extends StatelessWidget {
                 icon: Icons.stop_rounded,
                 label: isZh ? '结束' : 'Stop',
                 filledColor: colors.liveRed,
-                foregroundColor: Colors.white,
+                foregroundColor: colors.onColor,
                 onTap: onStop,
               ),
               const SizedBox(width: 4),
@@ -2056,7 +2062,7 @@ class _FloatingActionPill extends StatelessWidget {
                 icon: Icons.mic_rounded,
                 label: isZh ? '录音' : 'Record',
                 filledColor: colors.olive,
-                foregroundColor: Colors.white,
+                foregroundColor: colors.onColor,
                 onTap: onRecord,
               ),
             const SizedBox(width: 4),
@@ -2138,7 +2144,7 @@ class _CatchUpCard extends StatelessWidget {
                       Text(
                         title,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: VbFont.reading,
                           fontWeight: FontWeight.w700,
                           color: c.ink,
                         ),
@@ -2146,7 +2152,10 @@ class _CatchUpCard extends StatelessWidget {
                       if (showRecap)
                         Text(
                           '${recap.providerName} · ${DateFormat.Hm().format(recap.generatedAt)}',
-                          style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                          style: TextStyle(
+                            fontSize: VbFont.caption,
+                            color: c.inkMuted,
+                          ),
                         ),
                     ],
                   ),
@@ -2174,7 +2183,7 @@ class _CatchUpCard extends StatelessWidget {
                   ? Text(
                       error!,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: VbFont.body,
                         height: 1.4,
                         color: c.inkSecondary,
                       ),
@@ -2215,7 +2224,7 @@ class _CatchUpCard extends StatelessWidget {
                                   child: Text(
                                     point,
                                     style: TextStyle(
-                                      fontSize: 13.5,
+                                      fontSize: VbFont.bodyStrong,
                                       height: 1.45,
                                       color: c.inkSecondary,
                                     ),
@@ -2232,7 +2241,7 @@ class _CatchUpCard extends StatelessWidget {
                               color: c.questionBlue.withAlpha(
                                 c.isDark ? 34 : 20,
                               ),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(VbRadius.lg),
                               border: Border.all(
                                 color: c.questionBlue.withAlpha(60),
                               ),
@@ -2261,7 +2270,7 @@ class _CatchUpCard extends StatelessWidget {
                                       ],
                                     ),
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: VbFont.body,
                                       height: 1.4,
                                       color: c.ink,
                                     ),
@@ -2328,7 +2337,7 @@ class _RecapSkeletonState extends State<_RecapSkeleton>
                 child: Container(
                   height: 11,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(VbRadius.xs),
                     color: Color.lerp(
                       c.accentSoft,
                       c.questionBlue.withAlpha(40),
@@ -2367,10 +2376,10 @@ class _PillButton extends StatelessWidget {
     final fg = foregroundColor ?? (accentText ? colors.olive : colors.ink);
     return Material(
       color: filledColor ?? Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(VbRadius.pill),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(VbRadius.pill),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
@@ -2381,7 +2390,7 @@ class _PillButton extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: VbFont.body,
                   fontWeight: FontWeight.w600,
                   color: fg,
                 ),
@@ -2503,11 +2512,14 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
             children: [
               Text(
                 isZh ? '建议关键词：' : 'Suggested:',
-                style: TextStyle(fontSize: 11.5, color: colors.inkMuted),
+                style: TextStyle(
+                  fontSize: VbFont.caption,
+                  color: colors.inkMuted,
+                ),
               ),
               for (final kw in keywords)
                 InkWell(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(VbRadius.pill),
                   onTap: () => state.meetings.convertSessionKeywordToTopic(
                     session.id,
                     kw.id,
@@ -2519,7 +2531,7 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: colors.elevated,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(VbRadius.pill),
                       border: Border.all(color: colors.border),
                     ),
                     child: Row(
@@ -2530,7 +2542,7 @@ class _SessionTopicsAndMarkersStrip extends StatelessWidget {
                         Text(
                           kw.keyword,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: VbFont.caption,
                             color: colors.inkSecondary,
                           ),
                         ),
@@ -2635,7 +2647,7 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
             Text(
               isZh ? '实时转写 (${turns.length})' : 'Transcript (${turns.length})',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: VbFont.body,
                 fontWeight: FontWeight.w700,
                 color: colors.ink,
               ),
@@ -2683,7 +2695,7 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
                   color: turn.isExcluded
                       ? colors.elevated.withAlpha(140)
                       : colors.elevated,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                   border: Border.all(color: colors.border),
                 ),
                 child: Column(
@@ -2694,7 +2706,7 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
                         Text(
                           turn.speakerName,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: VbFont.small,
                             fontWeight: FontWeight.w700,
                             color: turn.isExcluded
                                 ? colors.inkMuted
@@ -2725,7 +2737,7 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
                     Text(
                       turn.text,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: VbFont.bodyStrong,
                         height: 1.5,
                         color: turn.isExcluded ? colors.inkMuted : colors.ink,
                       ),
@@ -2745,7 +2757,7 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
                         child: Text(
                           turn.translatedText,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: VbFont.body,
                             height: 1.5,
                             color: colors.inkSecondary,
                           ),
@@ -2829,7 +2841,7 @@ class _InlineTasksPane extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(VbRadius.md),
                 onTap: () => state.tasks.toggleActionItemDone(task),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -2838,7 +2850,7 @@ class _InlineTasksPane extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: colors.elevated,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(VbRadius.md),
                     border: Border.all(color: colors.border),
                   ),
                   child: Row(
@@ -2857,7 +2869,7 @@ class _InlineTasksPane extends StatelessWidget {
                         child: Text(
                           task.title,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: VbFont.reading,
                             decoration: task.status == ActionItemStatus.done
                                 ? TextDecoration.lineThrough
                                 : null,

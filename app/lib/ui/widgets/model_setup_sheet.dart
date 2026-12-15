@@ -327,7 +327,7 @@ class _SpeechSetupPanelState extends State<SpeechSetupPanel> {
                   child: Text(
                     readiness.sttEngineHint,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: VbFont.caption,
                       height: 1.4,
                       color: c.inkSecondary,
                     ),
@@ -370,7 +370,7 @@ class _SpeechSetupPanelState extends State<SpeechSetupPanel> {
             child: Text(
               _status!,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: VbFont.small,
                 color: c.decisionGreen,
                 fontWeight: FontWeight.w600,
               ),
@@ -628,7 +628,7 @@ class _OnDeviceModelRow extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isActive ? colors.oliveSoft.withAlpha(165) : colors.canvas,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(
           color: isActive ? colors.oliveBorder : colors.border,
         ),
@@ -694,7 +694,7 @@ class _OnDeviceModelRow extends StatelessWidget {
                   zh ? fit!.summaryZh : fit!.summaryEn,
                   style: tt.bodySmall?.copyWith(
                     color: colors.inkSecondary,
-                    fontSize: 11.5,
+                    fontSize: VbFont.caption,
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

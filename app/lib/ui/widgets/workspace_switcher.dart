@@ -34,7 +34,7 @@ class WorkspaceSwitcherTile extends StatelessWidget {
       return Tooltip(
         message: zh ? '工作区：$activeName' : 'Workspace: $activeName',
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(VbRadius.md),
           onTap: () => WorkspaceManagerDialog.show(context, state),
           child: Container(
             width: 40,
@@ -42,7 +42,7 @@ class WorkspaceSwitcherTile extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: c.elevated,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               border: Border.all(color: c.border),
             ),
             child: Text(
@@ -50,7 +50,7 @@ class WorkspaceSwitcherTile extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 color: c.accent,
-                fontSize: 13,
+                fontSize: VbFont.body,
               ),
             ),
           ),
@@ -89,7 +89,7 @@ class WorkspaceSwitcherTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             color: c.elevated,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(VbRadius.md),
             border: Border.all(color: c.border),
           ),
           child: Row(
@@ -101,7 +101,7 @@ class WorkspaceSwitcherTile extends StatelessWidget {
                   activeName,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: VbFont.label,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -238,7 +238,7 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                       Text(
                         zh ? '回收站中的工作区' : 'Trashed Workspaces',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: VbFont.small,
                           fontWeight: FontWeight.w700,
                           color: c.inkMuted,
                         ),
@@ -316,7 +316,7 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                   Text(
                     ws.name,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: VbFont.bodyStrong,
                       fontWeight: FontWeight.w700,
                       color: c.ink,
                     ),
@@ -326,7 +326,10 @@ class _WorkspaceManagerDialogState extends State<WorkspaceManagerDialog> {
                     zh
                         ? '场景：${ws.profile} · 语言：${ws.defaultLanguage}'
                         : 'Profile: ${ws.profile} · Lang: ${ws.defaultLanguage}',
-                    style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                    style: TextStyle(
+                      fontSize: VbFont.caption,
+                      color: c.inkMuted,
+                    ),
                   ),
                 ],
               ),

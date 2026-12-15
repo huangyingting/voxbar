@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../state/app_state.dart';
+import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 
 /// What each skill scope works on, for pickers and section headers.
@@ -97,7 +98,10 @@ class _SkillEditorState extends State<SkillEditor> {
           const SizedBox(height: 12),
           Text(
             tx('Works on'),
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              fontSize: VbFont.label,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 6),
           VbSegmentedControl<SkillScope>(

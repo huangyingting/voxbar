@@ -103,7 +103,10 @@ class _ReportProblemSheetState extends State<ReportProblemSheet> {
         onClose: () => Navigator.of(ctx).pop(),
         body: SelectableText(
           report,
-          style: VoxbarTypography.mono(fontSize: 11.5, color: ctx.vox.ink),
+          style: VoxbarTypography.mono(
+            fontSize: VbFont.caption,
+            color: ctx.vox.ink,
+          ),
         ),
       ),
     );
@@ -144,7 +147,10 @@ class _ReportProblemSheetState extends State<ReportProblemSheet> {
           else
             Text(
               tx('Sent with your VoxBar Cloud account, so we can reply.'),
-              style: TextStyle(fontSize: 12.5, color: context.vox.inkMuted),
+              style: TextStyle(
+                fontSize: VbFont.label,
+                color: context.vox.inkMuted,
+              ),
             ),
           const SizedBox(height: 12),
           VbSwitchTile(
@@ -169,7 +175,10 @@ class _ReportProblemSheetState extends State<ReportProblemSheet> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: TextStyle(fontSize: 12.5, color: context.vox.liveRed),
+              style: TextStyle(
+                fontSize: VbFont.label,
+                color: context.vox.liveRed,
+              ),
             ),
           ],
         ],

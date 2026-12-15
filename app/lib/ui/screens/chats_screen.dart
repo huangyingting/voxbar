@@ -179,7 +179,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       selected: selected,
                       selectedTileColor: c.oliveSoft,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(VbRadius.md),
                       ),
                       title: Text(
                         t.title,
@@ -265,7 +265,7 @@ class _CitationInspector extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: c.elevated,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                   border: Border.all(color: c.border),
                 ),
                 child: SelectableText(citation.excerpt),

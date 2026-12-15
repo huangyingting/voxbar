@@ -189,7 +189,7 @@ class _DocumentViewState extends State<DocumentView> {
             Text(
               tx('AI'),
               style: TextStyle(
-                fontSize: 13,
+                fontSize: VbFont.body,
                 fontWeight: FontWeight.w600,
                 color: c.olive,
               ),
@@ -328,7 +328,7 @@ class _DocumentViewState extends State<DocumentView> {
               const SizedBox(width: 6),
               Text(
                 DateFormat('yyyy-MM-dd HH:mm').format(note.updatedAt),
-                style: TextStyle(fontSize: 12, color: c.inkMuted),
+                style: TextStyle(fontSize: VbFont.small, color: c.inkMuted),
               ),
               const Spacer(),
               if (trashed) ...[
@@ -420,7 +420,7 @@ class _DocumentViewState extends State<DocumentView> {
                       padding: const EdgeInsets.fromLTRB(0, 8, 0, 40),
                       child: VbMarkdownText(
                         _body.text,
-                        fontSize: 15,
+                        fontSize: VbFont.title,
                         selectable: false,
                       ),
                     ),

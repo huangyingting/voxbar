@@ -279,7 +279,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   tx('Protocol Type'),
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: VbFont.small,
                     fontWeight: FontWeight.w600,
                     color: ctx.vox.inkSecondary,
                   ),
@@ -681,7 +681,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Text(
                                   strings.isChinese ? '界面语言' : 'Language',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: VbFont.reading,
                                     fontWeight: FontWeight.w500,
                                     color: c.ink,
                                   ),
@@ -744,7 +744,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Text(
                                   strings.isChinese ? '外观主题' : 'Theme',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: VbFont.reading,
                                     fontWeight: FontWeight.w500,
                                     color: c.ink,
                                   ),
@@ -811,17 +811,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               if (pocketChineseActive)
-                                Chip(
-                                  visualDensity: VisualDensity.compact,
-                                  avatar: Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 15,
-                                    color: c.decisionGreen,
-                                  ),
-                                  label: Text(
-                                    strings.pocketPresetBadge,
-                                    style: const TextStyle(fontSize: 11.5),
-                                  ),
+                                VbStatusBadge(
+                                  label: strings.pocketPresetBadge,
+                                  icon: Icons.check_circle_rounded,
+                                  tone: VbTone.neutral,
+                                  compact: true,
                                 ),
                             ],
                           ),
@@ -835,7 +829,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             spacing: 10,
                             runSpacing: 8,
                             children: [
-                              FilledButton.icon(
+                              VbButton(
+                                label: strings.pocketPresetBtn,
+                                icon: Icons.bolt_rounded,
+                                variant: VbButtonVariant.primary,
+                                size: VbButtonSize.sm,
                                 onPressed: () async {
                                   await state.system
                                       .applyChineseMobilePocketPreset();
@@ -848,14 +846,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     );
                                   }
                                 },
-                                icon: const Icon(Icons.bolt_rounded, size: 17),
-                                label: Text(strings.pocketPresetBtn),
                               ),
-                              OutlinedButton.icon(
+                              VbButton(
+                                label: strings.pocketStartMic,
+                                icon: Icons.mic_rounded,
+                                variant: VbButtonVariant.secondary,
+                                size: VbButtonSize.sm,
                                 onPressed: () =>
                                     state.recording.quickStartPocketRecording(),
-                                icon: const Icon(Icons.mic_rounded, size: 17),
-                                label: Text(strings.pocketStartMic),
                               ),
                             ],
                           ),
@@ -944,15 +942,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            FilledButton.tonalIcon(
+                            VbButton(
+                              label: strings.isChinese
+                                  ? '添加身份'
+                                  : 'Add Identity',
+                              icon: Icons.person_add_outlined,
+                              variant: VbButtonVariant.secondary,
+                              size: VbButtonSize.sm,
                               onPressed: () => _openIdentityDialog(context),
-                              icon: const Icon(
-                                Icons.person_add_outlined,
-                                size: 16,
-                              ),
-                              label: Text(
-                                strings.isChinese ? '添加身份' : 'Add Identity',
-                              ),
                             ),
                           ],
                         ),
@@ -1005,18 +1002,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 spacing: 4,
                                 children: [
                                   if (!active)
-                                    OutlinedButton(
+                                    VbButton(
+                                      label: tx('Set Active'),
+                                      variant: VbButtonVariant.secondary,
+                                      size: VbButtonSize.sm,
                                       onPressed: () => state.meetings
                                           .selectIdentityProfile(profile.id),
-                                      child: Text(tx('Set Active')),
                                     )
                                   else
-                                    Chip(
-                                      visualDensity: VisualDensity.compact,
-                                      label: Text(
-                                        tx('Active'),
-                                        style: TextStyle(fontSize: 11),
-                                      ),
+                                    VbStatusBadge(
+                                      label: tx('Active'),
+                                      tone: VbTone.neutral,
+                                      compact: true,
                                     ),
                                   IconButton(
                                     tooltip: tx('Edit Identity'),
@@ -1129,7 +1126,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  OutlinedButton(
+                                  VbButton(
+                                    label: strings.isChinese
+                                        ? '添加'
+                                        : 'Add Host',
+                                    variant: VbButtonVariant.secondary,
+                                    size: VbButtonSize.sm,
                                     onPressed: () {
                                       final host = _hostCtrl.text.trim();
                                       if (host.isEmpty) return;
@@ -1137,9 +1139,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           .addTrustedLocalHost(host);
                                       _hostCtrl.clear();
                                     },
-                                    child: Text(
-                                      strings.isChinese ? '添加' : 'Add Host',
-                                    ),
                                   ),
                                 ],
                               ),
@@ -1169,11 +1168,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  FilledButton.tonalIcon(
+                                  VbButton(
+                                    label: tx('Add Provider'),
+                                    icon: Icons.add,
+                                    variant: VbButtonVariant.secondary,
+                                    size: VbButtonSize.sm,
                                     onPressed: () =>
                                         _openProviderDialog(context),
-                                    icon: Icon(Icons.add, size: 16),
-                                    label: Text(tx('Add Provider')),
                                   ),
                                 ],
                               ),
@@ -1252,11 +1253,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   trailing: Wrap(
                                     spacing: 6,
                                     children: [
-                                      OutlinedButton(
+                                      VbButton(
+                                        label: tx('Test'),
+                                        variant: VbButtonVariant.secondary,
+                                        size: VbButtonSize.sm,
                                         onPressed: () => state
                                             .settingsController
                                             .probeProvider(provider),
-                                        child: Text(tx('Test')),
                                       ),
                                       IconButton(
                                         tooltip: tx('Edit Provider'),
@@ -1335,14 +1338,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            OutlinedButton.icon(
+                            VbButton(
+                              label: strings.isChinese
+                                  ? '设备 (${state.recording.audioDevices.length})'
+                                  : 'Devices (${state.recording.audioDevices.length})',
+                              icon: Icons.refresh,
+                              variant: VbButtonVariant.secondary,
+                              size: VbButtonSize.sm,
                               onPressed: state.recording.refreshAudioDevices,
-                              icon: const Icon(Icons.refresh, size: 15),
-                              label: Text(
-                                strings.isChinese
-                                    ? '设备 (${state.recording.audioDevices.length})'
-                                    : 'Devices (${state.recording.audioDevices.length})',
-                              ),
                             ),
                           ],
                         ),
@@ -1475,14 +1478,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           runSpacing: 8,
                           children: settings.glossaryReplacements.entries
                               .map(
-                                (entry) => InputChip(
-                                  avatar: Icon(
-                                    Icons.compare_arrows_rounded,
-                                    size: 15,
-                                    color: c.accent,
-                                  ),
-                                  label: Text('${entry.key} → ${entry.value}'),
-                                  onDeleted: () => state.meetings
+                                (entry) => VbChip(
+                                  icon: Icons.compare_arrows_rounded,
+                                  label: '${entry.key} → ${entry.value}',
+                                  onDelete: () => state.meetings
                                       .removeGlossaryReplacement(entry.key),
                                 ),
                               )
@@ -1580,11 +1579,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            FilledButton.tonalIcon(
+                            VbButton(
+                              label: tx('Edit Branding'),
+                              icon: Icons.palette_outlined,
+                              variant: VbButtonVariant.secondary,
+                              size: VbButtonSize.sm,
                               onPressed: () =>
                                   _openShareBrandingDialog(context),
-                              icon: Icon(Icons.palette_outlined, size: 16),
-                              label: Text(tx('Edit Branding')),
                             ),
                           ],
                         ),
@@ -1635,14 +1636,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   trailing: link.revoked
-                                      ? Chip(
-                                          visualDensity: VisualDensity.compact,
-                                          label: Text(
-                                            tx('Revoked'),
-                                            style: TextStyle(fontSize: 11),
-                                          ),
+                                      ? VbStatusBadge(
+                                          label: tx('Revoked'),
+                                          tone: VbTone.neutral,
+                                          compact: true,
                                         )
-                                      : OutlinedButton(
+                                      : VbButton(
+                                          label: tx('Revoke'),
+                                          variant: VbButtonVariant.secondary,
+                                          size: VbButtonSize.sm,
                                           onPressed: state.isBusy
                                               ? null
                                               : () async {
@@ -1667,7 +1669,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                                         );
                                                   }
                                                 },
-                                          child: Text(tx('Revoke')),
                                         ),
                                 ),
                               ),
@@ -1697,28 +1698,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     : 'Local MCP Server (AI Agent Integration)',
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
-                              Chip(
-                                visualDensity: VisualDensity.compact,
-                                avatar: Icon(
-                                  state.mcpServer.isRunning
-                                      ? Icons.check_circle_rounded
-                                      : Icons.stop_circle_outlined,
-                                  size: 15,
-                                  color: state.mcpServer.isRunning
-                                      ? c.decisionGreen
-                                      : c.inkSecondary,
-                                ),
-                                label: Text(
-                                  state.mcpServer.isRunning
-                                      ? txf('Running :{0} ({1} req)', [
-                                          state.mcpServer.port,
-                                          state.mcpServer.handledRequests,
-                                        ])
-                                      : txf('Stopped (port {0})', [
-                                          settings.mcpServerPort,
-                                        ]),
-                                  style: const TextStyle(fontSize: 12),
-                                ),
+                              VbStatusBadge(
+                                label: state.mcpServer.isRunning
+                                    ? txf('Running :{0} ({1} req)', [
+                                        state.mcpServer.port,
+                                        state.mcpServer.handledRequests,
+                                      ])
+                                    : txf('Stopped (port {0})', [
+                                        settings.mcpServerPort,
+                                      ]),
+                                icon: state.mcpServer.isRunning
+                                    ? Icons.check_circle_rounded
+                                    : Icons.stop_circle_outlined,
+                                tone: VbTone.neutral,
+                                compact: true,
                               ),
                             ],
                           ),
@@ -1734,34 +1727,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             runSpacing: 8,
                             children: [
                               if (state.mcpServer.isRunning)
-                                OutlinedButton.icon(
+                                VbButton(
+                                  label: tx('Stop MCP Server'),
+                                  icon: Icons.stop_rounded,
+                                  variant: VbButtonVariant.secondary,
+                                  size: VbButtonSize.sm,
                                   onPressed: state.automation.stopMcpServer,
-                                  icon: Icon(Icons.stop_rounded, size: 16),
-                                  label: Text(tx('Stop MCP Server')),
                                 )
                               else
-                                FilledButton.icon(
+                                VbButton(
+                                  label: tx('Start MCP Server'),
+                                  icon: Icons.play_arrow_rounded,
+                                  variant: VbButtonVariant.primary,
+                                  size: VbButtonSize.sm,
                                   onPressed: () =>
                                       state.automation.startMcpServer(
                                         port: settings.mcpServerPort,
                                       ),
-                                  icon: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(tx('Start MCP Server')),
                                 ),
-                              OutlinedButton.icon(
+                              VbButton(
+                                label:
+                                    '${tx('Port')} ${settings.mcpServerPort}',
+                                icon: Icons.settings_ethernet,
+                                variant: VbButtonVariant.secondary,
+                                size: VbButtonSize.sm,
                                 onPressed: () => _openMcpPortDialog(context),
-                                icon: const Icon(
-                                  Icons.settings_ethernet,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  '${tx('Port')} ${settings.mcpServerPort}',
-                                ),
                               ),
-                              OutlinedButton.icon(
+                              VbButton(
+                                label: tx('Copy Claude Desktop Config'),
+                                icon: Icons.copy_rounded,
+                                variant: VbButtonVariant.secondary,
+                                size: VbButtonSize.sm,
                                 onPressed: () {
                                   Clipboard.setData(
                                     ClipboardData(
@@ -1778,10 +1774,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     tone: VbTone.success,
                                   );
                                 },
-                                icon: Icon(Icons.copy_rounded, size: 15),
-                                label: Text(tx('Copy Claude Desktop Config')),
                               ),
-                              OutlinedButton.icon(
+                              VbButton(
+                                label: tx('Copy Cursor Config'),
+                                icon: Icons.copy_rounded,
+                                variant: VbButtonVariant.secondary,
+                                size: VbButtonSize.sm,
                                 onPressed: () {
                                   Clipboard.setData(
                                     ClipboardData(
@@ -1794,8 +1792,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     tone: VbTone.success,
                                   );
                                 },
-                                icon: Icon(Icons.copy_rounded, size: 15),
-                                label: Text(tx('Copy Cursor Config')),
                               ),
                             ],
                           ),
@@ -1861,7 +1857,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Text(
                                   tx('Auto-Purge Trash After'),
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: VbFont.caption,
                                     fontWeight: FontWeight.w600,
                                     color: c.inkSecondary,
                                   ),
@@ -1918,7 +1914,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Text(
                                   tx('Auto-Clean Local Audio After'),
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: VbFont.caption,
                                     fontWeight: FontWeight.w600,
                                     color: c.inkSecondary,
                                   ),
@@ -2167,9 +2163,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
-                  TextButton(
+                  VbButton(
+                    label: tx('Clear'),
+                    variant: VbButtonVariant.ghost,
+                    size: VbButtonSize.sm,
                     onPressed: automation.clearExportHistory,
-                    child: Text(tx('Clear')),
                   ),
                 ],
               ),
@@ -2188,7 +2186,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   title: Text(
                     '${h.sessionTitle} → ${h.destinationName}',
-                    style: const TextStyle(fontSize: 13),
+                    style: const TextStyle(fontSize: VbFont.body),
                   ),
                   subtitle: Text(
                     h.outputLocation.isNotEmpty ? h.outputLocation : h.detail,
@@ -2390,27 +2388,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    Chip(
-                      label: Text(
-                        vc.appLockEnabled
-                            ? txf('Locks after {0} min idle', [
-                                vc.autoLockMinutes,
-                              ])
-                            : tx('App Lock Off'),
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
+                    VbStatusBadge(
+                      label: vc.appLockEnabled
+                          ? txf('Locks after {0} min idle', [
+                              vc.autoLockMinutes,
+                            ])
+                          : tx('App Lock Off'),
+                      tone: VbTone.neutral,
+                      compact: true,
                     ),
                     if (hasKeystore)
-                      Chip(
-                        avatar: Icon(
-                          Icons.verified_user_outlined,
-                          size: 14,
-                          color: c.accent,
-                        ),
-                        label: Text(
-                          strings.vaultKeystoreActive,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
+                      VbStatusBadge(
+                        label: strings.vaultKeystoreActive,
+                        icon: Icons.verified_user_outlined,
+                        tone: VbTone.neutral,
+                        compact: true,
                       ),
                   ],
                 ),
@@ -2428,22 +2420,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
               spacing: 10,
               runSpacing: 8,
               children: [
-                FilledButton.icon(
+                VbButton(
+                  label: vc.appLockEnabled
+                      ? tx('Update Vault Passphrase')
+                      : tx('Enable Vault App Lock'),
+                  icon: Icons.key_rounded,
+                  variant: VbButtonVariant.primary,
+                  size: VbButtonSize.sm,
                   onPressed: () => _showConfigureVaultDialog(context),
-                  icon: const Icon(Icons.key_rounded, size: 16),
-                  label: Text(
-                    vc.appLockEnabled
-                        ? tx('Update Vault Passphrase')
-                        : tx('Enable Vault App Lock'),
-                  ),
                 ),
                 if (vc.appLockEnabled) ...[
-                  OutlinedButton.icon(
+                  VbButton(
+                    label: tx('Lock Now'),
+                    icon: Icons.lock_rounded,
+                    variant: VbButtonVariant.secondary,
+                    size: VbButtonSize.sm,
                     onPressed: () => widget.state.security.lockVaultNow(),
-                    icon: Icon(Icons.lock_rounded, size: 16),
-                    label: Text(tx('Lock Now')),
                   ),
-                  OutlinedButton.icon(
+                  VbButton(
+                    label: tx('Disable Lock'),
+                    icon: Icons.lock_open_outlined,
+                    variant: VbButtonVariant.secondary,
+                    size: VbButtonSize.sm,
                     onPressed: widget.state.isBusy
                         ? null
                         : () async {
@@ -2460,20 +2458,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   .disableVaultPassphrase();
                             }
                           },
-                    icon: Icon(Icons.lock_open_outlined, size: 16),
-                    label: Text(tx('Disable Lock')),
                   ),
                 ],
-                FilledButton.tonalIcon(
+                VbButton(
+                  label: strings.vaultKeystoreEnable,
+                  icon: Icons.vpn_key_outlined,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: () =>
                       widget.state.security.enableKeystoreVaultSealing(),
-                  icon: const Icon(Icons.vpn_key_outlined, size: 16),
-                  label: Text(strings.vaultKeystoreEnable),
                 ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: strings.vaultSealDbNow,
+                  icon: Icons.enhanced_encryption_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: () => widget.state.security.sealDatabaseNow(),
-                  icon: const Icon(Icons.enhanced_encryption_rounded, size: 16),
-                  label: Text(strings.vaultSealDbNow),
                 ),
               ],
             ),
@@ -2513,15 +2513,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                Chip(
-                  label: Text(
-                    state.security.lanSyncServerRunning
-                        ? 'LAN :${state.security.lanSyncPort} · ${state.security.lanSyncPairingCode ?? ""}'
-                        : (cfg.lastSyncStatus.isNotEmpty
-                              ? tx(cfg.lastSyncStatus)
-                              : tx('Idle')),
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
+                VbStatusBadge(
+                  label: state.security.lanSyncServerRunning
+                      ? 'LAN :${state.security.lanSyncPort} · ${state.security.lanSyncPairingCode ?? ""}'
+                      : (cfg.lastSyncStatus.isNotEmpty
+                            ? tx(cfg.lastSyncStatus)
+                            : tx('Idle')),
+                  tone: VbTone.neutral,
+                  compact: true,
                 ),
               ],
             ),
@@ -2538,7 +2537,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: c.elevated,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                   border: Border.all(color: c.border),
                 ),
                 child: SelectableText(
@@ -2552,12 +2551,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilledButton.tonalIcon(
+                VbButton(
+                  label: strings.syncWebDavTitle,
+                  icon: Icons.cloud_sync_outlined,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: () => _showWebDavSyncDialog(context),
-                  icon: const Icon(Icons.cloud_sync_outlined, size: 16),
-                  label: Text(strings.syncWebDavTitle),
                 ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: '${strings.syncPush} (WebDAV)',
+                  icon: Icons.cloud_upload_outlined,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => _showSyncPassphraseDialog(
@@ -2567,10 +2572,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onSubmit: (pass) => state.security
                               .pushEncryptedSyncToWebDav(passphrase: pass),
                         ),
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: Text('${strings.syncPush} (WebDAV)'),
                 ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: '${strings.syncPull} (WebDAV)',
+                  icon: Icons.cloud_download_outlined,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => _showSyncPassphraseDialog(
@@ -2580,12 +2587,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onSubmit: (pass) => state.security
                               .pullEncryptedSyncFromWebDav(passphrase: pass),
                         ),
-                  icon: const Icon(Icons.cloud_download_outlined, size: 16),
-                  label: Text('${strings.syncPull} (WebDAV)'),
                 ),
                 // The computer receives; a phone pushes to it.
                 if (DeviceKind.isComputer)
-                  FilledButton.icon(
+                  VbButton(
+                    label: state.security.lanSyncServerRunning
+                        ? strings.syncStopLanServer
+                        : strings.syncStartLanServer,
+                    icon: state.security.lanSyncServerRunning
+                        ? Icons.stop_circle_outlined
+                        : Icons.wifi_tethering_rounded,
+                    variant: VbButtonVariant.primary,
+                    size: VbButtonSize.sm,
                     onPressed: state.security.lanSyncServerRunning
                         ? () => state.security.stopLanSyncServer()
                         : () => _showSyncPassphraseDialog(
@@ -2594,34 +2607,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             onSubmit: (pass) => state.security
                                 .startLanSyncServer(passphrase: pass),
                           ),
-                    icon: Icon(
-                      state.security.lanSyncServerRunning
-                          ? Icons.stop_circle_outlined
-                          : Icons.wifi_tethering_rounded,
-                      size: 16,
-                    ),
-                    label: Text(
-                      state.security.lanSyncServerRunning
-                          ? strings.syncStopLanServer
-                          : strings.syncStartLanServer,
-                    ),
                   ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: '${strings.syncPush} (${strings.syncLanTitle})',
+                  icon: Icons.send_to_mobile_outlined,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => _showLanPeerSyncDialog(context, isPush: true),
-                  icon: const Icon(Icons.send_to_mobile_outlined, size: 16),
-                  label: Text('${strings.syncPush} (${strings.syncLanTitle})'),
                 ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: '${strings.syncPull} (${strings.syncLanTitle})',
+                  icon: Icons.download_for_offline_outlined,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: state.isBusy
                       ? null
                       : () => _showLanPeerSyncDialog(context, isPush: false),
-                  icon: const Icon(
-                    Icons.download_for_offline_outlined,
-                    size: 16,
-                  ),
-                  label: Text('${strings.syncPull} (${strings.syncLanTitle})'),
                 ),
               ],
             ),
@@ -2951,10 +2954,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: strings.aiToolsRefresh,
+                  icon: Icons.refresh_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: () => state.automation.refreshInstalledAiTools(),
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: Text(strings.aiToolsRefresh),
                 ),
               ],
             ),
@@ -2983,7 +2988,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: tool.installed ? c.accentSoft : c.elevated,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(VbRadius.md),
                       border: Border.all(
                         color: tool.installed ? c.accent : c.border,
                       ),
@@ -3005,22 +3010,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 12.5,
+                              fontSize: VbFont.label,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
                         if (tool.supportsMcp) ...[
                           const SizedBox(width: 8),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
+                          VbButton(
+                            label: strings.aiToolsCopyMcp,
+                            variant: VbButtonVariant.ghost,
+                            size: VbButtonSize.xs,
                             onPressed: () {
                               final snippet = state.automation
                                   .mcpConfigSnippetForTool(tool.id);
@@ -3031,10 +3031,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 tone: VbTone.success,
                               );
                             },
-                            child: Text(
-                              strings.aiToolsCopyMcp,
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
                           ),
                         ],
                       ],
@@ -3164,12 +3160,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                FilledButton.tonalIcon(
+                VbButton(
+                  label: tx('Run Mic Self-Test'),
+                  icon: Icons.graphic_eq_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: widget.state.isBusy
                       ? null
                       : () => widget.state.recording.runMicrophoneSelfTest(),
-                  icon: Icon(Icons.graphic_eq_rounded, size: 16),
-                  label: Text(tx('Run Mic Self-Test')),
                 ),
               ],
             ),
@@ -3186,7 +3184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: c.elevated,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                   border: Border.all(color: c.border),
                 ),
                 child: Column(
@@ -3250,35 +3248,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  Chip(
-                    label: Text(
-                      '${tx('Platform:')} ${caps.platform}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
+                  VbStatusBadge(
+                    label: '${tx('Platform:')} ${caps.platform}',
+                    tone: VbTone.neutral,
+                    compact: true,
                   ),
-                  Chip(
-                    label: Text(
-                      '${tx('System Loopback:')} ${tx(caps.supportsSystemLoopback ? "Supported" : "Fallback")}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
+                  VbStatusBadge(
+                    label:
+                        '${tx('System Loopback:')} ${tx(caps.supportsSystemLoopback ? "Supported" : "Fallback")}',
+                    tone: VbTone.neutral,
+                    compact: true,
                   ),
-                  Chip(
-                    label: Text(
-                      '${tx('Background Service:')} ${tx(caps.supportsBackgroundService ? "Yes" : "No")}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
+                  VbStatusBadge(
+                    label:
+                        '${tx('Background Service:')} ${tx(caps.supportsBackgroundService ? "Yes" : "No")}',
+                    tone: VbTone.neutral,
+                    compact: true,
                   ),
-                  Chip(
-                    label: Text(
-                      '${tx('Global Hotkeys:')} ${tx(caps.supportsGlobalHotkeys ? "OS Native" : "In-App")}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
+                  VbStatusBadge(
+                    label:
+                        '${tx('Global Hotkeys:')} ${tx(caps.supportsGlobalHotkeys ? "OS Native" : "In-App")}',
+                    tone: VbTone.neutral,
+                    compact: true,
                   ),
-                  Chip(
-                    label: Text(
-                      '${tx('Biometrics:')} ${tx(caps.supportsBiometrics ? "Available" : "Passphrase")}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
+                  VbStatusBadge(
+                    label:
+                        '${tx('Biometrics:')} ${tx(caps.supportsBiometrics ? "Available" : "Passphrase")}',
+                    tone: VbTone.neutral,
+                    compact: true,
                   ),
                 ],
               ),
@@ -3291,23 +3288,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (Platform.isWindows ||
                     Platform.isMacOS ||
                     Platform.isLinux) ...[
-                  OutlinedButton.icon(
+                  VbButton(
+                    label: widget.state.system.trayConfigured
+                        ? tx('Disable System Tray')
+                        : tx('Enable System Tray'),
+                    icon: widget.state.system.trayConfigured
+                        ? Icons.notifications_active_outlined
+                        : Icons.notifications_none_outlined,
+                    variant: VbButtonVariant.secondary,
+                    size: VbButtonSize.sm,
                     onPressed: () => widget.state.system.configureSystemTray(
                       enabled: !widget.state.system.trayConfigured,
                     ),
-                    icon: Icon(
-                      widget.state.system.trayConfigured
-                          ? Icons.notifications_active_outlined
-                          : Icons.notifications_none_outlined,
-                      size: 16,
-                    ),
-                    label: Text(
-                      widget.state.system.trayConfigured
-                          ? tx('Disable System Tray')
-                          : tx('Enable System Tray'),
-                    ),
                   ),
-                  OutlinedButton.icon(
+                  VbButton(
+                    label: tx('Register Hotkeys'),
+                    icon: Icons.keyboard_command_key_rounded,
+                    variant: VbButtonVariant.secondary,
+                    size: VbButtonSize.sm,
                     onPressed: () => widget.state.system.registerGlobalHotkey(
                       actionId: 'toggle_recording',
                       // ⌃⌥R on a Mac: ⌘⇧R reloads pages in browsers.
@@ -3315,22 +3313,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ? 'Control+Option+R'
                           : 'Ctrl+Shift+R',
                     ),
-                    icon: const Icon(
-                      Icons.keyboard_command_key_rounded,
-                      size: 16,
-                    ),
-                    label: Text(tx('Register Hotkeys')),
                   ),
                 ],
-                OutlinedButton.icon(
+                VbButton(
+                  label: widget.state.system.autoStartEnabled
+                      ? tx('Disable Launch at Login')
+                      : tx('Enable Launch at Login'),
+                  icon: Icons.power_settings_new_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: () => widget.state.system.setDesktopAutoStart(
                     !widget.state.system.autoStartEnabled,
-                  ),
-                  icon: const Icon(Icons.power_settings_new_rounded, size: 16),
-                  label: Text(
-                    widget.state.system.autoStartEnabled
-                        ? tx('Disable Launch at Login')
-                        : tx('Enable Launch at Login'),
                   ),
                 ),
               ],
@@ -3378,11 +3371,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                OutlinedButton.icon(
+                VbButton(
+                  label: tx('Re-Probe FFI'),
+                  icon: Icons.refresh_rounded,
+                  variant: VbButtonVariant.secondary,
+                  size: VbButtonSize.sm,
                   onPressed: () =>
                       widget.state.models.refreshNativeFfiEnginesAsync(),
-                  icon: Icon(Icons.refresh_rounded, size: 16),
-                  label: Text(tx('Re-Probe FFI')),
                 ),
               ],
             ),

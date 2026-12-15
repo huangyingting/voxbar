@@ -156,7 +156,10 @@ class _InterruptedRecordingDialogState
                     Text(
                       DateFormat(zh ? 'M月d日 HH:mm' : 'MMM d · h:mm a')
                           .format(widget.checkpoint.savedAt),
-                      style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                      style: TextStyle(
+                        fontSize: VbFont.caption,
+                        color: c.inkMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -189,7 +192,7 @@ class _InterruptedRecordingDialogState
           Text.rich(
             TextSpan(
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: VbFont.bodyStrong,
                 height: 1.45,
                 color: c.inkSecondary,
               ),
@@ -215,7 +218,7 @@ class _InterruptedRecordingDialogState
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: VbFont.label,
                   height: 1.45,
                   color: c.inkMuted,
                 ),

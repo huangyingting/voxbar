@@ -221,7 +221,7 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                   ),
                   decoration: BoxDecoration(
                     color: colors.oliveSoft,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(VbRadius.lg),
                     border: Border.all(color: colors.oliveBorder),
                   ),
                   child: Wrap(
@@ -242,7 +242,7 @@ class _WorkspaceTranscriptSheetState extends State<WorkspaceTranscriptSheet> {
                             child: Text(
                               isZh ? '尚未配置语音转写模型，正在仅记录音频。请下载本地语音模型或配置云端 STT。' : 'Speech model not configured yet. Set up an on-device speech model or Cloud STT to see live words.',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: VbFont.label,
                                 color: colors.ink,
                                 height: 1.35,
                               ),
@@ -399,7 +399,7 @@ class _LiveInterimCaptionRow extends StatelessWidget {
                                     ? (isZh ? '实时聆听中…' : 'Listening live…')
                                     : (isZh ? '已暂停' : 'Paused')),
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: VbFont.caption,
                             fontWeight: FontWeight.w600,
                             color: colors.olive,
                           ),
@@ -409,7 +409,7 @@ class _LiveInterimCaptionRow extends StatelessWidget {
                           Text(
                             text,
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: VbFont.reading,
                               height: 1.45,
                               fontStyle: (partial?.isInterimResult ?? false)
                                   ? FontStyle.italic
@@ -455,7 +455,7 @@ class _TranscriptTurnRow extends StatelessWidget {
             Text(
               turn.speakerName,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: VbFont.label,
                 fontWeight: FontWeight.w600,
                 color: colors.ink,
               ),
@@ -464,7 +464,7 @@ class _TranscriptTurnRow extends StatelessWidget {
             Text(
               timestamp,
               style: VoxbarTypography.mono(
-                fontSize: 11.5,
+                fontSize: VbFont.caption,
                 fontWeight: FontWeight.w400,
                 color: colors.inkMuted,
               ),
@@ -499,7 +499,7 @@ class _TranscriptTurnRow extends StatelessWidget {
               ],
             ),
             style: TextStyle(
-              fontSize: 14,
+              fontSize: VbFont.reading,
               height: 1.55,
               color: colors.inkSecondary,
             ),
@@ -508,7 +508,7 @@ class _TranscriptTurnRow extends StatelessWidget {
           SelectableText(
             turn.text,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: VbFont.reading,
               height: 1.55,
               color: colors.inkSecondary,
             ),
@@ -527,7 +527,11 @@ class _TranscriptTurnRow extends StatelessWidget {
             ),
             child: SelectableText(
               turn.translatedText,
-              style: TextStyle(fontSize: 13.5, height: 1.5, color: colors.ink),
+              style: TextStyle(
+                fontSize: VbFont.bodyStrong,
+                height: 1.5,
+                color: colors.ink,
+              ),
             ),
           ),
         ],
@@ -747,7 +751,7 @@ class _PolishReview extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.questionBlue.withAlpha(60)),
         gradient: LinearGradient(
           colors: [c.accentSoft, c.questionBlue.withAlpha(c.isDark ? 34 : 20)],
@@ -767,14 +771,17 @@ class _PolishReview extends StatelessWidget {
                     Text(
                       txf('{0} of {1} lines polished', [changed, total]),
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: VbFont.bodyStrong,
                         fontWeight: FontWeight.w700,
                         color: c.ink,
                       ),
                     ),
                     Text(
                       txf('By {0} · review the changes below', [providerName]),
-                      style: TextStyle(fontSize: 11.5, color: c.inkSecondary),
+                      style: TextStyle(
+                        fontSize: VbFont.caption,
+                        color: c.inkSecondary,
+                      ),
                     ),
                   ],
                 ),

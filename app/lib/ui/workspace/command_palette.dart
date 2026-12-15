@@ -416,14 +416,14 @@ class _CommandPaletteState extends State<CommandPalette> {
                 const SizedBox(width: 6),
                 Text(
                   tx('Move'),
-                  style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                  style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
                 ),
                 const SizedBox(width: 14),
                 const _Kbd.icon(Icons.keyboard_return_rounded),
                 const SizedBox(width: 6),
                 Text(
                   tx('Open'),
-                  style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                  style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
                 ),
               ],
             ),
@@ -481,7 +481,7 @@ class _HitRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           decoration: BoxDecoration(
             color: selected ? c.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(VbRadius.md),
           ),
           child: Row(
             children: [
@@ -490,7 +490,7 @@ class _HitRow extends StatelessWidget {
                 height: 30,
                 decoration: BoxDecoration(
                   color: selected ? c.surface : c.elevated,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(VbRadius.sm),
                   border: Border.all(color: c.border),
                 ),
                 child: Icon(
@@ -508,7 +508,7 @@ class _HitRow extends StatelessWidget {
                       _highlight(
                         hit.title,
                         TextStyle(
-                          fontSize: 13.5,
+                          fontSize: VbFont.bodyStrong,
                           fontWeight: FontWeight.w600,
                           color: c.ink,
                         ),
@@ -521,7 +521,7 @@ class _HitRow extends StatelessWidget {
                       Text.rich(
                         _highlight(
                           hit.subtitle,
-                          TextStyle(fontSize: 12, color: c.inkMuted),
+                          TextStyle(fontSize: VbFont.small, color: c.inkMuted),
                           c.accent,
                         ),
                         maxLines: 1,

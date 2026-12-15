@@ -125,7 +125,7 @@ class VbStatusBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: p.bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(VbRadius.pill),
         border: Border.all(color: p.border),
       ),
       child: Row(
@@ -224,7 +224,7 @@ class _VbCollapsibleSectionState extends State<VbCollapsibleSection> {
                         Text(
                           widget.title,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: VbFont.bodyStrong,
                             fontWeight: FontWeight.w600,
                             color: colors.ink,
                           ),
@@ -236,7 +236,7 @@ class _VbCollapsibleSectionState extends State<VbCollapsibleSection> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: VbFont.caption,
                               color: colors.inkMuted,
                             ),
                           ),
@@ -363,13 +363,13 @@ class _VbWaveformState extends State<VbWaveform>
                       ),
                       decoration: BoxDecoration(
                         color: cut.bg,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(VbRadius.pill),
                         border: Border.all(color: cut.border),
                       ),
                       child: Text(
                         label,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: VbFont.micro,
                           fontWeight: FontWeight.w600,
                           color: cut.fg,
                           fontFeatures: const [FontFeature.tabularFigures()],

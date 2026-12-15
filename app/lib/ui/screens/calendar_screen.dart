@@ -130,7 +130,7 @@ class CalendarScreen extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: c.elevated,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(VbRadius.md),
                         border: Border.all(color: c.border),
                       ),
                       child: Wrap(
@@ -450,7 +450,7 @@ class CalendarScreen extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: dimmed ? c.elevated : c.oliveSoft,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(VbRadius.md),
         border: Border.all(color: dimmed ? c.border : c.oliveBorder),
       ),
       child: Column(
@@ -852,7 +852,7 @@ class CalendarScreen extends StatelessWidget {
         icon: Icons.auto_awesome_rounded,
         body: SelectableText(
           brief.summaryMarkdown,
-          style: const TextStyle(height: 1.5, fontSize: 14),
+          style: const TextStyle(height: 1.5, fontSize: VbFont.reading),
         ),
         footer: Wrap(
           spacing: 8,

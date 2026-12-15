@@ -193,7 +193,7 @@ class _ChatConversationState extends State<ChatConversation> {
         const SizedBox(height: 10),
         Text(
           zh ? '基于你的会议、笔记和文档提问，回答附带出处' : 'Ask anything about your meetings, notes and documents; answers cite their sources',
-          style: TextStyle(fontSize: 14, color: c.inkSecondary),
+          style: TextStyle(fontSize: VbFont.reading, color: c.inkSecondary),
         ),
         if (widget.starters.isNotEmpty) ...[
           const SizedBox(height: 14),
@@ -229,7 +229,7 @@ class _ChatConversationState extends State<ChatConversation> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: isUser ? c.oliveSoft : c.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(VbRadius.xl),
           border: Border.all(
             color: streaming
                 ? c.olive
@@ -251,7 +251,7 @@ class _ChatConversationState extends State<ChatConversation> {
                     'VoxBar AI',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      fontSize: 12,
+                      fontSize: VbFont.small,
                       color: c.inkSecondary,
                     ),
                   ),
@@ -340,7 +340,7 @@ class _ChatConversationState extends State<ChatConversation> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: c.elevated,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(VbRadius.md),
         border: Border.all(color: c.border),
       ),
       // The buttons go under the text, which keeps the width (a phone,
@@ -361,7 +361,7 @@ class _ChatConversationState extends State<ChatConversation> {
                       prop.title,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                       ),
                     ),
                     if (prop.detail.isNotEmpty)
@@ -507,7 +507,7 @@ class _ChatConversationState extends State<ChatConversation> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: VbFont.small,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),

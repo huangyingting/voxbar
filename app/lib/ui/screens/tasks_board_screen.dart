@@ -285,7 +285,7 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: c.elevated,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(VbRadius.xl),
               border: Border.all(color: c.border),
             ),
             child: Column(
@@ -440,10 +440,10 @@ class _TasksBoardScreenState extends State<TasksBoardScreen> {
                                   : null,
                             ),
                             child: colorHex == hex
-                                ? const Icon(
+                                ? Icon(
                                     Icons.check_rounded,
                                     size: 14,
-                                    color: Colors.white,
+                                    color: ctx.vox.onColor,
                                   )
                                 : null,
                           ),
@@ -691,18 +691,14 @@ class _TaskCard extends StatelessWidget {
                     margin: const EdgeInsets.only(top: 1, right: 10),
                     decoration: BoxDecoration(
                       color: item.isDone ? c.accent : c.surface,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(VbRadius.xs),
                       border: Border.all(
                         color: item.isDone ? c.accent : c.border,
                         width: 1.4,
                       ),
                     ),
                     child: item.isDone
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 13,
-                            color: Colors.white,
-                          )
+                        ? Icon(Icons.check_rounded, size: 13, color: c.onAccent)
                         : null,
                   ),
                 ),
@@ -808,7 +804,7 @@ class _TaskCard extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: col.withAlpha(24),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(VbRadius.pill),
                       border: Border.all(color: col.withAlpha(70)),
                     ),
                     child: Text(

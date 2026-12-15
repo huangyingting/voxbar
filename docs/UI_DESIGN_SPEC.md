@@ -20,42 +20,58 @@ All reusable UI widgets follow the React **Container / Presentational** pattern:
 | **Atoms & Molecules (`Vb*`)** | `lib/ui/components/` | `package:material_ui/material_ui.dart`, `VoxbarColors`, pure value models | **Zero `AppState` imports**, **Props-Down / Callbacks-Up** only, `const` constructors, stateless unless holding ephemeral UI state (e.g., accordion open/closed). |
 | **Feature Containers** | `lib/ui/shell/`, `lib/ui/notes/`, `lib/ui/settings/`, `lib/ui/onboarding/`, `lib/ui/workspace/`, `lib/ui/widgets/`, `lib/ui/screens/` | Controllers (`AppState.shell`, `.settingsController`, `.models`, `.live`, and the domain controllers `.meetings`, `.calendar`, `.system`, …) via `StateSelector` / `ValueListenableBuilder`, `Vb*` components | Select only the slice they render, dispatch intents to controllers, own navigation & modal sheets. |
 
-### Core Component Inventory (`lib/ui/components/`)
+### Component inventory (`lib/ui/components/`, one import: `vb_components.dart`)
 
-| Component | React Equivalent | Props-Down | Callbacks-Up |
-|---|---|---|---|
-| `VbSurface` | `<Surface tone radius padding>` | `tone`, `padding`, `radius`, `backgroundColor`, `borderColor`, `child` | `onTap` |
-| `VbStatusBadge` | `<Badge tone icon showDot compact>` | `label`, `tone`, `icon`, `showDot`, `compact` | — |
-| `VbSectionHeader` | `<SectionHeader title trailing>` | `title`, `trailing`, `padding` | — |
-| `VbCollapsibleSection` | `<Accordion title subtitle badge>` | `title`, `subtitle`, `leadingIcon`, `badge`, `initiallyExpanded`, `child` | internal fold toggle |
-| `VbMeetingDetectorBanner` | `<MeetingDetectorBanner appName>` | `appName`, `eventTitle`, `isChinese`, `compact` | `onStartRecording`, `onDismiss` |
-| `VbDeviceBenchmarkCard` | `<BenchmarkAdvisorCard report isRunning>` | `report`, `isRunning`, `isChinese` | `onRerun`, `onApplyRecommended` |
-| `VbModelFitBadge` | `<ModelFitBadge fit>` | `fit`, `isChinese` | — |
+Use these; the Material widgets underneath them are an implementation detail. `test/design_system_test.dart` fails when a screen uses Material buttons, chips or dialogs, or hard-coded colours, directly.
+
+| Need | Use | Notes |
+| --- | --- | --- |
+| An action | `VbButton` | Variants: `primary` (the one main action of a view), `secondary` (other actions), `ghost` (tertiary, inline links), `outline`, `accent`, `danger` (destructive, after a confirm). Sizes `xs`/`sm`/`md`/`lg`: `sm` in cards and settings rows, `xs` in dense rows. `loading` while it runs. |
+| An icon-only action | `VbIconButton` | Always with a `tooltip`. |
+| More actions | `VbMenuButton` + `VbMenuItem` | Secondary actions of a card or page: one primary button, the rest in ⋯. On phones, `VbNative.actionSheet` with `VbSheetAction`. |
+| A state or count | `VbStatusBadge` | `tone` from `VbTone` (neutral, accent, success, warning, danger, info); `compact` in rows. Not tappable. |
+| A filter or a removable tag | `VbChip` | `selected` + `onTap` for filters, `onDelete` for removable items; `VbTopicChip` for coloured topics. |
+| Text input | `VbInput` | `label` above, `hint` inside, `errorText` below; multi-line with `minLines`/`maxLines`. |
+| A choice | `VbSegmentedControl` (2–4 options, visible), `VbSelect` (more), `VbPickerModal` (long or searchable lists), `VbChoiceCard` (choices that need a line of explanation) | |
+| On/off | `VbSwitchTile` (title + subtitle) or `VbSwitch` (beside a label you lay out) | |
+| A container | `VbCard` (titled section of a page), `VbSurface` (a plain toned area), `VbCollapsibleSection` (advanced or long content, closed by default) | |
+| Page structure | `VbPageHeader`, `VbSectionHeader`, `VbResponsiveGrid` | The header folds secondary actions into ⋯ below 600 px. |
+| Nothing to show | `VbEmptyState` | Says what goes here and how to get it, with an action when there is one. |
+| A dialog | `VbModal.show` + `VbModalFrame` | A centred dialog on computers, a sheet on phones. `VbConfirmModal` for yes/no, destructive ones in `danger`. Never `showDialog`/`AlertDialog`. |
+| Progress | `VbProgressBar`; `VbWaveform` for audio | |
+| Text with formatting | `VbMarkdownText` | |
+
+### Telling the user something
+
+| Situation | Pattern |
+| --- | --- |
+| An action finished, or failed in a way that needs no decision | A toast (`message()` from a controller, `VbToast.show` in a widget): one sentence, past tense ("Report sent."). |
+| Something about the current page that lasts (recording interrupted, still recording?, an update or a service notice) | An inline notice in place (the notes list's notice cards, the live note's notice row) with at most one action, and a close button when it can be dismissed. |
+| A decision is needed before going on | `VbConfirmModal`. |
+| Setup is missing | An empty state or notice that says what to set up, with the button that does it. |
+
+Error text says **what happened and what to do**: "VoxBar Cloud is not reachable. Check your connection." Failures on VoxBar Cloud's side end with the reference support needs: "The AI service is not responding. Try again. (ref 3f9a1c2b)". Never show raw exceptions or codes alone. All of it goes through `tx`/`txf` (see Localized labels below).
 
 ---
 
-## 3. Design Tokens (`VoxbarColors`)
+## 3. Design Tokens
+
+Colours come from `context.vox` (`VoxbarColors`), sizes from `VbFont`, radii from `VbRadius` (both in `lib/theme/voxbar_theme.dart`). Screens don't write colour values or one-off numbers: the design lint test allows no hard-coded colours outside `lib/ui/components` and the theme, and lets the remaining one-off font sizes and radii only go down (a per-file baseline).
 
 - **Surfaces & Contrast (WCAG AA >= 4.5:1)**:
-  - `canvas` (`#F7F7F2` light / `#141412` dark), `rail` (`#F2F2EC` / `#161613`), `paper` (`#FFFFFF` / `#1C1C19`), `elevated` (`#EFEFE8` / `#252521`), `border` (`#E6E4DC` / `#2F2F2A`).
-  - `ink` (`#181816` / `#F2F1EC`), `inkSecondary` (`#4A4942` / `#C4C2B9`), `inkMuted` (`#6B6961` light ~5.4:1 / `#97948C` dark ~5.6:1 — AA compliant on both `canvas` and `paper`).
-- **Semantic Accents (`VbTone`)**:
+  - `canvas` (`#F7F7F2` light / `#141412` dark), `rail` (`#F2F2EC` / `#161613`), `surface` (`#FFFFFF` / `#1C1C19`), `elevated` (`#EFEFE8` / `#252521`), `border` (`#E6E4DC` / `#2F2F2A`).
+  - `ink` (`#1A1A17` / `#F3F2EC`), `inkSecondary`, `inkMuted` (`#6B6961` light ~5.4:1 / `#97948C` dark ~5.6:1, AA on both `canvas` and `surface`).
+- **Semantic accents (`VbTone`)**:
   - `accent`: `olive` (`#5B6F00` / `#A7BE3B`) on `oliveSoft`
   - `success`: `decisionGreen` (`#3E6B1E` / `#84CC5C`)
-  - `info`: `questionBlue` (`#2563EB` / `#60A5FA`) — used for informational states (e.g. VoxBar Cloud plan badges)
-  - `warning`: `followUpAmber` (`#D98218` / `#F5B742`) — used for "Tight on this device"
-  - `danger`: `liveRed` (`#D93838` / `#EF5350`) — used for Live recording dot & "Cloud suggested"
-- **Bundled Cross-Platform Typography (`VoxbarTypography`, SIL OFL 1.1)**:
-  - Primary Latin UI: bundled static **Inter** (`Inter-Regular.ttf` 400, `Inter-Medium.ttf` 500, `Inter-SemiBold.ttf` 600, `Inter-Bold.ttf` 700) — consistent metrics and anti-aliasing across Windows, Linux, macOS, Android, and iOS.
-  - Primary Chinese / CJK Fallback: bundled static **Noto Sans SC** (`NotoSansSC-Regular.otf` 400, `NotoSansSC-Medium.otf` 500, `NotoSansSC-Bold.otf` 700) first in `ThemeData.fontFamilyFallback` so mixed Chinese/English notes never drop to jagged system fallback fonts.
-  - Monospace & Timers: bundled static **JetBrains Mono** (`JetBrainsMono-Regular.ttf` 400, `JetBrainsMono-Medium.ttf` 500) via `VoxbarTypography.mono(...)` with `FontFeature.tabularFigures()` for live `MM:SS` timers and transcript timestamps.
-  - Type Scale:
-    - Document Title (`headlineMedium`): `26px` w700, line-height `1.28`, tracking `-0.45`
-    - Section Title (`titleLarge` / `titleMedium`): `18px` / `15px` w600
-    - Editorial Notes (`bodyLarge` / `bodyMedium`): `15.5px` (height `1.65`) / `14px` (height `1.58`) w400 — tuned for comfortable long-form Chinese & English reading
-    - UI Labels / Controls: `12–13.5px` w500–w600
-    - Uppercase Eyebrow / Metadata: `10.5–11.5px` w600–w700, tracking `0.9`
-- **Spacing & Radii**: 4px base grid (`6 / 8 / 10 / 12 / 14 / 16 / 20`), radii `8px` (buttons), `12px` (cards/banners), `14px` (surfaces), `999px` (pills).
+  - `info`: `questionBlue` (`#2563EB` / `#60A5FA`)
+  - `warning`: `followUpAmber` (`#D98218` / `#F5B742`)
+  - `danger`: `liveRed` (`#D93838` / `#EF5350`): the live recording dot, destructive actions
+- **On a fill**: `onAccent` for text and icons on an accent fill (white on a dark accent, near-black on a light one: the dark theme's olive or a light custom accent); `onColor` (white) on saturated fills such as the live red or a colour swatch. Never `Colors.white`/`Colors.black`.
+- **Type scale (`VbFont`)**: `micro` 10.5 (eyebrows, smallest metadata) · `caption` 11.5 (badges, timestamps, helper text) · `small` 12 (secondary lines) · `label` 12.5 (control labels, card text) · `body` 13 (UI text) · `bodyStrong` 13.5 (emphasised UI text, list titles) · `reading` 14 (inputs, longer text in cards) · `title` 15 (card and section titles) · `heading` 18 · `display` 22 (page titles). Document text uses the theme's text styles (`headlineMedium` 26, `bodyLarge` 15.5 / 1.65 for notes).
+- **Bundled fonts (SIL OFL 1.1)**: **Inter** for Latin UI, **Noto Sans SC** first in `fontFamilyFallback` for Chinese, **JetBrains Mono** via `VoxbarTypography.mono(...)` with tabular figures for timers and timestamps.
+- **Radii (`VbRadius`)**: `xs` 6 (small marks) · `sm` 8 (buttons, inputs) · `md` 10 (rows, small cards) · `lg` 12 (cards, banners) · `xl` 14 (surfaces, sheets) · `pill` 999.
+- **Spacing**: a 4 px grid (`4 / 6 / 8 / 10 / 12 / 14 / 16 / 20 / 24`).
 
 ---
 

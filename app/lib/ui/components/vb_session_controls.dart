@@ -129,7 +129,7 @@ class VbSummaryLengthControl extends StatelessWidget {
                   child: Text(
                     label,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: VbFont.caption,
                       fontWeight: key == normalized
                           ? FontWeight.w600
                           : FontWeight.w500,
@@ -173,13 +173,13 @@ class VbTopicChip extends StatelessWidget {
     final color = VbColorToken.resolveColor(colorHex);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(VbRadius.pill),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
         decoration: BoxDecoration(
           color: selected ? color.withAlpha(28) : c.elevated,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(VbRadius.pill),
           border: Border.all(color: selected ? color.withAlpha(110) : c.border),
         ),
         child: Row(
@@ -190,7 +190,7 @@ class VbTopicChip extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: VbFont.caption,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 color: selected ? color : c.ink,
               ),
@@ -200,7 +200,7 @@ class VbTopicChip extends StatelessWidget {
               Text(
                 '$count',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: VbFont.micro,
                   color: selected ? color : c.inkMuted,
                 ),
               ),
@@ -214,7 +214,7 @@ class VbTopicChip extends StatelessWidget {
                   label: tx('Remove'),
                   child: InkWell(
                     onTap: onRemove,
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(VbRadius.pill),
                     // A larger target than the icon.
                     child: Padding(
                       padding: const EdgeInsets.all(4),

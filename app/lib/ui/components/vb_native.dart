@@ -81,7 +81,7 @@ class VbNative {
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
                 child: Text(
                   title,
-                  style: TextStyle(fontSize: 13, color: c.inkMuted),
+                  style: TextStyle(fontSize: VbFont.body, color: c.inkMuted),
                 ),
               ),
             for (final a in actions) ...[

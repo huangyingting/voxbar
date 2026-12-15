@@ -265,7 +265,10 @@ class _SettingsPageState extends State<SettingsPage> {
         onClose: () => Navigator.of(ctx).pop(),
         body: SelectableText(
           text,
-          style: VoxbarTypography.mono(fontSize: 11.5, color: ctx.vox.ink),
+          style: VoxbarTypography.mono(
+            fontSize: VbFont.caption,
+            color: ctx.vox.ink,
+          ),
         ),
       ),
     );
@@ -496,9 +499,9 @@ class _CategoryList extends StatelessWidget {
                 color: selected == info.category
                     ? c.surface
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(VbRadius.md),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(VbRadius.md),
                   onTap: () => onSelect(info.category),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -506,7 +509,7 @@ class _CategoryList extends StatelessWidget {
                       vertical: 9,
                     ),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(VbRadius.md),
                       border: Border.all(
                         color: selected == info.category
                             ? c.oliveBorder
@@ -522,7 +525,7 @@ class _CategoryList extends StatelessWidget {
                             color: selected == info.category
                                 ? c.oliveSoft
                                 : c.elevated,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(VbRadius.sm),
                           ),
                           child: Icon(info.icon, size: 18, color: c.olive),
                         ),
@@ -534,7 +537,7 @@ class _CategoryList extends StatelessWidget {
                               Text(
                                 info.title(zh),
                                 style: TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: VbFont.bodyStrong,
                                   fontWeight: FontWeight.w600,
                                   color: c.ink,
                                 ),
@@ -544,7 +547,7 @@ class _CategoryList extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: VbFont.caption,
                                   color: c.inkMuted,
                                 ),
                               ),
@@ -606,7 +609,7 @@ class _CategoryHeader extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               info.subtitle(zh),
-              style: TextStyle(fontSize: 13, color: c.inkSecondary),
+              style: TextStyle(fontSize: VbFont.body, color: c.inkSecondary),
             ),
           ],
         ],
@@ -726,7 +729,7 @@ class _PresetCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.border),
       ),
       child: Column(
@@ -735,7 +738,7 @@ class _PresetCard extends StatelessWidget {
           Text(
             tx('How VoxBar runs on this device'),
             style: TextStyle(
-              fontSize: 15,
+              fontSize: VbFont.title,
               fontWeight: FontWeight.w700,
               color: c.ink,
             ),
@@ -745,7 +748,7 @@ class _PresetCard extends StatelessWidget {
             tx(
               'Pick one and VoxBar downloads and sets up speech recognition and speaker separation. They run on this device, offline.',
             ),
-            style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+            style: TextStyle(fontSize: VbFont.label, color: c.inkSecondary),
           ),
           const SizedBox(height: 14),
           SpeechSetupPanel(state: state),
@@ -786,7 +789,7 @@ class _MeetingLanguages extends StatelessWidget {
             Text(
               tx('Languages spoken in your meetings'),
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: VbFont.bodyStrong,
                 fontWeight: FontWeight.w600,
                 color: c.ink,
               ),
@@ -798,7 +801,7 @@ class _MeetingLanguages extends StatelessWidget {
                   : tx(
                       'Speech is transcribed in these languages; the first is used when unsure.',
                     ),
-              style: TextStyle(fontSize: 12, color: c.inkSecondary),
+              style: TextStyle(fontSize: VbFont.small, color: c.inkSecondary),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -806,13 +809,12 @@ class _MeetingLanguages extends StatelessWidget {
               runSpacing: 6,
               children: [
                 for (final entry in TranscriptionLanguages.names.entries)
-                  FilterChip(
-                    label: Text(entry.value),
+                  VbChip(
+                    label: entry.value,
                     selected: chosen.contains(entry.key),
-                    showCheckmark: false,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (on) => save(
-                      on
+                    compact: true,
+                    onTap: () => save(
+                      !chosen.contains(entry.key)
                           ? [...chosen, entry.key]
                           : [
                               for (final c in chosen)
@@ -854,7 +856,7 @@ class _AboutCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.border),
       ),
       child: Column(
@@ -866,7 +868,7 @@ class _AboutCard extends StatelessWidget {
                 child: Text(
                   zh ? 'VoxBar 版本 $version' : 'VoxBar version $version',
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: VbFont.bodyStrong,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -926,7 +928,7 @@ class _ActionCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.border),
       ),
       child: Row(
@@ -941,7 +943,7 @@ class _ActionCard extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: VbFont.reading,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -949,7 +951,10 @@ class _ActionCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+                  style: TextStyle(
+                    fontSize: VbFont.label,
+                    color: c.inkSecondary,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 6, children: actions),

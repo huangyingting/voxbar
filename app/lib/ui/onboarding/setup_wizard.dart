@@ -191,7 +191,11 @@ class _SetupWizardState extends State<SetupWizard> {
         const SizedBox(height: 6),
         Text(
           subtitle,
-          style: TextStyle(fontSize: 13.5, height: 1.5, color: c.inkSecondary),
+          style: TextStyle(
+            fontSize: VbFont.bodyStrong,
+            height: 1.5,
+            color: c.inkSecondary,
+          ),
         ),
         const SizedBox(height: 18),
       ],
@@ -242,7 +246,7 @@ class _SetupWizardState extends State<SetupWizard> {
                   height: 36,
                   decoration: BoxDecoration(
                     color: c.oliveSoft,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(VbRadius.md),
                   ),
                   child: Icon(icon, size: 19, color: c.olive),
                 ),
@@ -254,7 +258,7 @@ class _SetupWizardState extends State<SetupWizard> {
                       Text(
                         title,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: VbFont.reading,
                           fontWeight: FontWeight.w600,
                           color: c.ink,
                         ),
@@ -262,7 +266,10 @@ class _SetupWizardState extends State<SetupWizard> {
                       const SizedBox(height: 2),
                       Text(
                         body,
-                        style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+                        style: TextStyle(
+                          fontSize: VbFont.label,
+                          color: c.inkSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -284,7 +291,7 @@ class _SetupWizardState extends State<SetupWizard> {
                 const SizedBox(width: 8),
                 Text(
                   zh ? '界面语言' : 'Language',
-                  style: TextStyle(fontSize: 13.5, color: c.ink),
+                  style: TextStyle(fontSize: VbFont.bodyStrong, color: c.ink),
                 ),
               ],
             ),
@@ -319,7 +326,7 @@ class _SetupWizardState extends State<SetupWizard> {
         const SizedBox(height: 12),
         Text(
           zh ? '暂时不想设置？直接点「下一步」，之后可在 设置 › 语音与模型 中完成。' : 'Not now? Just press Next — you can finish this later in Settings › Speech & models.',
-          style: TextStyle(fontSize: 12, color: c.inkMuted),
+          style: TextStyle(fontSize: VbFont.small, color: c.inkMuted),
         ),
       ],
     );
@@ -416,7 +423,7 @@ class _SetupWizardState extends State<SetupWizard> {
         const SizedBox(height: 8),
         Text(
           zh ? '暂时不想设置？直接点「下一步」。' : 'Not now? Just press Next.',
-          style: TextStyle(fontSize: 12, color: c.inkMuted),
+          style: TextStyle(fontSize: VbFont.small, color: c.inkMuted),
         ),
       ],
     );
@@ -510,14 +517,17 @@ class _SetupWizardState extends State<SetupWizard> {
                       Text(
                         title,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: VbFont.bodyStrong,
                           fontWeight: FontWeight.w600,
                           color: c.ink,
                         ),
                       ),
                       Text(
                         detail,
-                        style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+                        style: TextStyle(
+                          fontSize: VbFont.label,
+                          color: c.inkSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -549,7 +559,7 @@ class _SetupWizardState extends State<SetupWizard> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: c.elevated,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -565,7 +575,7 @@ class _SetupWizardState extends State<SetupWizard> {
                     Text(
                       zh ? '常用快捷键' : 'Handy shortcuts',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         fontWeight: FontWeight.w600,
                         color: c.ink,
                       ),
@@ -604,7 +614,7 @@ class _SetupWizardState extends State<SetupWizard> {
                           Text(
                             label,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: VbFont.small,
                               color: c.inkSecondary,
                             ),
                           ),
@@ -620,7 +630,7 @@ class _SetupWizardState extends State<SetupWizard> {
           zh
               ? '随时可以在 设置 › 常规 中重新打开本引导。'
               : 'You can reopen this guide any time from Settings › General.',
-          style: TextStyle(fontSize: 12, color: c.inkMuted),
+          style: TextStyle(fontSize: VbFont.small, color: c.inkMuted),
         ),
       ],
     );
@@ -662,7 +672,7 @@ class _StepDot extends StatelessWidget {
           state == _DotState.done ? Icons.check_rounded : icon,
           size: 16,
           color: state == _DotState.current
-              ? Colors.white
+              ? c.onAccent
               : active
               ? c.olive
               : c.inkMuted,
@@ -694,14 +704,14 @@ class _OptionCard extends StatelessWidget {
     final c = context.vox;
     return Material(
       color: selected ? c.oliveSoft.withAlpha(120) : c.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(VbRadius.lg),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(VbRadius.lg),
             border: Border.all(
               color: selected ? c.olive : c.border,
               width: selected ? 1.5 : 1,
@@ -724,7 +734,7 @@ class _OptionCard extends StatelessWidget {
                         Text(
                           title,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: VbFont.reading,
                             fontWeight: FontWeight.w700,
                             color: c.ink,
                           ),
@@ -741,7 +751,7 @@ class _OptionCard extends StatelessWidget {
                     Text(
                       body,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         height: 1.45,
                         color: c.inkSecondary,
                       ),

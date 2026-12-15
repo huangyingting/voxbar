@@ -38,7 +38,10 @@ class VbPageHeader extends StatelessWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: button.label,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: VbFont.body,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -113,7 +116,7 @@ class VbPageHeader extends StatelessWidget {
                       maxLines: narrow ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: VbFont.body,
                         color: c.inkSecondary,
                         height: 1.4,
                       ),
@@ -335,7 +338,7 @@ class VbCard extends StatelessWidget {
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: VbFont.small,
                                   color: c.inkMuted,
                                 ),
                               ),
@@ -459,7 +462,7 @@ class VbEmptyState extends StatelessWidget {
                 height: 48,
                 decoration: BoxDecoration(
                   color: c.elevated,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(VbRadius.xl),
                   border: Border.all(color: c.border),
                 ),
                 child: Icon(icon, size: 22, color: c.inkSecondary),
@@ -469,7 +472,7 @@ class VbEmptyState extends StatelessWidget {
                 title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: VbFont.title,
                   fontWeight: FontWeight.w600,
                   color: c.ink,
                 ),
@@ -480,7 +483,7 @@ class VbEmptyState extends StatelessWidget {
                   subtitle!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     color: c.inkMuted,
                     height: 1.45,
                   ),
@@ -563,7 +566,7 @@ class VbToast {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           backgroundColor: c.ink,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(VbRadius.lg),
           ),
           content: Row(
             children: [
@@ -577,7 +580,7 @@ class VbToast {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: FontWeight.w500,
                     color: c.surface,
                   ),
@@ -588,7 +591,7 @@ class VbToast {
                 message: tx('Dismiss'),
                 child: InkWell(
                   onTap: () => messenger.hideCurrentSnackBar(),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(VbRadius.xs),
                   child: Padding(
                     padding: const EdgeInsets.all(4),
                     child: Icon(

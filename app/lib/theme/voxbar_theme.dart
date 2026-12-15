@@ -89,6 +89,16 @@ class VoxbarColors extends ThemeExtension<VoxbarColors> {
   Color get oatHighlight =>
       isDark ? const Color(0xFF5C4710) : const Color(0xFFFEBE29);
 
+  /// Text and icons on an accent fill: white on a dark accent (the light
+  /// theme's olive), near-black on a light one (the dark theme's, or a
+  /// light custom accent), so they stay readable.
+  Color get onAccent => accent.computeLuminance() > 0.3
+      ? const Color(0xFF161907)
+      : const Color(0xFFFFFFFF);
+
+  /// Text and icons on a saturated fill: the live red, a colour swatch.
+  Color get onColor => const Color(0xFFFFFFFF);
+
   // Semantic aliases
 
   @override
@@ -578,4 +588,59 @@ Color parseHexColor(String hex, {Color fallback = const Color(0xFFD98A1C)}) {
     if (v != null) return Color(v);
   }
   return fallback;
+}
+
+/// The type scale: text sizes come from here (or the theme's text styles),
+/// not one-off numbers. Each has a role.
+abstract final class VbFont {
+  /// Eyebrows and the smallest metadata.
+  static const double micro = 10.5;
+
+  /// Badges, timestamps, helper text.
+  static const double caption = 11.5;
+
+  /// Secondary lines in rows and cards.
+  static const double small = 12;
+
+  /// Control labels and card text.
+  static const double label = 12.5;
+
+  /// UI text.
+  static const double body = 13;
+
+  /// Emphasised UI text, list titles.
+  static const double bodyStrong = 13.5;
+
+  /// Inputs and longer text in cards.
+  static const double reading = 14;
+
+  /// Card and section titles.
+  static const double title = 15;
+
+  /// Section headings.
+  static const double heading = 18;
+
+  /// Page titles.
+  static const double display = 22;
+}
+
+/// Corner radii: from here, not one-off numbers.
+abstract final class VbRadius {
+  /// Small marks and chips inside rows.
+  static const double xs = 6;
+
+  /// Buttons and inputs.
+  static const double sm = 8;
+
+  /// Rows, list items, small cards.
+  static const double md = 10;
+
+  /// Cards and banners.
+  static const double lg = 12;
+
+  /// Surfaces and sheets.
+  static const double xl = 14;
+
+  /// Pills and round badges.
+  static const double pill = 999;
 }

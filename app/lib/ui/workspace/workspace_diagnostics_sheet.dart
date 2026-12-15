@@ -225,7 +225,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                     height: 34,
                     decoration: BoxDecoration(
                       color: colors.oliveSoft,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(VbRadius.md),
                       border: Border.all(color: colors.oliveBorder),
                     ),
                     child: Icon(
@@ -653,7 +653,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
               Text(
                 '${isZh ? 'FFI 状态：' : 'FFI Status: '}${t.ffiSummary}',
                 style: VoxbarTypography.mono(
-                  fontSize: 11.5,
+                  fontSize: VbFont.caption,
                   color: colors.inkSecondary,
                 ),
               ),
@@ -720,7 +720,10 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
           child: stopTrace == null
               ? Text(
                   isZh ? '尚无停止录音记录。完成一次录音后，此处会展示每一步的精确耗时。' : 'No completed stop trace yet. Finish a recording to see per-step durations.',
-                  style: TextStyle(fontSize: 12.5, color: colors.inkMuted),
+                  style: TextStyle(
+                    fontSize: VbFont.label,
+                    color: colors.inkMuted,
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -748,7 +751,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                                 ? '未保留本地 WAV 录音（可于下方“录音对照”或设置中开启）'
                                 : 'Local WAV not retained (enable in Audio WAV tab or Settings)'),
                       style: VoxbarTypography.mono(
-                        fontSize: 11.5,
+                        fontSize: VbFont.caption,
                         color: colors.inkSecondary,
                       ),
                     ),
@@ -782,7 +785,10 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
               tx(
                 'Record to see the CPU, speech decoding and UI time it takes.',
               ),
-              style: TextStyle(fontSize: 12.5, color: context.vox.inkMuted),
+              style: TextStyle(
+                fontSize: VbFont.label,
+                color: context.vox.inkMuted,
+              ),
             )
           : _KvGrid(
               items: [
@@ -875,7 +881,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                     Text(
                       isZh ? '自动清理周期' : 'Auto-prune retention',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: VbFont.body,
                         fontWeight: FontWeight.w500,
                         color: colors.ink,
                       ),
@@ -939,7 +945,10 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
           child: availableSessions.isEmpty
               ? Text(
                   isZh ? '暂无会话记录。' : 'No sessions yet.',
-                  style: TextStyle(fontSize: 13, color: colors.inkMuted),
+                  style: TextStyle(
+                    fontSize: VbFont.body,
+                    color: colors.inkMuted,
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -949,7 +958,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                         Text(
                           isZh ? '选择会话：' : 'Session:',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: VbFont.label,
                             fontWeight: FontWeight.w600,
                             color: colors.inkSecondary,
                           ),
@@ -1130,7 +1139,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                           ? '当前会话逐字稿对照（共 ${turns.length} 条）'
                           : 'Transcript comparison (${turns.length} turn(s))',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         fontWeight: FontWeight.w600,
                         color: colors.ink,
                       ),
@@ -1142,7 +1151,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                             ? '暂无转写文本。如果上方“检测到有效音频信号”，点击“用当前模型重新转写”即可验证是采集问题还是转写模型/端点问题。'
                             : 'No transcript turns yet. If the WAV has an audible signal above, click "Re-transcribe WAV" to isolate capture vs STT.',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: VbFont.small,
                           height: 1.45,
                           color: colors.inkMuted,
                         ),
@@ -1156,7 +1165,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: VbFont.label,
                               color: colors.inkSecondary,
                             ),
                           ),
@@ -1202,7 +1211,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                 child: Text(
                   clock(span.start),
                   style: VoxbarTypography.mono(
-                    fontSize: 11.5,
+                    fontSize: VbFont.caption,
                     color: colors.inkMuted,
                   ),
                 ),
@@ -1211,7 +1220,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                 child: Text(
                   '${span.area} · ${span.name}',
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: colors.ink),
+                  style: TextStyle(fontSize: VbFont.body, color: colors.ink),
                 ),
               ),
               VbStatusBadge(
@@ -1360,7 +1369,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                           isZh ? '已复制该条日志' : 'Copied log entry',
                         );
                       },
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(VbRadius.xs),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -1368,7 +1377,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                         ),
                         decoration: BoxDecoration(
                           color: colors.canvas,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(VbRadius.xs),
                           border: Border.all(color: colors.border),
                         ),
                         child: Row(
@@ -1432,7 +1441,7 @@ class _DiagCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(color: colors.border),
       ),
       child: Column(
@@ -1444,7 +1453,7 @@ class _DiagCard extends StatelessWidget {
                 child: Text(
                   title,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: VbFont.bodyStrong,
                     fontWeight: FontWeight.w700,
                     color: colors.ink,
                   ),
@@ -1501,7 +1510,7 @@ class _KvGrid extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: VoxbarTypography.mono(
-                    fontSize: 12,
+                    fontSize: VbFont.small,
                     fontWeight: FontWeight.w500,
                     color: item.tone == VbTone.neutral
                         ? colors.ink
@@ -1543,7 +1552,10 @@ class _RmsBar extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: TextStyle(fontSize: 11.5, color: colors.inkSecondary),
+                style: TextStyle(
+                  fontSize: VbFont.caption,
+                  color: colors.inkSecondary,
+                ),
               ),
             ),
             Text(
@@ -1591,7 +1603,7 @@ class _AlertStrip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: p.bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(VbRadius.sm),
         border: Border.all(color: p.border),
       ),
       child: Row(
@@ -1600,7 +1612,11 @@ class _AlertStrip extends StatelessWidget {
           Expanded(
             child: SelectableText(
               message,
-              style: TextStyle(fontSize: 12, color: p.fg, height: 1.4),
+              style: TextStyle(
+                fontSize: VbFont.small,
+                color: p.fg,
+                height: 1.4,
+              ),
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
@@ -1630,15 +1646,15 @@ class _FilterChipButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
           color: selected ? colors.olive : colors.elevated,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(VbRadius.pill),
           border: Border.all(color: selected ? colors.olive : colors.border),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: VbFont.caption,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? Colors.white : colors.inkSecondary,
+            color: selected ? colors.onAccent : colors.inkSecondary,
           ),
         ),
       ),
@@ -1729,7 +1745,7 @@ class _WorkspaceSessionAudioStripState
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
         color: colors.canvas,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(color: colors.border),
       ),
       child: Column(
@@ -1755,7 +1771,7 @@ class _WorkspaceSessionAudioStripState
                   Text(
                     isZh ? '本地录音' : 'Recording',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: VbFont.label,
                       fontWeight: FontWeight.w600,
                       color: colors.ink,
                     ),
@@ -1863,7 +1879,7 @@ class _WorkspaceSessionAudioStripState
                 Text(
                   _WorkspaceDiagnosticsSheetState._formatMs(pb.positionMs),
                   style: VoxbarTypography.mono(
-                    fontSize: 10.5,
+                    fontSize: VbFont.micro,
                     color: colors.inkSecondary,
                   ),
                 ),
@@ -1879,7 +1895,7 @@ class _WorkspaceSessionAudioStripState
                 Text(
                   _WorkspaceDiagnosticsSheetState._formatMs(pb.durationMs),
                   style: VoxbarTypography.mono(
-                    fontSize: 10.5,
+                    fontSize: VbFont.micro,
                     color: colors.inkSecondary,
                   ),
                 ),

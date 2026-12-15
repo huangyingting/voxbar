@@ -138,7 +138,7 @@ class CloudAiGlyph extends StatelessWidget {
       child: Icon(
         icon ?? Icons.auto_awesome_rounded,
         size: size * 0.48,
-        color: Colors.white,
+        color: c.onAccent,
       ),
     );
   }
@@ -170,11 +170,11 @@ class CloudAiPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vox;
     final enabled = onTap != null && !busy;
-    final fg = active ? Colors.white : c.ink;
-    final iconColor = active ? Colors.white : c.accent;
+    final fg = active ? c.onAccent : c.ink;
+    final iconColor = active ? c.onAccent : c.accent;
     Widget pill = DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(VbRadius.pill),
         gradient: LinearGradient(
           colors: active
               ? [c.accent, c.questionBlue]
@@ -188,7 +188,7 @@ class CloudAiPill extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(VbRadius.pill),
           child: Opacity(
             opacity: onTap == null && !busy ? 0.55 : 1,
             child: Padding(
@@ -210,7 +210,7 @@ class CloudAiPill extends StatelessWidget {
                   Text(
                     label,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: VbFont.body,
                       fontWeight: FontWeight.w600,
                       color: fg,
                     ),
@@ -497,7 +497,7 @@ class _CloudAiSheetState extends State<CloudAiSheet> {
                             child: Text(
                               _error!,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: VbFont.label,
                                 color: c.liveRed,
                               ),
                             ),
@@ -595,7 +595,7 @@ class _CloudAiSheetState extends State<CloudAiSheet> {
         Text(
           tx('Connect your own cloud model'),
           style: TextStyle(
-            fontSize: 13,
+            fontSize: VbFont.body,
             fontWeight: FontWeight.w600,
             color: c.ink,
           ),
@@ -731,7 +731,7 @@ class _Hero extends StatelessWidget {
                               'Advanced AI from VoxBar Cloud or your own key.',
                             ),
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         height: 1.35,
                         color: c.inkSecondary,
                       ),
@@ -802,7 +802,7 @@ class _FeatureRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
       decoration: BoxDecoration(
         color: highlighted ? c.surface : c.surface.withAlpha(150),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(
           color: highlighted ? c.accent.withAlpha(140) : c.border,
           width: highlighted ? 1.4 : 1,
@@ -820,7 +820,7 @@ class _FeatureRow extends StatelessWidget {
             child: Icon(
               icon,
               size: 16,
-              color: highlighted ? Colors.white : c.accent,
+              color: highlighted ? c.onAccent : c.accent,
             ),
           ),
           const SizedBox(width: 10),
@@ -834,7 +834,7 @@ class _FeatureRow extends StatelessWidget {
                       child: Text(
                         title,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: VbFont.body,
                           fontWeight: FontWeight.w600,
                           color: c.ink,
                         ),
@@ -851,7 +851,7 @@ class _FeatureRow extends StatelessWidget {
                 Text(
                   caption,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: VbFont.caption,
                     height: 1.3,
                     color: c.inkSecondary,
                   ),
@@ -880,7 +880,7 @@ class _Unlock extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: tone.bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(color: tone.border),
       ),
       child: Row(
@@ -895,7 +895,7 @@ class _Unlock extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: VbFont.body,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -904,7 +904,7 @@ class _Unlock extends StatelessWidget {
                 Text(
                   body,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: VbFont.label,
                     height: 1.4,
                     color: c.inkSecondary,
                   ),
@@ -937,7 +937,11 @@ class _PrivacyNote extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style: TextStyle(fontSize: 11.5, height: 1.4, color: c.inkMuted),
+            style: TextStyle(
+              fontSize: VbFont.caption,
+              height: 1.4,
+              color: c.inkMuted,
+            ),
           ),
         ),
       ],
@@ -986,7 +990,7 @@ class CloudAiSettingsCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(VbRadius.xl),
         border: Border.all(color: c.border),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -1009,7 +1013,7 @@ class CloudAiSettingsCard extends StatelessWidget {
                     Text(
                       'VoxBar Cloud',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: VbFont.reading,
                         fontWeight: FontWeight.w700,
                         color: c.ink,
                       ),
@@ -1020,7 +1024,10 @@ class CloudAiSettingsCard extends StatelessWidget {
                           : tx('AI notes, questions and summaries'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.inkSecondary),
+                      style: TextStyle(
+                        fontSize: VbFont.small,
+                        color: c.inkSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1044,7 +1051,10 @@ class CloudAiSettingsCard extends StatelessWidget {
               children: [
                 Text(
                   tx('Sign in to get AI notes. Speech stays on this device.'),
-                  style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+                  style: TextStyle(
+                    fontSize: VbFont.label,
+                    color: c.inkSecondary,
+                  ),
                 ),
                 VbButton(
                   label: tx('Sign in or create account'),
@@ -1118,7 +1128,7 @@ class CloudAiSettingsCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               tx('Private AI mode is on: AI runs on this device only.'),
-              style: TextStyle(fontSize: 12, color: c.followUpAmber),
+              style: TextStyle(fontSize: VbFont.small, color: c.followUpAmber),
             ),
           ],
           if (own.isNotEmpty) ...[

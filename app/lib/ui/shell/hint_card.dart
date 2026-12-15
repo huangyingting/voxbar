@@ -41,7 +41,7 @@ class HintCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 12, 10, 6),
             decoration: BoxDecoration(
               color: c.oliveSoft.withAlpha(150),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(VbRadius.lg),
               border: Border.all(color: c.oliveBorder),
             ),
             child: Row(
@@ -52,9 +52,9 @@ class HintCard extends StatelessWidget {
                   height: 30,
                   decoration: BoxDecoration(
                     color: c.olive,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(VbRadius.sm),
                   ),
-                  child: Icon(icon, size: 17, color: Colors.white),
+                  child: Icon(icon, size: 17, color: c.onAccent),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -64,7 +64,7 @@ class HintCard extends StatelessWidget {
                       Text(
                         title,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: VbFont.bodyStrong,
                           fontWeight: FontWeight.w700,
                           color: c.ink,
                         ),
@@ -84,7 +84,7 @@ class HintCard extends StatelessWidget {
                                 child: Text(
                                   tip,
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: VbFont.label,
                                     height: 1.4,
                                     color: c.inkSecondary,
                                   ),

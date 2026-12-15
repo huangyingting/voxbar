@@ -74,7 +74,7 @@ class ModelDownloadProgressView extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: VbFont.caption,
                       color: colors.inkSecondary,
                     ),
                   ),

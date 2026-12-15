@@ -87,7 +87,7 @@ class CompactSessionBar extends StatelessWidget {
                             style: TextStyle(
                               color: c.surface,
                               fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                              fontSize: VbFont.body,
                             ),
                           ),
                           // Elapsed time and meters tick several times a
@@ -215,7 +215,7 @@ class CompactSessionBar extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: c.surface.withAlpha(24),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(VbRadius.md),
                       ),
                       child: Text(
                         '${partial.speakerLabel.isNotEmpty ? "${partial.speakerLabel}: " : ""}${partial.text}',
@@ -223,7 +223,7 @@ class CompactSessionBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: c.surface.withAlpha(235),
-                          fontSize: 12,
+                          fontSize: VbFont.small,
                           fontStyle: FontStyle.italic,
                         ),
                       ),

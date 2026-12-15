@@ -184,14 +184,14 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: c.elevated,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(VbRadius.sm),
                       border: Border.all(color: c.border),
                     ),
                     child: Text(
                       '"${s.sourceQuote}"',
                       style: TextStyle(
                         fontStyle: FontStyle.italic,
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         color: c.inkSecondary,
                       ),
                     ),
@@ -584,7 +584,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
           Expanded(
             child: Text(
               '${rel.sourceLabel} → ${tx(_titleCase(rel.relationType.replaceAll('_', ' ')))} → ${rel.targetLabel}${rel.note.isNotEmpty ? ' · ${rel.note}' : ''}',
-              style: TextStyle(fontSize: 12, color: c.inkSecondary),
+              style: TextStyle(fontSize: VbFont.small, color: c.inkSecondary),
             ),
           ),
           VbIconButton(
@@ -886,7 +886,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                       height: 36,
                       decoration: BoxDecoration(
                         color: c.accentSoft,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(VbRadius.md),
                       ),
                       child: Icon(
                         Icons.description_outlined,
@@ -908,7 +908,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                                 doc.title,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 14,
+                                  fontSize: VbFont.reading,
                                 ),
                               ),
                               VbStatusBadge(
@@ -1098,7 +1098,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                                       Text(
                                         '$docTitle · ${txf('chunk #{0} ({1} tokens)', [chunk.chunkIndex + 1, chunk.tokenEstimate])}',
                                         style: const TextStyle(
-                                          fontSize: 12.5,
+                                          fontSize: VbFont.label,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
@@ -1247,7 +1247,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: InkWell(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(VbRadius.xl),
                 onTap: () => _showContactTimelineDialog(context, person),
                 child: VbCard(
                   padding: const EdgeInsets.all(14),
@@ -1273,7 +1273,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                               person.name,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w600,
-                                fontSize: 14,
+                                fontSize: VbFont.reading,
                               ),
                             ),
                             if (subtitleParts.isNotEmpty) ...[
@@ -1425,7 +1425,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                           children: [
                             Text(
                               it.title,
-                              style: const TextStyle(fontSize: 13),
+                              style: const TextStyle(fontSize: VbFont.body),
                             ),
                             Text(
                               '${it.kind.labelFor(isChinese: UiText.isChinese)} · ${it.owner}',
@@ -1452,7 +1452,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             else
               ...tl.sessions.map(
                 (s) => InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(VbRadius.sm),
                   onTap: () {
                     Navigator.pop(ctx);
                     state.openSessionDetail(s.id);
@@ -1477,7 +1477,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                               Text(
                                 s.title,
                                 style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: VbFont.body,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -1515,7 +1515,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(e.title, style: const TextStyle(fontSize: 13)),
+                            Text(
+                              e.title,
+                              style: const TextStyle(fontSize: VbFont.body),
+                            ),
                             if (e.location.isNotEmpty)
                               Text(
                                 e.location,
@@ -1583,7 +1586,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                   height: 36,
                   decoration: BoxDecoration(
                     color: c.accentSoft,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(VbRadius.md),
                   ),
                   child: Icon(
                     Icons.business_outlined,
@@ -1605,7 +1608,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                             org.name,
                             style: const TextStyle(
                               fontWeight: FontWeight.w600,
-                              fontSize: 14,
+                              fontSize: VbFont.reading,
                             ),
                           ),
                           if (org.website.isNotEmpty)

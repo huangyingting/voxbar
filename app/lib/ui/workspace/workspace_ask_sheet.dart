@@ -143,7 +143,7 @@ class _WorkspaceAskSheetState extends State<WorkspaceAskSheet> {
                     height: 28,
                     decoration: BoxDecoration(
                       color: colors.oliveSoft,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(VbRadius.sm),
                       border: Border.all(color: colors.oliveBorder),
                     ),
                     child: Icon(

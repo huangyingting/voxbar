@@ -143,7 +143,10 @@ class _ModelPresetPickerState extends State<ModelPresetPicker> {
                   tx(
                     'Prefer cloud speech-to-text? Use your own API key instead.',
                   ),
-                  style: TextStyle(fontSize: 12.5, color: context.vox.inkMuted),
+                  style: TextStyle(
+                    fontSize: VbFont.label,
+                    color: context.vox.inkMuted,
+                  ),
                 ),
               ),
               VbButton(
@@ -190,13 +193,13 @@ class _PresetCard extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(VbRadius.xl),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             decoration: BoxDecoration(
               color: selected ? c.accentSoft.withAlpha(160) : c.surface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(VbRadius.xl),
               border: Border.all(
                 color: selected ? c.accent : c.border,
                 width: selected ? 1.6 : 1,
@@ -223,7 +226,7 @@ class _PresetCard extends StatelessWidget {
                           child: Icon(
                             preset.icon,
                             size: 17,
-                            color: selected ? Colors.white : c.accent,
+                            color: selected ? c.onAccent : c.accent,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -255,7 +258,7 @@ class _PresetCard extends StatelessWidget {
                     Text(
                       preset.tagline,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: VbFont.label,
                         height: 1.4,
                         color: c.inkSecondary,
                       ),
@@ -289,7 +292,10 @@ class _PresetCard extends StatelessWidget {
                       ),
                     Text(
                       size,
-                      style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                      style: TextStyle(
+                        fontSize: VbFont.caption,
+                        color: c.inkMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -328,7 +334,7 @@ class _Action extends StatelessWidget {
         '${tx('Speech')}: ${_short(name(preset.asrModelId))}',
         '${tx('Speakers')}: ${_short(name(preset.diarizerModelId))}',
       ].join('  ·  '),
-      style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+      style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
     );
 
     if (downloading != null) {
@@ -358,7 +364,7 @@ class _Action extends StatelessWidget {
                   tx(
                     'Downloading in the background. You can keep using VoxBar; recording works as soon as speech recognition is ready.',
                   ),
-                  style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                  style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
                 ),
               ),
               VbButton(

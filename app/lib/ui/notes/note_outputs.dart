@@ -61,7 +61,7 @@ class NoteSubjectChip extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
             decoration: BoxDecoration(
               color: c.oliveSoft.withAlpha(120),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(VbRadius.md),
               border: Border.all(color: c.oliveBorder),
             ),
             child: Row(
@@ -79,7 +79,7 @@ class NoteSubjectChip extends StatelessWidget {
                             kind.toLowerCase(),
                             suggestion.folder!.name,
                           ]),
-                    style: TextStyle(fontSize: 13, color: c.ink),
+                    style: TextStyle(fontSize: VbFont.body, color: c.ink),
                   ),
                 ),
                 VbButton(
@@ -143,7 +143,7 @@ class NextOutputsStrip extends StatelessWidget {
                   Text(
                     tx('Next:'),
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: VbFont.label,
                       fontWeight: FontWeight.w600,
                       color: c.inkMuted,
                     ),
@@ -187,7 +187,10 @@ class NextOutputsStrip extends StatelessWidget {
                             zh: state.isZh,
                           ).toLowerCase(),
                         ]),
-                        style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+                        style: TextStyle(
+                          fontSize: VbFont.label,
+                          color: c.inkSecondary,
+                        ),
                       ),
                     ),
                     VbButton(
@@ -260,7 +263,7 @@ class KeyFactsList extends StatelessWidget {
                               .replaceAll(RegExp(r'[\[\]]'), '')
                         : '',
                     style: VoxbarTypography.mono(
-                      fontSize: 12,
+                      fontSize: VbFont.small,
                       color: c.inkMuted,
                     ),
                   ),
@@ -304,14 +307,14 @@ class _PrepBriefCardState extends State<PrepBriefCard> {
       margin: const EdgeInsets.only(top: 12),
       decoration: BoxDecoration(
         color: c.oliveSoft.withAlpha(90),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(VbRadius.lg),
         border: Border.all(color: c.oliveBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(VbRadius.lg),
             onTap: () => setState(() => _open = !_open),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
@@ -323,7 +326,7 @@ class _PrepBriefCardState extends State<PrepBriefCard> {
                     child: Text(
                       tx('Brief for this meeting'),
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: VbFont.body,
                         fontWeight: FontWeight.w600,
                         color: c.ink,
                       ),
@@ -342,7 +345,10 @@ class _PrepBriefCardState extends State<PrepBriefCard> {
           if (_open)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-              child: VbMarkdownText(widget.markdown, fontSize: 13.5),
+              child: VbMarkdownText(
+                widget.markdown,
+                fontSize: VbFont.bodyStrong,
+              ),
             ),
         ],
       ),

@@ -104,7 +104,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
                   child: Text(
                     tx('Create and edit these in VoxBar on your computer.'),
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: VbFont.label,
                       color: context.vox.inkMuted,
                     ),
                   ),
@@ -142,14 +142,17 @@ class _Section extends StatelessWidget {
           Text(
             title,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: VbFont.reading,
               fontWeight: FontWeight.w700,
               color: c.ink,
             ),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 2),
-            Text(subtitle!, style: TextStyle(fontSize: 12, color: c.inkMuted)),
+            Text(
+              subtitle!,
+              style: TextStyle(fontSize: VbFont.small, color: c.inkMuted),
+            ),
           ],
           const SizedBox(height: 10),
           VbResponsiveGrid(
@@ -262,7 +265,7 @@ class _SkillCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: VbFont.reading,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -323,7 +326,11 @@ class _SkillCard extends StatelessWidget {
                 : tx(skill.description),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, height: 1.35, color: c.inkSecondary),
+            style: TextStyle(
+              fontSize: VbFont.small,
+              height: 1.35,
+              color: c.inkSecondary,
+            ),
           ),
           if (onRun != null) ...[
             const SizedBox(height: 8),
@@ -380,7 +387,7 @@ class _RulesTab extends StatelessWidget {
           tx(
             'After each meeting ends, VoxBar writes the summary and tasks, then runs these rules.',
           ),
-          style: TextStyle(fontSize: 12.5, color: c.inkSecondary),
+          style: TextStyle(fontSize: VbFont.label, color: c.inkSecondary),
         ),
         const SizedBox(height: 12),
         if (rules.isEmpty)
@@ -420,7 +427,7 @@ class _RulesTab extends StatelessWidget {
                           Text(
                             tx(rule.name),
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: VbFont.reading,
                               fontWeight: FontWeight.w600,
                               color: c.ink,
                             ),
@@ -429,7 +436,7 @@ class _RulesTab extends StatelessWidget {
                           Text(
                             _describe(rule),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: VbFont.small,
                               color: c.inkSecondary,
                             ),
                           ),
@@ -444,7 +451,7 @@ class _RulesTab extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: VbFont.caption,
                                 color: c.inkMuted,
                               ),
                             ),
@@ -576,7 +583,7 @@ class _RuleEditorState extends State<RuleEditor> {
     final c = context.vox;
     final automation = widget.state.automation;
     final label = TextStyle(
-      fontSize: 12.5,
+      fontSize: VbFont.label,
       fontWeight: FontWeight.w600,
       color: c.ink,
     );
@@ -694,7 +701,7 @@ class _TemplatesTab extends StatelessWidget {
                 Text(
                   tx(name),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: VbFont.reading,
                     fontWeight: FontWeight.w600,
                     color: c.ink,
                   ),
@@ -704,7 +711,10 @@ class _TemplatesTab extends StatelessWidget {
                   detail,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: c.inkSecondary),
+                  style: TextStyle(
+                    fontSize: VbFont.small,
+                    color: c.inkSecondary,
+                  ),
                 ),
               ],
             ),

@@ -184,7 +184,7 @@ class VbColorSwatchPicker extends StatelessWidget {
             message: tx(token.label),
             child: InkWell(
               onTap: () => onSelected(token),
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(VbRadius.pill),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
                 width: 26,

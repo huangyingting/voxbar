@@ -85,7 +85,7 @@ class DictationOverlayHud extends StatelessWidget {
                                 : 'Press Dictate, or choose how it is polished in Dictation.')),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: c.ink),
+                  style: TextStyle(fontSize: VbFont.label, color: c.ink),
                 ),
               ),
               if (latest != null && !recording) ...[
