@@ -1,5 +1,7 @@
 # Weekly dependency updates, grouped so each ecosystem is one pull request.
-# CI tests every pull request.
+# CI tests every pull request; patch and minor updates merge by themselves
+# once green (dependabot-automerge.yml). Flutter and the native speech
+# runtimes are outside Dependabot: dependency-watch.yml reports those.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -31,3 +33,11 @@ updates:
       pub-minor:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
+
+  - package-ecosystem: gradle
+    directory: /app/android
+    schedule:
+      interval: weekly
+    groups:
+      gradle:
+        patterns: ['*']

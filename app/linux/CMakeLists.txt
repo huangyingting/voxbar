@@ -136,8 +136,8 @@ install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/install.sh"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
 
 # The speech libraries (libvoxbar_*.so and their runtimes, crispasr/ for
-# CrispASR's), when built beforehand into $VOXBAR_LINUX_NATIVE_DIR; release
-# builds in CI copy them in after the build instead.
+# CrispASR's), staged by `scripts/build_native_runtimes.sh linux DIR` and
+# passed as VOXBAR_LINUX_NATIVE_DIR=DIR, as CI does for releases.
 if(DEFINED ENV{VOXBAR_LINUX_NATIVE_DIR} AND EXISTS "$ENV{VOXBAR_LINUX_NATIVE_DIR}")
   install(DIRECTORY "$ENV{VOXBAR_LINUX_NATIVE_DIR}/"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

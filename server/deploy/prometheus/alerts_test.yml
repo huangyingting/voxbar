@@ -1,0 +1,58 @@
+# promtool test rules alerts_test.yml (CI runs it): the alerts fire on what
+# they describe and stay quiet otherwise.
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # 1000 requests a minute, 10 of them our own 500s; model errors don't count.
+      - series: 'voxbar_http_requests_total{route="POST /v1/ai/chat",status="200",code=""}'
+        values: '0+990x30'
+      - series: 'voxbar_http_requests_total{route="POST /v1/ai/chat",status="500",code="internal"}'
+        values: '0+10x30'
+      - series: 'voxbar_http_requests_total{route="POST /v1/ai/chat",status="502",code="upstream_error"}'
+        values: '0+50x30'
+      - series: 'voxbar_panics_total'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'up{job="voxbar",instance="a:8080"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VoxBarServerErrors
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: More than 0.5% of requests fail on our side (database, bugs).
+              runbook: docs/OPERATIONS.md#look-into-a-problem
+      - eval_time: 10m
+        alertname: VoxBarPanics
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: The server recovered from a panic; the log has the stack (msg="panic").
+              runbook: docs/OPERATIONS.md#look-into-a-problem
+      - eval_time: 30m
+        alertname: VoxBarPanics
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: VoxBarDown
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      # One model fails 10% of its requests, another is fine.
+      - series: 'voxbar_ai_requests_total{feature="summary",model="gpt-a",outcome="ok"}'
+        values: '0+90x30'
+      - series: 'voxbar_ai_requests_total{feature="summary",model="gpt-a",outcome="upstream_error"}'
+        values: '0+10x30'
+      - series: 'voxbar_ai_requests_total{feature="summary",model="gpt-b",outcome="ok"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: VoxBarModelFailing
+        exp_alerts:
+          - exp_labels: {severity: page, model: gpt-a}
+            exp_annotations:
+              summary: "Model gpt-a fails more than 5% of requests."
+              runbook: docs/OPERATIONS.md#model-provider-outage-or-slowness

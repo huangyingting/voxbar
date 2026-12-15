@@ -10,16 +10,27 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\build_native_runtimes.ps1
+  (CI runs the same, with -Strict.)
 #>
 param(
   [string]$WorkDir = "$env:TEMP\voxbar-native-win",
-  [string]$SherpaVersion = "v1.12.40",
-  [string]$CrispAsrVersion = "v0.8.59"
+  # Where to stage the DLLs; windows\native_libs is what the build bundles.
+  [string]$OutDir = "",
+  # Fail instead of warning when the MSVC redistributables can't be found
+  # (CI: a release must run on PCs without the VC++ Redistributable).
+  [switch]$Strict
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
-$OutDir = Join-Path $Root "windows\native_libs"
+if (-not $OutDir) { $OutDir = Join-Path $Root "windows\native_libs" }
+# The sherpa-onnx and CrispASR releases: native\versions.env.
+$Versions = @{}
+foreach ($line in Get-Content (Join-Path $Root "native\versions.env")) {
+  if ($line -match '^\s*([A-Z_]+)=(\S+)') { $Versions[$Matches[1]] = $Matches[2] }
+}
+$SherpaVersion = $Versions["SHERPA_VERSION"]
+$CrispAsrVersion = $Versions["CRISPASR_VERSION"]
 New-Item -ItemType Directory -Force -Path $WorkDir, $OutDir | Out-Null
 # Whisper and llama.cpp were removed; drop DLLs staged by older versions so
 # windows\CMakeLists.txt does not keep bundling them.
@@ -100,6 +111,11 @@ if ($vsRoot) {
   }
 } else {
   Write-Warning "Visual Studio not found via vswhere; MSVC redistributable DLLs were not staged."
+}
+if ($Strict) {
+  foreach ($req in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll")) {
+    if (-not (Test-Path (Join-Path $OutDir $req))) { throw "MSVC redistributable missing: $req" }
+  }
 }
 
 Write-Host "==> Staged native runtime DLLs in $OutDir"

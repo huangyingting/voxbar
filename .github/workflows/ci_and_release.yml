@@ -4,26 +4,22 @@ name: VoxBar CI & Multi-Platform Release
 # pre-release (the app never offers it as an update). A *stable* release
 # (v<major>.<minor>.<run>, marked latest) comes from Actions › Run workflow
 # › stable on main, or from pushing a v* tag. Pull requests are tested and
-# built, never published. docs/RELEASING.md has the details.
+# built, never published. docs/RELEASING.md has the details; CONTRIBUTING.md
+# says how to run the same checks locally.
 on:
   push:
     branches: [main]
     tags: ['v*']
-    # Documentation alone doesn't need a build (tags always build).
+    # Documentation alone doesn't need a build on main (tags always build).
     paths:
       - '**'
       - '!docs/**'
       - '!**/*.md'
       - '!LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
+  # Pull requests always run, so the required "CI result" check reports.
   pull_request:
     branches: [main]
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      - '!LICENSE'
-      - 'THIRD_PARTY_NOTICES.md'
   workflow_dispatch:
     inputs:
       channel:
@@ -89,6 +85,63 @@ jobs:
           echo "Version $NAME, channel $CHANNEL, tag ${TAG:-none}"
           { echo "name=$NAME"; echo "tag=$TAG"; echo "channel=$CHANNEL"; } >> "$GITHUB_OUTPUT"
 
+  # Fast checks that need no build: formatting, scripts, workflows, docs,
+  # alert rules and the infrastructure template.
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          check-latest: true
+          cache-dependency-path: server/go.sum
+
+      - name: Dart formatting
+        working-directory: app
+        run: dart format --output=none --set-exit-if-changed lib test tool
+
+      - name: Go formatting
+        working-directory: server
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "::error::run gofmt -w ."; exit 1; }
+
+      - name: Shell scripts
+        working-directory: app
+        run: |
+          for f in scripts/*.sh scripts/ci/*.sh linux/packaging/*.sh; do bash -n "$f"; done
+          shellcheck -S warning scripts/*.sh scripts/ci/*.sh linux/packaging/*.sh
+
+      - name: Workflows
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: Links in the documentation
+        run: python3 -I app/scripts/ci/check_docs.py
+
+      - name: Alert rules
+        run: |
+          docker run --rm -v "$PWD/server/deploy/prometheus:/rules" -w /rules \
+            --entrypoint promtool prom/prometheus:v3.17.0 check rules alerts.yml
+          docker run --rm -v "$PWD/server/deploy/prometheus:/rules" -w /rules \
+            --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
+
+      - name: Infrastructure template
+        run: |
+          az bicep install
+          az bicep build -f server/deploy/azure/main.bicep --stdout > /dev/null
+          az bicep lint -f server/deploy/azure/main.bicep
+
   analyze-and-test:
     name: Analyze & Test (Linux)
     runs-on: ubuntu-latest
@@ -98,6 +151,7 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Install Linux SQLite & desktop dependencies
         run: |
           sudo apt-get update
@@ -115,9 +169,14 @@ jobs:
       - name: Static analysis
         run: flutter analyze --fatal-infos
 
-      # Includes the golden (pixel) tests, which only run on Linux.
+      # Unit, widget and golden tests (goldens only run on Linux). The native
+      # tests skip here; the platform builds run them with the release's
+      # own libraries.
       - name: Run unit, widget & golden tests
-        run: flutter test -r expanded
+        run: flutter test -r expanded --coverage
+
+      - name: Coverage
+        run: python3 -I scripts/ci/coverage.py lcov coverage/lcov.info 65 "App coverage"
 
       - name: Upload golden differences
         if: failure()
@@ -127,20 +186,14 @@ jobs:
           path: app/test/golden/failures/
           if-no-files-found: ignore
 
-      - name: Script syntax checks
-        run: |
-          for f in scripts/*.sh scripts/ci/*.sh; do bash -n "$f"; done
-          shellcheck -S warning scripts/ci/*.sh
-
-      - name: Verify C FFI shim compiles cleanly (Linux 2-target CMake)
+      # The shims compile without the speech runtimes too (CodeQL and quick
+      # local builds rely on it).
+      - name: Native shims compile on their own
         run: |
           for target in sherpa crispasr; do
             cmake -S native -B "/tmp/voxbar-${target}-check" -DVOXBAR_TARGET="${target}"
             cmake --build "/tmp/voxbar-${target}-check" -j
           done
-          ls -lh \
-            /tmp/voxbar-sherpa-check/libvoxbar_sherpa.so \
-            /tmp/voxbar-crispasr-check/libvoxbar_crispasr.so
 
   server:
     name: Server (Go)
@@ -179,7 +232,12 @@ jobs:
         run: go vet ./...
 
       - name: Test (in-memory and Postgres stores)
-        run: go test -race ./...
+        run: |
+          go test -race -coverpkg=./... -coverprofile="$RUNNER_TEMP/cover.out" ./...
+          go tool cover -func="$RUNNER_TEMP/cover.out" > "$RUNNER_TEMP/cover.txt"
+
+      - name: Coverage
+        run: python3 -I ../app/scripts/ci/coverage.py go "$RUNNER_TEMP/cover.txt" 75 "Server coverage"
 
       # Known vulnerabilities in the code the server actually calls (its
       # modules and the Go standard library).
@@ -187,7 +245,29 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       - name: Build the container image
-        run: docker build --build-arg VERSION="$(git rev-parse --short HEAD)" -t voxbar-server .
+        run: docker build --build-arg VERSION=ci -t voxbar-server .
+
+      # The image starts, migrates a fresh database and answers.
+      - name: Start the image against Postgres
+        run: |
+          docker run -d --name voxbar --network host \
+            -e VOXBAR_DATABASE_URL="postgres://voxbar:voxbar@localhost:5432/voxbar_test?sslmode=disable" \
+            -e VOXBAR_JWT_SECRET=ci-secret-ci-secret-ci-secret-ci-secret \
+            -e VOXBAR_METRICS_TOKEN=ci-metrics \
+            voxbar-server
+          for _ in $(seq 1 30); do
+            curl -fsS localhost:8080/readyz >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS localhost:8080/healthz | tee /dev/stderr | grep -q '"version":"ci"'
+          curl -fsS localhost:8080/readyz
+          curl -fsS localhost:8080/v1/status
+          curl -fsS -H "Authorization: Bearer ci-metrics" localhost:8080/metrics | grep -q '^voxbar_build_info'
+          echo "The image runs."
+
+      - name: Server log
+        if: always()
+        run: docker logs voxbar 2>&1 | tail -50 || true
 
   build-android:
     name: Build Android APK
@@ -201,10 +281,12 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
@@ -212,10 +294,9 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Build bundled in-process native FFI libraries (Android arm64-v8a, x86_64)
+      - name: Build the speech libraries (arm64-v8a, x86_64)
         run: |
           command -v ninja >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ninja-build)
-          # sherpa-onnx (prebuilt) + CrispASR (static) -> jniLibs/<abi>
           scripts/build_android_native.sh arm64-v8a x86_64
           for lib in android/app/src/main/jniLibs/*/*.so; do
             echo "=== $lib ==="
@@ -297,6 +378,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: voxbar-android-apks
@@ -340,6 +422,7 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
@@ -348,51 +431,11 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (2 shims)
+      # Staged in windows\native_libs, which the build bundles next to
+      # voxbar.exe, with the MSVC runtime for PCs without it.
+      - name: Build the speech libraries
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-
-          # 1) sherpa-onnx v1.12.40 -> voxbar_sherpa.dll
-          $sherpaRoot = "$env:TEMP\sherpa-win"
-          $sherpaInc  = "$env:TEMP\sherpa-inc"
-          New-Item -ItemType Directory -Force -Path $sherpaRoot, "$sherpaInc\sherpa-onnx\c-api" | Out-Null
-          curl.exe -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-win-x64-shared-MD-Release-no-tts-lib.tar.bz2" -o "$env:TEMP\sherpa-win.tar.bz2"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          tar.exe -xf "$env:TEMP\sherpa-win.tar.bz2" -C $sherpaRoot
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          curl.exe -fsSL "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h" -o "$sherpaInc\sherpa-onnx\c-api\c-api.h"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $sherpaLib = (Get-ChildItem -Path $sherpaRoot -Recurse -Filter "sherpa-onnx-c-api.lib" | Select-Object -First 1).FullName
-          if (-not $sherpaLib) { throw "sherpa-onnx-c-api.lib not found" }
-          cmake -S native -B "$env:TEMP\build-win-sherpa" -A x64 `
-            -DVOXBAR_TARGET=sherpa `
-            -DVOXBAR_SHERPA_INCLUDE_DIR="$sherpaInc" `
-            -DVOXBAR_SHERPA_LIBS="$sherpaLib"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "$env:TEMP\build-win-sherpa" --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          # 2) CrispASR v0.8.59 -> voxbar_crispasr.dll
-          $crispRoot = "$env:TEMP\crispasr-win"
-          New-Item -ItemType Directory -Force -Path $crispRoot | Out-Null
-          curl.exe -fsSL "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-windows-x86_64-cpu-legacy.tar.gz" -o "$env:TEMP\crispasr-win.tar.gz"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          tar.exe -xf "$env:TEMP\crispasr-win.tar.gz" -C $crispRoot
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $crispHeader = (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr_session.h" | Select-Object -First 1)
-          $crispLib = (Get-ChildItem -Path $crispRoot -Recurse -Filter "crispasr.lib" | Select-Object -First 1).FullName
-          if (-not $crispHeader -or -not $crispLib) { throw "CrispASR Windows SDK files not found" }
-          cmake -S native -B "$env:TEMP\build-win-crispasr" -A x64 `
-            -DVOXBAR_TARGET=crispasr `
-            -DVOXBAR_CRISPASR_INCLUDE_DIR="$($crispHeader.DirectoryName)" `
-            -DVOXBAR_CRISPASR_LIBS="$crispLib"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "$env:TEMP\build-win-crispasr" --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run Flutter unit tests on Windows
-        run: flutter test -r expanded --exclude-tags golden
+        run: scripts\build_native_runtimes.ps1 -Strict
 
       - name: Set the version
         shell: bash
@@ -401,366 +444,42 @@ jobs:
       - name: Build Windows release bundle
         run: flutter build windows --release ${{ env.VOXBAR_BUILD_ARGS }}
 
-      - name: Bundle both native FFI shims, runtime DLLs, and MSVC CRT into Windows Release
+      - name: Every DLL the app imports is bundled or part of Windows
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          Copy-Item -Force "$env:TEMP\build-win-sherpa\Release\voxbar_sherpa.dll" "$releaseDir\voxbar_sherpa.dll"
-          Copy-Item -Force "$env:TEMP\build-win-crispasr\Release\voxbar_crispasr.dll" "$releaseDir\voxbar_crispasr.dll"
+        run: scripts\ci\windows_dll_audit.ps1 build\windows\x64\runner\Release
 
-          $sherpaDllDir = (Get-ChildItem -Path "$env:TEMP\sherpa-win" -Recurse -Filter "sherpa-onnx-c-api.dll" | Select-Object -First 1).DirectoryName
-          Copy-Item -Force "$sherpaDllDir\sherpa-onnx-c-api.dll" "$releaseDir\"
-          Copy-Item -Force "$sherpaDllDir\onnxruntime.dll" "$releaseDir\"
-          if (Test-Path "$sherpaDllDir\onnxruntime_providers_shared.dll") {
-            Copy-Item -Force "$sherpaDllDir\onnxruntime_providers_shared.dll" "$releaseDir\"
-          }
+      - name: Both shims load from the release folder
+        run: python -I scripts/ci/ffi_smoke.py build/windows/x64/runner/Release
 
-          $crispDllDir = (Get-ChildItem -Path "$env:TEMP\crispasr-win" -Recurse -Filter "crispasr.dll" | Select-Object -First 1).DirectoryName
-          foreach ($dll in Get-ChildItem -Path $crispDllDir -Filter "*.dll") {
-            if ($dll.Name -ieq "whisper.dll") {
-              Write-Host "Skipping CrispASR's bundled whisper.dll (not used by crispasr.dll)."
-              continue
-            }
-            $dest = Join-Path $releaseDir $dll.Name
-            if ($dll.Name -like "onnxruntime*.dll" -and (Test-Path $dest)) {
-              Write-Host "Keeping sherpa-onnx $($dll.Name); skipping CrispASR copy."
-              continue
-            }
-            Copy-Item -Force $dll.FullName $dest
-          }
-
-          # Bundle MSVC x64 CRT and OpenMP redistributables so clean Windows PCs without
-          # VC++ Redistributable installed can launch voxbar.exe and both shims (crispasr/ggml import vcomp140.dll).
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsRoot = & $vswhere -latest -products * -property installationPath
-          if (-not $vsRoot) { throw "Visual Studio installation not found via vswhere" }
-          $crtDir = Get-ChildItem -Path "$vsRoot\VC\Redist\MSVC" -Directory -Recurse -Filter "Microsoft.VC*.CRT" |
-            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore' } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if (-not $crtDir) { throw "MSVC x64 CRT redistributable directory not found under $vsRoot" }
-          $crtFiles = @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")
-          foreach ($f in $crtFiles) {
-            $src = Join-Path $crtDir.FullName $f
-            if (Test-Path $src) {
-              Copy-Item -Force $src "$releaseDir\$f"
-            }
-          }
-          $openMpDir = Get-ChildItem -Path "$vsRoot\VC\Redist\MSVC" -Directory -Recurse -Filter "Microsoft.VC*.OpenMP" |
-            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore' } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if (-not $openMpDir) { throw "MSVC x64 OpenMP redistributable directory not found under $vsRoot" }
-          $vcompSrc = Join-Path $openMpDir.FullName "vcomp140.dll"
-          if (-not (Test-Path $vcompSrc)) { throw "vcomp140.dll not found in $($openMpDir.FullName)" }
-          Copy-Item -Force $vcompSrc "$releaseDir\vcomp140.dll"
-
-          foreach ($req in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll")) {
-            if (-not (Test-Path "$releaseDir\$req")) {
-              throw "Required MSVC redistributable DLL missing from Release bundle: $req"
-            }
-          }
-
-          Get-ChildItem "$releaseDir\*.dll" | Format-Table Name, Length
-
-      - name: Audit Windows PE dependency closure (dumpbin /dependents)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsRoot = & $vswhere -latest -products * -property installationPath
-          $dumpbin = Get-ChildItem -Path "$vsRoot\VC\Tools\MSVC" -Recurse -Filter "dumpbin.exe" |
-            Where-Object { $_.FullName -match '\\Hostx64\\x64\\dumpbin\.exe$' } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if (-not $dumpbin) { throw "dumpbin.exe not found" }
-
-          $bundled = @{}
-          foreach ($f in Get-ChildItem -Path $releaseDir -Filter "*.dll") {
-            $bundled[$f.Name.ToLowerInvariant()] = $true
-          }
-
-          $forbidden = @("vcomp140d.dll", "vcruntime140d.dll", "msvcp140d.dll", "ucrtbased.dll")
-          $systemAllowed = @(
-            "kernel32.dll","kernelbase.dll","user32.dll","gdi32.dll","advapi32.dll",
-            "shell32.dll","ole32.dll","oleaut32.dll","comdlg32.dll","comctl32.dll",
-            "shlwapi.dll","ws2_32.dll","bcrypt.dll","crypt32.dll","secur32.dll",
-            "rpcrt4.dll","ntdll.dll","ucrtbase.dll","dwmapi.dll","imm32.dll",
-            "winmm.dll","version.dll","uxtheme.dll","propsys.dll","iphlpapi.dll",
-            "dbghelp.dll","psapi.dll","setupapi.dll","cfgmgr32.dll","powrprof.dll",
-            "userenv.dll","netapi32.dll","winhttp.dll","wininet.dll","dnsapi.dll",
-            "shcore.dll","d3d11.dll","dxgi.dll","d2d1.dll","dwrite.dll",
-            "mfplat.dll","mfreadwrite.dll","mfuuid.dll","avrt.dll","mmdevapi.dll",
-            "audioclient.dll","wintrust.dll","ncrypt.dll","normaliz.dll","wlanapi.dll",
-            "wtsapi32.dll","glu32.dll","opengl32.dll","hid.dll","winspool.drv",
-            "combase.dll","runtimeobject.dll","twinapi.appcore.dll","dcomp.dll",
-            "d3d12.dll","vulkan-1.dll","msimg32.dll","mswsock.dll","mpr.dll",
-            "pdh.dll","wevtapi.dll","sechost.dll","dxcore.dll","dxguid.dll",
-            "bcryptprimitives.dll","cryptbase.dll","wldap32.dll","oleacc.dll",
-            "uiautomationcore.dll","urlmon.dll","msi.dll","cabinet.dll"
-          )
-
-          $targets = @(Get-Item "$releaseDir\voxbar.exe") + @(Get-ChildItem "$releaseDir\*.dll")
-          $missing = @()
-          foreach ($bin in $targets) {
-            $out = & $dumpbin.FullName /nologo /dependents $bin.FullName
-            if ($LASTEXITCODE -ne 0) { throw "dumpbin failed on $($bin.Name)" }
-            $inDeps = $false
-            foreach ($line in $out) {
-              if ($line -match 'Image has the following dependencies:') { $inDeps = $true; continue }
-              if ($line -match '^\s*Summary\s*$') { $inDeps = $false; continue }
-              if (-not $inDeps) { continue }
-              if ($line -match '^\s+([A-Za-z0-9_.\-]+\.(?:dll|drv))\s*$') {
-                $dep = $Matches[1].ToLowerInvariant()
-                if ($forbidden -contains $dep -or $dep -like 'libomp*.dll') {
-                  throw "Forbidden runtime dependency $dep imported by $($bin.Name)"
-                }
-                if ($bundled.ContainsKey($dep)) { continue }
-                if ($dep -like 'api-ms-win-*' -or $dep -like 'ext-ms-win-*') { continue }
-                if ($systemAllowed -contains $dep) { continue }
-                if ($bin.Name -ieq 'dartjni.dll' -and $dep -eq 'jvm.dll') { continue }
-                $missing += "$($bin.Name) -> $dep"
-              }
-            }
-          }
-          if ($missing.Count -gt 0) {
-            throw ("Unbundled non-OS DLL dependencies detected:`n" + ($missing -join "`n"))
-          }
-          Write-Host "PE dependency closure audit passed for $($targets.Count) Windows binaries."
-
-      - name: Smoke-test both Windows FFI shims and UTF-8 Chinese path handling
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          $pyScript = @'
-          import ctypes, os, sys, tempfile
-
-          d = sys.argv[1]
-          os.add_dll_directory(d)
-          expected = {
-              'voxbar_sherpa.dll': 2,
-              'voxbar_crispasr.dll': 8,
-          }
-          total = 0
-          loaded = {}
-          for name, mask in expected.items():
-              lib = ctypes.CDLL(os.path.join(d, name))
-              lib.voxbar_shim_capabilities.restype = ctypes.c_int
-              lib.voxbar_release_cached_models.restype = None
-              lib.voxbar_free_string.argtypes = [ctypes.c_void_p]
-              lib.voxbar_free_string.restype = None
-              caps = lib.voxbar_shim_capabilities()
-              print(f'{name}: caps=0x{caps:x}')
-              assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
-              total |= caps
-              loaded[name] = lib
-          assert total == 10, f'expected union 10, got {total}'
-
-          # Verify UTF-8 non-ASCII (Chinese) path error-path does not crash/hang on any shim
-          zh_dir = os.path.join(tempfile.gettempdir(), 'voxbar_中文测试路径')
-          os.makedirs(zh_dir, exist_ok=True)
-          missing_path = os.path.join(zh_dir, 'missing_模型.bin').encode('utf-8')
-          pcm = (ctypes.c_float * 3200)()
-
-          sh = loaded['voxbar_sherpa.dll']
-          sh.voxbar_sherpa_transcribe_pcm16.argtypes = [
-              ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int32,
-              ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32
-          ]
-          sh.voxbar_sherpa_transcribe_pcm16.restype = ctypes.c_void_p
-          res = sh.voxbar_sherpa_transcribe_pcm16(zh_dir.encode('utf-8'), pcm, 3200, 16000, b'auto', 2)
-          assert res is None, f'expected sherpa NULL on empty Chinese dir, got {res}'
-
-          cr = loaded['voxbar_crispasr.dll']
-          cr.voxbar_crispasr_transcribe_pcm16.argtypes = [
-              ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int32,
-              ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32
-          ]
-          cr.voxbar_crispasr_transcribe_pcm16.restype = ctypes.c_void_p
-          res = cr.voxbar_crispasr_transcribe_pcm16(missing_path, pcm, 3200, 16000, b'auto', 2)
-          assert res is None, f'expected crispasr NULL on missing file, got {res}'
-
-          sh.voxbar_vad_open.restype = ctypes.c_void_p
-          sh.voxbar_vad_open.argtypes = [ctypes.c_char_p, ctypes.c_int32]
-          sh.voxbar_last_error.restype = ctypes.c_char_p
-          assert sh.voxbar_vad_open(os.path.join(zh_dir, 'silero_vad.onnx').encode('utf-8'), 1) is None
-          err = sh.voxbar_last_error().decode('utf-8', 'replace')
-          # ascii(): the console is cp1252 and the path is Chinese.
-          print('voxbar_vad_open(missing):', ascii(err))
-          assert 'onnxruntime' not in err, 'speech models cannot find onnxruntime.dll: ' + ascii(err)
-
-          for name, lib in loaded.items():
-              lib.voxbar_release_cached_models()
-
-          print('Windows 2-shim FFI + UTF-8 Chinese path smoke test passed: total=0xa')
-          '@
-          $pyPath = "$env:TEMP\test_win_ffi.py"
-          Set-Content -Path $pyPath -Value $pyScript -Encoding UTF8
-          python $pyPath $releaseDir
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Cache speech models for the real-speech test
+      - name: Cache the test models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/voxbar-test-models
-          key: voxbar-test-models-v2
+          key: voxbar-test-models-${{ hashFiles('app/scripts/fetch_test_models.sh') }}
 
-      - name: Transcribe real speech with the bundled libraries
+      # Everything but the goldens, with the release's own speech libraries
+      # and real models: nothing native may skip.
+      - name: Run all tests with the release's libraries
         shell: bash
         env:
           VOXBAR_REQUIRE_NATIVE: '1'
         run: |
-          M="$HOME/voxbar-test-models"
-          bash scripts/fetch_test_models.sh "$M"
-          export VOXBAR_NATIVE_LIB_DIR="$(cygpath -w "$PWD/build/windows/x64/runner/Release")"
+          bash scripts/fetch_test_models.sh "$HOME/voxbar-test-models"
+          VOXBAR_MODELS_DIR="$(cygpath -w "$HOME/voxbar-test-models")"
+          VOXBAR_NATIVE_LIB_DIR="$(cygpath -w "$PWD/build/windows/x64/runner/Release")"
+          export VOXBAR_MODELS_DIR VOXBAR_NATIVE_LIB_DIR
           # The test runner is not voxbar.exe: let Windows find the shims'
           # DLLs next to them, as it does for the app.
           export PATH="$PWD/build/windows/x64/runner/Release:$PATH"
-          export VOXBAR_COHERE_MODEL_PATH="$(cygpath -w "$M/cohere-transcribe-2-nano-q5_k.gguf")"
-          export VOXBAR_SENSEVOICE_MODEL_DIR="$(cygpath -w "$M/sensevoice-small-int8")"
-          export VOXBAR_DENOISER_MODEL_PATH="$(cygpath -w "$M/dpdfnet_baseline.onnx")"
-          flutter test test/local_asr_integration_test.dart -r expanded
-          # The mic's echo of the system audio is found; the user isn't.
-          flutter test test/echo_cancellation_test.dart -r expanded
-          # In a café speech is found in the mic denoised.
-          flutter test test/noisy_places_test.dart -r expanded
-          # A native crash leaves a record of what was running.
-          flutter test test/native_crash_guard_test.dart -r expanded
-          # Imported m4a, mp3 and mp4 recordings decode and transcribe.
-          flutter test test/audio_import_test.dart -r expanded
+          flutter test -r expanded --exclude-tags golden
           # Speech replayed in real time through the live pipeline: the UI
           # isolate stays free and text keeps up with the speech.
           VOXBAR_BENCH=1 VOXBAR_BENCH_SECONDS=120 \
-            flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
 
-      - name: Live voxbar.exe startup, Win32 anti-hang responsiveness & clean WM_CLOSE test
+      - name: voxbar.exe starts, stays responsive and closes cleanly
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          $exePath = Join-Path $releaseDir "voxbar.exe"
-          $smokeHome = Join-Path $env:TEMP "voxbar-win-smoke"
-          if (Test-Path $smokeHome) { Remove-Item -Recurse -Force $smokeHome }
-          New-Item -ItemType Directory -Force -Path "$smokeHome\AppData\Roaming", "$smokeHome\AppData\Local" | Out-Null
-
-          Add-Type -TypeDefinition @"
-          using System;
-          using System.Collections.Generic;
-          using System.Runtime.InteropServices;
-
-          public static class Win32HangCheck {
-              public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-
-              [DllImport("user32.dll")]
-              public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-
-              [DllImport("user32.dll")]
-              public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-
-              [DllImport("user32.dll")]
-              public static extern bool IsHungAppWindow(IntPtr hWnd);
-
-              [DllImport("user32.dll")]
-              public static extern bool IsWindowVisible(IntPtr hWnd);
-
-              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-              public static extern IntPtr SendMessageTimeoutW(
-                  IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam,
-                  uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
-
-              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-              public static extern bool PostMessageW(IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam);
-
-              public static List<IntPtr> FindProcessWindows(int pid) {
-                  var list = new List<IntPtr>();
-                  EnumWindows((hWnd, lParam) => {
-                      uint wpid;
-                      GetWindowThreadProcessId(hWnd, out wpid);
-                      if (wpid == (uint)pid) {
-                          list.Add(hWnd);
-                      }
-                      return true;
-                  }, IntPtr.Zero);
-                  return list;
-              }
-          }
-          "@
-
-          $psi = New-Object System.Diagnostics.ProcessStartInfo
-          $psi.FileName = $exePath
-          $psi.WorkingDirectory = $releaseDir
-          $psi.UseShellExecute = $false
-          $psi.RedirectStandardOutput = $true
-          $psi.RedirectStandardError = $true
-          $psi.EnvironmentVariables["USERPROFILE"] = $smokeHome
-          $psi.EnvironmentVariables["APPDATA"] = "$smokeHome\AppData\Roaming"
-          $psi.EnvironmentVariables["LOCALAPPDATA"] = "$smokeHome\AppData\Local"
-
-          $proc = [System.Diagnostics.Process]::Start($psi)
-          $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
-          $stderrTask = $proc.StandardError.ReadToEndAsync()
-          try {
-            $hwnd = [IntPtr]::Zero
-            $deadline = (Get-Date).AddSeconds(20)
-            while ((Get-Date) -lt $deadline) {
-              if ($proc.HasExited) {
-                $stdout = $stdoutTask.GetAwaiter().GetResult()
-                $stderr = $stderrTask.GetAwaiter().GetResult()
-                throw "voxbar.exe exited prematurely with code $($proc.ExitCode).`nSTDOUT: $stdout`nSTDERR: $stderr"
-              }
-              $wins = [Win32HangCheck]::FindProcessWindows($proc.Id)
-              if ($wins.Count -gt 0) {
-                $visible = $wins | Where-Object { [Win32HangCheck]::IsWindowVisible($_) } | Select-Object -First 1
-                if ($visible) {
-                  $hwnd = $visible
-                  break
-                }
-                if ($hwnd -eq [IntPtr]::Zero) { $hwnd = $wins[0] }
-              }
-              Start-Sleep -Milliseconds 250
-            }
-            if ($hwnd -eq [IntPtr]::Zero) {
-              throw "voxbar.exe created no Win32 window within 20 seconds."
-            }
-            Write-Host "Found voxbar.exe window HWND=$hwnd (visible=$([Win32HangCheck]::IsWindowVisible($hwnd)))"
-
-            # Poll message pump 10 times over ~6s across startup tasks (FFI probe, benchmark, device scan, meeting detector)
-            for ($i = 1; $i -le 10; $i++) {
-              if ($proc.HasExited) {
-                throw "voxbar.exe crashed during startup window (poll #$i, exit code $($proc.ExitCode))."
-              }
-              if ([Win32HangCheck]::IsHungAppWindow($hwnd)) {
-                throw "Win32 reported IsHungAppWindow=true on poll #$i!"
-              }
-              [UIntPtr]$msgResult = [UIntPtr]::Zero
-              $ok = [Win32HangCheck]::SendMessageTimeoutW($hwnd, 0, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$msgResult)
-              if ($ok -eq [IntPtr]::Zero) {
-                throw "Win32 SendMessageTimeoutW(WM_NULL) timed out / failed on poll #$i (UI thread hung)!"
-              }
-              Start-Sleep -Milliseconds 600
-            }
-            Write-Host "Win32 message loop stayed responsive across all 10 startup anti-hang probes."
-
-            # Request clean shutdown via WM_CLOSE and assert no WASAPI/shutdown hang
-            [void][Win32HangCheck]::PostMessageW($hwnd, 0x0010, [UIntPtr]::Zero, [IntPtr]::Zero)
-            if (-not $proc.WaitForExit(10000)) {
-              throw "voxbar.exe hung on WM_CLOSE (did not exit within 10s)!"
-            }
-            if ($proc.ExitCode -ne 0) {
-              $stderr = $stderrTask.GetAwaiter().GetResult()
-              throw "voxbar.exe exited with non-zero code $($proc.ExitCode) after WM_CLOSE.`nSTDERR: $stderr"
-            }
-            Write-Host "voxbar.exe exited cleanly (exit code 0) after WM_CLOSE."
-          } finally {
-            if (-not $proc.HasExited) {
-              try { $proc.Kill() } catch {}
-            }
-            $proc.Dispose()
-            if (Test-Path $smokeHome) { Remove-Item -Recurse -Force $smokeHome }
-          }
+        run: scripts\ci\windows_launch_smoke.ps1 build\windows\x64\runner\Release
 
       - name: Sign voxbar.exe and the speech libraries
         if: env.SIGN_WINDOWS == 'true'
@@ -808,6 +527,7 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -823,110 +543,36 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (2 shims)
-        run: |
-          # 1) sherpa-onnx v1.12.40 -> libvoxbar_sherpa.so
-          mkdir -p /tmp/sherpa-linux /tmp/sherpa-inc/sherpa-onnx/c-api
-          curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-linux-x64-shared-no-tts-lib.tar.bz2 \
-            | tar -xj --strip-components=1 -C /tmp/sherpa-linux
-          curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
-            -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
-          cmake -S native -B /tmp/build-linux-sherpa -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=sherpa \
-            -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
-            -DVOXBAR_SHERPA_LIBS=/tmp/sherpa-linux/lib/libsherpa-onnx-c-api.so
-          cmake --build /tmp/build-linux-sherpa -j
-
-          # 2) CrispASR v0.8.59 -> libvoxbar_crispasr.so
-          mkdir -p /tmp/crispasr-linux
-          curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-linux-x86_64.tar.gz \
-            | tar -xz --strip-components=1 -C /tmp/crispasr-linux
-          cmake -S native -B /tmp/build-linux-crispasr -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=crispasr \
-            -DVOXBAR_CRISPASR_INCLUDE_DIR=/tmp/crispasr-linux/include \
-            -DVOXBAR_CRISPASR_LIBS=/tmp/crispasr-linux/lib/libcrispasr.so
-          cmake --build /tmp/build-linux-crispasr -j
+      - name: Build the speech libraries
+        run: bash scripts/build_native_runtimes.sh linux "$RUNNER_TEMP/native"
 
       - name: Set the version
         shell: bash
         run: bash scripts/ci_version.sh
 
+      # VOXBAR_LINUX_NATIVE_DIR: the build bundles the libraries into lib/.
       - name: Build Linux release bundle
-        run: flutter build linux --release ${{ env.VOXBAR_BUILD_ARGS }}
+        run: VOXBAR_LINUX_NATIVE_DIR="$RUNNER_TEMP/native" flutter build linux --release ${{ env.VOXBAR_BUILD_ARGS }}
 
-      - name: Bundle both native FFI shims and runtime libraries into Linux Release
-        run: |
-          LIB_DIR="build/linux/x64/release/bundle/lib"
-          mkdir -p "$LIB_DIR/crispasr"
-          cp /tmp/build-linux-sherpa/libvoxbar_sherpa.so "$LIB_DIR/"
-          cp /tmp/build-linux-crispasr/libvoxbar_crispasr.so "$LIB_DIR/"
-          cp -a /tmp/sherpa-linux/lib/libsherpa-onnx-c-api.so* "$LIB_DIR/"
-          cp -a /tmp/sherpa-linux/lib/libonnxruntime.so* "$LIB_DIR/"
-          cp -a /tmp/crispasr-linux/lib/* "$LIB_DIR/crispasr/"
-          ls -lh "$LIB_DIR"/libvoxbar_*.so "$LIB_DIR"/crispasr/
+      - name: Both shims load from the bundle
+        run: python3 -I scripts/ci/ffi_smoke.py build/linux/x64/release/bundle/lib
 
-          # Smoke-test loading both shims without LD_LIBRARY_PATH and verify caps = 2|8 (10)
-          python3 - "$LIB_DIR" <<'PY'
-          import ctypes, os, sys
-          lib_dir = os.path.abspath(sys.argv[1])
-          expected = {
-              'libvoxbar_sherpa.so': 2,
-              'libvoxbar_crispasr.so': 8,
-          }
-          total = 0
-          loaded = {}
-          for name, mask in expected.items():
-              lib = ctypes.CDLL(os.path.join(lib_dir, name))
-              lib.voxbar_shim_capabilities.restype = ctypes.c_int
-              caps = lib.voxbar_shim_capabilities()
-              print(f'{name}: caps=0x{caps:x}')
-              assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
-              total |= caps
-              loaded[name] = lib
-          assert total == 10, f'expected union 10, got {total}'
-
-          # The speech models (Silero VAD, WeSpeaker, Sortformer/Nemotron) find
-          # sherpa-onnx's onnxruntime at runtime: a missing model must fail to
-          # load as a model, not because onnxruntime is missing.
-          sh = loaded['libvoxbar_sherpa.so']
-          sh.voxbar_vad_open.restype = ctypes.c_void_p
-          sh.voxbar_vad_open.argtypes = [ctypes.c_char_p, ctypes.c_int32]
-          sh.voxbar_last_error.restype = ctypes.c_char_p
-          assert sh.voxbar_vad_open(b'/nonexistent/silero_vad.onnx', 1) is None
-          err = sh.voxbar_last_error().decode()
-          print('voxbar_vad_open(missing):', err)
-          assert 'onnxruntime' not in err, err
-          print('Linux 2-shim FFI smoke test passed: total=0xa')
-          PY
-
-      - name: Cache speech models for the real-speech test
+      - name: Cache the test models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/voxbar-test-models
-          key: voxbar-test-models-v2
+          key: voxbar-test-models-${{ hashFiles('app/scripts/fetch_test_models.sh') }}
 
-      # The release's own libraries transcribe English and Chinese with the
-      # Light (SenseVoice) and Balanced (Cohere Transcribe Nano) models.
-      - name: Transcribe real speech with the bundled libraries
+      # The native tests with the bundle's own libraries and real models
+      # (the rest ran in Analyze & Test): nothing may skip.
+      - name: Native tests with the release's libraries
         env:
           VOXBAR_REQUIRE_NATIVE: '1'
           VOXBAR_NATIVE_LIB_DIR: ${{ github.workspace }}/app/build/linux/x64/release/bundle/lib
-          VOXBAR_COHERE_MODEL_PATH: /home/runner/voxbar-test-models/cohere-transcribe-2-nano-q5_k.gguf
-          VOXBAR_SENSEVOICE_MODEL_DIR: /home/runner/voxbar-test-models/sensevoice-small-int8
-          VOXBAR_DENOISER_MODEL_PATH: /home/runner/voxbar-test-models/dpdfnet_baseline.onnx
+          VOXBAR_MODELS_DIR: /home/runner/voxbar-test-models
         run: |
-          bash scripts/fetch_test_models.sh ~/voxbar-test-models
-          flutter test test/local_asr_integration_test.dart -r expanded
-          # The mic's echo of the system audio is found; the user isn't.
-          flutter test test/echo_cancellation_test.dart -r expanded
-          # In a café speech is found in the mic denoised.
-          flutter test test/noisy_places_test.dart -r expanded
-          # A native crash leaves a record of what was running.
-          flutter test test/native_crash_guard_test.dart -r expanded
-          # Imported m4a, mp3 and mp4 recordings decode and transcribe.
-          flutter test test/audio_import_test.dart -r expanded
+          bash scripts/fetch_test_models.sh "$VOXBAR_MODELS_DIR"
+          flutter test -r expanded --tags native
 
       # Speech replayed in real time through the live pipeline: the UI
       # isolate stays free and text keeps up with the speech.
@@ -935,14 +581,13 @@ jobs:
           VOXBAR_BENCH: '1'
           VOXBAR_REQUIRE_NATIVE: '1'
           VOXBAR_NATIVE_LIB_DIR: ${{ github.workspace }}/app/build/linux/x64/release/bundle/lib
-          VOXBAR_COHERE_MODEL_PATH: /home/runner/voxbar-test-models/cohere-transcribe-2-nano-q5_k.gguf
-          VOXBAR_SENSEVOICE_MODEL_DIR: /home/runner/voxbar-test-models/sensevoice-small-int8
+          VOXBAR_MODELS_DIR: /home/runner/voxbar-test-models
         run: |
           # Ten minutes with the Light model, two with the Balanced one.
           VOXBAR_BENCH_MODEL=sensevoice-small-int8 VOXBAR_BENCH_SECONDS=600 \
-            flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
           VOXBAR_BENCH_MODEL=cohere-transcribe-2-nano-q5_k VOXBAR_BENCH_SECONDS=120 \
-            flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
 
       - name: Package Linux tarball and AppImage
         run: |
@@ -974,6 +619,7 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
@@ -982,52 +628,8 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (iOS arm64, 2 shims)
-        run: |
-          # 1) sherpa-onnx v1.12.40 static iOS arm64 -> self-contained libvoxbar_sherpa.dylib
-          mkdir -p /tmp/sherpa-ios /tmp/sherpa-inc/sherpa-onnx/c-api
-          curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-ios-no-tts.tar.bz2 \
-            | tar -xj -C /tmp/sherpa-ios
-          curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
-            -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
-          SHERPA_A="$(find /tmp/sherpa-ios -path '*/ios-arm64/*.a' -name '*sherpa-onnx*' | head -n 1)"
-          ORT_A="$(find /tmp/sherpa-ios -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1 || true)"
-          if [[ -z "$ORT_A" ]]; then
-            mkdir -p /tmp/ort-ios
-            curl -fsSL https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.17.1/onnxruntime.xcframework-1.17.1.tar.bz2 \
-              | tar -xj -C /tmp/ort-ios
-            ORT_A="$(find /tmp/ort-ios -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1)"
-          fi
-          echo "Using SHERPA_A=$SHERPA_A ORT_A=$ORT_A"
-          cmake -S native -B /tmp/build-ios-sherpa \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=sherpa \
-            -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
-            -DVOXBAR_SHERPA_LIBS="${SHERPA_A};${ORT_A}"
-          cmake --build /tmp/build-ios-sherpa -j
-
-          # 2) CrispASR v0.8.59 iOS arm64 framework -> libvoxbar_crispasr.dylib
-          mkdir -p /tmp/crispasr-ios /tmp/crispasr-inc
-          curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/crispasr-v0.8.59-xcframework.zip \
-            -o /tmp/crispasr-xcframework.zip
-          unzip -q /tmp/crispasr-xcframework.zip 'crispasr.xcframework/ios-arm64/*' -d /tmp/crispasr-ios
-          curl -fsSL https://raw.githubusercontent.com/CrispStrobe/CrispASR/v0.8.59/include/crispasr_session.h \
-            -o /tmp/crispasr-inc/crispasr_session.h
-          CRISP_FW="$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)"
-          CRISP_BIN="$CRISP_FW/crispasr"
-          echo "Using CRISP_FW=$CRISP_FW"
-          cmake -S native -B /tmp/build-ios-crispasr \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVOXBAR_TARGET=crispasr \
-            -DVOXBAR_CRISPASR_INCLUDE_DIR=/tmp/crispasr-inc \
-            -DVOXBAR_CRISPASR_LIBS="$CRISP_BIN"
-          cmake --build /tmp/build-ios-crispasr -j
+      - name: Build the speech libraries (iOS arm64)
+        run: bash scripts/build_native_runtimes.sh ios "$RUNNER_TEMP/native-ios"
 
       - name: Set the version
         shell: bash
@@ -1039,11 +641,9 @@ jobs:
       # Each shim as a framework, as the App Store requires.
       - name: Put the speech libraries into Runner.app
         run: |
+          N="$RUNNER_TEMP/native-ios"
           bash scripts/ci/ios_frameworks.sh build/ios/iphoneos/Runner.app \
-            /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib \
-            /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib \
-            "$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)" \
-            "$VOXBAR_VERSION"
+            "$N/libvoxbar_sherpa.dylib" "$N/libvoxbar_crispasr.dylib" "$N/crispasr.framework" "$VOXBAR_VERSION"
 
       - name: Package unsigned .app archive
         run: |
@@ -1060,11 +660,9 @@ jobs:
         if: env.TESTFLIGHT == 'true'
         run: |
           flutter build ipa --release --no-codesign ${{ env.VOXBAR_BUILD_ARGS }}
+          N="$RUNNER_TEMP/native-ios"
           bash scripts/ci/ios_frameworks.sh build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app \
-            /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib \
-            /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib \
-            "$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)" \
-            "$VOXBAR_VERSION"
+            "$N/libvoxbar_sherpa.dylib" "$N/libvoxbar_crispasr.dylib" "$N/crispasr.framework" "$VOXBAR_VERSION"
 
       - name: Sign and upload to TestFlight
         if: env.TESTFLIGHT == 'true'
@@ -1093,6 +691,7 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
@@ -1101,40 +700,8 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build bundled in-process native FFI libraries (macOS arm64, 2 shims)
-        run: |
-          # 1) sherpa-onnx v1.12.40 -> libvoxbar_sherpa.dylib
-          mkdir -p /tmp/sherpa-mac /tmp/sherpa-inc/sherpa-onnx/c-api
-          curl -fsSL https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-osx-arm64-shared-no-tts-lib.tar.bz2 \
-            | tar -xj --strip-components=1 -C /tmp/sherpa-mac
-          curl -fsSL https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.40/sherpa-onnx/c-api/c-api.h \
-            -o /tmp/sherpa-inc/sherpa-onnx/c-api/c-api.h
-          cmake -S native -B /tmp/build-mac-sherpa \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DVOXBAR_TARGET=sherpa \
-            -DVOXBAR_SHERPA_INCLUDE_DIR=/tmp/sherpa-inc \
-            -DVOXBAR_SHERPA_LIBS=/tmp/sherpa-mac/lib/libsherpa-onnx-c-api.dylib
-          cmake --build /tmp/build-mac-sherpa -j
-
-          # 2) CrispASR v0.8.59 -> libvoxbar_crispasr.dylib
-          mkdir -p /tmp/crispasr-mac /tmp/crispasr-inc
-          curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/libcrispasr-macos-arm64.tar.gz \
-            | tar -xz --strip-components=1 -C /tmp/crispasr-mac
-          curl -fsSL https://raw.githubusercontent.com/CrispStrobe/CrispASR/v0.8.59/include/crispasr_session.h \
-            -o /tmp/crispasr-inc/crispasr_session.h
-          cmake -S native -B /tmp/build-mac-crispasr \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DVOXBAR_TARGET=crispasr \
-            -DVOXBAR_CRISPASR_INCLUDE_DIR=/tmp/crispasr-inc \
-            -DVOXBAR_CRISPASR_LIBS=/tmp/crispasr-mac/lib/libcrispasr.dylib
-          cmake --build /tmp/build-mac-crispasr -j
-
-      - name: Run Flutter unit tests on macOS
-        run: flutter test --exclude-tags golden
+      - name: Build the speech libraries (arm64)
+        run: bash scripts/build_native_runtimes.sh macos "$RUNNER_TEMP/native"
 
       - name: Set the version
         shell: bash
@@ -1143,14 +710,11 @@ jobs:
       - name: Build macOS release
         run: flutter build macos --release ${{ env.VOXBAR_BUILD_ARGS }}
 
-      - name: Bundle both native FFI shims and their libraries into VoxBar.app
+      - name: Put the speech libraries into VoxBar.app
         run: |
-          APP="build/macos/Build/Products/Release/VoxBar.app"
-          FW="$APP/Contents/Frameworks"
+          FW="build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
           mkdir -p "$FW"
-          cp /tmp/build-mac-sherpa/libvoxbar_sherpa.dylib /tmp/build-mac-crispasr/libvoxbar_crispasr.dylib "$FW/"
-          cp -a /tmp/sherpa-mac/lib/libsherpa-onnx-c-api.dylib /tmp/sherpa-mac/lib/libonnxruntime*.dylib "$FW/"
-          cp -a /tmp/crispasr-mac/lib/*.dylib "$FW/"
+          cp -a "$RUNNER_TEMP"/native/*.dylib "$FW/"
           for lib in "$FW"/libvoxbar_*.dylib "$FW"/libsherpa-onnx-c-api.dylib "$FW"/libcrispasr.dylib; do
             echo "=== $lib ==="
             otool -L "$lib"
@@ -1163,60 +727,25 @@ jobs:
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: bash scripts/ci/macos_sign.sh build/macos/Build/Products/Release/VoxBar.app macos/Runner/Release.entitlements
 
-      - name: Load both shims from the bundle
-        run: |
-          FW="build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
+      - name: Both shims load from the bundle
+        run: python3 -I scripts/ci/ffi_smoke.py build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks
 
-          # Both shims load from the bundle (caps = 2|8), and the speech
-          # models find sherpa-onnx's onnxruntime.
-          python3 - "$FW" <<'PY'
-          import ctypes, os, sys
-          fw = os.path.abspath(sys.argv[1])
-          total = 0
-          loaded = {}
-          for name, mask in {'libvoxbar_sherpa.dylib': 2, 'libvoxbar_crispasr.dylib': 8}.items():
-              lib = ctypes.CDLL(os.path.join(fw, name))
-              lib.voxbar_shim_capabilities.restype = ctypes.c_int
-              caps = lib.voxbar_shim_capabilities()
-              print(f'{name}: caps=0x{caps:x}')
-              assert (caps & mask) == mask, f'{name} missing mask {mask}: got {caps}'
-              total |= caps
-              loaded[name] = lib
-          assert total == 10, f'expected union 10, got {total}'
-          sh = loaded['libvoxbar_sherpa.dylib']
-          sh.voxbar_vad_open.restype = ctypes.c_void_p
-          sh.voxbar_vad_open.argtypes = [ctypes.c_char_p, ctypes.c_int32]
-          sh.voxbar_last_error.restype = ctypes.c_char_p
-          assert sh.voxbar_vad_open(b'/nonexistent/silero_vad.onnx', 1) is None
-          err = sh.voxbar_last_error().decode()
-          print('voxbar_vad_open(missing):', err)
-          assert 'onnxruntime' not in err, err
-          print('macOS 2-shim FFI smoke test passed: total=0xa')
-          PY
-
-      - name: Cache speech models for the real-speech test
+      - name: Cache the test models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/voxbar-test-models
-          key: voxbar-test-models-v2
+          key: voxbar-test-models-${{ hashFiles('app/scripts/fetch_test_models.sh') }}
 
-      # The app's own libraries transcribe English and Chinese; imports
-      # decode with Apple's codecs.
-      - name: Transcribe real speech with the bundled libraries
+      # Everything but the goldens, with the app's own speech libraries and
+      # real models (imports decode with Apple's codecs): nothing may skip.
+      - name: Run all tests with the app's libraries
         env:
           VOXBAR_REQUIRE_NATIVE: '1'
         run: |
-          M="$HOME/voxbar-test-models"
-          bash scripts/fetch_test_models.sh "$M"
+          export VOXBAR_MODELS_DIR="$HOME/voxbar-test-models"
           export VOXBAR_NATIVE_LIB_DIR="$PWD/build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
-          export VOXBAR_COHERE_MODEL_PATH="$M/cohere-transcribe-2-nano-q5_k.gguf"
-          export VOXBAR_SENSEVOICE_MODEL_DIR="$M/sensevoice-small-int8"
-          export VOXBAR_DENOISER_MODEL_PATH="$M/dpdfnet_baseline.onnx"
-          flutter test test/local_asr_integration_test.dart -r expanded
-          flutter test test/echo_cancellation_test.dart -r expanded
-          flutter test test/noisy_places_test.dart -r expanded
-          flutter test test/native_crash_guard_test.dart -r expanded
-          flutter test test/audio_import_test.dart -r expanded
+          bash scripts/fetch_test_models.sh "$VOXBAR_MODELS_DIR"
+          flutter test -r expanded --exclude-tags golden
 
       - name: Launch VoxBar.app and check it keeps running
         run: |
@@ -1226,7 +755,7 @@ jobs:
           sleep 25
           if ! kill -0 "$PID" 2>/dev/null; then
             echo "VoxBar exited early:"; cat /tmp/voxbar-mac.log
-            ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null | tail -5
+            find ~/Library/Logs/DiagnosticReports -type f -mmin -5 2>/dev/null
             exit 1
           fi
           kill "$PID"
@@ -1256,9 +785,27 @@ jobs:
           name: voxbar-macos-arm64
           path: app/voxbar-macos-arm64.dmg
 
+  # The one check branch protection requires: it passes when every job
+  # passed and fails otherwise.
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [lint, analyze-and-test, server, build-android, android-smoke, build-windows, build-linux, build-ios, build-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -qE '"(failure|cancelled|skipped)"'; then
+            echo "::error::Some CI jobs didn't pass."
+            exit 1
+          fi
+
   release:
     name: Publish release
-    needs: [version, server, build-android, android-smoke, build-windows, build-linux, build-ios, build-macos]
+    needs: [version, ci-result, build-macos]
     if: needs.version.outputs.channel != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1312,7 +859,7 @@ jobs:
           for a in voxbar-android-apks voxbar-windows-x64 voxbar-linux-x64 voxbar-ios-unsigned voxbar-macos-arm64; do
             find "artifacts/$a" -type f -exec cp {} dist/ \;
           done
-          (cd dist && sha256sum * > SHA256SUMS.txt)
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
       # Signed statements of which workflow and commit built each file
@@ -1324,14 +871,14 @@ jobs:
 
       - name: Write the release notes
         if: steps.guard.outputs.publish == 'true'
-        run: bash app/scripts/ci/release_notes.sh "$CHANNEL" "$TAG" "${{ needs.build-macos.outputs.notarized }}" > notes.md
+        env:
+          NOTARIZED: ${{ needs.build-macos.outputs.notarized }}
+        run: bash app/scripts/ci/release_notes.sh "$CHANNEL" "$TAG" "$NOTARIZED" > notes.md
 
+      # Updated in place: no "new release" notification for each commit.
       - name: Publish the nightly pre-release
         if: steps.guard.outputs.publish == 'true' && env.CHANNEL == 'nightly'
-        run: |
-          gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly dist/* --prerelease --latest=false \
-            --title "VoxBar nightly $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+        run: bash app/scripts/ci/publish_nightly.sh "$VERSION" dist notes.md
 
       - name: Publish the stable release
         if: steps.guard.outputs.publish == 'true' && env.CHANNEL == 'stable'
@@ -1339,23 +886,26 @@ jobs:
           gh release create "$TAG" dist/* --latest \
             --title "VoxBar $TAG" --notes-file notes.md --target "$GITHUB_SHA"
 
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.guard.outputs.publish == 'true'
+
+      # With an SBOM and BuildKit provenance; the first push of a new
+      # package can be refused while GHCR sets it up, so it tries again.
       - name: Build and push the server image
         id: image
         if: steps.guard.outputs.publish == 'true'
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           MOVING=$([[ "$CHANNEL" == stable ]] && echo latest || echo nightly)
-          docker build --build-arg VERSION="$VERSION" -t "$IMAGE:$VERSION" -t "$IMAGE:$MOVING" server
-          # The first push of a new package can be refused while GHCR sets
-          # it up: try again.
-          for tag in "$VERSION" "$MOVING"; do
-            for attempt in 1 2 3; do
-              docker push "$IMAGE:$tag" && break
-              [[ $attempt == 3 ]] && exit 1
-              sleep 20
-            done
+          for attempt in 1 2 3; do
+            docker buildx build server --build-arg VERSION="$VERSION" \
+              --sbom=true --provenance=mode=max \
+              -t "$IMAGE:$VERSION" -t "$IMAGE:$MOVING" \
+              --metadata-file "$RUNNER_TEMP/image.json" --push && break
+            [[ $attempt == 3 ]] && exit 1
+            sleep 20
           done
-          DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION" | cut -d@ -f2)"
+          DIGEST="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/image.json")"
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "Pushed $IMAGE:$VERSION ($DIGEST) and :$MOVING"
 

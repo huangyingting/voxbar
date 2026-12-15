@@ -14,8 +14,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ABIS=("${@:-arm64-v8a}")
 WORK="${VOXBAR_ANDROID_BUILD_ROOT:-/tmp/voxbar-android-native}"
-SHERPA_VERSION=v1.12.40
-CRISPASR_VERSION=v0.8.59
+# shellcheck source=../native/versions.env
+source "$ROOT_DIR/native/versions.env"
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1)}"

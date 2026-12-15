@@ -1,0 +1,70 @@
+name: Dependency watch
+
+# Dependabot can't see the versions pinned outside package managers: the
+# Flutter SDK (FLUTTER_VERSION in ci_and_release.yml) and the native speech
+# runtimes (app/native/versions.env). Once a week this compares them with
+# the latest releases and keeps one issue up to date with what is behind.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare pinned and latest versions
+        run: |
+          # shellcheck source=/dev/null
+          source app/native/versions.env
+          FLUTTER="$(sed -n "s/^  FLUTTER_VERSION: '\(.*\)'/\1/p" .github/workflows/ci_and_release.yml)"
+          LATEST_FLUTTER="$(curl -fsSL https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json \
+            | jq -r '.current_release.stable as $h | .releases[] | select(.hash == $h) | .version')"
+          # The newest vX.Y.Z release (sherpa-onnx also publishes other ones).
+          latest() {
+            gh api "repos/$1/releases?per_page=50" \
+              --jq '[.[] | select(.prerelease | not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | .[0]'
+          }
+          LATEST_SHERPA="$(latest k2-fsa/sherpa-onnx)"
+          LATEST_CRISPASR="$(latest CrispStrobe/CrispASR)"
+          {
+            echo "| Dependency | Pinned | Latest | Where |"
+            echo "| --- | --- | --- | --- |"
+            echo "| Flutter | $FLUTTER | $LATEST_FLUTTER | \`FLUTTER_VERSION\` in \`.github/workflows/ci_and_release.yml\` |"
+            echo "| sherpa-onnx | $SHERPA_VERSION | $LATEST_SHERPA | \`app/native/versions.env\` |"
+            echo "| CrispASR | $CRISPASR_VERSION | $LATEST_CRISPASR | \`app/native/versions.env\` |"
+          } > table.md
+          cat table.md >> "$GITHUB_STEP_SUMMARY"
+          BEHIND=false
+          [[ "$FLUTTER" != "$LATEST_FLUTTER" || "$SHERPA_VERSION" != "$LATEST_SHERPA" || "$CRISPASR_VERSION" != "$LATEST_CRISPASR" ]] && BEHIND=true
+          echo "BEHIND=$BEHIND" >> "$GITHUB_ENV"
+
+      - name: Open or update the issue
+        run: |
+          TITLE="Dependency watch: newer Flutter or speech runtimes"
+          NUMBER="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
+          if [[ "$BEHIND" != true ]]; then
+            [[ -n "$NUMBER" ]] && gh issue close "$NUMBER" --comment "Everything is on the latest release."
+            exit 0
+          fi
+          {
+            echo "Some pinned versions are behind their latest release:"
+            echo
+            cat table.md
+            echo
+            echo "Update the pin, run the tests (for Flutter also refresh the goldens: \`flutter test --update-goldens --tags golden\`), and let CI check every platform. See CONTRIBUTING.md."
+          } > body.md
+          if [[ -n "$NUMBER" ]]; then
+            gh issue edit "$NUMBER" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --body-file body.md
+          fi

@@ -1,0 +1,74 @@
+# Alerts for VoxBar Cloud: the table in docs/OPERATIONS.md › Watch, as
+# Prometheus rules. Scrape /metrics with job="voxbar" and
+# Authorization: Bearer $VOXBAR_METRICS_TOKEN. CI checks this file with
+# `promtool check rules`.
+groups:
+  - name: voxbar
+    rules:
+      - alert: VoxBarServerErrors
+        expr: |
+          sum(rate(voxbar_http_requests_total{status=~"5..",code!~"upstream_error|bad_reply"}[5m]))
+            / sum(rate(voxbar_http_requests_total[5m])) > 0.005
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: More than 0.5% of requests fail on our side (database, bugs).
+          runbook: docs/OPERATIONS.md#look-into-a-problem
+
+      - alert: VoxBarModelFailing
+        expr: |
+          sum by (model) (rate(voxbar_ai_requests_total{outcome=~"upstream_error|bad_reply"}[10m]))
+            / sum by (model) (rate(voxbar_ai_requests_total[10m])) > 0.05
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "Model {{ $labels.model }} fails more than 5% of requests."
+          runbook: docs/OPERATIONS.md#model-provider-outage-or-slowness
+
+      - alert: VoxBarModelSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le, model) (rate(voxbar_ai_upstream_seconds_bucket[15m]))) > 45
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "Notes from {{ $labels.model }} take over 45 s (p95)."
+          runbook: docs/OPERATIONS.md#model-provider-outage-or-slowness
+
+      - alert: VoxBarStreamsSlowToStart
+        expr: |
+          histogram_quantile(0.95, sum by (le, model) (rate(voxbar_ai_first_token_seconds_bucket[15m]))) > 6
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "Ask AI and dictation on {{ $labels.model }} wait over 6 s for the first words (p95)."
+          runbook: docs/OPERATIONS.md#model-provider-outage-or-slowness
+
+      - alert: VoxBarPanics
+        expr: increase(voxbar_panics_total[15m]) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: The server recovered from a panic; the log has the stack (msg="panic").
+          runbook: docs/OPERATIONS.md#look-into-a-problem
+
+      - alert: VoxBarStripeWebhooksFailing
+        expr: increase(voxbar_stripe_webhooks_total{outcome="failed"}[1h]) > 0
+        labels: {severity: page}
+        annotations:
+          summary: Stripe webhooks fail; plans may not match payments.
+          runbook: docs/OPERATIONS.md#stripe-webhook-failures
+
+      - alert: VoxBarDown
+        expr: up{job="voxbar"} == 0
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.instance }} doesn't answer the metrics scrape."
+          runbook: docs/OPERATIONS.md#deploy
+
+      - alert: VoxBarRateLimited
+        expr: sum(rate(voxbar_http_requests_total{code="rate_limited"}[5m])) > 1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Someone is hammering sign-in or AI (over one refused request a second).
+          runbook: docs/OPERATIONS.md#abuse-or-a-cost-spike
