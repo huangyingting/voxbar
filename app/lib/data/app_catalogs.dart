@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/domain_models.dart';
 import '../services/ai_capabilities.dart';
 
-/// Accent color preset matching TalkBar's 9 selectable workspace accents.
+/// The 9 selectable workspace accent colors.
 class AccentColorSpec {
   const AccentColorSpec({
     required this.id,
@@ -525,12 +525,18 @@ class AppCatalogs {
 
   static const String voxbarCloudProviderId = 'voxbar-cloud';
 
+  /// Where VoxBar Cloud runs.
+  static const String voxbarCloudUrl = 'https://voxbar.genisisiq.com';
+
+  /// Addresses VoxBar Cloud never answered at; saved settings move on.
+  static const Set<String> retiredVoxbarCloudUrls = {'https://api.voxbar.app'};
+
   /// The VoxBar Cloud API.
   static const AiProviderProfile voxbarCloudProvider = AiProviderProfile(
     id: voxbarCloudProviderId,
     name: 'VoxBar Cloud',
     type: AiProviderType.voxbarCloud,
-    baseUrl: 'https://api.voxbar.app',
+    baseUrl: voxbarCloudUrl,
     modelId: 'auto',
     isLocal: false,
   );

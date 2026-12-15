@@ -72,12 +72,15 @@ class UpdateService {
     }
   }
 
-  /// Whether dotted version [a] comes after [b] (`1.4.60` > `1.4.9`).
+  /// Whether version [a] comes after [b] (`1.4.60` > `1.4.9`). A
+  /// pre-release (`1.6.0-dev.83`, a nightly) comes before its release
+  /// (`1.6.0`), so nightly testers are offered the release.
   static bool isNewer(String a, String b) {
     List<int> parts(String v) => [
       for (final p in v.split('+').first.split('-').first.split('.'))
         int.tryParse(p) ?? 0,
     ];
+    bool pre(String v) => v.split('+').first.contains('-');
     final x = parts(a);
     final y = parts(b);
     for (var i = 0; i < x.length || i < y.length; i++) {
@@ -85,7 +88,7 @@ class UpdateService {
       final yi = i < y.length ? y[i] : 0;
       if (xi != yi) return xi > yi;
     }
-    return false;
+    return pre(b) && !pre(a);
   }
 
   void close() => _client.close();
