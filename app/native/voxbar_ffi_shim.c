@@ -95,8 +95,9 @@ static int voxbar_str_eq(const char* a, const char* b) {
 #endif
 
 /* x86 without VNNI (AVX2, or AVX-512 without it: most AMD before Zen 4,
- * Intel before Ice Lake): onnxruntime's fast kernel for INT8 models with
- * signed weights overflows there, and the model outputs garbage. */
+ * Intel before Ice Lake): onnxruntime's fast kernel overflows there on INT8
+ * models with full 8-bit signed weights (Nemotron 3), which then output
+ * garbage. VoxBar's own INT8 models use 7-bit weights, which it handles. */
 int voxbar_int8_needs_precise_kernels(void) {
 #if defined(_M_X64) || defined(__x86_64__)
 #if defined(_MSC_VER)

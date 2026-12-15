@@ -11,7 +11,7 @@
 set -euo pipefail
 
 DIR="${1:?usage: $0 DIR}"
-HF=https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3
+HF=https://huggingface.co/huangyingting/voxbar-models/resolve/3e8a457e6995d276eb4162216bafc858c6d6cbd8
 
 sha() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -31,7 +31,7 @@ get() {
 
 # Light preset: SenseVoice Small.
 get sensevoice-small-int8/model.s8.int8.onnx sensevoice-small-int8/sensevoice-small.s8.int8.onnx \
-  4aa521759a4fac6745de62d5a6360bcfa04bf41efaaaf4f8100cd2fc10d82787
+  184282d558eafaf63bfee6918c4b5f63847893735d81a691da3c95084cb8ac2b
 get sensevoice-small-int8/tokens.txt sensevoice-small-int8/tokens.txt \
   f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc
 # Balanced preset: Cohere Transcribe 2.0 Nano.
@@ -44,9 +44,9 @@ get dpdfnet/baseline.onnx dpdfnet_baseline.onnx \
 get wespeaker-voxceleb-resnet34-LM/voxceleb_resnet34_LM.onnx voxceleb_resnet34_LM.onnx \
   7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068
 get sortformer-4spk/diar_streaming_sortformer_4spk-v2.1.int8.onnx diar_streaming_sortformer_4spk-v2.1.int8.onnx \
-  2a275764cab5211463e26492abbfbc15eedb30d9a05713cbc79a20f14a0af6f5
+  8002b0387464c7b170c274367dcc9a1bad711502270a361d4855979b780b3eb9
 get ultra-sortformer-8spk/diar_streaming_sortformer_8spk-v1.int8.onnx diar_streaming_sortformer_8spk-v1.int8.onnx \
-  3680f7eaca6095d7adf22c12b5cd566e14a03f5a43b4e49c6bce6c55e812cb09
+  c9ec79e1def170b8a3e2a13def55f35fb870f6c0515a300418c4a90754f1ab8a
 get nemotron3-diarization/step_int8.onnx nemotron3-diarization/step_int8.onnx \
   1f18a5aed4909677d3618c9e6ed6e3003720b6d6e766f0f8b337aa4fcb0a9d2a
 get nemotron3-diarization/embed.onnx nemotron3-diarization/embed.onnx \
