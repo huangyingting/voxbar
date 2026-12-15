@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -1096,7 +1097,47 @@ class RecordingController extends WorkspaceDomain {
       }
       await db.saveVoiceprints(saved);
     }
+    await nameSoleGuest(sessionId);
     notifyListeners();
+  }
+
+  /// A meeting with one other person invited and one other voice heard:
+  /// that voice is them (named once, and their voice remembered; the
+  /// speakers dialog renames it if not).
+  @visibleForTesting
+  Future<void> nameSoleGuest(String sessionId) async {
+    final session = meetings.getSessionById(sessionId);
+    final eventId = session?.calendarEventId;
+    if (session == null || eventId == null) return;
+    final event = calendar.calendarEvents
+        .where((e) => e.id == eventId)
+        .firstOrNull;
+    if (event == null) return;
+    final myName = settings.userName.trim().toLowerCase();
+    final myEmail = (app.cloud.account?.email ?? '').trim().toLowerCase();
+    final others = <String>{
+      for (final a in event.attendees)
+        if (Attendee.name(a).trim().toLowerCase() != myName &&
+            (myEmail.isEmpty || Attendee.email(a).toLowerCase() != myEmail))
+          Attendee.name(a).trim(),
+    }..removeWhere((n) => n.isEmpty || n.contains('@'));
+    if (others.length != 1) return;
+    final voices = [
+      for (final s in session.speakers)
+        if (s.id != SpeakerDirectory.youId && !s.isExcluded) s,
+    ];
+    if (voices.length != 1 || !SessionSpeaker.isUnnamed(voices.single.name)) {
+      return;
+    }
+    final name = others.single;
+    await meetings.renameSpeakerInSession(
+      sessionId: sessionId,
+      speakerId: voices.single.id,
+      newName: name,
+    );
+    message(
+      txf('Named the other voice "{0}", the one other person invited.', [name]),
+    );
   }
 
   /// The microphone was taken by a call ([taken]) or is back: say why the

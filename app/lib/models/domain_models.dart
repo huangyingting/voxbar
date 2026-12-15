@@ -558,6 +558,15 @@ class SessionTemplate {
 }
 
 class SessionSpeaker {
+  /// Labels the recorder gives a voice it couldn't name.
+  static final _unnamed = RegExp(
+    r'^(Speaker ?\d+|Others|Guest|Unknown|说话人 ?\d+|其他人)$',
+    caseSensitive: false,
+  );
+
+  /// Whether [name] is such a label.
+  static bool isUnnamed(String name) => _unnamed.hasMatch(name.trim());
+
   const SessionSpeaker({
     required this.id,
     required this.name,

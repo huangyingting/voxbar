@@ -168,6 +168,55 @@ void main() {
   });
 
   group('Subjects', () {
+    test('the one other person invited names the one other voice', () async {
+      await state.settingsController.updateSettings(
+        state.settings.copyWith(userName: 'Ana Ruiz'),
+      );
+      final event = await state.calendar.addCalendarEvent(
+        title: '1:1',
+        startsAt: DateTime.now(),
+        endsAt: DateTime.now().add(const Duration(minutes: 30)),
+        attendees: ['Ana Ruiz <ana@acme.com>', 'sam.wu@gmail.com'],
+      );
+      Future<SessionRecord> named(List<SessionSpeaker> speakers) async {
+        await db.upsertSession(
+          _session(
+            's1',
+            calendarEventId: event.id,
+          ).copyWith(speakers: speakers),
+        );
+        await state.meetings.load();
+        await state.recording.nameSoleGuest('s1');
+        return state.meetings.getSessionById('s1')!;
+      }
+
+      const you = SessionSpeaker(id: 'sp_you', name: 'You', colorHex: '#000000');
+      const guest = SessionSpeaker(
+        id: 'sp_1',
+        name: 'Speaker 1',
+        colorHex: '#111111',
+      );
+      final s = await named([you, guest]);
+      expect(s.speakers.map((sp) => sp.name), ['You', 'Sam Wu']);
+
+      // Two voices besides the user's, or one already named: left alone.
+      final two = await named([
+        you,
+        guest,
+        const SessionSpeaker(id: 'sp_2', name: 'Speaker 2', colorHex: '#2'),
+      ]);
+      expect(two.speakers.map((sp) => sp.name), [
+        'You',
+        'Speaker 1',
+        'Speaker 2',
+      ]);
+      final kept = await named([
+        you,
+        const SessionSpeaker(id: 'sp_1', name: 'Lee', colorHex: '#1'),
+      ]);
+      expect(kept.speakers.map((sp) => sp.name), ['You', 'Lee']);
+    });
+
     test('a meeting with the customer\'s people joins it, and its state '
         'updates', () async {
       final org = await state.knowledge.createOrganization(

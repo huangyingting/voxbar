@@ -1101,6 +1101,7 @@ class UiText {
     'No one has spoken for {0} min. Still recording?': '已有 {0} 分钟没人说话，还在录音吗？',
     'The microphone is in use by a call; recording goes on when it is free.': '麦克风正被通话占用，空出后会继续录音。',
     'Keep recording': '继续录音',
+    'Named the other voice "{0}", the one other person invited.': '已将另一位发言人命名为「{0}」（日程中唯一的其他参会人）。',
     'Basic notes for now: the AI notes are written when VoxBar can reach the cloud.': '先给出基础纪要；能连上云端后会自动生成 AI 纪要。',
     'Wrote basic notes for now; the AI notes follow when VoxBar can reach the cloud.': '已先生成基础纪要；能连上云端后会自动生成 AI 纪要。',
     'AI notes written for "{0}".': '已为「{0}」生成 AI 纪要。',

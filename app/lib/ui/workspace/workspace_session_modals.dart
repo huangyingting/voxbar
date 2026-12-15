@@ -675,12 +675,6 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
     super.dispose();
   }
 
-  /// Labels the recorder gave a voice it couldn't name.
-  static final _unnamed = RegExp(
-    r'^(Speaker ?\d+|Others|Guest|Unknown|说话人 ?\d+|其他人)$',
-    caseSensitive: false,
-  );
-
   TextEditingController _nameFor(SessionSpeaker s) => _nameControllers
       .putIfAbsent(s.id, () => TextEditingController(text: s.name));
 
@@ -773,7 +767,7 @@ class _SpeakersModalBodyState extends State<_SpeakersModalBody> {
                               ],
                             ),
                             if (names.isNotEmpty &&
-                                _unnamed.hasMatch(sp.name.trim())) ...[
+                                SessionSpeaker.isUnnamed(sp.name)) ...[
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 6,
