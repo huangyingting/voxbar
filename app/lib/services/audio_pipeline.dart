@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -67,6 +68,117 @@ class PipelineSegment extends PipelineEvent {
   final VadSegment segment;
 }
 
+/// The mic's speech detection started or stopped hearing denoised audio
+/// ([noisy]: a noisy place).
+class PipelineNoisyPlace extends PipelineEvent {
+  const PipelineNoisyPlace({required this.noisy}) : super(AudioChannel.mic);
+  final bool noisy;
+}
+
+/// When the mic's speech detection hears denoised audio.
+enum MicDenoise {
+  /// Never (a quiet room: the denoiser's CPU isn't needed).
+  off,
+
+  /// While [NoisyPlaceDetector] finds the place noisy.
+  auto,
+
+  /// Always (the user says they record somewhere noisy).
+  on,
+}
+
+/// Whether the microphone is somewhere noisy: even its quietest moments
+/// (the 10th percentile of the last 15 s of frame levels) are loud. Speech
+/// pauses often enough to leave them quiet in a quiet room (-75 dBFS for
+/// clean recordings); street, café, office and station noise 20 dB under
+/// -26 dBFS speech keeps them at -48 to -55 dBFS (DEMAND). Babble can't be
+/// told apart by Silero: it is speech to it.
+class NoisyPlaceDetector {
+  /// Noisy from -55 dBFS; quiet again under -60 dBFS.
+  static const double noisyRms = 0.00178;
+  static const double quietRms = 0.001;
+  static const int windowFrames = 150;
+
+  /// Frames needed for a judgment (3 s of 100 ms frames).
+  static const int minFrames = 30;
+
+  final Queue<double> _levels = Queue();
+  bool noisy = false;
+
+  /// Whether enough has been heard to tell.
+  bool get decided => _levels.length >= minFrames;
+
+  /// Adds one frame's level (RMS, 0-1); returns [noisy].
+  bool add(double rms) {
+    _levels.addLast(rms);
+    if (_levels.length > windowFrames) _levels.removeFirst();
+    if (!decided) return noisy;
+    final floor = (_levels.toList()..sort())[_levels.length ~/ 10];
+    if (!noisy && floor >= noisyRms) noisy = true;
+    if (noisy && floor < quietRms) noisy = false;
+    return noisy;
+  }
+}
+
+/// What the mic's speech detection hears: in a noisy place ([mode]) the
+/// audio denoised (DPDFNet), where Silero tells speech from noise far
+/// better; otherwise nothing different. Until [NoisyPlaceDetector] can tell
+/// (3 s), it is denoised too: speech at the start of a recording in a café
+/// is found as well. The recognizer gets the audio as recorded either way.
+/// The denoiser is opened when first needed.
+class MicDenoiser {
+  MicDenoiser(this.mode, {required this.open, this.onChange});
+
+  final MicDenoise mode;
+  final SpeechDenoiser? Function() open;
+
+  /// Denoising for a noisy place started ([true]) or stopped.
+  final void Function(bool on)? onChange;
+
+  final NoisyPlaceDetector detector = NoisyPlaceDetector();
+  SpeechDenoiser? _denoiser;
+  bool _failed = false;
+  bool denoising = false;
+  bool _reported = false;
+
+  /// [samples] (the frame at 16 kHz) denoised for Silero, or null: hear
+  /// the frame as it is.
+  Float32List? heard(AudioPcmFrame frame, Float32List samples) {
+    final noisy = switch (mode) {
+      MicDenoise.off => false,
+      MicDenoise.on => true,
+      MicDenoise.auto =>
+        detector.add(
+              frame.rms > 0
+                  ? frame.rms
+                  : ChannelVadBuffer.computeRms(frame.pcm16),
+            ) ||
+            !detector.decided,
+    };
+    if (noisy && _denoiser == null && !_failed) {
+      _denoiser = open();
+      _failed = _denoiser == null;
+    }
+    final on = noisy && _denoiser != null;
+    if (on != denoising) {
+      denoising = on;
+      if (on) _denoiser!.reset();
+    }
+    final noisyPlace = on && (mode == MicDenoise.on || detector.decided);
+    if (noisyPlace != _reported &&
+        (mode != MicDenoise.auto || detector.decided)) {
+      _reported = noisyPlace;
+      onChange?.call(noisyPlace);
+    }
+    return on ? _denoiser!.process(samples) : null;
+  }
+
+  void close() {
+    _denoiser?.close();
+    _denoiser = null;
+  }
+}
+
 /// A frame of 16 kHz audio for the speaker tracker (diarized channels).
 class PipelineSpeakerAudio extends PipelineEvent {
   const PipelineSpeakerAudio(super.channel, this.samples);
@@ -131,6 +243,8 @@ class AudioPipeline {
     String? sileroModelPath,
     Set<AudioChannel> speakerAudio = const {},
     String? echoShimPath,
+    String? denoiserModelPath,
+    MicDenoise denoise = MicDenoise.auto,
   }) {
     final pipeline = AudioPipeline._(onEvent);
     pipeline._inbox.listen(pipeline._receive);
@@ -145,6 +259,8 @@ class AudioPipeline {
         sileroModelPath,
         [for (final ch in speakerAudio) ch.index],
         echoShimPath,
+        denoiserModelPath,
+        denoise.index,
       ], debugName: 'voxbar-audio-pipeline').then((isolate) {
         pipeline._isolate = isolate;
         if (pipeline._closed) isolate.kill(priority: Isolate.immediate);
@@ -240,6 +356,8 @@ class AudioPipeline {
         );
       case 'echoRetract':
         _onEvent(PipelineEchoRetract(m[1]! as int, m[2]! as int));
+      case 'noisy':
+        _onEvent(PipelineNoisyPlace(noisy: m[1]! as bool));
       case 'echoAlign':
         _onEvent(PipelineEchoAlign(m[1]! as int, relearn: m[2]! as bool));
       case 'speakerSkip':
@@ -333,6 +451,15 @@ void _pipelineMain(List<Object?> args) {
     return false;
   }
 
+  final denoiserModel = args[6] as String?;
+  final micDenoiser = denoiserModel == null || shimPath == null
+      ? null
+      : MicDenoiser(
+          MicDenoise.values[args[7]! as int],
+          open: () => SpeechDenoiser.openAt(shimPath, denoiserModel),
+          onChange: (on) => out.send(['noisy', on]),
+        );
+
   final silero = <SileroVad>[];
   SileroVad? openSilero() {
     if (shimPath == null || sileroModel == null) return null;
@@ -391,7 +518,16 @@ void _pipelineMain(List<Object?> args) {
             echo.addMic(frame.timestampMs, pcm16k);
           }
         }
-        final completed = vad.ingestFrame(frame, samples16k: samples);
+        final completed = vad.ingestFrame(
+          frame,
+          samples16k: samples,
+          heard:
+              channel == AudioChannel.mic &&
+                  vad.silero != null &&
+                  samples != null
+              ? micDenoiser?.heard(frame, samples)
+              : null,
+        );
         if (wantsAudio && samples != null) {
           feeds[channel]!.add(
             samples,
@@ -440,6 +576,7 @@ void _pipelineMain(List<Object?> args) {
           vad.close();
         }
         echo?.close();
+        micDenoiser?.close();
         inbox.close();
         Isolate.exit();
     }

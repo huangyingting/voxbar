@@ -640,7 +640,7 @@ class ModelController extends ChangeNotifier {
               ? 'nemotron3'
               : 'sortformer',
         );
-      case LocalModelKind.speaker:
+      case LocalModelKind.speaker || LocalModelKind.denoiser:
         break;
     }
     await db.saveSettings(settings);
@@ -813,7 +813,7 @@ class ModelController extends ChangeNotifier {
     LocalModelKind.asr => settings.activeAsrModelId == model.id,
     LocalModelKind.vad => settings.activeVadModelId == model.id,
     LocalModelKind.diarizer => activeDiarizerModelId == model.id,
-    LocalModelKind.speaker => model.isInstalled,
+    LocalModelKind.speaker || LocalModelKind.denoiser => model.isInstalled,
   };
 
   /// The installed diarizer that sessions use (TalkBar's model choice and
@@ -911,7 +911,9 @@ class ModelController extends ChangeNotifier {
       LocalModelKind.asr => settings.activeAsrModelId,
       LocalModelKind.vad => settings.activeVadModelId,
       // Used automatically whenever installed.
-      LocalModelKind.diarizer || LocalModelKind.speaker => spec.id,
+      LocalModelKind.diarizer ||
+      LocalModelKind.speaker ||
+      LocalModelKind.denoiser => spec.id,
     };
     if (activeId == spec.id) return false;
     final active = liveLocalModelById(activeId);

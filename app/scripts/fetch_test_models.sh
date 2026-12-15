@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Downloads the speech models the real-speech tests use (Light: SenseVoice
-# Small, Balanced: Cohere Transcribe 2.0 Nano) into DIR, skipping files
-# already there, and checks their SHA-256.
+# Small, Balanced: Cohere Transcribe 2.0 Nano; DPDFNet for noisy places)
+# into DIR, skipping files already there, and checks their SHA-256.
 #
 # Usage: scripts/fetch_test_models.sh DIR
 # Then run the tests with
 #   VOXBAR_COHERE_MODEL_PATH=DIR/cohere-transcribe-2-nano-q5_k.gguf
 #   VOXBAR_SENSEVOICE_MODEL_DIR=DIR/sensevoice-small-int8
+#   VOXBAR_DENOISER_MODEL_PATH=DIR/dpdfnet_baseline.onnx
 set -euo pipefail
 
 DIR="${1:?usage: $0 DIR}"
@@ -34,4 +35,7 @@ get "$SV/model.int8.onnx" "$DIR/sensevoice-small-int8/sensevoice-small.int8.onnx
   c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51
 get "$SV/tokens.txt" "$DIR/sensevoice-small-int8/tokens.txt" \
   f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc
+get "$HF/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/baseline.onnx" \
+  "$DIR/dpdfnet_baseline.onnx" \
+  371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0
 ls -l "$DIR" "$DIR/sensevoice-small-int8"

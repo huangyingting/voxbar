@@ -215,7 +215,7 @@ enum AudioChannel { mic, system }
 /// dictation), one meeting, or the whole workspace (briefs).
 enum SkillScope { text, meeting, workspace }
 
-enum LocalModelKind { asr, vad, diarizer, speaker }
+enum LocalModelKind { asr, vad, diarizer, speaker, denoiser }
 
 enum ActionItemPriority { low, medium, high, urgent }
 

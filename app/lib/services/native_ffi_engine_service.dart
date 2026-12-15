@@ -1182,6 +1182,90 @@ class SileroVad {
   }
 }
 
+/// Streaming speech denoising (DPDFNet) of 16 kHz mono audio. Its output
+/// trails the input by the model's delay (40 ms) and comes in chunks of its
+/// own. Not thread-safe; use from one isolate.
+class SpeechDenoiser {
+  SpeechDenoiser._(this._handle, this._process, this._reset, this._close);
+
+  /// Opens one on the calling isolate from the speech shim at [shimPath];
+  /// null when it fails (or the shim predates denoising).
+  static SpeechDenoiser? openAt(
+    String shimPath,
+    String modelPath, {
+    int threads = 1,
+  }) {
+    try {
+      preloadShimDependencies(shimPath);
+      final lib = DynamicLibrary.open(shimPath);
+      final open = lib.lookupFunction<_VadOpenNative, _VadOpenDart>(
+        'voxbar_denoise_open',
+      );
+      final path = modelPath.toNativeUtf8();
+      try {
+        final handle = open(path, threads);
+        if (handle == nullptr) return null;
+        return SpeechDenoiser._(
+          handle,
+          lib.lookupFunction<_VadAcceptNative, _VadAcceptDart>(
+            'voxbar_denoise_process',
+          ),
+          lib.lookupFunction<_VadHandleNative, _VadHandleDart>(
+            'voxbar_denoise_reset',
+          ),
+          lib.lookupFunction<_VadHandleNative, _VadHandleDart>(
+            'voxbar_denoise_close',
+          ),
+        );
+      } finally {
+        calloc.free(path);
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Pointer<Void> _handle;
+  final _VadAcceptDart _process;
+  final _VadHandleDart _reset;
+  final _VadHandleDart _close;
+  Pointer<Float> _in = nullptr;
+  Pointer<Float> _out = nullptr;
+  int _capacity = 0;
+
+  /// The denoised audio that [samples] completes (possibly none yet).
+  Float32List process(Float32List samples) {
+    if (_handle == nullptr || samples.isEmpty) return Float32List(0);
+    // Room for what the model held back as well.
+    final outCap = samples.length + 4096;
+    if (outCap > _capacity) {
+      if (_in != nullptr) calloc.free(_in);
+      if (_out != nullptr) calloc.free(_out);
+      _capacity = outCap;
+      _in = calloc<Float>(_capacity);
+      _out = calloc<Float>(_capacity);
+    }
+    _in.asTypedList(samples.length).setAll(0, samples);
+    final n = _process(_handle, _in, samples.length, _out, _capacity);
+    return n > 0 ? Float32List.fromList(_out.asTypedList(n)) : Float32List(0);
+  }
+
+  /// Forgets the audio so far.
+  void reset() {
+    if (_handle != nullptr) _reset(_handle);
+  }
+
+  void close() {
+    if (_handle == nullptr) return;
+    _close(_handle);
+    _handle = nullptr;
+    if (_in != nullptr) calloc.free(_in);
+    if (_out != nullptr) calloc.free(_out);
+    _in = _out = nullptr;
+    _capacity = 0;
+  }
+}
+
 typedef _AecOpenNative = Pointer<Void> Function(Int32, Int32, Int32);
 typedef _AecOpenDart = Pointer<Void> Function(int, int, int);
 typedef _AecProcessNative = Int32 Function(

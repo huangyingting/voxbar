@@ -281,6 +281,7 @@ class _SpeechSetupPanelState extends State<SpeechSetupPanel> {
       LocalModelKind.diarizer => zh ? '说话人区分' : 'Speaker separation',
       LocalModelKind.speaker => zh ? '声纹识别' : 'Voice identity',
       LocalModelKind.vad => zh ? '语音检测' : 'Voice activity',
+      LocalModelKind.denoiser => zh ? '嘈杂环境' : 'Noisy places',
     };
 
     return Column(
@@ -337,6 +338,7 @@ class _SpeechSetupPanelState extends State<SpeechSetupPanel> {
                 LocalModelKind.asr,
                 LocalModelKind.diarizer,
                 LocalModelKind.speaker,
+                LocalModelKind.denoiser,
               ])
                 for (final spec in models.localModels.where(
                   (m) => m.kind == kind,

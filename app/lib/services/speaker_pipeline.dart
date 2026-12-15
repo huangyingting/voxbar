@@ -31,6 +31,9 @@ const nemotronModelId = 'nemotron3-diarization';
 const speakerEmbeddingModelId = 'wespeaker-voxceleb-resnet34-LM';
 const sileroVadModelId = 'silero-vad';
 
+/// Speech detection in noisy places hears the mic denoised by this model.
+const denoiserModelId = 'dpdfnet-baseline';
+
 /// Diarizer for a session, following TalkBar: Automatic runs Sortformer for
 /// up to four speakers and Nemotron 3 when the session expects more; any
 /// choice falls back to another installed model. `null` for solo sessions or

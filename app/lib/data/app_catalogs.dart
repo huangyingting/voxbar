@@ -86,6 +86,7 @@ class ModelPreset {
     asrModelId,
     diarizerModelId,
     'wespeaker-voxceleb-resnet34-LM',
+    'dpdfnet-baseline',
   ];
 }
 
@@ -829,6 +830,22 @@ class AppCatalogs {
       runtimeEngine: 'onnx-diarizer',
       languages: ['Language-agnostic'],
       description: 'Recognizes voices: keeps speakers consistent across pauses and names people you have identified before.',
+    ),
+    LocalModelSpec(
+      id: 'dpdfnet-baseline',
+      name: 'DPDFNet Baseline (ONNX)',
+      family: 'DPDFNet',
+      kind: LocalModelKind.denoiser,
+      sizeLabel: '8.3 MB',
+      sizeBytes: 8722707,
+      ramRequirementGb: 1,
+      downloadUrl: 'https://huggingface.co/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/baseline.onnx',
+      fileName: 'dpdfnet_baseline.onnx',
+      sha256:
+          '371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0',
+      runtimeEngine: 'onnx-denoiser',
+      languages: ['Language-agnostic'],
+      description: "In noisy places (street, café, bus, open office) speech detection hears the microphone denoised, so noise isn't transcribed and fewer words are lost. Transcription still uses the audio as recorded.",
     ),
     LocalModelSpec(
       id: 'sortformer-4spk',

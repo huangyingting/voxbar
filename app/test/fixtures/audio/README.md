@@ -19,6 +19,7 @@ Normalized 16 kHz, mono, 16-bit signed PCM (`pcm_s16le`) WAV audio fixtures used
 | `en_stereo44k.m4a` | English | 7.15 s | 58 KB | `en.wav`, AAC 64 kbps, 44.1 kHz stereo (ffmpeg) | Same as `en.wav` (import decoding: downmix and resample) |
 | `zh.mp3` | Mandarin | 5.59 s | 33 KB | `zh.wav`, MP3 48 kbps, 22.05 kHz (ffmpeg) | Same as `zh.wav` |
 | `en_jfk.mp4` | English | 11.00 s | 72 KB | `en_jfk.wav` with a black 64x64 H.264 video, AAC 48 kbps, 48 kHz (ffmpeg) | Same as `en_jfk.wav` (a meeting app's video recording) |
+| `noise_cafeteria.wav` | (noise) | 10.00 s | 313 KB | DEMAND (`PCAFETER`, ch01, from 60 s; CC BY 4.0, Thiemann, Ito & Vincent 2013), at -30 dBFS | None: café babble for the noisy-place tests |
 
 ## Running the Local ASR Integration Test
 

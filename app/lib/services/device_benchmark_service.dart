@@ -418,15 +418,17 @@ class DeviceBenchmarkService {
       LocalModelKind.asr => (sizeMb * 1.35).round() + 260,
       LocalModelKind.vad ||
       LocalModelKind.diarizer ||
-      LocalModelKind.speaker => sizeMb + 128,
+      LocalModelKind.speaker ||
+      LocalModelKind.denoiser => sizeMb + 128,
     };
 
-    // VAD, diarizer and speaker models run in the sherpa-onnx shim; check the
+    // VAD, diarizer, speaker and denoiser models run in the sherpa-onnx shim; check the
     // engine for ASR, LLM, and embedding models.
     final engineAvailable = switch (model.kind) {
       LocalModelKind.vad ||
       LocalModelKind.diarizer ||
-      LocalModelKind.speaker => true,
+      LocalModelKind.speaker ||
+      LocalModelKind.denoiser => true,
       _ => engines.supportsEngine(model.runtimeEngine),
     };
 

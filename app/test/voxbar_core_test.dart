@@ -610,9 +610,9 @@ END:VCALENDAR
         HttpOverrides.global = previousHttpOverrides;
       });
 
-      test('catalog contains all 9 speech models (4 ASR: SenseVoice, GigaAM, Cohere Nano and 2.0) with valid URLs and hashes', () {
+      test('catalog contains all 10 speech models (4 ASR: SenseVoice, GigaAM, Cohere Nano and 2.0) with valid URLs and hashes', () {
         final models = AppCatalogs.localModels;
-        expect(models.length, equals(9));
+        expect(models.length, equals(10));
         expect(
           models.where((m) => m.kind == LocalModelKind.asr).length,
           equals(4),
@@ -627,6 +627,10 @@ END:VCALENDAR
         );
         expect(
           models.where((m) => m.kind == LocalModelKind.speaker).length,
+          equals(1),
+        );
+        expect(
+          models.where((m) => m.kind == LocalModelKind.denoiser).length,
           equals(1),
         );
 
@@ -646,7 +650,7 @@ END:VCALENDAR
             );
           }
         }
-        expect(totalArtifacts, equals(14));
+        expect(totalArtifacts, equals(15));
       });
 
       test('ModelDownloadService supports Range resume, SHA-256 verify, tamper detection, multi-file and safe tar.gz', () async {

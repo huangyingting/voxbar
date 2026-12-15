@@ -451,7 +451,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/voxbar-test-models
-          key: voxbar-test-models-v1
+          key: voxbar-test-models-v2
 
       - name: Transcribe real speech with the bundled libraries
         shell: bash
@@ -466,9 +466,12 @@ jobs:
           export PATH="$PWD/build/windows/x64/runner/Release:$PATH"
           export VOXBAR_COHERE_MODEL_PATH="$(cygpath -w "$M/cohere-transcribe-2-nano-q5_k.gguf")"
           export VOXBAR_SENSEVOICE_MODEL_DIR="$(cygpath -w "$M/sensevoice-small-int8")"
+          export VOXBAR_DENOISER_MODEL_PATH="$(cygpath -w "$M/dpdfnet_baseline.onnx")"
           flutter test test/local_asr_integration_test.dart -r expanded
           # The mic's echo of the system audio is found; the user isn't.
           flutter test test/echo_cancellation_test.dart -r expanded
+          # In a café speech is found in the mic denoised.
+          flutter test test/noisy_places_test.dart -r expanded
           # Imported m4a, mp3 and mp4 recordings decode and transcribe.
           flutter test test/audio_import_test.dart -r expanded
           # Speech replayed in real time through the live pipeline: the UI
@@ -716,7 +719,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/voxbar-test-models
-          key: voxbar-test-models-v1
+          key: voxbar-test-models-v2
 
       # The release's own libraries transcribe English and Chinese with the
       # Light (SenseVoice) and Balanced (Cohere Transcribe Nano) models.
@@ -726,11 +729,14 @@ jobs:
           VOXBAR_NATIVE_LIB_DIR: ${{ github.workspace }}/app/build/linux/x64/release/bundle/lib
           VOXBAR_COHERE_MODEL_PATH: /home/runner/voxbar-test-models/cohere-transcribe-2-nano-q5_k.gguf
           VOXBAR_SENSEVOICE_MODEL_DIR: /home/runner/voxbar-test-models/sensevoice-small-int8
+          VOXBAR_DENOISER_MODEL_PATH: /home/runner/voxbar-test-models/dpdfnet_baseline.onnx
         run: |
           bash scripts/fetch_test_models.sh ~/voxbar-test-models
           flutter test test/local_asr_integration_test.dart -r expanded
           # The mic's echo of the system audio is found; the user isn't.
           flutter test test/echo_cancellation_test.dart -r expanded
+          # In a café speech is found in the mic denoised.
+          flutter test test/noisy_places_test.dart -r expanded
           # Imported m4a, mp3 and mp4 recordings decode and transcribe.
           flutter test test/audio_import_test.dart -r expanded
 

@@ -105,7 +105,7 @@ if(VOXBAR_TARGET STREQUAL "sherpa")
     target_compile_definitions(voxbar_sherpa PRIVATE VOXBAR_WITH_SHERPA_ONNX=1)
     # Silero VAD, WeSpeaker and Sortformer/Nemotron diarization run on the
     # onnxruntime that sherpa-onnx loads (resolved at runtime).
-    target_sources(voxbar_sherpa PRIVATE voxbar_speech.c)
+    target_sources(voxbar_sherpa PRIVATE voxbar_speech.c voxbar_denoise.c)
     target_include_directories(voxbar_sherpa PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
     if(APPLE)

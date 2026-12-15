@@ -495,8 +495,14 @@ class ChannelVadBuffer {
 
   /// Processes one PCM16 frame and returns a finalized [VadSegment] when a
   /// settled silence tail or overflow duration boundary is reached.
-  /// [samples16k] is the frame as 16 kHz floats, when the caller has it.
-  VadSegment? ingestFrame(AudioPcmFrame frame, {Float32List? samples16k}) {
+  /// [samples16k] is the frame as 16 kHz floats, when the caller has it;
+  /// [heard] is what Silero hears instead, when set: the frame denoised in
+  /// a noisy place (segments keep the audio as recorded).
+  VadSegment? ingestFrame(
+    AudioPcmFrame frame, {
+    Float32List? samples16k,
+    Float32List? heard,
+  }) {
     final frameMs = frame.durationMs > 0 ? frame.durationMs : 100;
     final endMs = frame.timestampMs + frameMs;
     final rms = frame.rms > 0 ? frame.rms : computeRms(frame.pcm16);
@@ -516,7 +522,8 @@ class ChannelVadBuffer {
       score = 0;
       _sileroSkipped += frameSamples;
     } else if (vad != null) {
-      var input = samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate);
+      var input =
+          heard ?? samples16k ?? pcm16To16kFloat(frame.pcm16, frame.sampleRate);
       final phase = _sileroSkipped % sileroWindow;
       if (phase > 0) {
         // Silero judges 512-sample windows: the zeros it missed keep its
@@ -1210,6 +1217,9 @@ class LiveTranscriptionService {
       speechThreshold: effectiveSettings.vadSpeechThreshold,
       silenceTailMs: effectiveSettings.vadSilenceTailMs,
     );
+    final denoiserPath = sileroPath == null
+        ? null
+        : modelPathResolver?.call(denoiserModelId);
     final directory =
         speakers ?? SpeakerDirectory(sessionId: sessionId, youName: 'You');
     _speakerDirectory = directory;
@@ -1239,7 +1249,14 @@ class LiveTranscriptionService {
       speechThreshold: preset.speechThreshold,
       silenceTailMs: preset.silenceTailMs,
       maxSegmentMs: _liveSegmentCapMs(),
-      speechProbability: preset.sileroProbability,
+      // Silero hearing the mic denoised needs no stricter threshold in a
+      // noisy place (FLEURS in DEMAND noise: as good or better).
+      speechProbability: denoiserPath != null
+          ? math.min(
+              preset.sileroProbability,
+              ChannelVadBuffer.sileroSpeechProbability,
+            )
+          : preset.sileroProbability,
     );
     _pipeline = AudioPipeline.start(
       channels: {for (final ch in AudioChannel.values) ch: channel},
@@ -1249,6 +1266,15 @@ class LiveTranscriptionService {
       echoShimPath: audioMode == AudioSourceMode.micAndSystem
           ? ffiEngine?.speechShimPath
           : null,
+      denoiserModelPath: denoiserPath,
+      // In low-power mode the denoiser runs only where the user says it is
+      // noisy.
+      denoise: switch (effectiveSettings.recordingEnvironment) {
+        'noisy' => MicDenoise.on,
+        'quiet' => MicDenoise.off,
+        _ when effectiveSettings.lowPowerMode => MicDenoise.off,
+        _ => MicDenoise.auto,
+      },
       speakerAudio: {
         for (final ch in AudioChannel.values)
           if (_trackerFor(ch)?.isDiarized ?? false) ch,
@@ -1637,6 +1663,13 @@ class LiveTranscriptionService {
               ? 'Echo canceller looking for the echo again'
               : 'Echo canceller followed a clock change',
           data: {'referenceLeadMs': leadMs},
+        );
+      case PipelineNoisyPlace(:final noisy):
+        diagnostics?.info(
+          'vad',
+          noisy
+              ? 'Noisy here: speech is found in the mic audio denoised'
+              : 'Quiet again: speech is found in the mic audio as recorded',
         );
       case PipelineSpeaking(:final speaking):
         _speaking[channel] = speaking;
