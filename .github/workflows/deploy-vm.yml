@@ -1,0 +1,126 @@
+name: Deploy VoxBar Cloud
+
+# VoxBar Cloud runs on the WebStack VM (huangyingting/webstack): Caddy for
+# TLS, a Postgres database of its own, Docker Compose, daily database
+# backups. The release job calls this after each stable release; run it by
+# hand to redeploy or roll back to an earlier release's image.
+# docs/OPERATIONS.md › Deploy has the setup and the playbooks.
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: The server image, by release version (ghcr.io/…/voxbar-server:1.6.0)
+        required: true
+        type: string
+      version:
+        description: The version /healthz must report afterwards
+        required: false
+        type: string
+        default: ''
+      ref:
+        description: The git ref the image was built from
+        required: false
+        type: string
+        default: main
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'A released image to deploy or roll back to, e.g. ghcr.io/huangyingting/voxbar-server:1.6.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+  packages: write
+
+concurrency:
+  group: deploy-voxbar-cloud
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Scan the image
+    if: vars.VM_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      version: ${{ steps.image.outputs.version }}
+    steps:
+      - name: Check the image
+        id: image
+        env:
+          IMAGE: ${{ inputs.image }}
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [[ ! "$IMAGE" =~ ^ghcr\.io/${OWNER,,}/voxbar-server:[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Deploy a released image: ghcr.io/${OWNER,,}/voxbar-server:<version>, not '$IMAGE'."
+            exit 1
+          fi
+          echo "name=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION:-${IMAGE##*:}}" >> "$GITHUB_OUTPUT"
+
+      # Fixable critical vulnerabilities in the image stop the deploy.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.name }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL
+
+  # Creates the app on the VM the first time (database, compose, Caddy
+  # route), then switches it to the image; rolls back by itself if the new
+  # container doesn't become healthy (the image's HEALTHCHECK asks /readyz).
+  deploy:
+    name: Deploy to WebStack
+    needs: scan
+    uses: huangyingting/webstack/.github/workflows/webstack-deploy.yml@6b07a2eba6c9118d1c6e84208dd7b21d708bfcd3 # v1.0.0
+    with:
+      mode: deploy-webapp
+      app_name: voxbar
+      app_domain: voxbar.genisisiq.com
+      container_port: 8080
+      host_port: 10009
+      image: ${{ needs.scan.outputs.image }}
+      ref: ${{ inputs.ref || github.sha }}
+    secrets: inherit
+
+  verify:
+    name: Check VoxBar Cloud is live
+    needs: [scan, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      URL: https://voxbar.genisisiq.com
+      VERSION: ${{ needs.scan.outputs.version }}
+      IMAGE: ${{ needs.scan.outputs.image }}
+    steps:
+      - name: Health, version, readiness and closed endpoints
+        run: |
+          for _ in $(seq 1 30); do
+            GOT="$(curl -fsS -D /tmp/h.hdr --max-time 10 "$URL/healthz" | jq -r .version || true)"
+            [[ "$GOT" == "$VERSION" ]] && break
+            sleep 10
+          done
+          if [[ "$GOT" != "$VERSION" ]]; then
+            echo "::error::$URL reports version '${GOT:-no answer}', not $VERSION. Roll back: Actions › Deploy VoxBar Cloud › Run workflow with the previous release's image."
+            exit 1
+          fi
+          grep -qi '^x-request-id:' /tmp/h.hdr || { echo "::error::no X-Request-ID header"; exit 1; }
+          curl -fsS --max-time 10 "$URL/readyz" >/dev/null
+          curl -fsS --max-time 10 "$URL/v1/status" >/dev/null
+          CODE="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$URL/metrics")"
+          [[ "$CODE" == 401 || "$CODE" == 404 ]] || { echo "::error::/metrics answered $CODE without a token"; exit 1; }
+          {
+            echo "### VoxBar Cloud $VERSION is live"
+            echo "- $URL/healthz: version $VERSION, with X-Request-ID"
+            echo "- /readyz and /v1/status answer; /metrics is closed ($CODE)"
+            echo "- Image: \`$IMAGE\`"
+          } >> "$GITHUB_STEP_SUMMARY"

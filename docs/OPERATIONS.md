@@ -4,90 +4,48 @@ How to run, watch and fix the server in [`server/`](../server/README.md) once pe
 
 ## What runs
 
+VoxBar Cloud runs at **https://voxbar.genisisiq.com** on the WebStack VM ([huangyingting/webstack](https://github.com/huangyingting/webstack)), next to the other services there.
+
 | Part | Notes |
 | --- | --- |
-| `voxbar-server` container | Stateless; any number of instances behind a load balancer (TLS there, `VOXBAR_TRUST_PROXY=1`). Rate limits are per instance, so N instances allow N times the configured rate. |
-| Postgres | Accounts, refresh-token hashes, monthly token counts per feature, problem reports, opted-in app statistics. Never notes, transcripts, prompts or answers. Migrations run at startup and only go forward. |
-| Model providers | Whatever `config/models.yaml` routes to (OpenAI-compatible, Azure OpenAI with Entra ID, Anthropic). |
+| `voxbar-server` container | App `voxbar` in `/data/apps/voxbar` (Docker Compose, port 8080 inside, `127.0.0.1:10009` on the VM). Caddy terminates TLS and proxies to it (`VOXBAR_TRUST_PROXY=1`). The image's HEALTHCHECK asks `/readyz`. |
+| Postgres | The VM's Postgres, with a database and role of its own (`DATABASE_URL` in the root-only `app.env`). Holds accounts, refresh-token hashes, monthly token counts per feature, problem reports, opted-in app statistics, and the service notice. Never notes, transcripts, prompts or answers. Migrations run at startup and only go forward. WebStack backs it up daily to Blob storage. |
+| Model providers | Whatever the models config routes to (`VOXBAR_MODELS_CONFIG`, one of the files in `server/config/`): OpenAI-compatible, Azure OpenAI with Entra ID, Anthropic. |
 | Stripe | Checkout, the billing portal and the webhook that sets plans. Optional. |
-| Status file | `VOXBAR_STATUS_FILE`: the notice and minimum app version the apps are told; re-read within seconds of a change. |
+| Configuration | The `APPLICATION_ENV` secret of the repository's **production** environment (`KEY=VALUE` lines), merged into `app.env` on every deploy: `VOXBAR_JWT_SECRET`, `VOXBAR_METRICS_TOKEN`, `VOXBAR_PUBLIC_URL`, `VOXBAR_TRUST_PROXY`, model keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …), Stripe keys. |
+
+**Operator commands** run inside the container, which has the database URL:
+
+```bash
+ssh -p 22222 azadmin@voxbar.genisisiq.com
+cd /data/apps/voxbar
+sudo docker compose exec web /voxbar-server status           # or: feedback, stats, help
+sudo docker compose logs --since 1h web | grep '"msg":"request"'
+```
+
+Without SSH, the same through Azure: `az vm run-command invoke -g WebStack -n WebStack --command-id RunShellScript --scripts "cd /data/apps/voxbar && docker compose exec -T web /voxbar-server status"`.
 
 ## Deploy
 
-CI publishes the server image with every release (see [RELEASING.md](RELEASING.md)): `ghcr.io/huangyingting/voxbar-server:<version>`, plus `:nightly` for nightly builds and `:latest` for stable ones. Each image carries an SBOM and has a build-provenance attestation (`gh attestation verify oci://ghcr.io/huangyingting/voxbar-server:<version> -R huangyingting/voxbar`). Production runs stable versions only. The version is in every log line, `/healthz` and `voxbar_build_info`.
+Releases deploy themselves: merging the Release PR publishes `ghcr.io/huangyingting/voxbar-server:<version>` (with an SBOM and a build-provenance attestation), and [`deploy-vm.yml`](../.github/workflows/deploy-vm.yml) then
 
-### On Azure (the template)
+1. scans the image with Trivy (a fixable critical vulnerability stops the deploy);
+2. deploys it with WebStack's reusable workflow, which creates the app the first time (database, compose, Caddy route) and rolls the container back by itself if the new one doesn't become healthy;
+3. checks the live site: `/healthz` reports the new version with an `X-Request-ID`, `/readyz` and `/v1/status` answer, and `/metrics` is closed without the token.
 
-[`server/deploy/azure/main.bicep`](../server/deploy/azure/main.bicep) describes one environment (`staging` or `production`). It creates:
+Schema changes are additive (a column or table is never dropped in the release that stops using it), so the previous version runs on the newer schema.
 
-- Log Analytics, keeping logs 30 days as the privacy policy says;
-- the Container Apps environment and app, with probes on `/healthz` and `/readyz` and 1 to 3 replicas;
-- a managed identity for Azure OpenAI with Entra ID;
-- Postgres Flexible Server, with point-in-time backups for 7 days (staging) or 30 days (production);
-- a file share holding the status file.
+**Rollback or redeploy:** Actions › *Deploy VoxBar Cloud* › *Run workflow*, with the image of the release to run (for example `ghcr.io/huangyingting/voxbar-server:1.6.0`). The same picks up a changed `APPLICATION_ENV`.
 
-CI builds and lints the template on every push.
+**Setup** (done once, 2026-12-15):
 
-```bash
-az group create -n voxbar-production -l eastus2
-az deployment group create -g voxbar-production -f server/deploy/azure/main.bicep -p \
-  environmentName=production \
-  jwtSecret="$(openssl rand -hex 32)" \
-  postgresPassword="<a strong password>" \
-  metricsToken="$(openssl rand -hex 16)" \
-  modelKeys='{"OPENAI_API_KEY": "sk-…", "ANTHROPIC_API_KEY": "sk-ant-…"}' \
-  stripeSecretKey=… stripeWebhookSecret=… stripePricePro=price_… \
-  publicUrl=https://cloud.voxbar.app
-```
-
-- Keep the generated secrets in your password manager: the template sets them, but there is no other copy.
-- The outputs give the app's address (`url`), the managed identity (`identityPrincipalId`) and the status share. For Azure OpenAI with Entra ID, grant the identity *Cognitive Services OpenAI User* on the resource, and pick a models config that uses it (`modelsConfig=/config/models.azure.yaml`).
-- Point your domain at the app (`az containerapp hostname add` / `bind`). Point Stripe's webhook at `https://<domain>/v1/billing/webhook`.
-- **Status file**: upload `status.json` to the status share (`az storage file upload --share-name voxbar-status …`). The server reads it within seconds; an empty `{}` clears the notice.
-- **Private networking**: the template opens Postgres to Azure services only. For a private network, put the environment and Postgres in a virtual network.
-
-### Elsewhere
-
-1. Run the image with at least `VOXBAR_JWT_SECRET`, `VOXBAR_DATABASE_URL` and a model key (README › Configuration). Set `VOXBAR_METRICS_TOKEN` to enable `/metrics`, and `VOXBAR_STATUS_FILE` (a mounted file) to be able to post notices.
-2. Probes: liveness `GET /healthz`, readiness `GET /readyz` (503 while Postgres doesn't answer).
-3. Roll out one instance first, watch its 5xx and model errors for ten minutes, then the rest.
-
-**Rollback:** run the previous image (`az containerapp update … --image ghcr.io/huangyingting/voxbar-server:<previous>`, or re-run the previous release's *Deploy VoxBar Cloud* job). Schema changes are additive (a column or table is never dropped in the release that stops using it), so the previous version runs on the newer schema.
-
-### Continuous deployment
-
-The workflow's *Deploy VoxBar Cloud* job updates the container app after each published release: **staging** gets every nightly, **production** every stable release. Then it waits until `/healthz` reports the new version and `/readyz` answers. It signs in to Azure with OpenID Connect, so no Azure password is stored in GitHub. Until the variables below exist, the job is skipped.
-
-One-time setup, after deploying the template to both environments:
-
-```bash
-APP_ID=$(az ad app create --display-name voxbar-github-deploy --query appId -o tsv)
-az ad sp create --id "$APP_ID"
-for env in staging production; do
-  az ad app federated-credential create --id "$APP_ID" --parameters "{
-    \"name\": \"voxbar-$env\",
-    \"issuer\": \"https://token.actions.githubusercontent.com\",
-    \"subject\": \"repo:huangyingting/voxbar:environment:$env\",
-    \"audiences\": [\"api://AzureADTokenExchange\"]}"
-  az role assignment create --assignee "$APP_ID" --role Contributor \
-    --scope "$(az group show -n voxbar-$env --query id -o tsv)"
-done
-
-gh variable set AZURE_CLIENT_ID --body "$APP_ID"
-gh variable set AZURE_TENANT_ID --body "$(az account show --query tenantId -o tsv)"
-gh variable set AZURE_SUBSCRIPTION_ID --body "$(az account show --query id -o tsv)"
-for env in staging production; do
-  gh variable set CONTAINERAPP_NAME --env "$env" --body "voxbar-$env"
-  gh variable set CONTAINERAPP_RESOURCE_GROUP --env "$env" --body "voxbar-$env"
-  gh variable set CLOUD_URL --env "$env" --body "https://<the environment's address>"
-done
-```
-
-In the repository's **Settings › Environments › production**, add yourself as a required reviewer, so a stable release waits for your approval before it reaches production.
+- Azure: the managed identity `webstack-gh-voxbar` in the `WebStack` resource group, federated with this repository's `production` environment, with the *webstack VM deployment* role on the VM.
+- DNS: `voxbar.genisisiq.com` A record → the VM (20.205.158.10).
+- GitHub, environment `production` (deployments from `main` only): variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP=WebStack`, `AZURE_VM_NAME=WebStack`, `APP_NAME=voxbar`; secret `APPLICATION_ENV`. Repository variable `VM_DEPLOY_ENABLED=true` (set it to `false` to stop deploying).
 
 ## Watch
 
-Scrape `/metrics` (job `voxbar`) with `Authorization: Bearer $VOXBAR_METRICS_TOKEN`. The alerts below are ready to load as Prometheus rules in [`server/deploy/prometheus/alerts.yml`](../server/deploy/prometheus/alerts.yml) (CI checks them with `promtool`, including unit tests). On Azure Monitor, use them with Azure Monitor managed service for Prometheus.
+Scrape `https://voxbar.genisisiq.com/metrics` (job `voxbar`) with `Authorization: Bearer $VOXBAR_METRICS_TOKEN`. The alerts below are ready to load as Prometheus rules in [`server/deploy/prometheus/alerts.yml`](../server/deploy/prometheus/alerts.yml) (CI checks them with `promtool`, including unit tests). On Azure Monitor, use them with Azure Monitor managed service for Prometheus.
 
 | Alert | Expression (PromQL) | Meaning |
 | --- | --- | --- |
@@ -97,7 +55,7 @@ Scrape `/metrics` (job `voxbar`) with `Authorization: Bearer $VOXBAR_METRICS_TOK
 | Streams slow to start | `histogram_quantile(0.95, sum by (le, model) (rate(voxbar_ai_first_token_seconds_bucket[15m]))) > 6` | Ask AI and dictation feel stuck. |
 | Panics | `increase(voxbar_panics_total[15m]) > 0` | A bug: the log has the stack (`msg="panic"`). |
 | Webhooks failing | `increase(voxbar_stripe_webhooks_total{outcome="failed"}[1h]) > 0` | Plans may not match payments: see *Stripe*. |
-| Not ready | readiness probe failing | Postgres is unreachable. |
+| Not ready | the container is unhealthy (`docker compose ps`) | Postgres is unreachable. |
 | Abuse | `sum(rate(voxbar_http_requests_total{code="rate_limited"}[5m])) > 1` | Someone is hammering sign-in or AI. |
 
 Token use per feature and model (`voxbar_ai_tokens_total`) is the cost: graph it, and compare with `voxbar-server stats`.
@@ -117,25 +75,28 @@ Users quote one of three references:
 ### Model provider outage or slowness
 
 1. Confirm: *Model failing* or *Model slow* fires; `request` lines for that model have `upstream_error` (the provider's status and message).
-2. Tell the users: write the status file:
-   ```json
-   {"notice": {"level": "warning", "en": "AI notes are slow right now. Recording and transcription work as usual.", "zh": "AI 纪要当前较慢，录音和转写不受影响。"}}
+2. Tell the users (the apps show it within a minute):
+   ```bash
+   sudo docker compose exec web /voxbar-server status set -level warning \
+     -en "AI notes are slow right now. Recording and transcription work as usual." \
+     -zh "AI 纪要当前较慢，录音和转写不受影响。"
    ```
-3. Move the affected routes to another provider or model in `config/models.yaml` and restart (rolling). The apps need no update.
-4. When it is over, move the routes back if you want, and remove the notice (empty `{}`).
+3. Route the affected features to another provider or model in `server/config/` and release, or point `VOXBAR_MODELS_CONFIG` at another config file in `APPLICATION_ENV` and redeploy. The apps need no update.
+4. When it is over, remove the notice: `voxbar-server status set -no-notice`.
 
 ### Rotating keys
 
-- **`VOXBAR_JWT_SECRET`**: change it and restart. Access tokens (1 hour) signed with the old secret stop working; the apps refresh them with their refresh tokens (stored hashed, not affected), so nobody is signed out.
-- **Model API keys**: set the new key, restart, revoke the old one at the provider.
-- **Stripe**: roll the secret key and the webhook signing secret together (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`), restart, send a test event from the Stripe dashboard and check `voxbar_stripe_webhooks_total{outcome="ok"}`.
-- **Leaked database credentials**: rotate in Postgres, update `VOXBAR_DATABASE_URL`, restart.
+- Keys live in the `APPLICATION_ENV` secret: edit it, then redeploy the current image (*Run workflow*).
+- **`VOXBAR_JWT_SECRET`**: change it and redeploy. Access tokens (1 hour) signed with the old secret stop working; the apps refresh them with their refresh tokens (stored hashed, not affected), so nobody is signed out.
+- **Model API keys**: set the new key, redeploy, revoke the old one at the provider.
+- **Stripe**: roll the secret key and the webhook signing secret together (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`), redeploy, send a test event from the Stripe dashboard and check `voxbar_stripe_webhooks_total{outcome="ok"}`.
+- **Leaked database credentials**: rotate the role's password with WebStack's database tools, update `app.env`, restart the app.
 
 ### Abuse or a cost spike
 
 1. `voxbar_ai_tokens_total` by feature shows what grew; the `request` lines (`account`, `feature`, `input_tokens`) show who.
-2. Lower `VOXBAR_AI_RPM` (per account) or `VOXBAR_AUTH_RPM` (per IP), or a plan's `monthly_tokens` in `models.yaml`, and restart.
-3. An abusive account can be removed with `DELETE FROM accounts WHERE id = '…'` (its tokens, usage and reports go with it).
+2. Lower `VOXBAR_AI_RPM` (per account) or `VOXBAR_AUTH_RPM` (per IP) in `APPLICATION_ENV` and redeploy, or a plan's `monthly_tokens` in the models config and release.
+3. An abusive account can be removed with `DELETE FROM accounts WHERE id = '…'` in its database (`sudo -u postgres psql voxbar` on the VM; its tokens, usage and reports go with it).
 
 ### Stripe webhook failures
 
@@ -143,8 +104,8 @@ Users quote one of three references:
 
 ### Database
 
-- **Backups**: use the provider's point-in-time recovery, or `pg_dump` daily and keep 30 days. Test a restore every quarter.
-- **Restore**: restore into a new database, point `VOXBAR_DATABASE_URL` at it and restart. Refresh tokens issued after the backup are lost, so those users sign in again.
+- **Backups**: WebStack's daily logical backups of the whole Postgres instance, uploaded to Blob storage (see the WebStack README for the schedule and retention). Test a restore every quarter.
+- **Restore**: with WebStack's database tools, into the `voxbar` database, then restart the app. Refresh tokens issued after the backup are lost, so those users sign in again.
 - **Housekeeping** (suggested, monthly):
   ```sql
   DELETE FROM refresh_tokens WHERE expires_at < now();
@@ -154,7 +115,7 @@ Users quote one of three references:
 
 ### Forcing an app update
 
-When an API change breaks old apps, set `"min_app_version": "1.4.60"` in the status file. Older apps then:
+When an API change breaks old apps: `voxbar-server status set -min-version 1.6.0`. Older apps then:
 
 - are told to update in the notes list;
 - get `426 app_update_required` from sign-in and the AI endpoints.
@@ -166,5 +127,5 @@ Recording, transcription and notes keep working on the device, and signing out a
 - Deleting an account (in the app, or `DELETE /v1/account`) removes it with its refresh tokens, usage counts and problem reports.
 - App statistics are anonymous: a random install ID that the app resets when the user turns sharing off and on, and that is never linked to an account. They are only sent after the user opts in, and the app shows exactly what is sent.
 - Problem reports contain what the user wrote and, if they chose, a diagnostic report without notes, transcripts or audio. Keep them no longer than needed (see Housekeeping).
-- Logs carry account IDs but never email addresses, IP addresses, prompts or answers. Keep them 30 days.
+- Logs carry account IDs but never email addresses, IP addresses, prompts or answers. Docker keeps at most 30 MB per container (WebStack's log rotation), well inside the 30 days the privacy policy allows.
 - The [privacy policy](legal/privacy.md) promises these retention periods (logs 30 days, problem reports 180 days, statistics 13 months); change it before changing them.

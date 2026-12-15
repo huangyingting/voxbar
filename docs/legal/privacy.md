@@ -108,7 +108,7 @@ VoxBar is not directed at children under 16, and we do not knowingly create acco
 
 ## 12. Where data is processed
 
-VoxBar Cloud and its model providers may process data in countries other than yours. Where the law requires it, transfers are covered by appropriate safeguards such as standard contractual clauses.
+VoxBar Cloud runs in Microsoft Azure's Southeast Asia region (Singapore). It and its model providers may process data in countries other than yours. Where the law requires it, transfers are covered by appropriate safeguards such as standard contractual clauses.
 
 ## 13. Changes
 

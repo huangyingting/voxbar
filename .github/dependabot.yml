@@ -1,4 +1,5 @@
-# Weekly dependency updates, grouped so each ecosystem is one pull request.
+# Weekly dependency updates, grouped so each ecosystem is one pull request,
+# into dev (they reach main with the next Release PR).
 # CI tests every pull request; patch and minor updates merge by themselves
 # once green (dependabot-automerge.yml). Flutter and the native speech
 # runtimes are outside Dependabot: dependency-watch.yml reports those.
@@ -6,6 +7,7 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -14,6 +16,7 @@ updates:
 
   - package-ecosystem: gomod
     directory: /server
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -22,11 +25,13 @@ updates:
 
   - package-ecosystem: docker
     directory: /server
+    target-branch: dev
     schedule:
       interval: weekly
 
   - package-ecosystem: pub
     directory: /app
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -36,6 +41,7 @@ updates:
 
   - package-ecosystem: gradle
     directory: /app/android
+    target-branch: dev
     schedule:
       interval: weekly
     groups:

@@ -7,9 +7,9 @@ This guide takes you from a fresh clone to green tests, and covers what CI check
 | Path | What |
 | --- | --- |
 | `app/` | The Flutter app (Windows, macOS, Linux, Android, iOS). `app/native/` holds the C speech shims; `app/scripts/` builds them; `app/scripts/ci/` holds what CI runs. |
-| `server/` | VoxBar Cloud, in Go. `server/deploy/` has the Azure template and the alert rules. |
+| `server/` | VoxBar Cloud, in Go. `server/deploy/prometheus/` has the alert rules. |
 | `docs/` | Architecture, UI spec, operations, releasing, legal ([index](docs/README.md)). |
-| `.github/workflows/` | CI and release (`ci_and_release.yml`), CodeQL, the dependency watch, Dependabot auto-merge. |
+| `.github/workflows/` | CI and release (`ci_and_release.yml`), the Release PR, deploying VoxBar Cloud, CodeQL, the dependency watch, Dependabot auto-merge. |
 
 ## Setting up
 
@@ -112,22 +112,31 @@ shellcheck -S warning app/scripts/*.sh app/scripts/ci/*.sh
 python3 -I app/scripts/ci/check_docs.py      # from the repository root: doc links
 ```
 
-## Commits and pull requests
+## Branches, commits and pull requests
 
-- Work from an issue. Say in the commit message what changed and why, and close the issue with `fixes #N`.
-- Update the docs the change touches, and add a line to *Unreleased* in [CHANGELOG.md](CHANGELOG.md) for anything users or operators notice.
-- `main` requires the **CI result** and CodeQL checks. Dependabot patch and minor updates merge by themselves once they pass; major ones wait for review.
+- **Branches.** Work on `dev`, by pushing to it or with a pull request into it. `main` only receives the Release PR; merging it releases ([docs/RELEASING.md](docs/RELEASING.md)). Every green push to `dev` updates the nightly.
+- **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)**, because they decide the next version and group the release notes:
+  - `feat(app): …` is a new capability (minor release);
+  - `fix(server): …` is a bug fix (patch);
+  - `perf:`, `docs:`, `test:`, `ci:`, `build:`, `refactor:` and `chore:` are everything else (patch);
+  - `!` after the type, or a `BREAKING CHANGE:` line, is an incompatible change (major).
+
+  Scopes in use: `app`, `server`, `native`, `ci`, `docs`. The subject says what changed. The body says why. Close the issue with `fixes #N`.
+- Work from an issue. Update the docs the change touches, and add a line to *Unreleased* in [CHANGELOG.md](CHANGELOG.md) for anything users or operators notice.
+- VoxBar describes itself on its own terms: don't name or compare with other products in code, docs, commits or issues.
+- `dev` and `main` require the **CI result** and CodeQL checks. Dependabot updates go to `dev`; patch and minor ones merge by themselves once they pass, major ones wait for review.
 - Report security problems privately ([SECURITY.md](SECURITY.md)).
 
 ## What CI checks
 
 | Job | Checks |
 | --- | --- |
-| Lint | Dart and Go formatting, shell scripts, workflows (actionlint), doc links, alert rules (`promtool`), the Azure template (`az bicep`) |
+| Lint | Dart and Go formatting, shell scripts, workflows (actionlint), doc links, alert rules (`promtool`) |
 | Analyze & Test | `flutter analyze`, every test on Linux (goldens included), app coverage (floor 65%), the shims compile on their own |
 | Server | `go vet`, tests with Postgres and `-race`, coverage (floor 75%), `govulncheck`, the image starts against Postgres |
 | Build Windows / Linux / macOS | Speech libraries built by the scripts above; every test with the release's own libraries and real models (nothing may skip); the real-time benchmark; the app starts (Windows: stays responsive and closes cleanly; Linux: the AppImage on a virtual display); Windows installer installs and uninstalls |
 | Build Android | APKs and App Bundle carry the speech libraries; the release APK runs on an emulator |
 | Build iOS | Unsigned app with the shims as frameworks |
 | CI result | All of the above passed: the check branch protection requires |
-| Publish release | Nightly from `main`, or stable on demand; checksums, attestations, server image with SBOM ([docs/RELEASING.md](docs/RELEASING.md)) |
+| Publish release | Nightly from `dev`, stable when the Release PR is merged into `main`; checksums, attestations, server image with SBOM ([docs/RELEASING.md](docs/RELEASING.md)) |
+| Deploy VoxBar Cloud | Stable releases: Trivy scan, deploy to the WebStack VM, live checks ([docs/OPERATIONS.md](docs/OPERATIONS.md#deploy)) |
