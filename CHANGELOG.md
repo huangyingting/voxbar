@@ -6,6 +6,8 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 
 ### App
 - **Recording uses about a third less CPU, and in low-power mode about half of what it used before** ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). Speaker separation runs INT8 models (a 174 MB download instead of 469 MB), and in low-power mode on one thread at a lighter pace. SenseVoice is re-quantized: twice as fast on PCs with the new speech runtime, and closer to the full model's text. Speech threads no longer spin while idle; on Macs and iPhones, background speech work runs on the efficiency cores. Captions aren't decoded ahead while the app is minimized, and a new transcript turn no longer rebuilds the others. SenseVoice and the Sortformer models download once more; the old files are removed after.
+- **A recording redraws only its meter and clock.** Each meter or clock tick used to repaint the whole window (440–580 render objects); now 0–17. Meters update 4 times a second in 10% steps, the clock shows in the same frame, and in low-power mode both tick once a second: 3.7 frames a second while someone speaks instead of 5.1.
+- Voiceprints come from the middle 3 s of a turn, and only until a speaker has 10 in the recording; recognizing people works as before, for less CPU. The iPhone microphone hands over 100 ms of audio at a time instead of 33 ms, and the app no longer wakes every second in the background to watch for UI stalls.
 - **VoxBar Cloud is live at `voxbar.genisisiq.com`**, which the app now uses; settings that pointed at the old, never-live address move there. (#35)
 - Nightly builds count as older than their release, so nightly testers are offered it. (#34)
 - The local MCP server offers the `voxbar_find`, `voxbar_read`, `voxbar_change` and `voxbar_delete` tools only.
@@ -30,6 +32,7 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 
 ### Project
 - `main` requires the *CI result* check. Dependabot patch and minor updates merge by themselves once green; a weekly watch reports newer Flutter and speech runtimes. A lint job covers formatting, scripts, workflows, doc links and the alert rules, and the coverage floors are app 65% and server 75%. (#29)
+- CI runs the real-time transcription benchmark on Apple Silicon too, and every platform's numbers (CPU per minute of recording, decode speed, text latency) appear in the run's summary.
 - One build script per platform for the speech libraries, used by CI and developers, with versions in one file. (#29)
 - Every native test runs in CI on Windows, Linux and macOS with real models, including speaker separation, which never ran there before. Tests are organized by area, with new tests for the app lock, backups, the MCP server, the interrupted-recording dialog, tokens and Stripe webhooks. (#30)
 - CONTRIBUTING.md, a docs index, issue forms and a pull-request template; the obsolete feature plan is gone. (#31)
