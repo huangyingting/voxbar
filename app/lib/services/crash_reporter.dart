@@ -69,6 +69,20 @@ class CrashReporter {
     }
   }
 
+  /// Watches for stalls only while someone could notice one (the app in
+  /// front, or recording): elsewhere the one-second tick would only keep
+  /// waking the device.
+  static bool get watchingStalls => _stallTimer != null;
+  static set watchingStalls(bool on) {
+    if (on == (_stallTimer != null) || _sink == null) return;
+    if (on) {
+      _watchStalls();
+    } else {
+      _stallTimer?.cancel();
+      _stallTimer = null;
+    }
+  }
+
   /// A one-second tick that arrives more than [stallMs] late means the UI
   /// isolate was busy (frozen) that long: logged when it is free again.
   static void _watchStalls() {
