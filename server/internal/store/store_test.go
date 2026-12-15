@@ -19,7 +19,7 @@ func stores(t *testing.T) map[string]Store {
 			t.Fatal(err)
 		}
 		ctx := context.Background()
-		if _, err := pg.pool.Exec(ctx, `TRUNCATE accounts CASCADE`); err != nil {
+		if _, err := pg.pool.Exec(ctx, `TRUNCATE accounts, telemetry CASCADE`); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(pg.Close)
@@ -110,6 +110,27 @@ func TestStores(t *testing.T) {
 			}
 			if _, err := st.FeedbackByRef(ctx, "aaaa0000"); !errors.Is(err, ErrAmbiguous) {
 				t.Fatalf("ambiguous: %v", err)
+			}
+
+			report := Telemetry{
+				Install: "7c9e6679742540de", PeriodStart: "2026-12-08", PeriodEnd: "2026-12-15",
+				App: "1.4.57", Platform: "linux", Counters: map[string]int64{"imports": 1},
+				Ops: map[string]OpCount{"models/download": {OK: 1, Failed: 2}},
+			}
+			if err := st.AddTelemetry(ctx, report); err != nil {
+				t.Fatal(err)
+			}
+			report.Counters = map[string]int64{"imports": 3}
+			if err := st.AddTelemetry(ctx, report); err != nil {
+				t.Fatal(err)
+			}
+			reports, err := st.TelemetrySince(ctx, time.Now().Add(-time.Hour))
+			if err != nil || len(reports) != 1 || reports[0].Counters["imports"] != 3 ||
+				reports[0].Ops["models/download"].Failed != 2 || reports[0].ReceivedAt.IsZero() {
+				t.Fatalf("telemetry: %+v %v", reports, err)
+			}
+			if later, _ := st.TelemetrySince(ctx, time.Now().Add(time.Hour)); len(later) != 0 {
+				t.Fatalf("telemetry from the future: %+v", later)
 			}
 
 			if err := st.DeleteAccount(ctx, a.ID); err != nil {

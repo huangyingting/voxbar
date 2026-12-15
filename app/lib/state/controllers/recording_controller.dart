@@ -25,6 +25,7 @@ import '../../services/speaker_pipeline.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
 import '../../services/op_trace.dart';
+import '../../services/usage_stats.dart';
 
 class RecordingController extends WorkspaceDomain {
   RecordingController(super.app);
@@ -632,7 +633,9 @@ class RecordingController extends WorkspaceDomain {
       keepAudioLocally: settings.keepAudioLocally,
     );
     live.audioEngine = handle.message;
+    UsageStats.instance?.count('recordings_started');
     if (handle.failed) {
+      UsageStats.instance?.count('recordings_failed');
       message(
         Platform.isLinux
             ? tx(
@@ -1212,6 +1215,28 @@ class RecordingController extends WorkspaceDomain {
     unawaited(app.meetingReminders.cancelStillRecording());
   }
 
+  /// A finished recording, for the (opt-in) usage statistics: its length,
+  /// how its transcription went and how fast the speech model was.
+  void _countRecording(SessionRecord session) {
+    final stats = UsageStats.instance;
+    if (stats == null || !stats.enabled) return;
+    final t = diagnostics.telemetry;
+    final seconds = max(session.durationSeconds, live.elapsedSeconds.value);
+    stats
+      ..count('recordings_completed')
+      ..count('recorded_minutes', (seconds / 60).round())
+      ..count('segments_ok', t.sttSegmentsSucceeded)
+      ..count('segments_empty', t.sttSegmentsEmpty)
+      ..count('segments_failed', t.sttSegmentsFailed);
+    final perf = liveTranscription.lastPerformance;
+    if (perf != null && perf.finalAudioSeconds > 0) {
+      stats.rtf(
+        settings.activeAsrModelId,
+        perf.finalDecodeSeconds / perf.finalAudioSeconds,
+      );
+    }
+  }
+
   Future<void> stopLiveSession() async {
     if (_stoppingLiveSession) return;
     final liveSession = activeLiveSession;
@@ -1289,6 +1314,7 @@ class RecordingController extends WorkspaceDomain {
       await _turnWork.timeout(const Duration(seconds: 3), onTimeout: () {});
       sttSw.stop();
       stepDurations['sttFlushStop'] = sttSw.elapsedMilliseconds;
+      _countRecording(liveSession);
 
       unawaited(nativePlatform.setKeepAwake(false));
       unawaited(nativePlatform.stopBackgroundRecordingService());
@@ -1804,6 +1830,7 @@ class RecordingController extends WorkspaceDomain {
         await meetings.replaceSession(
           session.copyWith(audioFilePath: res.wavPath),
         );
+        UsageStats.instance?.count('imports');
       }
       return meetings.getSessionById(session?.id);
     } catch (e) {

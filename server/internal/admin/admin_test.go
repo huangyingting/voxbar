@@ -53,3 +53,47 @@ func TestFeedbackCommands(t *testing.T) {
 		t.Fatalf("usage: %v", err)
 	}
 }
+
+func TestStatsSummarizeWhatAppsReported(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	st.Now = func() time.Time { return now }
+	for _, r := range []store.Telemetry{
+		{Install: "aaaaaaaaaaaaaaaa", PeriodStart: "2026-12-01", App: "1.4.55", Platform: "windows",
+			Counters: map[string]int64{"recordings_started": 2, "crashes": 1}},
+		{Install: "aaaaaaaaaaaaaaaa", PeriodStart: "2026-12-08", App: "1.4.57", Platform: "windows",
+			Counters: map[string]int64{"recordings_started": 8, "recordings_failed": 1, "recorded_minutes": 120,
+				"segments_ok": 90, "segments_failed": 10},
+			RTF: map[string]float64{"sensevoice-small-int8": 0.1},
+			Ops: map[string]store.OpCount{"cloud-ai/run notes": {OK: 7, Failed: 1}}},
+		{Install: "bbbbbbbbbbbbbbbb", PeriodStart: "2026-12-08", App: "1.4.57", Platform: "macos",
+			Counters: map[string]int64{"recordings_started": 10, "recorded_minutes": 60},
+			RTF:      map[string]float64{"sensevoice-small-int8": 0.06},
+			Ops:      map[string]store.OpCount{"cloud-ai/run notes": {OK: 2}, "models/download": {OK: 1, Failed: 1}},
+			Errors:   map[string]int64{"upstream_error": 1}},
+	} {
+		if err := st.AddTelemetry(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out strings.Builder
+	if err := Stats(ctx, st, &out, 30, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Installs: 2 (3 reports)",
+		"Versions: 1.4.57 2",
+		"Platforms: macos 1, windows 1",
+		"Crash-free installs: 50.0%",
+		"Recordings: 20 started, 5.0% failed, 3.0 hours",
+		"Transcribed segments: 100, 10.0% failed, 0.0% empty",
+		"sensevoice-small-int8 0.08;",
+		"cloud-ai/run notes                   10  10.0% failed",
+		"Errors: upstream_error 1",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("stats lack %q:\n%s", want, out.String())
+		}
+	}
+}

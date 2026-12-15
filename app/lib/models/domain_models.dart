@@ -2692,6 +2692,7 @@ class WorkspaceSettings {
     this.silenceStopMinutes = 60,
     this.compactBarEnabled = true,
     this.checkForUpdates = true,
+    this.shareUsageStats = false,
     this.dictationSkillId = 'rw_clean',
     this.anonymizeSharesByDefault = false,
     this.preferredMicDeviceId = 'default-mic',
@@ -2797,6 +2798,9 @@ class WorkspaceSettings {
   /// Look for a newer release (GitHub) once a day.
   final bool checkForUpdates;
 
+  /// Send anonymous usage and health statistics weekly (opt-in).
+  final bool shareUsageStats;
+
   /// The text skill that polishes dictation; empty keeps it as spoken.
   final String dictationSkillId;
   final bool anonymizeSharesByDefault;
@@ -2882,6 +2886,7 @@ class WorkspaceSettings {
     int? silenceStopMinutes,
     bool? compactBarEnabled,
     bool? checkForUpdates,
+    bool? shareUsageStats,
     String? dictationSkillId,
     bool? anonymizeSharesByDefault,
     String? preferredMicDeviceId,
@@ -2944,6 +2949,7 @@ class WorkspaceSettings {
     silenceStopMinutes: silenceStopMinutes ?? this.silenceStopMinutes,
     compactBarEnabled: compactBarEnabled ?? this.compactBarEnabled,
     checkForUpdates: checkForUpdates ?? this.checkForUpdates,
+    shareUsageStats: shareUsageStats ?? this.shareUsageStats,
     dictationSkillId: dictationSkillId ?? this.dictationSkillId,
     anonymizeSharesByDefault:
         anonymizeSharesByDefault ?? this.anonymizeSharesByDefault,
@@ -3014,6 +3020,7 @@ class WorkspaceSettings {
     'silenceStopMinutes': silenceStopMinutes,
     'compactBarEnabled': compactBarEnabled,
     'checkForUpdates': checkForUpdates,
+    'shareUsageStats': shareUsageStats,
     'dictationSkillId': dictationSkillId,
     'anonymizeSharesByDefault': anonymizeSharesByDefault,
     'preferredMicDeviceId': preferredMicDeviceId,
@@ -3087,6 +3094,7 @@ class WorkspaceSettings {
     silenceStopMinutes: (json['silenceStopMinutes'] as int?) ?? 60,
     compactBarEnabled: (json['compactBarEnabled'] as bool?) ?? true,
     checkForUpdates: (json['checkForUpdates'] as bool?) ?? true,
+    shareUsageStats: (json['shareUsageStats'] as bool?) ?? false,
     dictationSkillId: (json['dictationSkillId'] as String?) ?? 'rw_clean',
     anonymizeSharesByDefault:
         (json['anonymizeSharesByDefault'] as bool?) ?? false,

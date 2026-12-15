@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -266,6 +267,44 @@ func (p *Postgres) FeedbackByRef(ctx context.Context, ref string) (Feedback, err
 		return found[0], nil
 	}
 	return Feedback{}, ErrAmbiguous
+}
+
+func (p *Postgres) AddTelemetry(ctx context.Context, t Telemetry) error {
+	data, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	_, err = p.pool.Exec(ctx,
+		`INSERT INTO telemetry (install, period_start, app, platform, data)
+		 VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (install, period_start) DO UPDATE
+		 SET received_at = now(), app = $3, platform = $4, data = $5`,
+		t.Install, t.PeriodStart, t.App, t.Platform, data)
+	return err
+}
+
+func (p *Postgres) TelemetrySince(ctx context.Context, since time.Time) ([]Telemetry, error) {
+	rows, err := p.pool.Query(ctx,
+		`SELECT data, received_at FROM telemetry WHERE received_at >= $1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Telemetry
+	for rows.Next() {
+		var data []byte
+		var t Telemetry
+		var at time.Time
+		if err := rows.Scan(&data, &at); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &t); err != nil {
+			return nil, err
+		}
+		t.ReceivedAt = at
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // Ping checks the database answers.

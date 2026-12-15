@@ -13,11 +13,12 @@ type Memory struct {
 	// Now is the clock (tests set the server's); time.Now when nil.
 	Now func() time.Time
 
-	mu       sync.Mutex
-	accounts map[string]Account
-	tokens   map[string]refresh
-	usage    map[[3]string]Usage // account, period, feature
-	feedback []Feedback
+	mu        sync.Mutex
+	accounts  map[string]Account
+	tokens    map[string]refresh
+	usage     map[[3]string]Usage // account, period, feature
+	feedback  []Feedback
+	telemetry map[[2]string]Telemetry // install, period start
 }
 
 func (m *Memory) now() time.Time {
@@ -228,6 +229,29 @@ func (m *Memory) FeedbackByRef(_ context.Context, ref string) (Feedback, error) 
 		return found[0], nil
 	}
 	return Feedback{}, ErrAmbiguous
+}
+
+func (m *Memory) AddTelemetry(_ context.Context, t Telemetry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.telemetry == nil {
+		m.telemetry = map[[2]string]Telemetry{}
+	}
+	t.ReceivedAt = m.now().UTC()
+	m.telemetry[[2]string{t.Install, t.PeriodStart}] = t
+	return nil
+}
+
+func (m *Memory) TelemetrySince(_ context.Context, since time.Time) ([]Telemetry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Telemetry
+	for _, t := range m.telemetry {
+		if !t.ReceivedAt.Before(since) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // Ping always answers.

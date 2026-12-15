@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/huangyingting/voxbar/server/internal/store"
 )
@@ -14,6 +15,7 @@ import (
 const Usage = `voxbar-server                     serve the API
 voxbar-server feedback [-n 20]    the newest problem reports
 voxbar-server feedback show REF   one report in full (FB-1A2B3C4D or its ID)
+voxbar-server stats [-days 30]    what opted-in apps reported: versions, health, use
 
 Commands read the database in VOXBAR_DATABASE_URL.`
 
@@ -37,6 +39,14 @@ func Run(ctx context.Context, st store.Store, args []string, w io.Writer) error 
 			return err
 		}
 		return FeedbackList(ctx, st, w, *n)
+	case "stats":
+		fs := flag.NewFlagSet("stats", flag.ContinueOnError)
+		fs.SetOutput(w)
+		days := fs.Int("days", 30, "how many days back")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		return Stats(ctx, st, w, *days, time.Now())
 	}
 	return fmt.Errorf("unknown command %q\n\n%s", args[0], Usage)
 }

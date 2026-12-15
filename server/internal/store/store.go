@@ -102,6 +102,12 @@ type Store interface {
 	// (FB-…); ErrAmbiguous when the start matches more than one.
 	FeedbackByRef(ctx context.Context, ref string) (Feedback, error)
 
+	// AddTelemetry keeps an install's statistics for a week, replacing
+	// what it sent for that week before.
+	AddTelemetry(ctx context.Context, t Telemetry) error
+	// TelemetrySince returns the reports received since [since].
+	TelemetrySince(ctx context.Context, since time.Time) ([]Telemetry, error)
+
 	// Ping checks the store answers (readiness).
 	Ping(ctx context.Context) error
 	Close()

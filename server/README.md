@@ -64,6 +64,7 @@ Errors are `{"error": {"code", "message", "request_id"}}`. Every response carrie
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal` | `{url}` of a Stripe Checkout page (upgrade to Pro) or the billing portal. |
 | `POST /v1/billing/webhook` | Stripe events (`checkout.session.completed`, `customer.subscription.*`), signature-checked. Point a Stripe webhook here. |
 | `POST /v1/feedback` | `{message, contact?, report?}` → `{id, reference}` (`FB-1A2B3C4D`). A problem report from the app; works signed out, and is tied to the account (and deleted with it) when signed in. At most 5 per IP in 10 minutes; message ≤ 5000 characters, report ≤ 512 KB. Codes: `empty`, `too_large`, `rate_limited`. |
+| `POST /v1/telemetry` | Anonymous weekly statistics from apps whose users opted in (Settings › Privacy): `{install, period_start, period_end, app, platform, os, arch, lang, preset, counters, rtf, ops, errors}` → 204. A random install ID, no account, content or names; unknown fields, unknown counters and free-text labels are refused (`bad_request`). One row per install and week (sending again replaces it); 20 per IP an hour. |
 | `GET /healthz` | Liveness, with the build's `version`. |
 | `GET /readyz` | Readiness: 503 `not_ready` while the database doesn't answer. |
 | `GET /metrics` | Prometheus metrics (with `VOXBAR_METRICS_TOKEN`; see Observe it). |
@@ -106,6 +107,7 @@ Run against the database in `VOXBAR_DATABASE_URL` (in a container: `docker compo
 | --- | --- |
 | `voxbar-server feedback [-n 20]` | The newest problem reports: reference, time, account (or signed out), app version and platform, first line. |
 | `voxbar-server feedback show FB-1A2B3C4D` | One report in full, with its diagnostic report. |
+| `voxbar-server stats [-days 30]` | What opted-in apps reported: installs, versions and platforms, crash-free installs, failed recordings and transcriptions, decode speed per model, the most used operations with their failure rates, and error codes. |
 
 ## Develop
 

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import 'diagnostics_service.dart';
+import 'usage_stats.dart';
 
 /// Records errors nothing else caught (a failed build, an async error) in
 /// the diagnostics log, so a problem a user reports can be found, and keeps
@@ -84,6 +85,7 @@ class CrashReporter {
   @visibleForTesting
   static void noteStall(int ms) {
     stalls++;
+    UsageStats.instance?.count('ui_stalls');
     _sink?.warn('ui', 'UI stalled', data: {'ms': ms});
   }
 
@@ -110,6 +112,7 @@ class CrashReporter {
       if (record.isEmpty) return null;
       lastNativeCrash = record;
       count++;
+      UsageStats.instance?.count('native_crashes');
       _sink?.error(
         'crash',
         'VoxBar closed unexpectedly last time (native crash)',
@@ -130,6 +133,7 @@ class CrashReporter {
 
   static void record(Object error, StackTrace? stack, [String? context]) {
     count++;
+    UsageStats.instance?.count('crashes');
     final sink = _sink;
     if (sink != null) {
       _write(sink, error, stack, context);

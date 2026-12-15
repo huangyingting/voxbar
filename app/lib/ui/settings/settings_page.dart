@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/ui_text.dart';
@@ -16,6 +18,7 @@ import '../widgets/model_setup_sheet.dart';
 import '../workspace/cloud_ai.dart';
 import '../workspace/workspace_diagnostics_sheet.dart';
 import '../widgets/report_problem.dart';
+import '../../services/usage_stats.dart';
 
 class _CategoryInfo {
   const _CategoryInfo(
@@ -243,6 +246,31 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// The statistics as they would be sent now.
+  void _showUsagePayload(BuildContext context) {
+    final stats = UsageStats.instance;
+    final text = stats == null || !stats.enabled
+        ? tx(
+            'Nothing is counted or sent while this is off. Turn it on to see what is counted.',
+          )
+        : const JsonEncoder.withIndent('  ').convert(
+            stats.payload(preset: state.models.activeModelPresetId ?? ''),
+          );
+    VbModal.show<void>(
+      context,
+      maxWidth: 640,
+      builder: (ctx) => VbModalFrame(
+        title: tx("What's sent"),
+        icon: Icons.insights_outlined,
+        onClose: () => Navigator.of(ctx).pop(),
+        body: SelectableText(
+          text,
+          style: VoxbarTypography.mono(fontSize: 11.5, color: ctx.vox.ink),
+        ),
+      ),
+    );
+  }
+
   List<Widget> _extras(
     BuildContext context,
     SettingsCategory category,
@@ -361,6 +389,31 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           _speakersCard(zh),
+        ];
+      case SettingsCategory.privacy:
+        return [
+          _ActionCard(
+            icon: Icons.insights_outlined,
+            title: tx('Share anonymous usage statistics'),
+            subtitle: tx(
+              'Once a week: the app version and platform, how many recordings worked or failed, crashes, how fast speech recognition runs, and which features are used. No notes, transcripts, audio, names or emails. Off unless you turn it on.',
+            ),
+            actions: [
+              VbSwitch(
+                value: state.settings.shareUsageStats,
+                onChanged: (v) => state.settingsController.updateSettings(
+                  state.settings.copyWith(shareUsageStats: v),
+                ),
+              ),
+              VbButton(
+                label: tx("See what's sent"),
+                icon: Icons.visibility_outlined,
+                variant: VbButtonVariant.ghost,
+                size: VbButtonSize.sm,
+                onPressed: () => _showUsagePayload(context),
+              ),
+            ],
+          ),
         ];
       case SettingsCategory.diagnostics:
         return [

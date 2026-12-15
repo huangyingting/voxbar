@@ -91,6 +91,9 @@ class VoxbarCloudApi {
 
   final http.Client _http;
 
+  /// The HTTP client (for requests made elsewhere, such as statistics).
+  http.Client get client => _http;
+
   static const _timeout = Duration(seconds: 20);
 
   Future<Map<String, dynamic>> _send(

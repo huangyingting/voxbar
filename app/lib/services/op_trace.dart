@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'diagnostics_service.dart';
+import 'usage_stats.dart';
 
 /// Operations a user starts (a cloud AI request, a model download, an
 /// import, a sync…), traced: each is logged once with its duration and
@@ -71,6 +72,7 @@ class OpTrace {
     span.end = DateTime.now();
     _recent.add(span);
     if (_recent.length > keep) _recent.removeAt(0);
+    UsageStats.instance?.op(span);
     final d = diagnostics;
     if (d == null) return;
     final data = <String, Object?>{

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../services/device_kind.dart';
 import '../../state/app_state.dart';
@@ -35,6 +36,9 @@ class _SetupWizardState extends State<SetupWizard> {
   int _step = 0;
   bool _keepSamples = true;
 
+  /// Anonymous usage statistics: off unless the user turns them on.
+  bool _shareStats = false;
+
   AppState get state => widget.state;
   bool get zh => state.settings.uiLocale.startsWith('zh');
 
@@ -66,6 +70,11 @@ class _SetupWizardState extends State<SetupWizard> {
   Future<void> _finish() async {
     if (!_keepSamples && state.system.hasSampleData) {
       await state.system.clearSampleData();
+    }
+    if (_shareStats != state.settings.shareUsageStats) {
+      await state.settingsController.updateSettings(
+        state.settings.copyWith(shareUsageStats: _shareStats),
+      );
     }
     await state.completeOnboardingTour();
     if (mounted) Navigator.of(context).pop();
@@ -525,6 +534,14 @@ class _SetupWizardState extends State<SetupWizard> {
           ),
           const SizedBox(height: 10),
         ],
+        VbSwitchTile(
+          title: tx('Share anonymous usage statistics'),
+          subtitle: tx(
+            'Helps make VoxBar better: weekly counts of recordings, crashes and features used, never your notes, transcripts or audio. You can change this in Settings › Privacy.',
+          ),
+          value: _shareStats,
+          onChanged: (v) => setState(() => _shareStats = v),
+        ),
         const SizedBox(height: 6),
         // Keyboard shortcuts mean nothing on a phone.
         if (DeviceKind.isComputer)

@@ -58,6 +58,7 @@ import 'controllers/automation_controller.dart';
 import 'controllers/security_controller.dart';
 import 'controllers/system_controller.dart';
 import '../services/crash_reporter.dart';
+import '../services/usage_stats.dart';
 
 export 'controllers/live_capture_store.dart';
 export 'controllers/workspace_domain.dart';
@@ -357,6 +358,7 @@ class AppState extends ChangeNotifier {
       _startupTasksLaunched = true;
       runStartupTask(models.refreshNativeFfiEnginesAsync);
       runStartupTask(_watchNativeCrashes);
+      runStartupTask(_startUsageStats);
       runStartupTask(recording.refreshAudioDevices);
       runStartupTask(() => models.runDeviceBenchmark(silent: true));
       runStartupTask(recording.pruneExpiredSessionAudio);
@@ -387,6 +389,44 @@ class AppState extends ChangeNotifier {
 
   bool _sttWasReady = false;
   Timer? _catchUpTimer;
+
+  /// The opt-in usage statistics: loaded, kept in step with the setting,
+  /// and sent when a week is up (checked now and every six hours).
+  Future<void> _startUsageStats() async {
+    final stats = UsageStats(
+      File(
+        p.join(
+          (await getApplicationSupportDirectory()).path,
+          'usage_stats.json',
+        ),
+      ),
+    );
+    await stats.load();
+    if (_disposed) return;
+    UsageStats.instance = _usageStats = stats;
+    _syncUsageStats();
+    settingsController.addListener(_syncUsageStats);
+    stats.count('launches');
+    await _sendUsageStats();
+    _usageStatsTimer = Timer.periodic(
+      const Duration(hours: 6),
+      (_) => unawaited(_sendUsageStats()),
+    );
+  }
+
+  Timer? _usageStatsTimer;
+  UsageStats? _usageStats;
+
+  void _syncUsageStats() =>
+      UsageStats.instance?.setEnabled(settings.shareUsageStats);
+
+  Future<void> _sendUsageStats() async {
+    await UsageStats.instance?.sendIfDue(
+      baseUrl: cloud.baseUrl,
+      client: cloud.api.client,
+      preset: models.activeModelPresetId ?? '',
+    );
+  }
 
   /// Reads the record of a native crash that ended the last run, and has
   /// the speech engines record the next one.
@@ -528,6 +568,13 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _catchUpTimer?.cancel();
+    _usageStatsTimer?.cancel();
+    settingsController.removeListener(_syncUsageStats);
+    final stats = _usageStats;
+    if (stats != null) {
+      unawaited(stats.flush());
+      if (identical(UsageStats.instance, stats)) UsageStats.instance = null;
+    }
     models.removeListener(_onModelsChanged);
     calendar.removeListener(_queueReminderSync);
     settingsController.removeListener(_queueReminderSync);
