@@ -13,7 +13,7 @@ This guide takes you from a fresh clone to green tests, and covers what CI check
 
 ## Setting up
 
-- **Flutter 3.50.1**, the version CI pins (`FLUTTER_VERSION` in `ci_and_release.yml`). Run Flutter commands from `app/`.
+- **Flutter 3.50.3**, the version CI pins (`FLUTTER_VERSION` in `ci_and_release.yml`). Run Flutter commands from `app/`.
 - **Go 1.27** for `server/`.
 - **Linux**: `sudo apt-get install libsqlite3-dev clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev ffmpeg`, plus `pulseaudio-utils` to record.
 - **Windows**: Visual Studio 2022 with *Desktop development with C++*.

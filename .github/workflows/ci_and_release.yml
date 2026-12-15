@@ -44,7 +44,7 @@ concurrency:
 
 env:
   # One Flutter for every job; change it here (and locally) together.
-  FLUTTER_VERSION: '3.50.1'
+  FLUTTER_VERSION: '3.50.3'
 
 jobs:
   version:
@@ -628,7 +628,17 @@ jobs:
 
       - run: flutter pub get
 
+      # sherpa-onnx 2.x has no prebuilt iOS archive, so the script compiles
+      # it (about 15 minutes); the result is kept per version.
+      - name: Cache the iOS speech runtimes
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/voxbar-native-ios
+          key: voxbar-native-ios-${{ hashFiles('app/native/versions.env') }}
+
       - name: Build the speech libraries (iOS arm64)
+        env:
+          VOXBAR_NATIVE_WORK: /Users/runner/voxbar-native-ios
         run: bash scripts/build_native_runtimes.sh ios "$RUNNER_TEMP/native-ios"
 
       - name: Set the version

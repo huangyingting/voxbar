@@ -13,6 +13,9 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 ### Server
 - Go 1.27.
 
+### Speech engines
+- sherpa-onnx 2.0.4 (from 1.12.40) and CrispASR 0.8.60. sherpa-onnx 2.x publishes no iOS build, so the iOS speech library now compiles it from source. Built with Flutter 3.50.3.
+
 ### Releases and operations
 - An Azure template (Container Apps, Postgres, 30-day logs, status share) and ready-made Prometheus alert rules. (#29)
 - The server image carries an SBOM; the nightly release is updated in place, without a notification for each commit. (#29)

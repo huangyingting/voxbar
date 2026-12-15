@@ -96,16 +96,46 @@ case "$PLATFORM" in
   ios)
     OUT="${2:-$ROOT/build/native-ios}"
     CMAKE_PLATFORM=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0)
-    # sherpa-onnx's static iOS libraries, linked into a self-contained shim.
-    fetch "$SHERPA_DL/sherpa-onnx-$SHERPA_VERSION-ios-no-tts.tar.bz2" "$WORK/sherpa" "-xj"
-    SHERPA_A="$(find "$WORK/sherpa" -path '*/ios-arm64/*.a' -name '*sherpa-onnx*' | head -n 1)"
-    ORT_A="$(find "$WORK/sherpa" -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1 || true)"
-    if [[ -z "$ORT_A" ]]; then
-      fetch "https://github.com/csukuangfj/onnxruntime-libs/releases/download/$ORT_IOS_VERSION/onnxruntime.xcframework-${ORT_IOS_VERSION#v}.tar.bz2" \
-        "$WORK/ort" "-xj"
-      ORT_A="$(find "$WORK/ort" -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1)"
+    # sherpa-onnx's static iOS libraries, linked into a self-contained shim:
+    # the release's prebuilt archive when it has one (1.x), else built from
+    # the tagged sources for arm64 devices (2.x publishes no iOS archive).
+    if curl -fsIL "$SHERPA_DL/sherpa-onnx-$SHERPA_VERSION-ios-no-tts.tar.bz2" >/dev/null 2>&1; then
+      fetch "$SHERPA_DL/sherpa-onnx-$SHERPA_VERSION-ios-no-tts.tar.bz2" "$WORK/sherpa" "-xj"
+      SHERPA_A="$(find "$WORK/sherpa" -path '*/ios-arm64/*.a' -name '*sherpa-onnx*' | head -n 1)"
+      ORT_A="$(find "$WORK/sherpa" -path '*/ios-arm64/*.a' -name '*onnxruntime*' | head -n 1 || true)"
+    else
+      ORT_ZIP="onnxruntime-ios-static-xcframework-${ORT_IOS_VERSION#v}.xcframework.zip"
+      if [[ ! -f "$WORK/ort/.done" ]]; then
+        rm -rf "$WORK/ort" && mkdir -p "$WORK/ort"
+        curl -fsSL --retry 3 "https://github.com/csukuangfj/onnxruntime-libs/releases/download/$ORT_IOS_VERSION/$ORT_ZIP" -o "$WORK/ort.zip"
+        unzip -q "$WORK/ort.zip" -d "$WORK/ort"
+        touch "$WORK/ort/.done"
+      fi
+      ORT_FW="$(find "$WORK/ort" -path '*/ios-arm64/onnxruntime.framework' -type d | head -n 1)"
+      ORT_A="$ORT_FW/onnxruntime"
+      SHERPA_A="$WORK/sherpa-ios/libsherpa-onnx-ios.a"
+      if [[ ! -f "$SHERPA_A" ]]; then
+        [[ -d "$WORK/sherpa-src" ]] || git clone --depth 1 --branch "$SHERPA_VERSION" \
+          https://github.com/k2-fsa/sherpa-onnx.git "$WORK/sherpa-src"
+        SHERPA_ONNXRUNTIME_LIB_DIR="$(dirname "$ORT_FW")" \
+        SHERPA_ONNXRUNTIME_INCLUDE_DIR="$ORT_FW/Headers" \
+        cmake -S "$WORK/sherpa-src" -B "$WORK/sherpa-ios-build" \
+          -DCMAKE_TOOLCHAIN_FILE="$WORK/sherpa-src/toolchains/ios.toolchain.cmake" \
+          -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=15.0 -DENABLE_BITCODE=0 -DENABLE_ARC=1 \
+          -DENABLE_VISIBILITY=0 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+          -DSHERPA_ONNX_ENABLE_TTS=OFF -DSHERPA_ONNX_ENABLE_PYTHON=OFF \
+          -DSHERPA_ONNX_ENABLE_BINARY=OFF -DSHERPA_ONNX_ENABLE_TESTS=OFF \
+          -DSHERPA_ONNX_ENABLE_CHECK=OFF -DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF \
+          -DSHERPA_ONNX_ENABLE_JNI=OFF -DSHERPA_ONNX_ENABLE_C_API=ON \
+          -DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF
+        SHERPA_ONNXRUNTIME_LIB_DIR="$(dirname "$ORT_FW")" \
+        SHERPA_ONNXRUNTIME_INCLUDE_DIR="$ORT_FW/Headers" \
+        cmake --build "$WORK/sherpa-ios-build" -j
+        mkdir -p "$WORK/sherpa-ios"
+        # One archive of everything sherpa-onnx's C API needs.
+        libtool -static -o "$SHERPA_A" "$WORK"/sherpa-ios-build/lib/*.a
+      fi
     fi
-    [[ -n "$SHERPA_A" && -n "$ORT_A" ]] || { echo "sherpa-onnx iOS libraries not found"; exit 1; }
     # CrispASR's iOS framework.
     if [[ ! -f "$WORK/crispasr/.done" ]]; then
       rm -rf "$WORK/crispasr" && mkdir -p "$WORK/crispasr"
