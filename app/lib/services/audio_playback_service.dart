@@ -192,7 +192,10 @@ class AudioPlaybackService {
     _usedNativeChannel = false;
     var engineLabel = 'timeline-clock';
 
-    if (Platform.isWindows || Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isWindows ||
+        Platform.isMacOS ||
+        Platform.isAndroid ||
+        Platform.isIOS) {
       try {
         final res = await _channel.invokeMethod<dynamic>('play', {
           'path': targetPath,

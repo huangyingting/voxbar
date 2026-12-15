@@ -79,6 +79,9 @@ class SharedInboxImportItem {
 ///   (`microphone|mediaProjection`), Android 10+ `AudioPlaybackCapture`, BiometricPrompt
 /// - iOS (`VoxBarReplayKitBridge.swift`, `AppDelegate.swift`): Background audio session,
 ///   ReplayKit App Group audio inbox + Share Extension file importer, Face ID / Touch ID
+/// - macOS (`DesktopBridge.swift`, `AudioCapture.swift`): menu-bar item,
+///   Carbon global hotkeys, SMAppService launch at login, IOPMAssertion
+///   keep-awake, NSOpenPanel, ScreenCaptureKit system audio, Touch ID
 /// - Linux: `.desktop` XDG autostart, clipboard/xdotool fallback, graceful degradation
 class NativePlatformBridge {
   static const MethodChannel _desktopChannel = MethodChannel(
@@ -124,6 +127,24 @@ class NativePlatformBridge {
         supportsSecureKeystore: true,
         supportsQuickLaunchTrigger: true,
         summary: 'Windows native bridge: WASAPI dual-channel loopback, Win32 System Tray, RegisterHotKey global shortcuts, SendInput dictation paste, Win32 File Picker, DPAPI keystore, and Registry autostart.',
+      );
+    }
+    if (Platform.isMacOS) {
+      return const NativePlatformCapabilities(
+        platform: 'macOS',
+        supportsSystemTray: true,
+        supportsGlobalHotkeys: true,
+        supportsSystemLoopback: true,
+        supportsBackgroundService: true,
+        supportsBiometrics: true,
+        supportsAutoStart: true,
+        supportsSendInputPaste: false,
+        supportsReplayKitInbox: false,
+        supportsNativeFilePicker: true,
+        supportsNativeShare: true,
+        supportsSecureKeystore: true,
+        supportsQuickLaunchTrigger: true,
+        summary: 'macOS native bridge: AVAudioEngine microphone + ScreenCaptureKit system audio, menu-bar item, Carbon global hotkeys, SMAppService launch at login, NSOpenPanel, share menu, 0600 user keystore, and Touch ID.',
       );
     }
     if (Platform.isAndroid) {
@@ -257,7 +278,7 @@ class NativePlatformBridge {
     String tooltip = 'VoxBar — Private Meeting Intelligence',
     bool isRecording = false,
   }) async {
-    if (Platform.isWindows) {
+    if (Platform.isWindows || Platform.isMacOS) {
       try {
         final ok = await _desktopChannel.invokeMethod<bool>('configureTray', {
           'enabled': enabled,
@@ -281,7 +302,7 @@ class NativePlatformBridge {
   ) async {
     _registeredHotkeys.clear();
     for (final entry in shortcutsByAction.entries) {
-      if (Platform.isWindows) {
+      if (Platform.isWindows || Platform.isMacOS) {
         try {
           final res = await _desktopChannel.invokeMapMethod<String, dynamic>(
             'registerHotkey',
@@ -323,12 +344,13 @@ class NativePlatformBridge {
     return registeredHotkeys;
   }
 
-  /// Sets OS launch-at-login autostart (Windows Registry Run key or Linux XDG `.desktop`).
+  /// Sets OS launch-at-login autostart (Windows Registry Run key, macOS
+  /// login item, or Linux XDG `.desktop`).
   Future<bool> setAutoStartEnabled(
     bool enabled, {
     String? linuxAutostartDirOverride,
   }) async {
-    if (Platform.isWindows) {
+    if (Platform.isWindows || Platform.isMacOS) {
       try {
         final ok = await _desktopChannel.invokeMethod<bool>('setAutoStart', {
           'enabled': enabled,
@@ -378,7 +400,10 @@ class NativePlatformBridge {
 
   /// Prevents system sleep during active recording (`SetThreadExecutionState` on Windows).
   Future<bool> setKeepAwake(bool enabled) async {
-    if (Platform.isWindows || Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isWindows ||
+        Platform.isMacOS ||
+        Platform.isAndroid ||
+        Platform.isIOS) {
       try {
         final ok = await _desktopChannel.invokeMethod<bool>('setKeepAwake', {
           'enabled': enabled,
@@ -434,7 +459,10 @@ class NativePlatformBridge {
   Future<BiometricAuthResult> authenticateWithBiometrics({
     String reason = 'Unlock VoxBar Encrypted Vault',
   }) async {
-    if (Platform.isAndroid || Platform.isIOS || Platform.isWindows) {
+    if (Platform.isAndroid ||
+        Platform.isIOS ||
+        Platform.isWindows ||
+        Platform.isMacOS) {
       try {
         final res = await _securityChannel.invokeMapMethod<String, dynamic>(
           'authenticateBiometric',
@@ -499,7 +527,7 @@ class NativePlatformBridge {
       } catch (_) {}
       return null;
     }
-    if (Platform.isWindows) {
+    if (Platform.isWindows || Platform.isMacOS) {
       try {
         final path = await _desktopChannel.invokeMethod<String>(
           'pickLocalFile',
@@ -541,13 +569,37 @@ class NativePlatformBridge {
     return null;
   }
 
-  /// Asks for Android's screen-capture consent, which system-audio capture
-  /// (AudioPlaybackCapture) needs for every recording.
-  Future<bool> requestAndroidSystemAudioPermission() async {
-    if (!Platform.isAndroid) return false;
+  /// Asks for what system-audio capture needs: Android's screen-capture
+  /// consent (AudioPlaybackCapture, every recording), or macOS's Screen &
+  /// System Audio Recording permission (asked once; it applies after
+  /// VoxBar is reopened).
+  Future<bool> requestSystemAudioPermission() async {
     try {
-      final ok = await _backgroundChannel.invokeMethod<bool>(
-        'requestMediaProjection',
+      if (Platform.isAndroid) {
+        final ok = await _backgroundChannel.invokeMethod<bool>(
+          'requestMediaProjection',
+        );
+        return ok ?? false;
+      }
+      if (Platform.isMacOS) {
+        final ok = await const MethodChannel('com.voxbar.app/audio_capture')
+            .invokeMethod<bool>('requestSystemAudioPermission');
+        return ok ?? false;
+      }
+    } catch (_) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Opens the system's privacy settings for the microphone or (macOS)
+  /// system-audio recording.
+  Future<bool> openPrivacySettings(String pane) async {
+    if (!Platform.isMacOS) return false;
+    try {
+      final ok = await _desktopChannel.invokeMethod<bool>(
+        'openPrivacySettings',
+        {'pane': pane},
       );
       return ok ?? false;
     } catch (_) {
@@ -591,6 +643,19 @@ class NativePlatformBridge {
           baseDir = p.join(appData, 'VoxBar', '.keystore');
         } else if (userProfile != null && userProfile.isNotEmpty) {
           baseDir = p.join(userProfile, '.config', 'voxbar', '.keystore');
+        }
+      } else if (Platform.isMacOS) {
+        // An unsigned app's Keychain items ask for the login password
+        // again after each update: a file only this user can read.
+        final home = Platform.environment['HOME'];
+        if (home != null && home.isNotEmpty) {
+          baseDir = p.join(
+            home,
+            'Library',
+            'Application Support',
+            'com.voxbar.app',
+            '.keystore',
+          );
         }
       } else {
         final xdg = Platform.environment['XDG_CONFIG_HOME'];
@@ -675,7 +740,7 @@ class NativePlatformBridge {
     String? linuxKeystoreDirOverride,
   }) async {
     if (key.trim().isEmpty) return false;
-    if (Platform.isLinux) {
+    if (Platform.isLinux || Platform.isMacOS) {
       return _saveLocalKeystoreSecret(
         key,
         value,
@@ -721,7 +786,7 @@ class NativePlatformBridge {
     String? linuxKeystoreDirOverride,
   }) async {
     if (key.trim().isEmpty) return null;
-    if (Platform.isLinux) {
+    if (Platform.isLinux || Platform.isMacOS) {
       return _readLocalKeystoreSecret(
         key,
         baseDirOverride: linuxKeystoreDirOverride,
@@ -763,7 +828,7 @@ class NativePlatformBridge {
     String? linuxKeystoreDirOverride,
   }) async {
     if (key.trim().isEmpty) return false;
-    if (Platform.isLinux) {
+    if (Platform.isLinux || Platform.isMacOS) {
       return _deleteLocalKeystoreSecret(
         key,
         baseDirOverride: linuxKeystoreDirOverride,

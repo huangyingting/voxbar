@@ -282,6 +282,18 @@ class ExternalConnectorsService {
           body,
         ]).timeout(const Duration(seconds: 5));
       } else if (Platform.isMacOS) {
+        // VoxBar's own notification; Script Editor's when it may not post.
+        var shown = false;
+        try {
+          shown =
+              await const MethodChannel('com.voxbar.app/desktop_platform')
+                  .invokeMethod<bool>('showNotification', {
+                    'title': title,
+                    'body': body,
+                  }) ==
+              true;
+        } catch (_) {}
+        if (shown) return;
         String esc(String s) => s
             .replaceAll('\\', '\\\\')
             .replaceAll('"', '\\"')

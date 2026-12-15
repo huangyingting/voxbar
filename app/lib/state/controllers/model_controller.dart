@@ -531,6 +531,8 @@ class ModelController extends ChangeNotifier {
             : 'voxbar_sherpa';
         final libName = Platform.isWindows
             ? '$shimBase.dll'
+            : Platform.isMacOS
+            ? 'lib$shimBase.dylib'
             : 'lib$shimBase.so';
         sttEngineHint = zh
             ? '内置语音引擎不可用：未找到 $libName（请使用含原生库的发布包，或运行 scripts/build_native_runtimes）'

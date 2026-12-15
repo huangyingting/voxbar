@@ -454,6 +454,7 @@ class UiText {
     'Continue it any time': '之后随时可以继续',
     'Decide later': '稍后决定',
     'Continue recording': '继续录音',
+    'To hear the other side of calls, allow VoxBar in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen VoxBar. Recording the microphone only.': '要录到通话另一方的声音，请在“系统设置 › 隐私与安全性 › 录屏与系统录音”中允许 VoxBar，然后重新打开 VoxBar。本次只录麦克风。',
     'System audio needs screen-capture permission; recording the microphone only.':
         '录制系统声音需要屏幕录制权限；本次只录制麦克风。',
     'Just me (no speaker separation)': '只有我（不区分说话人）',
@@ -1045,8 +1046,8 @@ class UiText {
     'System tray disabled.': '已关闭系统托盘。',
     'Launch at login enabled.': '已开启开机启动。',
     'Launch at login disabled.': '已关闭开机启动。',
-    'Launch at login is supported on Windows and Linux desktop.':
-        '开机启动仅支持 Windows 和 Linux 桌面版。',
+    'Launch at login is supported on Windows, macOS and Linux desktop.':
+        '开机启动仅支持 Windows、macOS 和 Linux 桌面版。',
     'Imported {0} shared item(s) into VoxBar.': '已导入 {0} 个分享的项目。',
     'Imported {0} shared item(s) ({1} skipped due to errors).':
         '已导入 {0} 个分享的项目（{1} 个因出错跳过）。',
@@ -1099,13 +1100,18 @@ class UiText {
     'Sealed SQLite vault snapshot to {0}.': '已将加密数据库快照保存到 {0}。',
     'Recording stopped after {0} min without speech.': '已有 {0} 分钟没人说话，录音已停止。',
     'No one has spoken for {0} min. Still recording?': '已有 {0} 分钟没人说话，还在录音吗？',
-    'The microphone is in use by a call; recording goes on when it is free.': '麦克风正被通话占用，空出后会继续录音。',
+    'The microphone is in use by a call; recording goes on when it is free.':
+        '麦克风正被通话占用，空出后会继续录音。',
     'Keep recording': '继续录音',
-    'Named the other voice "{0}", the one other person invited.': '已将另一位发言人命名为「{0}」（日程中唯一的其他参会人）。',
-    'Basic notes for now: the AI notes are written when VoxBar can reach the cloud.': '先给出基础纪要；能连上云端后会自动生成 AI 纪要。',
-    'Wrote basic notes for now; the AI notes follow when VoxBar can reach the cloud.': '已先生成基础纪要；能连上云端后会自动生成 AI 纪要。',
+    'Named the other voice "{0}", the one other person invited.':
+        '已将另一位发言人命名为「{0}」（日程中唯一的其他参会人）。',
+    'Basic notes for now: the AI notes are written when VoxBar can reach the cloud.':
+        '先给出基础纪要；能连上云端后会自动生成 AI 纪要。',
+    'Wrote basic notes for now; the AI notes follow when VoxBar can reach the cloud.':
+        '已先生成基础纪要；能连上云端后会自动生成 AI 纪要。',
     'AI notes written for "{0}".': '已为「{0}」生成 AI 纪要。',
-    'Transcribed "{0}" now that speech recognition is ready.': '语音识别已就绪，已转写「{0}」。',
+    'Transcribed "{0}" now that speech recognition is ready.':
+        '语音识别已就绪，已转写「{0}」。',
     'Import a recording': '导入录音',
     'Importing {0}…': '正在导入 {0}…',
     'Imported {0}: {1} lines.': '已导入 {0}：{1} 段文字。',

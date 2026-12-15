@@ -195,7 +195,9 @@ class SystemController extends WorkspaceDomain {
           ? (enabled
                 ? tx('Launch at login enabled.')
                 : tx('Launch at login disabled.'))
-          : tx('Launch at login is supported on Windows and Linux desktop.'),
+          : tx(
+              'Launch at login is supported on Windows, macOS and Linux desktop.',
+            ),
     );
     return ok;
   }

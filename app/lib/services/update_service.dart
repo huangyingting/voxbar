@@ -34,7 +34,10 @@ class UpdateService {
 
   /// Platforms that install from the release page (iOS doesn't).
   static bool get supported =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isLinux ||
+      Platform.isAndroid;
 
   /// The newer release, or null when up to date or unknown.
   Future<AvailableUpdate?> check() async {

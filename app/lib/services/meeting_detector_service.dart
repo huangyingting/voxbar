@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart';
 
 /// A call in progress: a meeting app (or a browser) is using the
 /// microphone, or playing the call's audio while you only listen.
@@ -82,7 +83,13 @@ class MeetingDetectorService {
       appId: 'teams',
       nameEn: 'Microsoft Teams',
       nameZh: 'Microsoft Teams',
-      patterns: ['msteams', 'ms-teams', 'teams.exe', 'microsoft teams'],
+      patterns: [
+        'msteams',
+        'ms-teams',
+        'teams.exe',
+        'microsoft teams',
+        'com.microsoft.teams',
+      ],
       meetingUrlHosts: ['teams.microsoft.com', 'teams.live.com'],
     ),
     MeetingAppSignature(
@@ -96,7 +103,7 @@ class MeetingDetectorService {
       appId: 'wemeet',
       nameEn: 'Tencent Meeting',
       nameZh: '腾讯会议',
-      patterns: ['wemeet', 'tencentmeeting'],
+      patterns: ['wemeet', 'tencentmeeting', 'com.tencent.meeting'],
       meetingUrlHosts: ['meeting.tencent.com', 'voovmeeting.com'],
     ),
     MeetingAppSignature(
@@ -177,6 +184,10 @@ class MeetingDetectorService {
         'opera',
         'vivaldi',
         'arc.exe',
+        // macOS: Safari, Edge and Arc by bundle id.
+        'safari',
+        'edgemac',
+        'thebrowser',
       ],
       meetingUrlHosts: ['meet.google.com', 'whereby.com'],
       playsOtherMedia: true,
@@ -187,7 +198,10 @@ class MeetingDetectorService {
       signatures.where((s) => s.appId == appId).firstOrNull;
 
   bool get isSupportedPlatform =>
-      micUsersLister != null || Platform.isWindows || Platform.isLinux;
+      micUsersLister != null ||
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isLinux;
 
   /// The meeting apps using the microphone or playing audio right now.
   /// An app that also plays other media ([MeetingAppSignature.playsOtherMedia],
@@ -277,18 +291,32 @@ class MeetingDetectorService {
     return users;
   }
 
-  Future<List<String>> _listMicUsers() =>
-      _query(windows: _windowsMicUsers, pactlList: 'source-outputs');
+  Future<List<String>> _listMicUsers() => _query(
+    windows: _windowsMicUsers,
+    pactlList: 'source-outputs',
+    macMethod: 'listMicUsers',
+  );
 
-  Future<List<String>> _listPlaybackApps() =>
-      _query(windows: _windowsPlaybackApps, pactlList: 'sink-inputs');
+  Future<List<String>> _listPlaybackApps() => _query(
+    windows: _windowsPlaybackApps,
+    pactlList: 'sink-inputs',
+    macMethod: 'listPlaybackApps',
+  );
 
   Future<List<String>> _query({
     required List<String> Function() windows,
     required String pactlList,
+    required String macMethod,
   }) async {
     try {
       if (Platform.isWindows) return await Isolate.run(windows);
+      if (Platform.isMacOS) {
+        // Core Audio's processes ("bundle id|name").
+        final list = await const MethodChannel(
+          'com.voxbar.app/desktop_platform',
+        ).invokeListMethod<String>(macMethod);
+        return list ?? const [];
+      }
       if (Platform.isLinux) {
         final res = await Process.run('pactl', [
           'list',

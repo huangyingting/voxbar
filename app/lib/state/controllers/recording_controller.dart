@@ -111,6 +111,7 @@ class RecordingController extends WorkspaceDomain {
     _speakerSub?.cancel();
     _inactivitySub?.cancel();
     _interruptionSub?.cancel();
+    _blockedSub?.cancel();
     _retractSub?.cancel();
     _levelSub?.cancel();
     _playbackSub?.cancel();
@@ -143,6 +144,7 @@ class RecordingController extends WorkspaceDomain {
 
   StreamSubscription<InactivityAlert>? _inactivitySub;
   StreamSubscription<bool>? _interruptionSub;
+  StreamSubscription<String>? _blockedSub;
   StreamSubscription<(int, int)>? _retractSub;
 
   /// Where in the recording the microphone was taken (a call), while it is.
@@ -189,6 +191,7 @@ class RecordingController extends WorkspaceDomain {
     _speakerSub?.cancel();
     _inactivitySub?.cancel();
     _interruptionSub?.cancel();
+    _blockedSub?.cancel();
     _retractSub?.cancel();
     _levelSub?.cancel();
 
@@ -242,6 +245,7 @@ class RecordingController extends WorkspaceDomain {
     });
 
     _interruptionSub = audioCapture.micInterruptions.listen(_onMicInterruption);
+    _blockedSub = audioCapture.captureBlocked.listen(_onCaptureBlocked);
 
     _inactivitySub = liveTranscription.inactivityAlerts.listen((alert) {
       final session = activeLiveSession;
@@ -592,16 +596,21 @@ class RecordingController extends WorkspaceDomain {
       }
     }
 
-    if (Platform.isAndroid && live.systemStreamEnabled) {
-      final granted = await nativePlatform
-          .requestAndroidSystemAudioPermission();
+    if ((Platform.isAndroid || Platform.isMacOS) &&
+        live.systemStreamEnabled &&
+        session.audioMode != AudioSourceMode.microphone) {
+      final granted = await nativePlatform.requestSystemAudioPermission();
       if (!granted) {
         live.systemStreamEnabled = false;
         live.micStreamEnabled = true;
         message(
-          tx(
-            'System audio needs screen-capture permission; recording the microphone only.',
-          ),
+          Platform.isMacOS
+              ? tx(
+                  'To hear the other side of calls, allow VoxBar in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen VoxBar. Recording the microphone only.',
+                )
+              : tx(
+                  'System audio needs screen-capture permission; recording the microphone only.',
+                ),
         );
       }
     }
@@ -1137,6 +1146,20 @@ class RecordingController extends WorkspaceDomain {
     );
     message(
       txf('Named the other voice "{0}", the one other person invited.', [name]),
+    );
+  }
+
+  /// The system won't let VoxBar record [source] (macOS privacy settings):
+  /// say where to allow it.
+  void _onCaptureBlocked(String source) {
+    message(
+      source == 'systemAudio'
+          ? tx(
+              'To hear the other side of calls, allow VoxBar in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen VoxBar. Recording the microphone only.',
+            )
+          : tx(
+              'The microphone is off for VoxBar. Allow it in Settings › Permissions, then record again.',
+            ),
     );
   }
 

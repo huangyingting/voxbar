@@ -183,10 +183,28 @@ class AudioCaptureService {
   final StreamController<bool> _interruptions =
       StreamController<bool>.broadcast();
 
+  /// A source the system won't let VoxBar record ("microphone" or
+  /// "systemAudio"; macOS privacy settings).
+  Stream<String> get captureBlocked => _blocked.stream;
+  final StreamController<String> _blocked =
+      StreamController<String>.broadcast();
+
   /// Native capture reports the microphone taken and back (iOS audio
-  /// interruptions, Android's silenced recordings).
+  /// interruptions, Android's silenced recordings) and sources it may not
+  /// record (macOS).
   void _listenForInterruptions() {
     _channel.setMethodCallHandler((call) async {
+      if (call.method == 'captureBlocked') {
+        final args = (call.arguments as Map?) ?? const {};
+        final source = args['source']?.toString() ?? 'microphone';
+        diagnostics?.warn(
+          'audio',
+          'Not allowed to record $source',
+          data: {'reason': args['reason']?.toString() ?? ''},
+        );
+        if (!_blocked.isClosed) _blocked.add(source);
+        return null;
+      }
       if (call.method != 'captureInterrupted') return null;
       final args = (call.arguments as Map?) ?? const {};
       final active = args['active'] == true;
@@ -339,11 +357,12 @@ class AudioCaptureService {
     ];
   }
 
-  /// Asks for the microphone (Android shows its dialog the first time).
-  /// `canAsk` is false once Android stops asking and only its Settings can
+  /// Asks for the microphone (Android and macOS show their dialog the
+  /// first time). `canAsk` is false once only the system's settings can
   /// grant it. Other platforms ask when capture starts.
   Future<({bool granted, bool canAsk})> requestMicPermission() async {
-    if (!Platform.isAndroid || Platform.environment['FLUTTER_TEST'] == 'true') {
+    if (!(Platform.isAndroid || Platform.isMacOS) ||
+        Platform.environment['FLUTTER_TEST'] == 'true') {
       return (granted: true, canAsk: true);
     }
     try {
@@ -376,11 +395,10 @@ class AudioCaptureService {
   }
 
   /// Whether the system asks apps to save power: battery saver / Low Power
-  /// Mode, or the device running hot. Null where it can't be read (Linux,
-  /// macOS).
+  /// Mode, or the device running hot. Null where it can't be read (Linux).
   Future<({bool saver, bool hot})?> readPowerState() async {
     try {
-      if (Platform.isAndroid || Platform.isIOS) {
+      if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
         final map = await _channel.invokeMapMethod<String, dynamic>(
           'powerState',
         );
@@ -455,6 +473,17 @@ class AudioCaptureService {
         supportsDualChannel: false,
         captureEngineLabel: 'AVAudioEngine / AVAudioSession (16kHz PCM)',
         disclosure: 'iOS restricts third-party VoIP/system audio capture; VoxBar captures microphone PCM16 locally and supports WAV import.',
+      );
+    }
+    if (Platform.isMacOS) {
+      return const PlatformAudioCapabilities(
+        platformLabel: 'macOS',
+        supportsMicrophone: true,
+        supportsSystemAudio: true,
+        supportsDualChannel: true,
+        captureEngineLabel:
+            'AVAudioEngine mic + ScreenCaptureKit system audio (16kHz PCM)',
+        disclosure: 'Records the microphone and what your Mac plays (calls, meetings) locally in 16 kHz PCM16; system audio needs the Screen & System Audio Recording permission.',
       );
     }
     if (Platform.isLinux) {
@@ -591,6 +620,8 @@ class AudioCaptureService {
     }
 
     try {
+      // Before starting: a source may be refused as it starts.
+      _listenForInterruptions();
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'startCapture',
         {
@@ -606,7 +637,6 @@ class AudioCaptureService {
       if (result != null && result['ok'] == true) {
         _usingNative = true;
         _discardFallbackPcmSink();
-        _listenForInterruptions();
         final nativePath = (result['filePath'] as String?) ?? outPath;
         _currentOutputPath = nativePath;
         final engineLabel =
@@ -1029,6 +1059,7 @@ class AudioCaptureService {
     }
     if (!_levelController.isClosed) _levelController.close();
     if (!_interruptions.isClosed) _interruptions.close();
+    if (!_blocked.isClosed) _blocked.close();
     if (!_levelsController.isClosed) _levelsController.close();
     if (!_pcmController.isClosed) _pcmController.close();
   }

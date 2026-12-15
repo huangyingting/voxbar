@@ -3287,8 +3287,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               spacing: 10,
               runSpacing: 8,
               children: [
-                // The tray and global hotkeys are Windows features.
-                if (Platform.isWindows) ...[
+                // The tray (menu bar) and global hotkeys: Windows, macOS.
+                if (Platform.isWindows || Platform.isMacOS) ...[
                   OutlinedButton.icon(
                     onPressed: () => widget.state.system.configureSystemTray(
                       enabled: !widget.state.system.trayConfigured,
@@ -3308,7 +3308,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   OutlinedButton.icon(
                     onPressed: () => widget.state.system.registerGlobalHotkey(
                       actionId: 'toggle_recording',
-                      shortcut: 'Ctrl+Shift+R',
+                      // ⌃⌥R on a Mac: ⌘⇧R reloads pages in browsers.
+                      shortcut: Platform.isMacOS
+                          ? 'Control+Option+R'
+                          : 'Ctrl+Shift+R',
                     ),
                     icon: const Icon(
                       Icons.keyboard_command_key_rounded,

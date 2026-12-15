@@ -2784,6 +2784,7 @@ class WorkspaceSettings {
   final String recordingEnvironment;
   final int vadSilenceTailMs;
   final int vadMaxSegmentMs;
+
   /// A recording without speech for this long asks "Still recording?"
   /// (0: never); speech or "Keep" starts the count again.
   final int silenceReminderMinutes;
