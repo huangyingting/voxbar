@@ -587,6 +587,9 @@ class NativePlatformBridge {
             .invokeMethod<bool>('requestSystemAudioPermission');
         return ok ?? false;
       }
+    } on MissingPluginException {
+      // No native side (tests): capture says if it isn't allowed.
+      return !Platform.isAndroid;
     } catch (_) {
       return false;
     }
