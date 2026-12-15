@@ -643,17 +643,7 @@ jobs:
 
       - run: flutter pub get
 
-      # sherpa-onnx 2.x has no prebuilt iOS archive, so the script compiles
-      # it (about 15 minutes); the result is kept per version.
-      - name: Cache the iOS speech runtimes
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/voxbar-native-ios
-          key: voxbar-native-ios-${{ hashFiles('app/native/versions.env') }}
-
       - name: Build the speech libraries (iOS arm64)
-        env:
-          VOXBAR_NATIVE_WORK: /Users/runner/voxbar-native-ios
         run: bash scripts/build_native_runtimes.sh ios "$RUNNER_TEMP/native-ios"
 
       - name: Set the version
@@ -666,9 +656,7 @@ jobs:
       # Each shim as a framework, as the App Store requires.
       - name: Put the speech libraries into Runner.app
         run: |
-          N="$RUNNER_TEMP/native-ios"
-          bash scripts/ci/ios_frameworks.sh build/ios/iphoneos/Runner.app \
-            "$N/libvoxbar_sherpa.dylib" "$N/libvoxbar_crispasr.dylib" "$N/crispasr.framework" "$VOXBAR_VERSION"
+          bash scripts/ci/ios_frameworks.sh build/ios/iphoneos/Runner.app "$RUNNER_TEMP/native-ios" "$VOXBAR_VERSION"
 
       - name: Package unsigned .app archive
         run: |
@@ -685,9 +673,8 @@ jobs:
         if: env.TESTFLIGHT == 'true'
         run: |
           flutter build ipa --release --no-codesign ${{ env.VOXBAR_BUILD_ARGS }}
-          N="$RUNNER_TEMP/native-ios"
           bash scripts/ci/ios_frameworks.sh build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app \
-            "$N/libvoxbar_sherpa.dylib" "$N/libvoxbar_crispasr.dylib" "$N/crispasr.framework" "$VOXBAR_VERSION"
+            "$RUNNER_TEMP/native-ios" "$VOXBAR_VERSION"
 
       - name: Sign and upload to TestFlight
         if: env.TESTFLIGHT == 'true'

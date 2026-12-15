@@ -19,7 +19,7 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 - Go 1.27.
 
 ### Speech engines
-- sherpa-onnx 2.0.4 (from 1.12.40) and CrispASR 0.8.60. sherpa-onnx 2.x publishes no iOS build, so the iOS speech library now compiles it from source. Built with Flutter 3.50.3.
+- sherpa-onnx 2.0.4 (from 1.12.40) and CrispASR 0.8.60. On iOS, sherpa-onnx now comes as its official SherpaOnnxC framework, since 2.x publishes no iOS archive. Built with Flutter 3.50.3.
 
 ### Releases and operations
 - Development happens on `dev`. A rolling Release PR into `main` shows the coming version, and merging it releases. Versions follow SemVer from Conventional Commits, and release notes are grouped by type. (#34)
