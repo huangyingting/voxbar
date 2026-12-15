@@ -2,6 +2,13 @@
 // 16 kHz mono PCM16 WAV with Media Foundation, which also resamples and
 // downmixes (MF_SOURCE_READER_ENABLE_AUDIO_PROCESSING).
 
+// MF_SOURCE_READER_ENABLE_AUDIO_PROCESSING needs Windows 8 or later.
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
+#ifndef WINVER
+#define WINVER 0x0A00
+#endif
 #include <windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
