@@ -45,7 +45,10 @@ void main() {
   });
 
   test('license texts are bundled assets', () {
-    final pubspec = File('pubspec.yaml').readAsStringSync();
+    // Trimmed lines: Windows checkouts end lines with \r\n.
+    final assets = {
+      for (final l in File('pubspec.yaml').readAsLinesSync()) l.trim(),
+    };
     for (final n in ThirdPartyNotices.all) {
       final file = File(n.licenseAsset);
       expect(file.existsSync(), isTrue, reason: n.licenseAsset);
@@ -59,7 +62,7 @@ void main() {
         n.licenseAsset.lastIndexOf('/') + 1,
       );
       expect(
-        pubspec.contains('- ${n.licenseAsset}') || pubspec.contains('- $dir\n'),
+        assets.contains('- ${n.licenseAsset}') || assets.contains('- $dir'),
         isTrue,
         reason: '${n.licenseAsset} is not listed under assets in pubspec.yaml',
       );
