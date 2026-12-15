@@ -1506,11 +1506,73 @@ class _LiveCaptionStrip extends StatelessWidget {
                     );
                   },
                 ),
+                ValueListenableBuilder<LiveNotice?>(
+                  valueListenable: state.live.notice,
+                  builder: (context, notice, _) => notice == null
+                      ? const SizedBox.shrink()
+                      : _LiveNoticeRow(notice: notice, state: state),
+                ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// What the recording needs the user to know: a long quiet stretch (keep
+/// recording or stop?) or the microphone held by a call.
+class _LiveNoticeRow extends StatelessWidget {
+  const _LiveNoticeRow({required this.notice, required this.state});
+
+  final LiveNotice notice;
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vox;
+    final still = notice.kind == LiveNoticeKind.stillRecording;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(
+            still
+                ? Icons.hourglass_bottom_rounded
+                : Icons.phone_in_talk_rounded,
+            size: 16,
+            color: colors.followUpAmber,
+          ),
+          Text(
+            still
+                ? txf('No one has spoken for {0} min. Still recording?', [
+                    notice.minutes,
+                  ])
+                : tx(
+                    'The microphone is in use by a call; recording goes on when it is free.',
+                  ),
+            style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
+          ),
+          if (still) ...[
+            VbButton(
+              label: tx('Keep recording'),
+              variant: VbButtonVariant.secondary,
+              size: VbButtonSize.xs,
+              onPressed: state.recording.keepRecording,
+            ),
+            VbButton(
+              label: tx('Stop'),
+              variant: VbButtonVariant.ghost,
+              size: VbButtonSize.xs,
+              onPressed: () => state.recording.stopLiveSession(),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

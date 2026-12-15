@@ -51,6 +51,12 @@ object CaptureEngine {
     @Volatile var currentSystemLevel: Double = 0.0
     @Volatile var currentOutputPath: String = ""
     @Volatile var pcmSink: EventChannel.EventSink? = null
+
+    /** Told on the main thread when the microphone is taken by a call or
+     *  another app (true) and when it is back (false). */
+    @Volatile var onInterruption: ((Boolean) -> Unit)? = null
+    @Volatile private var micSessionId = 0
+    @Volatile private var micSilenced = false
     private var captureThread: Thread? = null
     private var systemCaptureThread: Thread? = null
     var mediaProjection: MediaProjection? = null
@@ -139,7 +145,10 @@ object CaptureEngine {
         isRecording.set(true)
         isPaused.set(false)
         first.startRecording()
+        micSessionId = first.audioSessionId
+        micSilenced = false
         registerInputDeviceWatch()
+        registerSilencedWatch()
 
         captureThread = Thread {
             var recorder: AudioRecord? = first
@@ -180,6 +189,7 @@ object CaptureEngine {
                                 } catch (_: Exception) {}
                                 if (again.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                                     recorder = again
+                                    micSessionId = again.audioSessionId
                                 } else {
                                     again.release()
                                 }
@@ -373,9 +383,46 @@ object CaptureEngine {
         inputDeviceWatch = null
     }
 
+    /// Android 10+: a phone call (or another app with priority) silences
+    /// this recording without an error; tell Dart so the note says why it
+    /// went quiet.
+    private var silencedWatch: AudioManager.AudioRecordingCallback? = null
+
+    private fun registerSilencedWatch() {
+        if (silencedWatch != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val watch = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(
+                configs: MutableList<android.media.AudioRecordingConfiguration>
+            ) {
+                val ours = configs.firstOrNull { it.clientAudioSessionId == micSessionId }
+                    ?: return
+                val silenced = ours.isClientSilenced
+                if (silenced == micSilenced) return
+                micSilenced = silenced
+                android.util.Log.i("VoxBar", "Microphone ${if (silenced) "taken by another app" else "back"}")
+                onInterruption?.invoke(silenced)
+            }
+        }
+        am.registerAudioRecordingCallback(watch, mainHandler)
+        silencedWatch = watch
+    }
+
+    private fun unregisterSilencedWatch() {
+        val watch = silencedWatch ?: return
+        (appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?.unregisterAudioRecordingCallback(watch)
+        silencedWatch = null
+        if (micSilenced) {
+            micSilenced = false
+            onInterruption?.invoke(false)
+        }
+    }
+
     fun stop(): String {
         isRecording.set(false)
         unregisterInputDeviceWatch()
+        unregisterSilencedWatch()
         captureThread?.join(1500)
         captureThread = null
         systemCaptureThread?.join(1500)

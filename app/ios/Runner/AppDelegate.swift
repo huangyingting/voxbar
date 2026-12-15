@@ -17,6 +17,9 @@ import UserNotifications
   private var currentOutputPath: String = ""
   private var currentLevel: Double = 0.0
   private var isPaused: Bool = false
+  /// The microphone was taken by a call or another app (not the user's pause).
+  private var isInterrupted: Bool = false
+  private var captureChannel: FlutterMethodChannel?
   private var isMicMuted: Bool = false
   private var micEnabled: Bool = true
   private var pendingDocumentPickerResult: FlutterResult?
@@ -49,20 +52,33 @@ import UserNotifications
           let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
           let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
     if type == .began {
-      isPaused = true
+      isInterrupted = true
       currentLevel = 0.0
+      notifyInterruption(active: true)
     } else if type == .ended {
-      if let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt,
-         AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume) {
+      // A recorder takes the microphone back whether or not the system
+      // suggests it (after a phone call it often doesn't).
+      isInterrupted = false
+      if audioEngine != nil {
         try? AVAudioSession.sharedInstance().setActive(true)
-        try? audioEngine?.start()
-        isPaused = false
+        if audioEngine?.isRunning == false {
+          try? audioEngine?.start()
+        }
       }
+      notifyInterruption(active: false)
+    }
+  }
+
+  /// Tells Dart the microphone was taken (a call) or is back.
+  private func notifyInterruption(active: Bool) {
+    DispatchQueue.main.async { [weak self] in
+      self?.captureChannel?.invokeMethod(
+        "captureInterrupted", arguments: ["active": active, "reason": "call"])
     }
   }
 
   @objc private func handleAudioRouteChange(_ notification: Notification) {
-    guard let engine = audioEngine, !engine.isRunning, !isPaused else { return }
+    guard let engine = audioEngine, !engine.isRunning, !isPaused, !isInterrupted else { return }
     try? AVAudioSession.sharedInstance().setActive(true)
     try? engine.start()
   }
@@ -91,6 +107,7 @@ import UserNotifications
       name: "com.voxbar.app/audio_capture",
       binaryMessenger: messenger
     )
+    captureChannel = channel
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else {
         result(FlutterError(code: "DISPOSED", message: "AppDelegate unavailable", details: nil))
@@ -499,10 +516,12 @@ import UserNotifications
       pcmConverter = converter
       pcmTargetFormat = targetFormat
       isPaused = false
+      isInterrupted = false
 
       input.installTap(onBus: 0, bufferSize: 1600, format: inputFormat) { [weak self] buffer, _ in
         guard let self = self,
               !self.isPaused,
+              !self.isInterrupted,
               self.micEnabled,
               !self.isMicMuted,
               let converter = self.pcmConverter,

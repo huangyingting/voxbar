@@ -424,6 +424,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _openMeetingReminder(MeetingReminderResponse r) async {
+    if (r.keepRecording) return recording.keepRecording();
+    if (r.stopRecording) return recording.stopLiveSession();
     final noteId = r.noteId;
     if (noteId != null) {
       if (meetings.getSessionById(noteId) != null) shell.openNote(noteId);

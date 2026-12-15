@@ -150,7 +150,14 @@ class MainActivity : FlutterActivity() {
                 }
             })
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        val captureChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        CaptureEngine.onInterruption = { active ->
+            captureChannel.invokeMethod(
+                "captureInterrupted",
+                mapOf("active" to active, "reason" to "call")
+            )
+        }
+        captureChannel
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startCapture" -> {

@@ -14,6 +14,8 @@ class MeetingReminderResponse {
     this.eventId,
     this.noteId,
     this.record = false,
+    this.keepRecording = false,
+    this.stopRecording = false,
   });
 
   /// A meeting reminder's calendar event.
@@ -24,6 +26,10 @@ class MeetingReminderResponse {
 
   /// The Record action (else the notification itself was tapped).
   final bool record;
+
+  /// "Still recording?": Keep or Stop.
+  final bool keepRecording;
+  final bool stopRecording;
 }
 
 /// Reminds the user of calendar meetings as they are about to start, with
@@ -94,6 +100,20 @@ class MeetingReminderService {
                   ),
                 ],
               ),
+              DarwinNotificationCategory(
+                _recordingCategory,
+                actions: [
+                  DarwinNotificationAction.plain(
+                    _keepAction,
+                    chinese ? '继续录音' : 'Keep recording',
+                  ),
+                  DarwinNotificationAction.plain(
+                    _stopAction,
+                    chinese ? '停止' : 'Stop',
+                    options: {DarwinNotificationActionOption.destructive},
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -116,6 +136,12 @@ class MeetingReminderService {
   static MeetingReminderResponse? _parse(NotificationResponse r) {
     final payload = r.payload;
     if (payload == null || payload.isEmpty) return null;
+    if (payload == _recordingPayload) {
+      return MeetingReminderResponse(
+        keepRecording: r.actionId == _keepAction,
+        stopRecording: r.actionId == _stopAction,
+      );
+    }
     if (payload.startsWith(_notePrefix)) {
       return MeetingReminderResponse(
         noteId: payload.substring(_notePrefix.length),
@@ -129,6 +155,104 @@ class MeetingReminderService {
 
   static const String _notePrefix = 'note:';
   static const int _notesReadyId = 7099;
+
+  static const String _recordingPayload = 'recording';
+  static const String _recordingCategory = 'still_recording';
+  static const String _keepAction = 'keep';
+  static const String _stopAction = 'stop';
+  static const int _recordingId = 7098;
+
+  /// A recording has gone [minutes] without speech: still wanted? Phones get
+  /// Keep and Stop buttons; desktops a notification (the app shows both).
+  Future<void> notifyStillRecording({
+    required String title,
+    required int minutes,
+  }) async {
+    final heading = _chinese ? '还在录音吗？' : 'Still recording?';
+    final body = _chinese
+        ? '「$title」已有 $minutes 分钟没人说话。'
+        : 'No one has spoken in "$title" for $minutes min.';
+    if (!_mobile) {
+      await ExternalConnectorsService.sendDesktopNotification(heading, body);
+      return;
+    }
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: _recordingId,
+        title: heading,
+        body: body,
+        payload: _recordingPayload,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            'still_recording',
+            _chinese ? '录音提醒' : 'Recording reminders',
+            channelDescription: _chinese
+                ? '录音很久没人说话时询问是否继续'
+                : 'When a recording has gone a long time without speech',
+            importance: Importance.high,
+            priority: Priority.high,
+            actions: [
+              AndroidNotificationAction(
+                _keepAction,
+                _chinese ? '继续录音' : 'Keep recording',
+                cancelNotification: true,
+              ),
+              AndroidNotificationAction(
+                _stopAction,
+                _chinese ? '停止' : 'Stop',
+                cancelNotification: true,
+              ),
+            ],
+          ),
+          iOS: const DarwinNotificationDetails(
+            categoryIdentifier: _recordingCategory,
+          ),
+        ),
+      );
+    } catch (_) {
+      // Best effort: the app shows the question too.
+    }
+  }
+
+  /// The recording went on or ended: the question is moot.
+  Future<void> cancelStillRecording() async {
+    if (!_mobile || !_ready) return;
+    try {
+      await _plugin.cancel(id: _recordingId);
+    } catch (_) {}
+  }
+
+  /// A recording stopped by itself after [minutes] without speech.
+  Future<void> notifyRecordingStopped({
+    required String title,
+    required int minutes,
+  }) async {
+    final heading = _chinese ? '录音已停止' : 'Recording stopped';
+    final body = _chinese
+        ? '「$title」$minutes 分钟没人说话，已停止并开始生成纪要。'
+        : '"$title" had no speech for $minutes min, so it stopped and the '
+              'notes are being written.';
+    if (!_mobile) {
+      await ExternalConnectorsService.sendDesktopNotification(heading, body);
+      return;
+    }
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: _recordingId,
+        title: heading,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            'still_recording',
+            _chinese ? '录音提醒' : 'Recording reminders',
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+      );
+    } catch (_) {}
+  }
 
   /// Phones: tells the user a meeting's notes are written, when that
   /// happened with VoxBar in the background (the phone went back in the

@@ -24,6 +24,10 @@ class LiveCaptureStore {
   /// Elapsed seconds of the active recording (1 Hz).
   final ValueNotifier<int> elapsedSeconds = ValueNotifier<int>(0);
 
+  /// Something about the recording the user should know or answer: it has
+  /// gone long without speech, or the microphone is held by a call.
+  final ValueNotifier<LiveNotice?> notice = ValueNotifier<LiveNotice?>(null);
+
   /// Playback position updates (10 Hz) for the transcript scrubber.
   final ValueNotifier<PlaybackStateSnapshot> playback =
       ValueNotifier<PlaybackStateSnapshot>(const PlaybackStateSnapshot());
@@ -38,7 +42,6 @@ class LiveCaptureStore {
   bool isMicMuted = false;
   bool micStreamEnabled = true;
   bool systemStreamEnabled = true;
-  InactivityAlert? lastInactivityAlert;
   List<KnowledgeCard> mentionedCards = [];
 
   void dispose() {
@@ -46,5 +49,20 @@ class LiveCaptureStore {
     partial.dispose();
     elapsedSeconds.dispose();
     playback.dispose();
+    notice.dispose();
   }
+}
+
+enum LiveNoticeKind {
+  /// No speech for [LiveNotice.minutes]: keep recording or stop?
+  stillRecording,
+
+  /// The microphone is held by something else (a phone call).
+  micInterrupted,
+}
+
+class LiveNotice {
+  const LiveNotice(this.kind, {this.minutes = 0});
+  final LiveNoticeKind kind;
+  final int minutes;
 }

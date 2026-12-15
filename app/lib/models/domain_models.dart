@@ -2670,8 +2670,8 @@ class WorkspaceSettings {
     this.recordingEnvironment = 'normal',
     this.vadSilenceTailMs = 1100,
     this.vadMaxSegmentMs = 14000,
-    this.inactivityAutoPauseSec = 120,
-    this.inactivityAutoStopSec = 300,
+    this.silenceReminderMinutes = 30,
+    this.silenceStopMinutes = 60,
     this.compactBarEnabled = true,
     this.checkForUpdates = true,
     this.dictationSkillId = 'rw_clean',
@@ -2766,8 +2766,13 @@ class WorkspaceSettings {
   final String recordingEnvironment;
   final int vadSilenceTailMs;
   final int vadMaxSegmentMs;
-  final int inactivityAutoPauseSec;
-  final int inactivityAutoStopSec;
+  /// A recording without speech for this long asks "Still recording?"
+  /// (0: never); speech or "Keep" starts the count again.
+  final int silenceReminderMinutes;
+
+  /// ...and stops after this long (0: never). Silence never pauses a
+  /// recording: talk after a quiet stretch is transcribed as it comes.
+  final int silenceStopMinutes;
   final bool compactBarEnabled;
 
   /// Look for a newer release (GitHub) once a day.
@@ -2854,8 +2859,8 @@ class WorkspaceSettings {
     String? recordingEnvironment,
     int? vadSilenceTailMs,
     int? vadMaxSegmentMs,
-    int? inactivityAutoPauseSec,
-    int? inactivityAutoStopSec,
+    int? silenceReminderMinutes,
+    int? silenceStopMinutes,
     bool? compactBarEnabled,
     bool? checkForUpdates,
     String? dictationSkillId,
@@ -2915,9 +2920,9 @@ class WorkspaceSettings {
     recordingEnvironment: recordingEnvironment ?? this.recordingEnvironment,
     vadSilenceTailMs: vadSilenceTailMs ?? this.vadSilenceTailMs,
     vadMaxSegmentMs: vadMaxSegmentMs ?? this.vadMaxSegmentMs,
-    inactivityAutoPauseSec:
-        inactivityAutoPauseSec ?? this.inactivityAutoPauseSec,
-    inactivityAutoStopSec: inactivityAutoStopSec ?? this.inactivityAutoStopSec,
+    silenceReminderMinutes:
+        silenceReminderMinutes ?? this.silenceReminderMinutes,
+    silenceStopMinutes: silenceStopMinutes ?? this.silenceStopMinutes,
     compactBarEnabled: compactBarEnabled ?? this.compactBarEnabled,
     checkForUpdates: checkForUpdates ?? this.checkForUpdates,
     dictationSkillId: dictationSkillId ?? this.dictationSkillId,
@@ -2986,8 +2991,8 @@ class WorkspaceSettings {
     'recordingEnvironment': recordingEnvironment,
     'vadSilenceTailMs': vadSilenceTailMs,
     'vadMaxSegmentMs': vadMaxSegmentMs,
-    'inactivityAutoPauseSec': inactivityAutoPauseSec,
-    'inactivityAutoStopSec': inactivityAutoStopSec,
+    'silenceReminderMinutes': silenceReminderMinutes,
+    'silenceStopMinutes': silenceStopMinutes,
     'compactBarEnabled': compactBarEnabled,
     'checkForUpdates': checkForUpdates,
     'dictationSkillId': dictationSkillId,
@@ -3059,8 +3064,8 @@ class WorkspaceSettings {
     recordingEnvironment: (json['recordingEnvironment'] as String?) ?? 'normal',
     vadSilenceTailMs: (json['vadSilenceTailMs'] as int?) ?? 1100,
     vadMaxSegmentMs: (json['vadMaxSegmentMs'] as int?) ?? 14000,
-    inactivityAutoPauseSec: (json['inactivityAutoPauseSec'] as int?) ?? 120,
-    inactivityAutoStopSec: (json['inactivityAutoStopSec'] as int?) ?? 300,
+    silenceReminderMinutes: (json['silenceReminderMinutes'] as int?) ?? 30,
+    silenceStopMinutes: (json['silenceStopMinutes'] as int?) ?? 60,
     compactBarEnabled: (json['compactBarEnabled'] as bool?) ?? true,
     checkForUpdates: (json['checkForUpdates'] as bool?) ?? true,
     dictationSkillId: (json['dictationSkillId'] as String?) ?? 'rw_clean',

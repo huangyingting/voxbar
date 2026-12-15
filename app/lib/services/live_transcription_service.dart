@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -117,15 +118,18 @@ class DecodedWavAudio {
   final int durationMs;
 }
 
+/// A recording has gone without speech for a while: ask whether it is
+/// still wanted ([shouldRemind], once per quiet stretch) or stop it
+/// ([shouldAutoStop]). See [WorkspaceSettings.silenceReminderMinutes].
 class InactivityAlert {
   const InactivityAlert({
     required this.silentSeconds,
-    required this.shouldAutoPause,
-    required this.shouldAutoStop,
+    this.shouldRemind = false,
+    this.shouldAutoStop = false,
   });
 
   final int silentSeconds;
-  final bool shouldAutoPause;
+  final bool shouldRemind;
   final bool shouldAutoStop;
 }
 
@@ -1614,6 +1618,7 @@ class LiveTranscriptionService {
       case PipelineSpeaking(:final speaking):
         _speaking[channel] = speaking;
         _lastSpeechAt = DateTime.now();
+        _silenceReminded = false;
         diagnostics?.updateTelemetry(
           (cur) => cur.copyWith(
             vadMicSpeaking: channel == AudioChannel.mic
@@ -1965,23 +1970,45 @@ class LiveTranscriptionService {
     }
   }
 
-  void _checkInactivity() {
+  void _checkInactivity() => checkSilenceAt(DateTime.now());
+
+  /// Whether this quiet stretch has been reminded of.
+  bool _silenceReminded = false;
+
+  /// The microphone is held by something else (a phone call): that quiet
+  /// isn't the meeting's.
+  bool micInterrupted = false;
+
+  /// The user wants the recording to go on: the silence count restarts.
+  void keepRecording() {
+    _lastSpeechAt = DateTime.now();
+    _silenceReminded = false;
+  }
+
+  /// Asks for a reminder or a stop once the recording has gone without
+  /// speech long enough. Silence never pauses: speech after it is
+  /// transcribed as it comes.
+  @visibleForTesting
+  void checkSilenceAt(DateTime now) {
     if (!_running || _paused || _lastSpeechAt == null) return;
     // Speech going on: speech events only mark when it starts and stops.
-    if (_speaking.values.any((s) => s)) _lastSpeechAt = DateTime.now();
-    final silentSeconds = DateTime.now().difference(_lastSpeechAt!).inSeconds;
-    final pauseThresholdSec = _settings.inactivityAutoPauseSec;
-    final stopThresholdSec = _settings.inactivityAutoStopSec;
-    if ((pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec) ||
-        (stopThresholdSec > 0 && silentSeconds >= stopThresholdSec)) {
+    if (_speaking.values.any((s) => s) || micInterrupted) {
+      _lastSpeechAt = now;
+      _silenceReminded = false;
+    }
+    final silentSeconds = now.difference(_lastSpeechAt!).inSeconds;
+    final remindSec = _settings.silenceReminderMinutes * 60;
+    final stopSec = _settings.silenceStopMinutes * 60;
+    if (stopSec > 0 && silentSeconds >= stopSec) {
       _safeEmitInactivity(
-        InactivityAlert(
-          silentSeconds: silentSeconds,
-          shouldAutoPause:
-              pauseThresholdSec > 0 && silentSeconds >= pauseThresholdSec,
-          shouldAutoStop:
-              stopThresholdSec > 0 && silentSeconds >= stopThresholdSec,
-        ),
+        InactivityAlert(silentSeconds: silentSeconds, shouldAutoStop: true),
+      );
+    } else if (remindSec > 0 &&
+        silentSeconds >= remindSec &&
+        !_silenceReminded) {
+      _silenceReminded = true;
+      _safeEmitInactivity(
+        InactivityAlert(silentSeconds: silentSeconds, shouldRemind: true),
       );
     }
   }

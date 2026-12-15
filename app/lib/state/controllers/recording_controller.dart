@@ -109,6 +109,7 @@ class RecordingController extends WorkspaceDomain {
     _partialSub?.cancel();
     _speakerSub?.cancel();
     _inactivitySub?.cancel();
+    _interruptionSub?.cancel();
     _levelSub?.cancel();
     _playbackSub?.cancel();
     super.dispose();
@@ -139,6 +140,10 @@ class RecordingController extends WorkspaceDomain {
   Future<void> _turnWork = Future.value();
 
   StreamSubscription<InactivityAlert>? _inactivitySub;
+  StreamSubscription<bool>? _interruptionSub;
+
+  /// Where in the recording the microphone was taken (a call), while it is.
+  int? _interruptedAtSeconds;
 
   StreamSubscription<AudioChannelLevels>? _levelSub;
 
@@ -180,6 +185,7 @@ class RecordingController extends WorkspaceDomain {
     _partialSub?.cancel();
     _speakerSub?.cancel();
     _inactivitySub?.cancel();
+    _interruptionSub?.cancel();
     _levelSub?.cancel();
 
     _levelSub = audioCapture.channelLevels.listen((lvl) {
@@ -192,6 +198,12 @@ class RecordingController extends WorkspaceDomain {
     });
 
     _partialSub = liveTranscription.partialTranscripts.listen((partial) {
+      // Someone speaks again: the "Still recording?" question is answered.
+      if (partial.isActive &&
+          live.notice.value?.kind == LiveNoticeKind.stillRecording) {
+        live.notice.value = null;
+        unawaited(app.meetingReminders.cancelStillRecording());
+      }
       live.partialText = partial.isActive ? partial.text : '';
       live.partialSpeaker = partial.isActive ? partial.speakerLabel : '';
       live.partialIsInterim = partial.isActive && partial.isInterimResult;
@@ -218,25 +230,37 @@ class RecordingController extends WorkspaceDomain {
           });
     });
 
+    _interruptionSub = audioCapture.micInterruptions.listen(
+      _onMicInterruption,
+    );
+
     _inactivitySub = liveTranscription.inactivityAlerts.listen((alert) {
-      live.lastInactivityAlert = alert;
-      if (alert.shouldAutoStop && activeLiveSessionId != null) {
+      final session = activeLiveSession;
+      if (session == null) return;
+      final minutes = alert.silentSeconds ~/ 60;
+      if (alert.shouldAutoStop) {
+        live.notice.value = null;
         message(
-          txf('Session auto-stopped after {0}s of silence.', [
-            alert.silentSeconds,
-          ]),
+          txf('Recording stopped after {0} min without speech.', [minutes]),
         );
-        stopLiveSession();
-      } else if (alert.shouldAutoPause &&
-          activeLiveSession?.status == SessionStatus.recording) {
-        message(
-          txf('Silence detected ({0}s) — session auto-paused.', [
-            alert.silentSeconds,
-          ]),
+        unawaited(
+          app.meetingReminders.notifyRecordingStopped(
+            title: session.title,
+            minutes: minutes,
+          ),
         );
-        pauseOrResumeLiveSession();
-      } else {
-        notifyListeners();
+        unawaited(stopLiveSession());
+      } else if (alert.shouldRemind) {
+        live.notice.value = LiveNotice(
+          LiveNoticeKind.stillRecording,
+          minutes: minutes,
+        );
+        unawaited(
+          app.meetingReminders.notifyStillRecording(
+            title: session.title,
+            minutes: minutes,
+          ),
+        );
       }
     });
   }
@@ -480,7 +504,7 @@ class RecordingController extends WorkspaceDomain {
     live.isMicMuted = false;
     live.micStreamEnabled = session.audioMode != AudioSourceMode.systemAudio;
     live.systemStreamEnabled = session.audioMode != AudioSourceMode.microphone;
-    live.lastInactivityAlert = null;
+    live.notice.value = null;
     live.partialText = '';
     live.partialSpeaker = '';
     live.partialIsInterim = false;
@@ -763,12 +787,13 @@ class RecordingController extends WorkspaceDomain {
     String sessionId, {
     required String label,
     String kind = 'highlight',
+    int? offsetSeconds,
   }) async {
     final s = meetings.getSessionById(sessionId);
     if (s == null || label.trim().isEmpty) return;
     final marker = SessionMarker(
       id: 'mk_${uuid.v4().substring(0, 8)}',
-      offsetSeconds: s.durationSeconds,
+      offsetSeconds: offsetSeconds ?? s.durationSeconds,
       label: label.trim(),
       kind: kind,
     );
@@ -1024,6 +1049,54 @@ class RecordingController extends WorkspaceDomain {
     notifyListeners();
   }
 
+  /// The microphone was taken by a call ([taken]) or is back: say why the
+  /// recording is quiet, and mark the gap in the note.
+  void _onMicInterruption(bool taken) {
+    final session = activeLiveSession;
+    if (session == null) return;
+    liveTranscription.micInterrupted = taken;
+    if (taken) {
+      _interruptedAtSeconds ??= session.durationSeconds;
+      live.notice.value = const LiveNotice(LiveNoticeKind.micInterrupted);
+      return;
+    }
+    final from = _interruptedAtSeconds;
+    _interruptedAtSeconds = null;
+    if (live.notice.value?.kind == LiveNoticeKind.micInterrupted) {
+      live.notice.value = null;
+    }
+    liveTranscription.keepRecording();
+    if (from == null) return;
+    unawaited(
+      addSessionMarker(
+        session.id,
+        label: txf('Phone call {0}–{1}', [
+          _clock(from),
+          _clock(session.durationSeconds),
+        ]),
+        kind: 'interruption',
+        offsetSeconds: from,
+      ),
+    );
+  }
+
+  static String _clock(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds ~/ 60) % 60;
+    final s = seconds % 60;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  }
+
+  /// "Still recording?" answered Keep: the silence count starts again.
+  void keepRecording() {
+    liveTranscription.keepRecording();
+    if (live.notice.value?.kind == LiveNoticeKind.stillRecording) {
+      live.notice.value = null;
+    }
+    unawaited(app.meetingReminders.cancelStillRecording());
+  }
+
   Future<void> stopLiveSession() async {
     if (_stoppingLiveSession) return;
     final liveSession = activeLiveSession;
@@ -1055,6 +1128,8 @@ class RecordingController extends WorkspaceDomain {
       live.partialSpeaker = '';
       live.partialIsInterim = false;
       live.partial.value = null;
+      live.notice.value = null;
+      unawaited(app.meetingReminders.cancelStillRecording());
       live.levels.value = const AudioLevelsSnapshot(mic: 0.04, system: 0.04);
       shell.compactBarVisible = false;
       activeLiveSessionId = null;

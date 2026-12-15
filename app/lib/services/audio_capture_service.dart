@@ -178,6 +178,32 @@ class AudioCaptureService {
   Stream<AudioLevelsSnapshot> get channelLevels => _levelsController.stream;
   Stream<AudioPcmFrame> get pcmFrames => _pcmController.stream;
 
+  /// The microphone taken by a call or another app (`true`), or back.
+  Stream<bool> get micInterruptions => _interruptions.stream;
+  final StreamController<bool> _interruptions =
+      StreamController<bool>.broadcast();
+
+  /// Native capture reports the microphone taken and back (iOS audio
+  /// interruptions, Android's silenced recordings).
+  void _listenForInterruptions() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'captureInterrupted') return null;
+      final args = (call.arguments as Map?) ?? const {};
+      final active = args['active'] == true;
+      diagnostics?.info(
+        'audio',
+        active ? 'Microphone taken by a call' : 'Microphone back',
+      );
+      if (!_interruptions.isClosed) _interruptions.add(active);
+      return null;
+    });
+  }
+
+  @visibleForTesting
+  void debugInterrupt(bool active) {
+    if (!_interruptions.isClosed) _interruptions.add(active);
+  }
+
   /// Feeds [frame] to [pcmFrames] as if it had been captured, for tests and
   /// benchmarks that replay recordings in real time.
   @visibleForTesting
@@ -580,6 +606,7 @@ class AudioCaptureService {
       if (result != null && result['ok'] == true) {
         _usingNative = true;
         _discardFallbackPcmSink();
+        _listenForInterruptions();
         final nativePath = (result['filePath'] as String?) ?? outPath;
         _currentOutputPath = nativePath;
         final engineLabel =
@@ -1001,6 +1028,7 @@ class AudioCaptureService {
       unawaited(sink.close().catchError((_) {}));
     }
     if (!_levelController.isClosed) _levelController.close();
+    if (!_interruptions.isClosed) _interruptions.close();
     if (!_levelsController.isClosed) _levelsController.close();
     if (!_pcmController.isClosed) _pcmController.close();
   }
