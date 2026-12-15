@@ -16,8 +16,13 @@ const Usage = `voxbar-server                     serve the API
 voxbar-server feedback [-n 20]    the newest problem reports
 voxbar-server feedback show REF   one report in full (FB-1A2B3C4D or its ID)
 voxbar-server stats [-days 30]    what opted-in apps reported: versions, health, use
+voxbar-server status              the notice and minimum app version the apps are told
+voxbar-server status set -level warning -en "…" -zh "…" [-min-version 1.6.0]
+voxbar-server status set -no-notice | -min-version ""
+voxbar-server status clear
+voxbar-server healthcheck         exit 0 when this server answers /readyz (Docker)
 
-Commands read the database in VOXBAR_DATABASE_URL.`
+Commands read the database in VOXBAR_DATABASE_URL (or DATABASE_URL).`
 
 // Run runs the operator command [args] against [st].
 func Run(ctx context.Context, st store.Store, args []string, w io.Writer) error {
@@ -47,6 +52,8 @@ func Run(ctx context.Context, st store.Store, args []string, w io.Writer) error 
 			return err
 		}
 		return Stats(ctx, st, w, *days, time.Now())
+	case "status":
+		return Status(ctx, st, w, args[1:])
 	}
 	return fmt.Errorf("unknown command %q\n\n%s", args[0], Usage)
 }

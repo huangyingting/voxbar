@@ -103,3 +103,49 @@ func TestStatsSummarizeWhatAppsReported(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusCommands(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	run := func(args ...string) (string, error) {
+		var out strings.Builder
+		err := Run(ctx, st, append([]string{"status"}, args...), &out)
+		return out.String(), err
+	}
+
+	if out, _ := run(); !strings.Contains(out, "No notice") {
+		t.Fatalf("empty: %q", out)
+	}
+	if _, err := run("set", "-level", "warning", "-en", "AI notes are slow.", "-zh", "AI 纪要较慢。", "-min-version", "1.6.0"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.ServiceStatus(ctx)
+	if got.NoticeLevel != "warning" || got.NoticeZH != "AI 纪要较慢。" || got.MinAppVersion != "1.6.0" {
+		t.Fatalf("set: %+v", got)
+	}
+	// Removing the notice keeps the minimum version.
+	if _, err := run("set", "-no-notice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.ServiceStatus(ctx); got.NoticeEN != "" || got.MinAppVersion != "1.6.0" {
+		t.Fatalf("no notice: %+v", got)
+	}
+	if out, _ := run(); !strings.Contains(out, "Minimum app version: 1.6.0") {
+		t.Fatalf("show: %q", out)
+	}
+	for _, bad := range [][]string{
+		{"set", "-level", "urgent", "-en", "x"},
+		{"set", "-min-version", "v1.6"},
+		{"bogus"},
+	} {
+		if _, err := run(bad...); err == nil {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+	if _, err := run("clear"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.ServiceStatus(ctx); got.MinAppVersion != "" {
+		t.Fatalf("clear: %+v", got)
+	}
+}

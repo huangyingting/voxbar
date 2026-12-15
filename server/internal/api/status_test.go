@@ -1,50 +1,46 @@
 package api
 
 import (
+	"context"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/huangyingting/voxbar/server/internal/store"
 )
 
-func TestServiceStatusComesFromItsFileAndFollowsIt(t *testing.T) {
+func TestServiceStatusComesFromTheStoreAndFollowsIt(t *testing.T) {
 	h := newHarness(t)
 	if status, body := h.do("GET", "/v1/status", "", nil); status != http.StatusOK || body["notice"] != nil || body["min_app_version"] != "" {
-		t.Fatalf("no file: %d %v", status, body)
+		t.Fatalf("nothing set: %d %v", status, body)
 	}
 
-	path := filepath.Join(t.TempDir(), "status.json")
-	h.srv.status.path = path
-	write := func(text string, mod time.Time) {
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+	set := func(st store.ServiceStatus) {
+		if err := h.store.SetServiceStatus(context.Background(), st); err != nil {
 			t.Fatal(err)
 		}
-		_ = os.Chtimes(path, mod, mod)
 		h.now = h.now.Add(10 * time.Second) // past the re-read interval
 	}
-	write(`{"notice": {"level": "warning", "en": "AI is slow right now.", "zh": "AI 当前较慢。"}, "min_app_version": "1.4.60"}`,
-		time.Unix(1000, 0))
+	set(store.ServiceStatus{NoticeLevel: "warning", NoticeEN: "AI is slow right now.", NoticeZH: "AI 当前较慢。", MinAppVersion: "1.4.60"})
 	_, body := h.do("GET", "/v1/status", "", nil)
 	notice, _ := body["notice"].(map[string]any)
 	if notice["en"] != "AI is slow right now." || notice["level"] != "warning" || body["min_app_version"] != "1.4.60" {
 		t.Fatalf("status: %v", body)
 	}
-	// Edited: the next request sees it, without a restart.
-	write(`{"min_app_version": "1.4.61"}`, time.Unix(2000, 0))
+	// Changed: the next request after a few seconds sees it, without a restart.
+	set(store.ServiceStatus{MinAppVersion: "1.4.61"})
 	if _, body := h.do("GET", "/v1/status", "", nil); body["notice"] != nil || body["min_app_version"] != "1.4.61" {
-		t.Fatalf("edited: %v", body)
+		t.Fatalf("changed: %v", body)
 	}
 }
 
 func TestAppsOlderThanTheMinimumAreAskedToUpdate(t *testing.T) {
 	h := newHarness(t)
 	token := h.signup("ada@example.com")["access_token"].(string)
-	path := filepath.Join(t.TempDir(), "status.json")
-	if err := os.WriteFile(path, []byte(`{"min_app_version": "1.4.60"}`), 0o600); err != nil {
+	if err := h.store.SetServiceStatus(context.Background(), store.ServiceStatus{MinAppVersion: "1.4.60"}); err != nil {
 		t.Fatal(err)
 	}
-	h.srv.status.path = path
+	h.now = h.now.Add(10 * time.Second) // past the re-read interval
 
 	for client, want := range map[string]int{
 		"voxbar/1.4.57 (macos 15.1; arm64; en)": http.StatusUpgradeRequired,

@@ -19,6 +19,7 @@ type Memory struct {
 	usage     map[[3]string]Usage // account, period, feature
 	feedback  []Feedback
 	telemetry map[[2]string]Telemetry // install, period start
+	status    ServiceStatus
 }
 
 func (m *Memory) now() time.Time {
