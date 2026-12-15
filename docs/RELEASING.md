@@ -16,7 +16,7 @@ feature work ──► dev ──(Release PR)──► main
 | **stable** | Merging the Release PR into `main` | Release `vX.Y.Z`, marked **latest**; image `:X.Y.Z` and `:latest`; VoxBar Cloud deployed; TestFlight and Google Play when configured | Everyone. Apps offer it as an update within a day. |
 
 - Work happens on `dev`, by pushing to it or through pull requests into it. `main` changes only by pull request, and only by releases. Both require the *CI result* and CodeQL checks.
-- Pull requests are tested and built (version `X.Y.Z-pr.N`) but never published. A push that only changes documentation (`docs/`, Markdown, `LICENSE`) doesn't run CI.
+- Pull requests into `dev` are tested and built (version `X.Y.Z-pr.N`) but never published. Pull requests into `main` come from `dev` or a `hotfix/…` branch, whose own runs test the same commit. A push that only changes documentation (`docs/`, Markdown, `LICENSE`) doesn't run CI.
 - Every commit on `dev` and `main` is tested in full. Runs there are never cancelled; only a newer push to the same pull request cancels the older run. Publishing takes turns per channel, and a nightly whose commit is no longer `dev`'s newest is not published. Nothing is published unless *CI result* passed.
 
 ## Versions

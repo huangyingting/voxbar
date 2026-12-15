@@ -11,7 +11,7 @@ name: VoxBar CI & Multi-Platform Release
 # run the same checks locally.
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, 'hotfix/**']
     tags: ['v*']
     # Documentation alone doesn't need a build (tags always build).
     paths:
@@ -20,9 +20,11 @@ on:
       - '!**/*.md'
       - '!LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
-  # Pull requests always run, so the required "CI result" check reports.
+  # Pull requests into dev run here. Those into main come from dev or a
+  # hotfix/ branch, whose own push runs test the same commit (and report
+  # the required "CI result" check on it).
   pull_request:
-    branches: [main, dev]
+    branches: [dev]
   workflow_dispatch:
     inputs:
       channel:
