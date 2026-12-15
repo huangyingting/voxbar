@@ -518,7 +518,11 @@ import UserNotifications
       isPaused = false
       isInterrupted = false
 
-      input.installTap(onBus: 0, bufferSize: 1600, format: inputFormat) { [weak self] buffer, _ in
+      // 100 ms of audio per buffer at the hardware rate (as on Android):
+      // each buffer wakes the app and crosses into Dart, and Apple's
+      // supported range starts there (1600 frames was 33 ms at 48 kHz).
+      let tapFrames = AVAudioFrameCount(max(1600, inputFormat.sampleRate / 10))
+      input.installTap(onBus: 0, bufferSize: tapFrames, format: inputFormat) { [weak self] buffer, _ in
         guard let self = self,
               !self.isPaused,
               !self.isInterrupted,
