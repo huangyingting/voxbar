@@ -115,7 +115,15 @@ void main() {
 
     test('a body over the limit is refused', () async {
       final big = 'x' * (McpServerService.maxRequestBodyBytes + 1);
-      expect(await post(body: big), HttpStatus.requestEntityTooLarge);
+      // The server answers 413 and closes while the client may still be
+      // sending: either way the request is refused, never read in full.
+      try {
+        expect(await post(body: big), HttpStatus.requestEntityTooLarge);
+      } on HttpException catch (e) {
+        expect(e.message, contains('Connection closed'));
+      } on SocketException {
+        // Reset by the server mid-upload: refused too.
+      }
     });
   });
 }
