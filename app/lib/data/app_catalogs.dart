@@ -523,6 +523,18 @@ class AppCatalogs {
     ),
   ];
 
+  /// Model files an earlier catalog downloaded (path under the models
+  /// folder) and the files that replaced them; the old ones are deleted once
+  /// the new ones are downloaded.
+  static const Map<String, String> supersededModelFiles = {
+    'diar_streaming_sortformer_4spk-v2.1.onnx':
+        'diar_streaming_sortformer_4spk-v2.1.int8.onnx',
+    'diar_streaming_sortformer_8spk-v1.onnx':
+        'diar_streaming_sortformer_8spk-v1.int8.onnx',
+    'sensevoice-small-int8/sensevoice-small.int8.onnx':
+        'sensevoice-small-int8/sensevoice-small.s8.int8.onnx',
+  };
+
   static const String voxbarCloudProviderId = 'voxbar-cloud';
 
   /// Where VoxBar Cloud runs.
@@ -689,7 +701,7 @@ class AppCatalogs {
       sizeLabel: '215 MB',
       sizeBytes: 224895668,
       ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/gigaam-v3/model.int8.onnx',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/gigaam-v3/model.int8.onnx',
       fileName: 'model.int8.onnx',
       sha256:
           'd5fea8df94263c285e54b21e5774b707c707192d3bdbeffd7b1eb07fb6743b35',
@@ -698,13 +710,13 @@ class AppCatalogs {
       files: [
         ModelFileArtifact(
           fileName: 'model.int8.onnx',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/gigaam-v3/model.int8.onnx',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/gigaam-v3/model.int8.onnx',
           sizeBytes: 224893661,
           sha256: 'd5fea8df94263c285e54b21e5774b707c707192d3bdbeffd7b1eb07fb6743b35',
         ),
         ModelFileArtifact(
           fileName: 'tokens.txt',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/gigaam-v3/tokens.txt',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/gigaam-v3/tokens.txt',
           sizeBytes: 2007,
           sha256: '142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd',
         ),
@@ -716,30 +728,30 @@ class AppCatalogs {
       name: 'SenseVoice Small (INT8 ONNX)',
       family: 'FunAudioLLM SenseVoice',
       kind: LocalModelKind.asr,
-      sizeLabel: '228 MB',
-      sizeBytes: 239549735,
+      sizeLabel: '230 MB',
+      sizeBytes: 241289063,
       ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/sensevoice-small-int8/model.int8.onnx',
-      fileName: 'sensevoice-small.int8.onnx',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/sensevoice-small-int8/model.s8.int8.onnx',
+      fileName: 'sensevoice-small.s8.int8.onnx',
       sha256:
-          'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
+          '4aa521759a4fac6745de62d5a6360bcfa04bf41efaaaf4f8100cd2fc10d82787',
       runtimeEngine: 'onnx-asr',
       languages: ['中文 (zh)', '粤语 (yue)', 'English', '日本語', '한국어'],
       files: [
         ModelFileArtifact(
-          fileName: 'sensevoice-small.int8.onnx',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/sensevoice-small-int8/model.int8.onnx',
-          sizeBytes: 239233841,
-          sha256: 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
+          fileName: 'sensevoice-small.s8.int8.onnx',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/sensevoice-small-int8/model.s8.int8.onnx',
+          sizeBytes: 240973169,
+          sha256: '4aa521759a4fac6745de62d5a6360bcfa04bf41efaaaf4f8100cd2fc10d82787',
         ),
         ModelFileArtifact(
           fileName: 'tokens.txt',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/sensevoice-small-int8/tokens.txt',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/sensevoice-small-int8/tokens.txt',
           sizeBytes: 315894,
           sha256: 'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc',
         ),
       ],
-      description: 'Ultra-light 228 MB INT8 ONNX multilingual ASR tuned for Mandarin, Cantonese, English, Japanese, and Korean — ideal for pocket phone recording.',
+      description: 'Ultra-light 230 MB INT8 ONNX multilingual ASR tuned for Mandarin, Cantonese, English, Japanese, and Korean — ideal for pocket phone recording.',
     ),
     LocalModelSpec(
       id: 'cohere-transcribe-2-nano-q5_k',
@@ -749,7 +761,7 @@ class AppCatalogs {
       sizeLabel: '339 MB',
       sizeBytes: 338856000,
       ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/cohere-transcribe-2-nano/cohere-transcribe-2-nano-q5_k.gguf',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/cohere-transcribe-2-nano/cohere-transcribe-2-nano-q5_k.gguf',
       fileName: 'cohere-transcribe-2-nano-q5_k.gguf',
       sha256:
           '3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe',
@@ -780,7 +792,7 @@ class AppCatalogs {
       sizeLabel: '1.52 GB',
       sizeBytes: 1517371360,
       ramRequirementGb: 4,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/cohere-transcribe-2/cohere-transcribe-2-q5_k.gguf',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/cohere-transcribe-2/cohere-transcribe-2-q5_k.gguf',
       fileName: 'cohere-transcribe-2-q5_k.gguf',
       sha256:
           'f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41',
@@ -813,7 +825,7 @@ class AppCatalogs {
       sizeLabel: '1.72 MB',
       sizeBytes: 1807522,
       ramRequirementGb: 1,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/silero-vad/silero_vad.onnx',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/silero-vad/silero_vad.onnx',
       fileName: 'silero_vad.onnx',
       sha256:
           'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28',
@@ -829,7 +841,7 @@ class AppCatalogs {
       sizeLabel: '25.3 MB',
       sizeBytes: 26530309,
       ramRequirementGb: 1,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/wespeaker-voxceleb-resnet34-LM/voxceleb_resnet34_LM.onnx',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/wespeaker-voxceleb-resnet34-LM/voxceleb_resnet34_LM.onnx',
       fileName: 'voxceleb_resnet34_LM.onnx',
       sha256:
           '7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068',
@@ -845,7 +857,7 @@ class AppCatalogs {
       sizeLabel: '8.3 MB',
       sizeBytes: 8722707,
       ramRequirementGb: 1,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/dpdfnet/baseline.onnx',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/dpdfnet/baseline.onnx',
       fileName: 'dpdfnet_baseline.onnx',
       sha256:
           '371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0',
@@ -855,32 +867,32 @@ class AppCatalogs {
     ),
     LocalModelSpec(
       id: 'sortformer-4spk',
-      name: 'Sortformer Streaming 4-Speaker v2.1',
+      name: 'Sortformer Streaming 4-Speaker v2.1 (INT8)',
       family: 'NVIDIA Sortformer',
       kind: LocalModelKind.diarizer,
-      sizeLabel: '469 MB',
-      sizeBytes: 492243003,
-      ramRequirementGb: 4,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/sortformer-4spk/diar_streaming_sortformer_4spk-v2.1.onnx',
-      fileName: 'diar_streaming_sortformer_4spk-v2.1.onnx',
+      sizeLabel: '174 MB',
+      sizeBytes: 182478940,
+      ramRequirementGb: 2,
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/sortformer-4spk/diar_streaming_sortformer_4spk-v2.1.int8.onnx',
+      fileName: 'diar_streaming_sortformer_4spk-v2.1.int8.onnx',
       sha256:
-          'f010a62654fd6d2adb70166265df2e53f5a766e354d2cce152b4c7966a04d02d',
+          '2a275764cab5211463e26492abbfbc15eedb30d9a05713cbc79a20f14a0af6f5',
       runtimeEngine: 'onnx-diarizer',
       languages: ['Language-agnostic'],
       description: 'Separates up to 4 speakers live during recordings (NVIDIA Streaming Sortformer v2.1).',
     ),
     LocalModelSpec(
       id: 'ultra-sortformer-8spk',
-      name: 'Ultra Sortformer 8-Speaker v1',
+      name: 'Ultra Sortformer 8-Speaker v1 (INT8)',
       family: 'NVIDIA Sortformer',
       kind: LocalModelKind.diarizer,
-      sizeLabel: '469 MB',
-      sizeBytes: 492246192,
-      ramRequirementGb: 4,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/ultra-sortformer-8spk/diar_streaming_sortformer_8spk-v1.onnx',
-      fileName: 'diar_streaming_sortformer_8spk-v1.onnx',
+      sizeLabel: '174 MB',
+      sizeBytes: 182479845,
+      ramRequirementGb: 2,
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/ultra-sortformer-8spk/diar_streaming_sortformer_8spk-v1.int8.onnx',
+      fileName: 'diar_streaming_sortformer_8spk-v1.int8.onnx',
       sha256:
-          'f8dda3268c0a7009446b44edea789b25e4a01aae921c28da712050c74b75a252',
+          '3680f7eaca6095d7adf22c12b5cd566e14a03f5a43b4e49c6bce6c55e812cb09',
       runtimeEngine: 'onnx-diarizer',
       languages: ['Language-agnostic'],
       description: 'Separates up to 8 speakers live, for meetings with more than 4 voices.',
@@ -893,7 +905,7 @@ class AppCatalogs {
       sizeLabel: '101 MB',
       sizeBytes: 105561475,
       ramRequirementGb: 2,
-      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/nemotron3-diarization/step_int8.onnx',
+      downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/nemotron3-diarization/step_int8.onnx',
       fileName: 'step_int8.onnx',
       sha256:
           '1f18a5aed4909677d3618c9e6ed6e3003720b6d6e766f0f8b337aa4fcb0a9d2a',
@@ -902,25 +914,25 @@ class AppCatalogs {
       files: [
         ModelFileArtifact(
           fileName: 'step_int8.onnx',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/nemotron3-diarization/step_int8.onnx',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/nemotron3-diarization/step_int8.onnx',
           sizeBytes: 103325385,
           sha256: '1f18a5aed4909677d3618c9e6ed6e3003720b6d6e766f0f8b337aa4fcb0a9d2a',
         ),
         ModelFileArtifact(
           fileName: 'embed.onnx',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/nemotron3-diarization/embed.onnx',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/nemotron3-diarization/embed.onnx',
           sizeBytes: 2102458,
           sha256: '2e8796e42286abe2e2d7d44a97fab7e5a7d06b2d4cbee82a3a0f730cfff84a33',
         ),
         ModelFileArtifact(
           fileName: 'mel_filters.bin',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/nemotron3-diarization/mel_filters.bin',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/nemotron3-diarization/mel_filters.bin',
           sizeBytes: 131584,
           sha256: 'bce5ec5f194a5913f6508cee5a85512e7bad2352db8fc28f5c6ff75af8b09137',
         ),
         ModelFileArtifact(
           fileName: 'silence_embeds.bin',
-          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf/nemotron3-diarization/silence_embeds.bin',
+          downloadUrl: 'https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3/nemotron3-diarization/silence_embeds.bin',
           sizeBytes: 2048,
           sha256: 'd4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7',
         ),

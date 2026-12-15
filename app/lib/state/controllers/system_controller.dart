@@ -371,7 +371,7 @@ class SystemController extends WorkspaceDomain {
   }
 
   /// One-tap configuration for Chinese pocket/mobile usage:
-  /// switches UI & ASR to Chinese, selects lightweight SenseVoice Small (228 MB),
+  /// switches UI & ASR to Chinese, selects lightweight SenseVoice Small (230 MB),
   /// enables low-power Pocket Mode, Wi-Fi-only downloads,
   /// and keeps the screen awake while recording.
   Future<void> applyChineseMobilePocketPreset({

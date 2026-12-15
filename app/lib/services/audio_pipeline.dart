@@ -494,74 +494,73 @@ void _pipelineMain(List<Object?> args) {
     ].join(', '),
   );
 
+  // Speech detection, echo cancelling and denoising keep pace with the
+  // recording: they run at the efficient quality of service.
+  void onFrame(List<Object?> m) {
+    final channel = AudioChannel.values[m[1]! as int];
+    final sampleRate = m[2]! as int;
+    final pcm = (m[3]! as TransferableTypedData).materialize().asUint8List();
+    final vad = vads[channel]!;
+    final wantsAudio = speakerAudio.contains(channel);
+    final samples = vad.silero != null || wantsAudio
+        ? pcm16To16kFloat(pcm, sampleRate)
+        : null;
+    if (!wantsAudio && samples != null) {
+      out.send(['speakerCount', channel.index, samples.length]);
+    }
+    final wasSpeaking = vad.isSpeaking;
+    final frame = AudioPcmFrame(
+      channel: channel,
+      sampleRate: sampleRate,
+      pcm16: pcm,
+      rms: m[4]! as double,
+      timestampMs: m[5]! as int,
+    );
+    if (echo != null) {
+      final pcm16k = _int16At16k(pcm, sampleRate, samples);
+      if (channel == AudioChannel.system) {
+        echo.addSystem(frame.timestampMs, pcm16k);
+      } else {
+        echo.addMic(frame.timestampMs, pcm16k);
+      }
+    }
+    final completed = vad.ingestFrame(
+      frame,
+      samples16k: samples,
+      heard:
+          channel == AudioChannel.mic && vad.silero != null && samples != null
+          ? micDenoiser?.heard(frame, samples)
+          : null,
+    );
+    if (wantsAudio && samples != null) {
+      feeds[channel]!.add(
+        samples,
+        speech: vad.isSpeaking || completed != null,
+        endMs: frame.timestampMs + frame.durationMs,
+      );
+    }
+    if (vad.isSpeaking != wasSpeaking) {
+      out.send(['speaking', channel.index, vad.isSpeaking]);
+    }
+    final onset = vad.takePauseOnset();
+    if (onset != null) {
+      out.send([
+        'onset',
+        _encodeSegment(onset, echo: isEcho(onset, finished: false)),
+      ]);
+    }
+    if (completed != null) {
+      out.send(['segment', _encodeSegment(completed, echo: isEcho(completed))]);
+    }
+  }
+
   final inbox = ReceivePort('voxbar-audio-pipeline-inbox');
   out.send(['ready', inbox.sendPort]);
   inbox.listen((message) {
     final m = message! as List<Object?>;
     switch (m[0]) {
       case 'frame':
-        final channel = AudioChannel.values[m[1]! as int];
-        final sampleRate = m[2]! as int;
-        final pcm = (m[3]! as TransferableTypedData)
-            .materialize()
-            .asUint8List();
-        final vad = vads[channel]!;
-        final wantsAudio = speakerAudio.contains(channel);
-        final samples = vad.silero != null || wantsAudio
-            ? pcm16To16kFloat(pcm, sampleRate)
-            : null;
-        if (!wantsAudio && samples != null) {
-          out.send(['speakerCount', channel.index, samples.length]);
-        }
-        final wasSpeaking = vad.isSpeaking;
-        final frame = AudioPcmFrame(
-          channel: channel,
-          sampleRate: sampleRate,
-          pcm16: pcm,
-          rms: m[4]! as double,
-          timestampMs: m[5]! as int,
-        );
-        if (echo != null) {
-          final pcm16k = _int16At16k(pcm, sampleRate, samples);
-          if (channel == AudioChannel.system) {
-            echo.addSystem(frame.timestampMs, pcm16k);
-          } else {
-            echo.addMic(frame.timestampMs, pcm16k);
-          }
-        }
-        final completed = vad.ingestFrame(
-          frame,
-          samples16k: samples,
-          heard:
-              channel == AudioChannel.mic &&
-                  vad.silero != null &&
-                  samples != null
-              ? micDenoiser?.heard(frame, samples)
-              : null,
-        );
-        if (wantsAudio && samples != null) {
-          feeds[channel]!.add(
-            samples,
-            speech: vad.isSpeaking || completed != null,
-            endMs: frame.timestampMs + frame.durationMs,
-          );
-        }
-        if (vad.isSpeaking != wasSpeaking) {
-          out.send(['speaking', channel.index, vad.isSpeaking]);
-        }
-        final onset = vad.takePauseOnset();
-        if (onset != null) {
-          out.send([
-            'onset',
-            _encodeSegment(onset, echo: isEcho(onset, finished: false)),
-          ]);
-        }
-        if (completed != null) {
-          out.send([
-            'segment',
-            _encodeSegment(completed, echo: isEcho(completed)),
-          ]);
-        }
+        EfficientThread.run(notesShim, () => onFrame(m));
       case 'config':
         for (final vad in vads.values) {
           if (m[1] != null) vad.maxSegmentMs = m[1]! as int;

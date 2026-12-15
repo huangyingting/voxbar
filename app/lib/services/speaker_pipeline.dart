@@ -249,9 +249,10 @@ class DiarizerStream {
 
   static Future<DiarizerStream?> open(
     NativeFfiEngineService ffi,
-    String modelPath,
-  ) async {
-    final opened = await ffi.openDiarizer(modelPath);
+    String modelPath, {
+    bool lowPower = false,
+  }) async {
+    final opened = await ffi.openDiarizer(modelPath, lowPower: lowPower);
     return opened == null ? null : DiarizerStream._(ffi, opened.$1, opened.$2);
   }
 
@@ -361,6 +362,7 @@ class ChannelSpeakerTracker {
     this.embeddingModelPath,
     this.fixedSpeaker,
     this.canBeYou = true,
+    this.lowPower = false,
   });
 
   /// Needed when [diarizerModelPath] or [embeddingModelPath] is set.
@@ -378,6 +380,11 @@ class ChannelSpeakerTracker {
   /// voice like theirs on the call (or their own voice echoed back) is
   /// someone else.
   final bool canBeYou;
+
+  /// Low-power mode: the next diarizer stream runs at a fraction of the CPU
+  /// and decides speakers a little later ([NativeFfiEngineService
+  /// .openDiarizer]). A stream already open keeps its pace.
+  bool lowPower;
 
   DiarizerStream? _stream;
   Future<DiarizerStream?>? _opening;
@@ -452,11 +459,12 @@ class ChannelSpeakerTracker {
     _streamBase = _samples;
     _skipped.clear();
     _slots.clear();
-    _opening = DiarizerStream.open(ffi!, diarizerModelPath!).then((s) {
-      _stream = s;
-      _opening = null;
-      return s;
-    });
+    _opening = DiarizerStream.open(ffi!, diarizerModelPath!, lowPower: lowPower)
+        .then((s) {
+          _stream = s;
+          _opening = null;
+          return s;
+        });
   }
 
   void _sendBatch() {

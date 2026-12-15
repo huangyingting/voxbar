@@ -789,8 +789,13 @@ VOXBAR_EXPORT void voxbar_diar_reset(void* handle) {
 }
 
 /* `path` is a Sortformer v2 .onnx file or a Nemotron 3 folder (embed.onnx,
- * step_int8.onnx, mel_filters.bin, silence_embeds.bin). */
-VOXBAR_EXPORT void* voxbar_diar_open(const char* path, int32_t threads) {
+ * step_int8.onnx, mel_filters.bin, silence_embeds.bin). `chunk_frames`
+ * (Sortformer; 0 = the model's own) sets how many 80 ms frames each step
+ * adds: each step also runs over the speaker cache and FIFO, so longer
+ * chunks cost less per second of audio (248 instead of 124: about 40% less
+ * CPU at the same speaker accuracy) and give speakers a little later. */
+VOXBAR_EXPORT void* voxbar_diar_open(const char* path, int32_t threads,
+                                     int32_t chunk_frames) {
   voxbar_clear_error();
   if (!path || !path[0]) {
     voxbar_set_error("invalid argument", "empty diarizer path");
@@ -807,6 +812,7 @@ VOXBAR_EXPORT void* voxbar_diar_open(const char* path, int32_t threads) {
     if (!d->step) goto fail;
     d->nspk = (int)vs_output_last_dim(d->step);
     d->chunk = vs_meta_int(d->step, "chunk_len", 124);
+    if (chunk_frames >= 16 && chunk_frames <= 1000) d->chunk = chunk_frames;
     d->fifo_cap = vs_meta_int(d->step, "fifo_len", 124);
     d->cache_cap = vs_meta_int(d->step, "spkcache_len", 188);
     d->rc = vs_meta_int(d->step, "right_context", 1);

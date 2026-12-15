@@ -11,7 +11,7 @@
 set -euo pipefail
 
 DIR="${1:?usage: $0 DIR}"
-HF=https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf
+HF=https://huggingface.co/huangyingting/voxbar-models/resolve/00fec157bd52a79d312fb65f332d009c8378dbc3
 
 sha() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -30,8 +30,8 @@ get() {
 }
 
 # Light preset: SenseVoice Small.
-get sensevoice-small-int8/model.int8.onnx sensevoice-small-int8/sensevoice-small.int8.onnx \
-  c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51
+get sensevoice-small-int8/model.s8.int8.onnx sensevoice-small-int8/sensevoice-small.s8.int8.onnx \
+  4aa521759a4fac6745de62d5a6360bcfa04bf41efaaaf4f8100cd2fc10d82787
 get sensevoice-small-int8/tokens.txt sensevoice-small-int8/tokens.txt \
   f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc
 # Balanced preset: Cohere Transcribe 2.0 Nano.
@@ -43,10 +43,10 @@ get dpdfnet/baseline.onnx dpdfnet_baseline.onnx \
 # Speakers: voice identity and the three diarizers.
 get wespeaker-voxceleb-resnet34-LM/voxceleb_resnet34_LM.onnx voxceleb_resnet34_LM.onnx \
   7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068
-get sortformer-4spk/diar_streaming_sortformer_4spk-v2.1.onnx diar_streaming_sortformer_4spk-v2.1.onnx \
-  f010a62654fd6d2adb70166265df2e53f5a766e354d2cce152b4c7966a04d02d
-get ultra-sortformer-8spk/diar_streaming_sortformer_8spk-v1.onnx diar_streaming_sortformer_8spk-v1.onnx \
-  f8dda3268c0a7009446b44edea789b25e4a01aae921c28da712050c74b75a252
+get sortformer-4spk/diar_streaming_sortformer_4spk-v2.1.int8.onnx diar_streaming_sortformer_4spk-v2.1.int8.onnx \
+  2a275764cab5211463e26492abbfbc15eedb30d9a05713cbc79a20f14a0af6f5
+get ultra-sortformer-8spk/diar_streaming_sortformer_8spk-v1.int8.onnx diar_streaming_sortformer_8spk-v1.int8.onnx \
+  3680f7eaca6095d7adf22c12b5cd566e14a03f5a43b4e49c6bce6c55e812cb09
 get nemotron3-diarization/step_int8.onnx nemotron3-diarization/step_int8.onnx \
   1f18a5aed4909677d3618c9e6ed6e3003720b6d6e766f0f8b337aa4fcb0a9d2a
 get nemotron3-diarization/embed.onnx nemotron3-diarization/embed.onnx \

@@ -992,7 +992,8 @@ class LiveTranscriptionService {
     return rtf == null || rtf <= maxInterimRealtimeFactor;
   }
 
-  /// ASR threads: the engine default, or 1 in low-power mode.
+  /// ASR threads: the engine default, or 1 in low-power mode (which also
+  /// runs it at the efficient quality of service on Apple platforms).
   static int? _asrThreads(WorkspaceSettings settings) =>
       settings.lowPowerMode ? 1 : null;
 
@@ -1318,6 +1319,7 @@ class LiveTranscriptionService {
       diarizerModelPath: diarizerId == null ? null : resolve!(diarizerId),
       embeddingModelPath: speechReady ? resolve(speakerEmbeddingModelId) : null,
       canBeYou: canBeYou,
+      lowPower: settings.lowPowerMode,
       fixedSpeaker:
           fixed ??
           (diarizerId == null
@@ -1361,6 +1363,8 @@ class LiveTranscriptionService {
   void setLowPowerMode(bool enabled) {
     if (_settings.lowPowerMode == enabled) return;
     _settings = _settings.copyWith(lowPowerMode: enabled);
+    _micSpeakers?.lowPower = enabled;
+    _systemSpeakers?.lowPower = enabled;
   }
 
   Future<void> pause() async {
@@ -1752,16 +1756,17 @@ class LiveTranscriptionService {
   /// speech resumes it is shown as the caption.
   void _speculate(AudioChannel channel, VadSegment segment) {
     final sessionId = _activeSessionId;
+    // Not in low-power mode, nor while nobody sees the captions: the
+    // segment waits for its final decode, and a speculation is lost work
+    // whenever speech goes on.
     if (sessionId == null ||
         _paused ||
-        _settings.lowPowerMode ||
+        !interimCaptionsEnabled ||
         _inFlightTranscriptions > 0 ||
         _pendingSegments.isNotEmpty ||
         (ffiEngine?.isAsrBusy ?? false)) {
       return;
     }
-    final rtf = _measuredRealtimeFactor;
-    if (rtf != null && rtf > maxInterimRealtimeFactor) return;
     final backoffUntil = _fallbackBackoffUntil[channel];
     if (backoffUntil != null && DateTime.now().isBefore(backoffUntil)) return;
     final epoch = _channelEpoch[channel] ?? 0;
@@ -2144,6 +2149,7 @@ class LiveTranscriptionService {
                 threads: _asrThreads(settings),
                 priority: priority,
                 skipIfBusy: interim,
+                efficient: settings.lowPowerMode,
               )
             : ffi.transcribeCrispAsrPcm16(
                 modelPath: modelPath,
@@ -2153,6 +2159,7 @@ class LiveTranscriptionService {
                 threads: _asrThreads(settings),
                 priority: priority,
                 skipIfBusy: interim,
+                efficient: settings.lowPowerMode,
               );
         if (engine == 'onnx-asr') {
           errorKey = 'sherpa';

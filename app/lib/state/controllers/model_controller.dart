@@ -180,7 +180,10 @@ class ModelController extends ChangeNotifier {
       preferredLocale: settings.uiLocale,
     );
     await _installBundledVad();
-    localModels = await modelDownloader.refreshCatalog(AppCatalogs.localModels);
+    localModels = await modelDownloader.refreshCatalog(
+      AppCatalogs.localModels,
+      superseded: AppCatalogs.supersededModelFiles,
+    );
     totalInstalledModelBytes = await modelDownloader.totalInstalledBytes(
       localModels,
     );
@@ -871,6 +874,7 @@ class ModelController extends ChangeNotifier {
       if (_disposed) return;
       localModels = await modelDownloader.refreshCatalog(
         AppCatalogs.localModels,
+        superseded: AppCatalogs.supersededModelFiles,
       );
       totalInstalledModelBytes = await modelDownloader.totalInstalledBytes(
         localModels,
@@ -955,7 +959,10 @@ class ModelController extends ChangeNotifier {
       // Best-effort release so Windows releases file handles before unlink.
     }
     await modelDownloader.deleteModel(model);
-    localModels = await modelDownloader.refreshCatalog(AppCatalogs.localModels);
+    localModels = await modelDownloader.refreshCatalog(
+      AppCatalogs.localModels,
+      superseded: AppCatalogs.supersededModelFiles,
+    );
     totalInstalledModelBytes = await modelDownloader.totalInstalledBytes(
       localModels,
     );

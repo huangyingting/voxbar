@@ -350,8 +350,8 @@ typedef _SpeakerEmbedDart = int Function(
   int,
   int,
 );
-typedef _DiarOpenNative = Pointer<Void> Function(Pointer<Utf8>, Int32);
-typedef _DiarOpenDart = Pointer<Void> Function(Pointer<Utf8>, int);
+typedef _DiarOpenNative = Pointer<Void> Function(Pointer<Utf8>, Int32, Int32);
+typedef _DiarOpenDart = Pointer<Void> Function(Pointer<Utf8>, int, int);
 typedef _DiarIntNative = Int32 Function(Pointer<Void>);
 typedef _DiarIntDart = int Function(Pointer<Void>);
 typedef _DiarFeedNative = Pointer<Float> Function(
@@ -485,6 +485,47 @@ class CrashNotes {
 
 final Map<String, _ShimHandle> _workerLibs = {};
 
+/// Runs model work on Apple platforms at the utility quality of service,
+/// which the system schedules for energy (efficiency cores, lower clocks):
+/// for work that keeps up with a recording rather than racing to finish
+/// (`voxbar_efficient_begin` in the shims). Does nothing elsewhere.
+class EfficientThread {
+  EfficientThread._();
+
+  static final Map<String, (int Function(), void Function(int))?> _fns = {};
+
+  /// Runs [work] efficiently with the shim at [shimPath].
+  static T run<T>(String? shimPath, T Function() work) {
+    final fns = shimPath == null || !(Platform.isIOS || Platform.isMacOS)
+        ? null
+        : _fns.putIfAbsent(shimPath, () {
+            try {
+              final lib = shimPath == 'process-static-link'
+                  ? DynamicLibrary.process()
+                  : DynamicLibrary.open(shimPath);
+              if (!lib.providesSymbol('voxbar_efficient_begin')) return null;
+              return (
+                lib.lookupFunction<Int32 Function(), int Function()>(
+                  'voxbar_efficient_begin',
+                ),
+                lib.lookupFunction<Void Function(Int32), void Function(int)>(
+                  'voxbar_efficient_end',
+                ),
+              );
+            } catch (_) {
+              return null;
+            }
+          });
+    if (fns == null) return work();
+    final saved = fns.$1();
+    try {
+      return work();
+    } finally {
+      fns.$2(saved);
+    }
+  }
+}
+
 _ShimHandle _openShim(String path) => _workerLibs.putIfAbsent(path, () {
   if (path == 'process-static-link') {
     return _ShimHandle(DynamicLibrary.process());
@@ -541,7 +582,15 @@ void _engineWorkerMain(SendPort replyTo) {
         : CrashNotes.asr;
     CrashNotes.note(notes, slot, _describe(op, args));
     try {
-      replyTo.send(<Object?>[id, true, _dispatch(op, args)]);
+      final efficient = args['efficient'] == true;
+      final lib = (args['lib'] as String?) ?? _diarizers[args['id']]?.$1;
+      replyTo.send(<Object?>[
+        id,
+        true,
+        efficient
+            ? EfficientThread.run(lib, () => _dispatch(op, args))
+            : _dispatch(op, args),
+      ]);
     } catch (e) {
       replyTo.send(<Object?>[id, false, '$op: $e']);
     } finally {
@@ -916,7 +965,11 @@ Map<String, Object?> _runDiarOpen(Map<String, Object?> args) {
   );
   final path = (args['model'] as String).toNativeUtf8();
   try {
-    final handle = open(path, args['threads'] as int);
+    final handle = open(
+      path,
+      args['threads'] as int,
+      (args['chunkFrames'] as int?) ?? 0,
+    );
     if (handle == nullptr) {
       return {
         'ok': false,

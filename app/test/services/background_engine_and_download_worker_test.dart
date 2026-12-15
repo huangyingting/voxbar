@@ -304,6 +304,28 @@ void main() {
     });
 
     test(
+      'a replaced model file is deleted once its replacement is there',
+      () async {
+        final modelsDir = p.join(tempDir.path, 'models');
+        final downloader = ModelDownloadService(customModelsDir: modelsDir);
+        final replaced = File(p.join(modelsDir, 'm', 'old.onnx'))
+          ..createSync(recursive: true);
+        final waiting = File(p.join(modelsDir, 'other.onnx'))..createSync();
+        final superseded = {
+          'm/old.onnx': 'm/new.onnx',
+          'other.onnx': 'other.int8.onnx',
+        };
+
+        await downloader.refreshCatalog(const [], superseded: superseded);
+        expect(replaced.existsSync(), isTrue, reason: 'no replacement yet');
+
+        File(p.join(modelsDir, 'm', 'new.onnx')).createSync();
+        await downloader.refreshCatalog(const [], superseded: superseded);
+        expect(replaced.existsSync(), isFalse);
+        expect(waiting.existsSync(), isTrue);
+      },
+    );
+    test(
       'cancel aborts an in-flight worker download and removes partial data',
       () async {
         final payload = Uint8List(2 * 1024 * 1024);

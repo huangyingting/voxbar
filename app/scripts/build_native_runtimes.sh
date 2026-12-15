@@ -19,14 +19,15 @@
 #          2.x), for scripts/ci/ios_frameworks.sh (arm64 devices, iOS 15+).
 # Android: scripts/build_android_native.sh. Windows: build_native_runtimes.ps1.
 # Needs cmake, curl and a C compiler (Xcode on macOS); downloads are cached
-# in $VOXBAR_NATIVE_WORK (default /tmp/voxbar-native-<platform>).
+# in $VOXBAR_NATIVE_WORK (default /tmp/voxbar-native-<platform>-<versions>,
+# so a version bump downloads afresh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="${1:?usage: $0 linux|macos|ios [OUT_DIR]}"
 # shellcheck source=../native/versions.env
 source "$ROOT/native/versions.env"
-WORK="${VOXBAR_NATIVE_WORK:-/tmp/voxbar-native-$PLATFORM}"
+WORK="${VOXBAR_NATIVE_WORK:-/tmp/voxbar-native-$PLATFORM-$SHERPA_VERSION-$CRISPASR_VERSION}"
 SHERPA_RAW="https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/$SHERPA_VERSION"
 SHERPA_DL="https://github.com/k2-fsa/sherpa-onnx/releases/download/$SHERPA_VERSION"
 CRISP_RAW="https://raw.githubusercontent.com/CrispStrobe/CrispASR/$CRISPASR_VERSION"

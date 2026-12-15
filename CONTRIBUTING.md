@@ -81,7 +81,7 @@ VOXBAR_MODELS_DIR=~/voxbar-test-models flutter test --tags native --concurrency 
 
 **Goldens.** After an intended visual change, on Linux, run `flutter test --update-goldens --tags golden`, then look at the new images in `test/golden/goldens/` before committing them.
 
-**Android on an emulator.** Start an emulator, then `scripts/ci/android_smoke.sh build/app/outputs/flutter-apk/app-x86_64-release.apk`. `tool/android_stt/` feeds speech into the emulator's microphone.
+**Android on an emulator.** Start an emulator, then `scripts/ci/android_smoke.sh build/app/outputs/flutter-apk/app-x86_64-release.apk`. `tool/android_stt/` feeds speech into the emulator's microphone. `tool/battery/android_battery.sh` measures a phone's battery use while recording ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
 
 **Server.**
 

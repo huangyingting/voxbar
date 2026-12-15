@@ -33,6 +33,10 @@
 
 #include "voxbar_internal.h"
 
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+#endif
 #ifdef VOXBAR_WITH_CRISPASR
 #include "crispasr_session.h"
 #endif
@@ -587,6 +591,33 @@ VOXBAR_EXPORT int32_t voxbar_shim_capabilities(void) {
   return caps;
 }
 
+/* Runs the calling thread at the utility quality of service on Apple
+ * platforms, which the system schedules for energy efficiency (the
+ * efficiency cores, lower clocks); onnxruntime's and ggml's worker threads
+ * created meanwhile inherit it. For model work that keeps up with a
+ * recording without having to finish as soon as possible. Returns the
+ * class to restore with voxbar_efficient_end; -1 elsewhere (no change). */
+VOXBAR_EXPORT int32_t voxbar_efficient_begin(void) {
+#if defined(__APPLE__)
+  qos_class_t saved = qos_class_self();
+  if (pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) != 0) return -1;
+  return (int32_t)saved;
+#else
+  return -1;
+#endif
+}
+
+VOXBAR_EXPORT void voxbar_efficient_end(int32_t saved) {
+#if defined(__APPLE__)
+  if (saved < 0) return;
+  qos_class_t qos = (qos_class_t)saved;
+  (void)pthread_set_qos_class_self_np(
+      qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : qos, 0);
+#else
+  (void)saved;
+#endif
+}
+
 VOXBAR_EXPORT void voxbar_release_cached_models(void) {
 #ifdef VOXBAR_HAS_ANY_ENGINE
   voxbar_lock();
@@ -776,6 +807,27 @@ static void voxbar_sherpa_apply_lang(int family, const char* lang) {
     g_sherpa_cfg.model_config.sense_voice.language = g_sherpa_cfg_lang;
   }
 }
+
+/* onnxruntime's pool threads spin between a recognizer's operators and
+ * after each decode, burning CPU and battery for nothing between the
+ * segments of a recording. sherpa-onnx takes onnxruntime settings from a
+ * file named in the provider ("cpu:<file>"), so one is written next to the
+ * model; when it can't be, the recognizer runs with the defaults. */
+static char g_sherpa_provider[2200];
+
+static const char* voxbar_sherpa_provider(const char* dir) {
+  char path[2100];
+  int n = snprintf(path, sizeof(path), "%s/voxbar-onnxruntime.config", dir);
+  if (n < 0 || (size_t)n >= sizeof(path)) return "cpu";
+  FILE* f = fopen(path, "w");
+  if (!f) return "cpu";
+  int ok = fputs("SessionConfig.session.intra_op.allow_spinning=0\n"
+                 "SessionConfig.session.inter_op.allow_spinning=0\n", f) >= 0;
+  ok = fclose(f) == 0 && ok;
+  if (!ok) return "cpu";
+  n = snprintf(g_sherpa_provider, sizeof(g_sherpa_provider), "cpu:%s", path);
+  return n > 0 && (size_t)n < sizeof(g_sherpa_provider) ? g_sherpa_provider : "cpu";
+}
 #endif
 /* Transcribes mono float PCM with a SenseVoice or GigaAM model (threads:
  * 0 = 4). The recognizer is cached per model directory and thread count; a
@@ -842,7 +894,7 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     cfg->feat_config.feature_dim = 80;
     cfg->model_config.tokens = files->tokens;
     cfg->model_config.num_threads = n_threads;
-    cfg->model_config.provider = "cpu";
+    cfg->model_config.provider = voxbar_sherpa_provider(files->resolved_dir);
     cfg->model_config.debug = 0;
 
     int family;

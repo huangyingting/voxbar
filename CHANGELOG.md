@@ -5,6 +5,7 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 ## Unreleased
 
 ### App
+- **Recording uses about a third less CPU, and in low-power mode about half of what it used before** ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). Speaker separation runs INT8 models (a 174 MB download instead of 469 MB), and in low-power mode on one thread at a lighter pace. SenseVoice is re-quantized: twice as fast on PCs with the new speech runtime, and closer to the full model's text. Speech threads no longer spin while idle; on Macs and iPhones, background speech work runs on the efficiency cores. Captions aren't decoded ahead while the app is minimized, and a new transcript turn no longer rebuilds the others. SenseVoice and the Sortformer models download once more; the old files are removed after.
 - **VoxBar Cloud is live at `voxbar.genisisiq.com`**, which the app now uses; settings that pointed at the old, never-live address move there. (#35)
 - Nightly builds count as older than their release, so nightly testers are offered it. (#34)
 - The local MCP server offers the `voxbar_find`, `voxbar_read`, `voxbar_change` and `voxbar_delete` tools only.

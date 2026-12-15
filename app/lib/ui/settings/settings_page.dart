@@ -371,7 +371,9 @@ class _SettingsPageState extends State<SettingsPage> {
           _ActionCard(
             icon: Icons.battery_saver_outlined,
             title: zh ? '转写性能' : 'Transcription performance',
-            subtitle: zh ? '低功耗：不显示边说边出的实时字幕、减少 CPU 线程，最终文字照常生成。适合用电池或较旧的设备' : 'Low power: no word-by-word live captions and fewer CPU threads; final text is still produced. Good on battery or older devices',
+            subtitle: zh
+                ? '低功耗：不显示边说边出的实时字幕，说话人稍晚标出，CPU 用量少约三分之一，最终文字照常生成。适合用电池或较旧的设备'
+                : 'Low power: no word-by-word live captions and speakers are named a little later, for about a third less CPU; final text is still produced. Good on battery or older devices',
             actions: [
               VbSegmentedControl<bool>(
                 value: state.settings.lowPowerMode,
