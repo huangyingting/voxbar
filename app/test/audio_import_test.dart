@@ -43,10 +43,11 @@ void main() {
     ]);
   }
 
-  /// The best correlation of [a] and [b] within ±40 ms.
+  /// The best correlation of [a] and [b] within ±200 ms (decoders may keep
+  /// the codec's priming: AAC's ~50 ms, MP3's ~80 ms of silence first).
   double similarity(Float32List a, Float32List b) {
     var best = -1.0;
-    for (var lag = -640; lag <= 640; lag += 8) {
+    for (var lag = -3200; lag <= 3200; lag += 8) {
       final n = math.min(a.length, b.length) - lag.abs();
       var sab = 0.0, saa = 0.0, sbb = 0.0;
       for (var i = 0; i < n; i++) {
