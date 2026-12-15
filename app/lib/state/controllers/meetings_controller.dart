@@ -330,11 +330,17 @@ class MeetingsController extends WorkspaceDomain {
     await replaceSession(s.copyWith(liveNotes: liveNotes));
   }
 
+  /// Writes [sessionId]'s notes. With [background] (catching up after the
+  /// network came back, or after a late transcription) nothing shows busy,
+  /// and the notes are only replaced when the cloud wrote them (or always,
+  /// with [replaceOnFailure]: the old ones are worse than basic notes).
   Future<void> regenerateSessionSummary(
     String sessionId, {
     String? templateId,
     String? summaryLength,
     String? summaryLanguage,
+    bool background = false,
+    bool replaceOnFailure = false,
   }) async {
     await ensureTurnsLoaded([sessionId]);
     final session = getSessionById(sessionId);
@@ -344,11 +350,13 @@ class MeetingsController extends WorkspaceDomain {
     if (aiIncludedTurnsForSession(sessionId).isEmpty &&
         session.liveNotes.trim().isEmpty &&
         session.prepNotes.trim().isEmpty) {
-      message(tx('Nothing to write notes from yet.'));
+      if (!background) message(tx('Nothing to write notes from yet.'));
       return;
     }
-    isBusy = true;
-    notifyListeners();
+    if (!background) {
+      isBusy = true;
+      notifyListeners();
+    }
     try {
       final ownFormat = templateId ?? session.templateId;
       // A note without its own format takes its folder's, if pinned.
@@ -390,9 +398,25 @@ class MeetingsController extends WorkspaceDomain {
         ],
       );
 
+      final error = result.aiError;
+      // The cloud couldn't be reached: basic notes now, the AI notes later.
+      final waiting = error != null && cloudRetryable(error.code);
+      if (background && error != null && !replaceOnFailure) {
+        // Still offline: keep the notes there are. Refused for good (quota,
+        // signed out): stop waiting.
+        if (!waiting && session.summary?.cloudPending == true) {
+          await replaceSession(
+            session.copyWith(
+              summary: session.summary!.copyWith(cloudPending: false),
+            ),
+          );
+        }
+        return;
+      }
       final enrichedSummary = result.summary.copyWith(
         summaryLength: effectiveLength,
         summaryLanguage: effectiveLanguage,
+        cloudPending: waiting,
       );
       // The session's tags stay; the notes' topics are only shown with them.
       final updated = session.copyWith(
@@ -414,17 +438,64 @@ class MeetingsController extends WorkspaceDomain {
       await _replaceNotesItems(sessionId, result.extractedItems);
       await subjects.afterNotes(sessionId);
       message(
-        result.aiError != null
-            ? txf('Wrote basic notes on this device. {0}', [
-                result.aiError!.userMessage,
-              ])
+        background
+            ? txf('AI notes written for "{0}".', [session.title])
+            : waiting
+            ? tx(
+                'Wrote basic notes for now; the AI notes follow when VoxBar can reach the cloud.',
+              )
+            : error != null
+            ? txf('Wrote basic notes on this device. {0}', [error.userMessage])
             : tx('Notes updated.'),
       );
     } on PrivateAiBlockedException catch (e) {
-      message(e.toString());
+      if (!background) message(e.toString());
     } finally {
-      isBusy = false;
+      if (!background) isBusy = false;
       notifyListeners();
+    }
+  }
+
+  /// Whether a cloud failure is worth trying again later: the network or
+  /// a busy service, not a refusal (quota, plan, sign-in).
+  static bool cloudRetryable(String code) => !const {
+    'quota_exceeded',
+    'upgrade_required',
+    'signed_out',
+    'unauthorized',
+  }.contains(code);
+
+  bool _writingWaitingNotes = false;
+  final Map<String, int> _cloudTries = {};
+
+  /// Writes the AI notes of recent meetings that got basic notes because
+  /// the cloud couldn't be reached (on resume and every few minutes).
+  Future<void> writeWaitingCloudNotes() async {
+    if (_writingWaitingNotes || settings.privateAiMode) return;
+    _writingWaitingNotes = true;
+    try {
+      final since = DateTime.now().subtract(const Duration(days: 14));
+      final waiting =
+          sessions
+              .where(
+                (s) =>
+                    s.summary?.cloudPending == true &&
+                    !s.privateAiOnly &&
+                    s.status != SessionStatus.recording &&
+                    s.summary!.updatedAt.isAfter(since),
+              )
+              .toList()
+            ..sort(
+              (a, b) => b.summary!.updatedAt.compareTo(a.summary!.updatedAt),
+            );
+      for (final s in waiting.take(3)) {
+        final tries = _cloudTries[s.id] ?? 0;
+        if (tries >= 12) continue;
+        _cloudTries[s.id] = tries + 1;
+        await regenerateSessionSummary(s.id, background: true);
+      }
+    } finally {
+      _writingWaitingNotes = false;
     }
   }
 

@@ -370,7 +370,29 @@ class AppState extends ChangeNotifier {
       runStartupTask(() => system.ingestSharedInboxFiles(silent: true));
       recording.initMeetingDetectorLoop();
       runStartupTask(_startMeetingReminders);
+      // Catching up: transcripts recorded before a speech model was ready,
+      // notes written while the cloud couldn't be reached.
+      _sttWasReady = models.modelReadiness.sttReady;
+      models.addListener(_onModelsChanged);
+      runStartupTask(recording.transcribeWaitingRecordings);
+      runStartupTask(meetings.writeWaitingCloudNotes);
+      _catchUpTimer = Timer.periodic(
+        const Duration(minutes: 5),
+        (_) => unawaited(meetings.writeWaitingCloudNotes()),
+      );
     }
+  }
+
+  bool _sttWasReady = false;
+  Timer? _catchUpTimer;
+
+  /// A speech model became ready: transcribe what was recorded without one.
+  void _onModelsChanged() {
+    final ready = models.modelReadiness.sttReady;
+    if (ready && !_sttWasReady) {
+      unawaited(recording.transcribeWaitingRecordings());
+    }
+    _sttWasReady = ready;
   }
 
   // ---- Meeting reminders ----
@@ -487,6 +509,8 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _catchUpTimer?.cancel();
+    models.removeListener(_onModelsChanged);
     calendar.removeListener(_queueReminderSync);
     settingsController.removeListener(_queueReminderSync);
     shell.removeListener(notifyListeners);

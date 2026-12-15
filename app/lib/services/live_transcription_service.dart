@@ -2181,13 +2181,20 @@ class LiveTranscriptionService {
     );
     return TranscriptionResult(
       text:
-          '[Captured ${sec}s speech on $channelLabel · VAD $reasonTag · download a speech model in Settings › Speech & models for live ASR]$privacyNote',
+          '$placeholderPrefix${sec}s speech on $channelLabel · VAD $reasonTag · download a speech model in Settings › Speech & models for live ASR]$privacyNote',
       language: language == 'auto' ? 'en' : language,
       confidence: 0.65,
       backend: 'offline-vad-fallback',
       blockedByPrivateAi: blockedByPrivateAi,
     );
   }
+
+  /// Starts a turn written when no speech model could transcribe it.
+  static const String placeholderPrefix = '[Captured ';
+
+  /// Whether [text] is such a placeholder: speech recorded, not transcribed.
+  static bool isPlaceholder(String text) =>
+      text.startsWith(placeholderPrefix) && text.contains(' speech on ');
 
   /// Little-endian PCM16 bytes as an [Int16List]. Platform-channel byte
   /// buffers can start at odd offsets, where a zero-copy view would throw, so

@@ -194,6 +194,8 @@ class _VoxBarAppState extends State<VoxBarApp> with WidgetsBindingObserver {
       widget.state.security.recordUserActivity();
       // Back from a widget, the quick tile or a notification button.
       unawaited(widget.state.system.handlePendingQuickAction());
+      // Back online, maybe: notes that waited for the cloud.
+      unawaited(widget.state.meetings.writeWaitingCloudNotes());
     }
     // Interim captions only help someone looking at them; skip that work
     // while the window is minimized or the app is in the background.

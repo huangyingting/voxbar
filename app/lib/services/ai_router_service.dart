@@ -73,6 +73,19 @@ class CloudAiException implements Exception {
   String toString() => '$providerName did not answer';
 }
 
+/// Whether [text] is mostly Chinese: more Chinese characters than English
+/// words (Japanese, with its kana, isn't); [uiChinese] decides when there
+/// is no text, or as much of each.
+bool mostlyChinese(String text, {required bool uiChinese}) {
+  final han = RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').allMatches(text).length;
+  final kana = RegExp(r'[\u3040-\u30FF]').allMatches(text).length;
+  final words = RegExp(r'[A-Za-z]{2,}').allMatches(text).length;
+  if (han == 0 && words == 0) return uiChinese;
+  if (kana * 5 > han) return false;
+  if (han == words) return uiChinese;
+  return han > words;
+}
+
 /// The signed-in VoxBar Cloud account the router calls with.
 abstract interface class CloudSession {
   /// A valid access token, or `null` when signed out or offline.
@@ -495,13 +508,15 @@ class AiRouterService {
       for (final t in includedTurns) '${t.speakerName}: ${t.text}',
     ].join('\n');
 
-    final hasCjkTranscript =
-        RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(transcriptText) ||
-        RegExp(r'[\u4E00-\u9FFF\u3400-\u4DBF]').hasMatch(session.title);
+    final uiChinese = settings.uiLocale.toLowerCase().startsWith('zh');
+    final contentChinese = mostlyChinese(
+      [for (final t in includedTurns) t.text].join('\n'),
+      uiChinese: uiChinese,
+    );
     final effectiveLang =
         session.summaryLanguage.isNotEmpty && session.summaryLanguage != 'auto'
         ? session.summaryLanguage
-        : (settings.uiLocale.toLowerCase().startsWith('zh') || hasCjkTranscript
+        : (contentChinese
               ? (settings.uiLocale == 'zh-TW' ? 'zh-TW' : 'zh-CN')
               : 'auto');
     final useChinese =

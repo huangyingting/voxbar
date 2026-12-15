@@ -412,6 +412,30 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    test('notes the model could not write wait, and are written when it '
+        'answers', () async {
+      final meetings = state.meetings;
+      model.down = true;
+      await meetings.regenerateSessionSummary('sess_1');
+      SessionSummary notes() => meetings.getSessionById('sess_1')!.summary!;
+      expect(notes().cloudPending, isTrue);
+      expect(notes().sections, isEmpty); // basic on-device notes
+
+      // Still unreachable: the basic notes stay, still waiting.
+      await meetings.writeWaitingCloudNotes();
+      expect(notes().cloudPending, isTrue);
+
+      model.down = false;
+      await meetings.writeWaitingCloudNotes();
+      expect(notes().cloudPending, isFalse);
+      expect(notes().sections, isNotEmpty);
+
+      // Written: nothing more to do.
+      final asked = model.prompts.length;
+      await meetings.writeWaitingCloudNotes();
+      expect(model.prompts.length, asked);
+    });
+
     test('keeps tags and worked-on items, replaces the rest', () async {
       final meetings = state.meetings;
       final tag = await meetings.createTopic(name: 'Launch');

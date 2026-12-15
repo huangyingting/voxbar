@@ -785,10 +785,15 @@ class SessionSummary {
     this.keyFacts = const [],
     this.suggestedOutputs = const [],
     this.subject,
+    this.cloudPending = false,
   });
 
   final String overview;
   final List<String> _takeaways;
+
+  /// Basic on-device notes, written because the cloud couldn't be reached;
+  /// the AI notes follow when it can.
+  final bool cloudPending;
 
   /// Amounts, dates, names… worth finding again, with when they were said.
   final List<KeyFact> keyFacts;
@@ -832,7 +837,9 @@ class SessionSummary {
     List<SuggestedOutput>? suggestedOutputs,
     SubjectRef? subject,
     bool clearSubject = false,
+    bool? cloudPending,
   }) => SessionSummary(
+    cloudPending: cloudPending ?? this.cloudPending,
     keyFacts: keyFacts ?? this.keyFacts,
     suggestedOutputs: suggestedOutputs ?? this.suggestedOutputs,
     subject: clearSubject ? null : (subject ?? this.subject),
@@ -940,9 +947,11 @@ class SessionSummary {
     if (suggestedOutputs.isNotEmpty)
       'suggestedOutputs': [for (final o in suggestedOutputs) o.toJson()],
     if (subject != null) 'subject': subject!.toJson(),
+    if (cloudPending) 'cloudPending': true,
   };
 
   static SessionSummary fromJson(Map<String, dynamic> json) => SessionSummary(
+    cloudPending: json['cloudPending'] == true,
     keyFacts: [
       for (final f in (json['keyFacts'] as List?) ?? const [])
         if (f is Map<String, dynamic>) KeyFact.fromJson(f),

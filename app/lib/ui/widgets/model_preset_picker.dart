@@ -91,33 +91,47 @@ class _ModelPresetPickerState extends State<ModelPresetPicker> {
         ),
     ];
 
+    final action = _Action(state: state, preset: selected, active: active);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LayoutBuilder(
+          // Stacked, the action follows the selected card, so it stays in
+          // view on short screens; side by side it is under all of them.
           builder: (context, box) => box.maxWidth < 560
               ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final card in cards) ...[
+                    for (final (i, card) in cards.indexed) ...[
                       card,
+                      if (AppCatalogs.modelPresets[i].id == selected.id) ...[
+                        const SizedBox(height: 10),
+                        action,
+                        const SizedBox(height: 4),
+                      ],
                       if (card != cards.last) const SizedBox(height: 8),
                     ],
                   ],
                 )
-              : IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final card in cards) ...[
-                        Expanded(child: card),
-                        if (card != cards.last) const SizedBox(width: 10),
-                      ],
-                    ],
-                  ),
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final card in cards) ...[
+                            Expanded(child: card),
+                            if (card != cards.last) const SizedBox(width: 10),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    action,
+                  ],
                 ),
         ),
-        const SizedBox(height: 12),
-        _Action(state: state, preset: selected, active: active),
         if (widget.onUseCloud != null) ...[
           const SizedBox(height: 10),
           Row(

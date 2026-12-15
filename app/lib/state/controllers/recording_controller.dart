@@ -1331,6 +1331,9 @@ class RecordingController extends WorkspaceDomain {
     } finally {
       _stoppingLiveSession = false;
       _stoppingSessionId = null;
+      // A model that became ready during the recording: catch up the
+      // recordings made before it.
+      unawaited(transcribeWaitingRecordings());
     }
   }
 
@@ -1351,18 +1354,23 @@ class RecordingController extends WorkspaceDomain {
   Future<int> retranscribeSessionAudio(
     String sessionId, {
     bool replaceExisting = false,
+    bool quiet = false,
   }) async {
     await meetings.ensureTurnsLoaded([sessionId]);
     final s = meetings.getSessionById(sessionId);
     if (s == null) return 0;
+    void say(String text) {
+      if (!quiet) message(text);
+    }
+
     final audioPath = s.audioFilePath;
     if (audioPath == null || audioPath.trim().isEmpty) {
-      message(tx('No saved WAV recording found for this session.'));
+      say(tx('No saved WAV recording found for this session.'));
       return 0;
     }
     final file = File(audioPath);
     if (!await file.exists()) {
-      message(tx('Saved WAV recording no longer exists on disk.'));
+      say(tx('Saved WAV recording no longer exists on disk.'));
       return 0;
     }
 
@@ -1393,7 +1401,7 @@ class RecordingController extends WorkspaceDomain {
 
     // Nothing heard (no model, silent audio): keep the transcript there is.
     if (recoveredTurns.isEmpty) {
-      message(
+      say(
         tx(
           'No speech was found in the recording; the transcript is unchanged.',
         ),
@@ -1434,8 +1442,73 @@ class RecordingController extends WorkspaceDomain {
         'totalTurns': mergedTurns.length,
       },
     );
-    message(txf('Re-transcribed: {0} line(s).', [recoveredTurns.length]));
+    say(txf('Re-transcribed: {0} line(s).', [recoveredTurns.length]));
     return recoveredTurns.length;
+  }
+
+  bool _catchingUpTranscripts = false;
+  final Set<String> _catchUpTried = {};
+
+  /// Recordings made before a speech model was ready (their transcript is
+  /// placeholders) are transcribed once one is: newest first, while
+  /// nothing records, and their notes rewritten.
+  Future<void> transcribeWaitingRecordings() async {
+    if (_catchingUpTranscripts ||
+        activeLiveSessionId != null ||
+        !models.modelReadiness.sttReady) {
+      return;
+    }
+    _catchingUpTranscripts = true;
+    try {
+      final since = DateTime.now().subtract(const Duration(days: 30));
+      final candidates =
+          meetings.sessions
+              .where(
+                (s) =>
+                    s.status == SessionStatus.completed &&
+                    (s.audioFilePath ?? '').isNotEmpty &&
+                    s.createdAt.isAfter(since) &&
+                    !_catchUpTried.contains(s.id),
+              )
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      for (final s in candidates.take(20)) {
+        if (activeLiveSessionId != null) break;
+        await meetings.ensureTurnsLoaded([s.id]);
+        final turns = meetings.turnsForSession(s.id);
+        if (turns.isEmpty ||
+            !turns.every(
+              (t) => LiveTranscriptionService.isPlaceholder(t.text),
+            )) {
+          continue;
+        }
+        _catchUpTried.add(s.id);
+        final lines = await retranscribeSessionAudio(
+          s.id,
+          replaceExisting: true,
+          quiet: true,
+        );
+        // Speech recognition said it was ready but still couldn't: leave it.
+        if (lines == 0 ||
+            meetings
+                .turnsForSession(s.id)
+                .every((t) => LiveTranscriptionService.isPlaceholder(t.text))) {
+          continue;
+        }
+        message(
+          txf('Transcribed "{0}" now that speech recognition is ready.', [
+            s.title,
+          ]),
+        );
+        await meetings.regenerateSessionSummary(
+          s.id,
+          background: true,
+          replaceOnFailure: true,
+        );
+      }
+    } finally {
+      _catchingUpTranscripts = false;
+    }
   }
 
   /// Returns the local directory where session WAV recordings are saved.

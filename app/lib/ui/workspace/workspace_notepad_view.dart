@@ -1756,6 +1756,27 @@ class _EnhancedNotesBody extends StatelessWidget {
           onMore: onMoreOutputs,
         ),
         const SizedBox(height: 16),
+        if (summary.cloudPending) ...[
+          Row(
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 16,
+                color: colors.followUpAmber,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  tx(
+                    'Basic notes for now: the AI notes are written when VoxBar can reach the cloud.',
+                  ),
+                  style: TextStyle(fontSize: 12.5, color: colors.inkSecondary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         if (summary.overview.trim().isNotEmpty) ...[
           SelectableText(
             summary.overview,
