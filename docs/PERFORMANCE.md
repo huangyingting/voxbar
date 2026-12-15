@@ -18,7 +18,8 @@ On a phone the CPU work takes longer and draws less power per second; the measur
 Where the time goes, in the standard setting:
 
 - **Speaker separation** was more than half of the speech work. The Sortformer models are now INT8 (about 30% less CPU, 174 MB instead of 469 MB, the same speakers in the tests). Low-power mode runs them on one thread with steps of about 20 s instead of 10 s, for about 40% less again; speakers then appear about 10 s later.
-- **Speech recognition**: the final text of each segment, plus a speculative decode at each pause that makes the captions appear sooner (about 85% more recognition work). Low-power mode skips the speculative decodes, and so does the app while it is minimized or in the background.
+- **Voiceprints** (WeSpeaker) cost about 30 ms of CPU per second of audio. One is taken from the middle 3 s of a turn, and only until a speaker has 10 in the recording (a turn whose speaker isn't known yet always gets one): voice recognition and saved voices work the same, without one per turn for the whole meeting.
+- **Speech recognition**: the final text of each segment, plus a speculative decode at each pause that makes the captions appear sooner. Four in five are taken as the segment's text when the pause holds, so they add about 15–25% recognition work. Low-power mode skips them, and so does the app while it is minimized or in the background.
 - **Speech detection** stops running during digital silence; long silences are left out of speaker separation.
 
 ## What the app does to save power
@@ -27,7 +28,7 @@ Where the time goes, in the standard setting:
 - **Quiet threads.** onnxruntime's worker threads sleep between steps instead of spinning, for the app's own models and for sherpa-onnx's recognizer (through a `cpu:<config file>` provider next to the model). On Linux and macOS, the OpenMP threads of Cohere Transcribe wait passively too.
 - **Efficiency cores on Apple platforms.** Speech detection, echo cancelling, denoising and speaker separation run at the *utility* quality of service, which macOS and iOS schedule on efficiency cores at lower clocks (`voxbar_efficient_begin` in the shims). Recognition does too in low-power mode.
 - **Fewer threads.** Two threads per model on machines with 4 or more cores: more threads mostly add contention.
-- **The UI.** The level meter and the clock repaint on their own, at 5 updates a second (1 in the background). A new transcript turn builds one card, not every visible one. Long transcripts show a window of turns, and the full transcript sheet is a lazy list.
+- **The UI.** While recording, only the meters (4 updates a second, 1 in the background or in low-power mode, in 10% steps) and the clock change; the clock shows in the meters' frame. Each is a `VbTicker`: a fixed size on a layer of its own, so a tick repaints it alone (`test/ui/live_repaint_test.dart`). Before, every tick repainted the whole window: the shell's `LayoutBuilder` lays itself out again whenever anything in it rebuilds, which repaints all it holds. With Impeller a frame still draws the whole window on the GPU, so what remains is the number of frames: about 4 a second while someone speaks, 1 in silence, none when nothing changes. A new transcript turn builds one card, not every visible one; long transcripts show a window of turns, and the full transcript sheet is a lazy list.
 
 ## Why not the GPU or the NPU
 
@@ -64,4 +65,4 @@ sudo perf report --no-children --sort sym
 
 **On an iPhone or a Mac.** Xcode's Energy Impact gauge while debugging, or Instruments' *Power Profiler* template on a release build. Measure with the screen off and on separately.
 
-**The UI.** `flutter run --profile` with DevTools' Performance view: frame build and raster times, and which widgets rebuild. A debug build is several times slower and says nothing about performance.
+**The UI.** After each recording the app logs its frame rate and build and raster times (`[perf] Recording performance` in the log: `uiFps`, `uiBuildMsPerFrame`, `uiRasterMsPerFrame`). `flutter run --profile` with DevTools' Performance view shows frame times and which widgets rebuild; *Highlight repaints* shows what each frame repaints. A debug build is several times slower and says nothing about performance. A Linux VM without a GPU rasterizes in software (llvmpipe), so there the frames themselves show up as CPU.

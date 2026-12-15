@@ -802,6 +802,10 @@ class _Speculation {
 
   /// Taken as a segment's final text.
   bool reused = false;
+
+  /// Replaced or dropped without being taken: its decode was extra work.
+  bool retired = false;
+  bool counted = false;
 }
 
 /// Where the last final segment of a channel ended, to tell whether the
@@ -1098,13 +1102,14 @@ class LiveTranscriptionService {
     if (channel != null) {
       _channelEpoch[channel] = (_channelEpoch[channel] ?? 0) + 1;
       _latestInterimText.remove(channel);
-      _speculations.remove(channel);
+      _retire(_speculations.remove(channel));
       return;
     }
     for (final ch in AudioChannel.values) {
       _channelEpoch[ch] = (_channelEpoch[ch] ?? 0) + 1;
     }
     _latestInterimText.clear();
+    _speculations.values.forEach(_retire);
     _speculations.clear();
     _lastFinal.clear();
     _fallbackBackoffUntil.clear();
@@ -1750,6 +1755,24 @@ class LiveTranscriptionService {
     _enqueueSegment(completed);
   }
 
+  /// A speculation that was not taken as a segment's text: its decode
+  /// counts as extra (interim) work once it is done.
+  void _retire(_Speculation? speculation) {
+    if (speculation == null || speculation.reused) return;
+    speculation.retired = true;
+    _countExtraDecode(speculation);
+  }
+
+  void _countExtraDecode(_Speculation speculation) {
+    if (speculation.counted || speculation.decodeMs == 0) return;
+    speculation.counted = true;
+    perf.recordDecode(
+      interim: true,
+      audioMs: speculation.segment.durationMs,
+      decodeMs: speculation.decodeMs,
+    );
+  }
+
   /// Starts decoding [segment], the speech up to a pause that just began,
   /// while the engine is idle. If the pause holds, the segment finalizes
   /// with no new speech and takes this result (see [_processSegment]); if
@@ -1771,6 +1794,7 @@ class LiveTranscriptionService {
     if (backoffUntil != null && DateTime.now().isBefore(backoffUntil)) return;
     final epoch = _channelEpoch[channel] ?? 0;
     final speculation = _Speculation(segment: segment, epoch: epoch);
+    _retire(_speculations[channel]);
     _speculations[channel] = speculation;
     speculation.result = _decodeSpeculation(speculation);
     unawaited(
@@ -1823,11 +1847,7 @@ class LiveTranscriptionService {
       _recordDecodeSpeed(speculation.decodeMs, segment.durationMs);
     }
     if (speculation.reused) return;
-    perf.recordDecode(
-      interim: true,
-      audioMs: segment.durationMs,
-      decodeMs: speculation.decodeMs,
-    );
+    if (speculation.retired) _countExtraDecode(speculation);
     if (!_running ||
         _paused ||
         _activeSessionId != sessionId ||

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
+import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/speaker_pipeline.dart';
 
 List<double> _unit(List<double> v) {
@@ -23,7 +24,59 @@ Uint8List _tone(int ms, {double amplitude = 0.4}) {
   return data.buffer.asUint8List();
 }
 
+/// Counts voiceprints instead of computing them.
+class _CountingEngine extends NativeFfiEngineService {
+  final List<int> lengths = [];
+
+  @override
+  Future<Float32List?> speakerEmbedding({
+    required String modelPath,
+    required Float32List samples,
+  }) async {
+    lengths.add(samples.length);
+    return Float32List.fromList(_unit([1, lengths.length.toDouble(), 0]));
+  }
+}
+
 void main() {
+  group('Voiceprints', () {
+    test('come from at most the middle 3 s of a turn', () {
+      final audio = Float32List.fromList([
+        for (var i = 0; i < 5 * speechSampleRate; i++) i.toDouble(),
+      ]);
+      final part = voiceprintAudio(audio);
+      expect(part.length, maxVoiceprintSamples);
+      expect(part.first, speechSampleRate.toDouble());
+      final short = Float32List(speechSampleRate);
+      expect(identical(voiceprintAudio(short), short), isTrue);
+    });
+
+    test('stop after enough of one speaker', () async {
+      final engine = _CountingEngine();
+      final directory = SpeakerDirectory(sessionId: 's', youName: 'You');
+      final tracker = ChannelSpeakerTracker(
+        ffi: engine,
+        directory: directory,
+        onUpdate: (_) {},
+        embeddingModelPath: 'wespeaker.onnx',
+        fixedSpeaker: directory.you,
+      );
+      for (var i = 0; i < voiceprintsPerSpeaker + 5; i++) {
+        tracker.track(
+          turnId: 't$i',
+          provisional: directory.you,
+          start: 0,
+          end: 1,
+          audio: Float32List(5 * speechSampleRate),
+        );
+        await tracker.finishStream();
+      }
+      expect(engine.lengths, hasLength(voiceprintsPerSpeaker));
+      expect(engine.lengths.toSet(), {maxVoiceprintSamples});
+      engine.dispose();
+    });
+  });
+
   group('Diarizer choice', () {
     bool all(String _) => true;
 
