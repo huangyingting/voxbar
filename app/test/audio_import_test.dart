@@ -44,10 +44,10 @@ void main() {
   }
 
   /// The best correlation of [a] and [b] within ±200 ms (decoders may keep
-  /// the codec's priming: AAC's ~50 ms, MP3's ~80 ms of silence first).
+  /// the codec's priming: AAC's ~50 ms, MP3's ~80 ms of silence first, at
+  /// any sample offset): searched in steps of 8 samples, then of 1.
   double similarity(Float32List a, Float32List b) {
-    var best = -1.0;
-    for (var lag = -3200; lag <= 3200; lag += 8) {
+    double at(int lag) {
       final n = math.min(a.length, b.length) - lag.abs();
       var sab = 0.0, saa = 0.0, sbb = 0.0;
       for (var i = 0; i < n; i++) {
@@ -57,8 +57,18 @@ void main() {
         saa += x * x;
         sbb += y * y;
       }
-      final r = sab / math.sqrt(saa * sbb + 1e-12);
-      if (r > best) best = r;
+      return sab / math.sqrt(saa * sbb + 1e-12);
+    }
+
+    var coarse = 0;
+    var top = -1.0;
+    for (var lag = -3200; lag <= 3200; lag += 8) {
+      final r = at(lag);
+      if (r > top) (coarse, top) = (lag, r);
+    }
+    var best = -1.0;
+    for (var lag = coarse - 8; lag <= coarse + 8; lag++) {
+      best = math.max(best, at(lag));
     }
     return best;
   }
