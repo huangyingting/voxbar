@@ -73,13 +73,17 @@ void main() {
       );
     }, skip: Platform.isLinux || Platform.isMacOS ? null : 'libgomp only');
 
-    test('meters update once a second in the background', () {
+    test('meters update once a second in the background or low power', () {
       final capture = AudioCaptureService();
-      expect(capture.levelInterval, const Duration(milliseconds: 200));
+      expect(capture.levelInterval, const Duration(milliseconds: 250));
       capture.slowLevels = true;
       expect(capture.levelInterval, const Duration(seconds: 1));
       capture.slowLevels = false;
-      expect(capture.levelInterval, const Duration(milliseconds: 200));
+      expect(capture.levelInterval, const Duration(milliseconds: 250));
+      capture.savePower = true;
+      expect(capture.levelInterval, const Duration(seconds: 1));
+      capture.savePower = false;
+      expect(capture.levelInterval, const Duration(milliseconds: 250));
       capture.dispose();
     });
 

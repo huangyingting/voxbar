@@ -1400,7 +1400,8 @@ class _LiveCaptionStrip extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    RepaintBoundary(
+                    VbTicker(
+                      size: _AcousticBars.size,
                       child: ValueListenableBuilder<AudioLevelsSnapshot>(
                         valueListenable: state.live.levels,
                         builder: (context, levels, _) {
@@ -1431,18 +1432,25 @@ class _LiveCaptionStrip extends StatelessWidget {
                         borderRadius: BorderRadius.circular(VbRadius.pill),
                         border: Border.all(color: colors.border),
                       ),
-                      child: RepaintBoundary(
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: state.live.elapsedSeconds,
-                          builder: (context, seconds, _) => Text(
-                            _formatElapsed(seconds),
-                            style: VoxbarTypography.mono(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: colors.inkSecondary,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: state.live.elapsedSeconds,
+                        builder: (context, seconds, _) {
+                          final style = VoxbarTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: colors.inkSecondary,
+                          );
+                          return VbTicker(
+                            // Same-width digits: the size changes only when
+                            // the clock gains its hours.
+                            size: VbTicker.textSize(
+                              context,
+                              seconds >= 3600 ? '00:00:00' : '00:00',
+                              style,
                             ),
-                          ),
-                        ),
+                            child: Text(_formatElapsed(seconds), style: style),
+                          );
+                        },
                       ),
                     ),
                     if (needsSetup)
@@ -1583,6 +1591,9 @@ class _LiveNoticeRow extends StatelessWidget {
 class _AcousticBars extends StatelessWidget {
   const _AcousticBars({required this.level, required this.color});
 
+  /// Four 2.5 px bars 2 px apart, up to 16 px tall.
+  static const Size size = Size(18, 16);
+
   final double level;
   final Color color;
 
@@ -1598,7 +1609,7 @@ class _AcousticBars extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Levels arrive 5 times a second: stepping to them costs 5 frames,
+        // Levels arrive 4 times a second: stepping to them costs 4 frames,
         // a tween to each would draw ~35 a second while someone talks.
         for (final h in heights)
           Container(

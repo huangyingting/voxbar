@@ -8,6 +8,7 @@ import '../../services/live_transcription_service.dart';
 import '../../l10n/ui_text.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
+import '../components/vb_primitives.dart';
 
 /// Floating Compact Session Bar HUD that stays accessible
 /// while navigating other sections during a live recording.
@@ -91,30 +92,48 @@ class CompactSessionBar extends StatelessWidget {
                             ),
                           ),
                           // Elapsed time and meters tick several times a
-                          // second; rebuild only this line, never the app.
-                          ListenableBuilder(
-                            listenable: Listenable.merge([
-                              state.live.elapsedSeconds,
-                              state.live.levels,
-                            ]),
-                            builder: (context, _) {
-                              final elapsed = SessionRecord.formatDurationLabel(
-                                state.live.elapsedSeconds.value,
+                          // second: rebuild and redraw only this line.
+                          Builder(
+                            builder: (context) {
+                              final style = TextStyle(
+                                color: c.surface.withAlpha(185),
+                                fontSize: 11,
                               );
-                              final levels = state.live.levels.value;
-                              final micPct = (levels.mic.clamp(0.0, 1.0) * 100)
-                                  .round();
-                              final sysPct =
-                                  (levels.system.clamp(0.0, 1.0) * 100).round();
-                              return Text(
-                                isNarrow
-                                    ? '$statusLabel · $elapsed'
-                                    : '$statusLabel · $elapsed · ${txf('Mic {0}% / Sys {1}%', [micPct, sysPct])}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: c.surface.withAlpha(185),
-                                  fontSize: 11,
+                              String line(String elapsed, int mic, int sys) =>
+                                  isNarrow
+                                  ? '$statusLabel · $elapsed'
+                                  : '$statusLabel · $elapsed · ${txf('Mic {0}% / Sys {1}%', [mic, sys])}';
+                              final widest = VbTicker.textSize(
+                                context,
+                                line('00m 00s', 100, 100),
+                                style,
+                              );
+                              // Never wider than the bar: a sized box keeps
+                              // within what its parent allows.
+                              return VbTicker(
+                                size: widest,
+                                child: ListenableBuilder(
+                                  listenable: Listenable.merge([
+                                    state.live.elapsedSeconds,
+                                    state.live.levels,
+                                  ]),
+                                  builder: (context, _) {
+                                    final levels = state.live.levels.value;
+                                    return Text(
+                                      line(
+                                        SessionRecord.formatDurationLabel(
+                                          state.live.elapsedSeconds.value,
+                                        ),
+                                        (levels.mic.clamp(0.0, 1.0) * 100)
+                                            .round(),
+                                        (levels.system.clamp(0.0, 1.0) * 100)
+                                            .round(),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: style,
+                                    );
+                                  },
                                 ),
                               );
                             },

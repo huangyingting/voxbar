@@ -270,6 +270,43 @@ class _VbCollapsibleSectionState extends State<VbCollapsibleSection> {
   }
 }
 
+/// Something that changes several times a second while recording, such as a
+/// level meter or a clock: laid out at a fixed [size] on a layer of its own,
+/// so each change redraws only it. Left to size itself, every change would
+/// lay out and repaint the whole page around it.
+class VbTicker extends StatelessWidget {
+  const VbTicker({super.key, required this.size, required this.child});
+
+  /// The size of [widest] set in [style]: for text whose length barely
+  /// changes (digits of a clock), measured with its widest content.
+  static Size textSize(BuildContext context, String widest, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: widest,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final size = Size(
+      painter.width.ceilToDouble(),
+      painter.height.ceilToDouble(),
+    );
+    painter.dispose();
+    return size;
+  }
+
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.fromSize(
+    size: size,
+    child: RepaintBoundary(child: child),
+  );
+}
+
 /// Audio waveform of rounded bars (`peaks` in 0–1) that grows in on first
 /// build. With [cutAt], bars after that fraction are ghosts behind a dashed
 /// marker labelled [cutLabel] — e.g. where a recording stopped.

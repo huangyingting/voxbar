@@ -43,6 +43,7 @@ class RecordingController extends WorkspaceDomain {
   void start() {
     unawaited(_settleInterruptedRecordings());
     settingsController.addListener(_applyLivePowerMode);
+    _applyLivePowerMode();
     if (audioDevices.isEmpty) {
       audioDevices = const [
         AudioDeviceInfo(
@@ -82,9 +83,11 @@ class RecordingController extends WorkspaceDomain {
   bool _systemSavesPower = false;
 
   /// Low-power mode applies to a recording in progress, not just the next.
-  void _applyLivePowerMode() => liveTranscription.setLowPowerMode(
-    settings.lowPowerMode || _systemSavesPower,
-  );
+  void _applyLivePowerMode() {
+    final save = settings.lowPowerMode || _systemSavesPower;
+    liveTranscription.setLowPowerMode(save);
+    audioCapture.savePower = save;
+  }
 
   /// Checks the system's power state (once a minute while recording).
   Future<void> _checkSystemPower() async {
@@ -107,6 +110,7 @@ class RecordingController extends WorkspaceDomain {
   void dispose() {
     settingsController.removeListener(_applyLivePowerMode);
     _liveTimer?.cancel();
+    _elapsedTimer?.cancel();
     _meetingDetectorTimer?.cancel();
     _turnSub?.cancel();
     _partialSub?.cancel();
@@ -121,6 +125,16 @@ class RecordingController extends WorkspaceDomain {
   }
 
   bool _liveTickInFlight = false;
+
+  /// The recording's length, shown on the clock by [_showElapsed].
+  int? _elapsed;
+  Timer? _elapsedTimer;
+
+  void _showElapsed() {
+    _elapsedTimer?.cancel();
+    final elapsed = _elapsed;
+    if (elapsed != null && !isDisposed) live.elapsedSeconds.value = elapsed;
+  }
 
   bool _stoppingLiveSession = false;
 
@@ -202,6 +216,7 @@ class RecordingController extends WorkspaceDomain {
       live.systemLevel = lvl.system;
       live.audioLevel = max(lvl.mic, lvl.system);
       if (!isDisposed) {
+        _showElapsed();
         live.levels.value = lvl;
       }
     });
@@ -692,6 +707,7 @@ class RecordingController extends WorkspaceDomain {
       );
     }
 
+    _elapsed = session.durationSeconds;
     live.elapsedSeconds.value = session.durationSeconds;
     _liveTimer?.cancel();
     _liveTickInFlight = false;
@@ -720,7 +736,14 @@ class RecordingController extends WorkspaceDomain {
           waveform: trimmedWave,
         );
         meetings.updateSessionInMemory(updated);
-        live.elapsedSeconds.value = updated.durationSeconds;
+        _elapsed = updated.durationSeconds;
+        // The clock shows with the next meter update, in the same frame;
+        // without one (silence) it shows by itself.
+        _elapsedTimer?.cancel();
+        _elapsedTimer = Timer(
+          audioCapture.levelInterval + const Duration(milliseconds: 50),
+          _showElapsed,
+        );
         final now = DateTime.now();
         if (_lastRecoveryCheckpointAt == null ||
             now.difference(_lastRecoveryCheckpointAt!).inSeconds >= 15) {

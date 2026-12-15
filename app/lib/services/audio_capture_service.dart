@@ -75,10 +75,11 @@ class AudioLevelsSnapshot {
   final double system;
   double get combined => max(mic, system);
 
-  /// Levels to the nearest 2%: finer changes aren't visible on a meter.
+  /// Levels to the nearest 10%, about a pixel of the meters' bars: a finer
+  /// change would cost a whole frame and show nothing new.
   AudioLevelsSnapshot get quantized => AudioLevelsSnapshot(
-    mic: (mic * 50).round() / 50,
-    system: (system * 50).round() / 50,
+    mic: (mic * 10).round() / 10,
+    system: (system * 10).round() / 10,
   );
 
   @override
@@ -140,7 +141,7 @@ class AudioCaptureService {
   String? _appendToPath;
   Timer? _meterTimer;
 
-  /// Meter updates: 5 a second, or 1 while the window is in the background
+  /// Meter updates: 4 a second, or 1 while the window is in the background
   /// (unfocused or hidden), where each update still redraws the window.
   bool get slowLevels => _slowLevels;
   bool _slowLevels = false;
@@ -150,9 +151,19 @@ class AudioCaptureService {
     if (_meterTimer != null) _startLevelPolling();
   }
 
-  @visibleForTesting
+  /// Low-power mode: the meters update once a second too, with the clock,
+  /// as each update draws a whole frame.
+  bool get savePower => _savePower;
+  bool _savePower = false;
+  set savePower(bool save) {
+    if (save == _savePower) return;
+    _savePower = save;
+    if (_meterTimer != null) _startLevelPolling();
+  }
+
+  /// How often the meters update.
   Duration get levelInterval =>
-      Duration(milliseconds: _slowLevels ? 1000 : 200);
+      Duration(milliseconds: _slowLevels || _savePower ? 1000 : 250);
 
   bool _isCapturing = false;
   bool _isPaused = false;

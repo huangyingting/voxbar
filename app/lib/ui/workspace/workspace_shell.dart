@@ -319,10 +319,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 body: _VaultLockView(state: state),
               );
             }
-            return LayoutBuilder(
-              builder: (context, constraints) =>
-                  _buildFrame(context, constraints.maxWidth),
-            );
+            // The window's width, not a LayoutBuilder's: a LayoutBuilder
+            // lays itself out again whenever anything in it rebuilds (the
+            // recording's meter, 4 times a second), repainting the window.
+            return _buildFrame(context, MediaQuery.sizeOf(context).width);
           },
         ),
       ),
@@ -357,11 +357,19 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ? SettingsPage(state: state)
         : _buildModule(context, destination);
 
-    final body = Stack(
-      children: [
-        Positioned.fill(child: content),
-        ..._overlays(context, size),
-      ],
+    // The overlays change size as they update (the recording bar's live
+    // caption): with the page and the stack on layers of their own, and the
+    // stack at a fixed size, that repaints neither the page under them nor
+    // the navigation around.
+    final body = SizedBox.expand(
+      child: RepaintBoundary(
+        child: Stack(
+          children: [
+            Positioned.fill(child: RepaintBoundary(child: content)),
+            ..._overlays(context, size),
+          ],
+        ),
+      ),
     );
 
     if (size == WindowSize.compact) {
@@ -618,7 +626,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               ),
             ),
           ),
-          Expanded(child: screen),
+          // The LayoutBuilder lays out again whenever the screen rebuilds.
+          Expanded(child: RepaintBoundary(child: screen)),
         ],
       ),
     );
@@ -642,10 +651,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         Positioned(
           right: 16,
           bottom: shell.dictationOverlayVisible ? 78 : 16,
-          child: CompactSessionBar(
-            state: state,
-            session: live,
-            onExpand: () => shell.openNote(live.id),
+          child: RepaintBoundary(
+            child: CompactSessionBar(
+              state: state,
+              session: live,
+              onExpand: () => shell.openNote(live.id),
+            ),
           ),
         ),
       if (shell.dictationOverlayVisible)
