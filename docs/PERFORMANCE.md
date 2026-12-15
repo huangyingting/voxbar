@@ -19,8 +19,10 @@ Where the time goes, in the standard setting:
 
 - **Speaker separation** was more than half of the speech work. The Sortformer models are now INT8 (about 30% less CPU, 174 MB instead of 469 MB, the same speakers in the tests). Low-power mode runs them on one thread with steps of about 20 s instead of 10 s, for about 40% less again; speakers then appear about 10 s later.
 - **Voiceprints** (WeSpeaker) cost about 30 ms of CPU per second of audio. One is taken from the middle 3 s of a turn, and only until a speaker has 10 in the recording (a turn whose speaker isn't known yet always gets one): voice recognition and saved voices work the same, without one per turn for the whole meeting.
+- **The denoiser** (DPDFNet), which lets speech detection hear through noise, is the most expensive part when it runs: about 100 ms of CPU per second of audio, more than everything else together. It runs only while the place is noisy (or set to noisy), and low-power mode leaves it off unless the place is set to noisy. GTCRN, the smaller model sherpa-onnx also runs, was only 15% cheaper (the cost is per step, not in the network), and an INT8 DPDFNet crashed sherpa-onnx's denoiser.
+- **Speech detection** (Silero VAD) costs about 6 ms of CPU per second of audio, and stops during digital silence.
 - **Speech recognition**: the final text of each segment, plus a speculative decode at each pause that makes the captions appear sooner. Four in five are taken as the segment's text when the pause holds, so they add about 15–25% recognition work. Low-power mode skips them, and so does the app while it is minimized or in the background.
-- **Speech detection** stops running during digital silence; long silences are left out of speaker separation.
+- Long silences are left out of speaker separation.
 
 ## What the app does to save power
 
