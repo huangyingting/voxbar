@@ -710,9 +710,13 @@ jobs:
 
   build-macos:
     name: Build macOS (Apple Silicon)
-    needs: [analyze-and-test, version]
-    # Apple Silicon, the image iOS builds on too (macos-15 runners now wait
-    # in the queue until GitHub cancels the job). The app still runs on
+    # After the iOS build, not beside it: this account gets one macOS runner
+    # at a time, and a job left waiting for one is cancelled after 15 min.
+    # The iOS job is short; if it fails this one still runs.
+    needs: [analyze-and-test, version, build-ios]
+    if: ${{ !cancelled() && needs.analyze-and-test.result == 'success' && needs.version.result == 'success' }}
+    # Apple Silicon, the image iOS builds on too (macos-15 runners waited in
+    # the queue until GitHub cancelled the job). The app still runs on
     # macOS 13 and later (its deployment target).
     runs-on: macos-26
     timeout-minutes: 90
