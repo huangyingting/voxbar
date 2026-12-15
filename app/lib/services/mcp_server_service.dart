@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uuid/uuid.dart';
 
 import '../data/local_database.dart';
@@ -601,6 +602,29 @@ class McpServerService {
   int get handledRequests => _handledRequests;
   String get endpointUrl => 'http://127.0.0.1:$port/mcp';
 
+  static bool _isLoopbackHost(String? host) =>
+      host == '127.0.0.1' || host == 'localhost' || host == '::1';
+
+  /// The status to refuse a request with, or null to serve it: the Host must
+  /// be this machine, an Origin (sent by browsers) must be local too, and a
+  /// POST must be JSON (which a web page can't send without asking first).
+  @visibleForTesting
+  static int? requestRefusal({
+    required String? host,
+    required String? origin,
+    required String method,
+    required String? contentType,
+  }) {
+    if (!_isLoopbackHost(host)) return HttpStatus.forbidden;
+    if (origin != null && !_isLoopbackHost(Uri.tryParse(origin)?.host)) {
+      return HttpStatus.forbidden;
+    }
+    if (method == 'POST' && contentType != 'application/json') {
+      return HttpStatus.unsupportedMediaType;
+    }
+    return null;
+  }
+
   static bool _constantTimeEquals(String a, String b) {
     final aBytes = utf8.encode(a);
     final bBytes = utf8.encode(b);
@@ -624,6 +648,28 @@ class McpServerService {
           ..set('Access-Control-Allow-Origin', 'http://127.0.0.1')
           ..set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
           ..set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+        // Only local MCP clients: a web page the user has open can send
+        // requests to 127.0.0.1 too (with its Origin, or through DNS
+        // rebinding with its own Host), and must not reach the notes.
+        final refusal = requestRefusal(
+          host: req.headers.host,
+          origin: req.headers.value('origin'),
+          method: req.method,
+          contentType: req.headers.contentType?.mimeType,
+        );
+        if (refusal != null) {
+          req.response.statusCode = refusal;
+          req.response.write(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': null,
+              'error': {'code': -32003, 'message': 'Forbidden'},
+            }),
+          );
+          await req.response.close();
+          return;
+        }
 
         if (req.method == 'OPTIONS') {
           req.response.statusCode = HttpStatus.noContent;

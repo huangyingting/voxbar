@@ -1,42 +1,59 @@
 #!/usr/bin/env bash
-# Downloads the speech models the real-speech tests use (Light: SenseVoice
-# Small, Balanced: Cohere Transcribe 2.0 Nano; DPDFNet for noisy places)
-# into DIR, skipping files already there, and checks their SHA-256.
+# Installs the speech models the native tests use (test/native) into DIR,
+# laid out as the app installs them (a one-file model as its file, a
+# multi-file model as a folder named after its id), from VoxBar's mirror at
+# the commit the app downloads from. Files already there are kept; every
+# file's SHA-256 is checked (test/data/test_models_test.dart keeps these in
+# step with the app's catalog).
 #
 # Usage: scripts/fetch_test_models.sh DIR
-# Then run the tests with
-#   VOXBAR_COHERE_MODEL_PATH=DIR/cohere-transcribe-2-nano-q5_k.gguf
-#   VOXBAR_SENSEVOICE_MODEL_DIR=DIR/sensevoice-small-int8
-#   VOXBAR_DENOISER_MODEL_PATH=DIR/dpdfnet_baseline.onnx
+# Then:  VOXBAR_MODELS_DIR=DIR flutter test test/native
 set -euo pipefail
 
 DIR="${1:?usage: $0 DIR}"
-mkdir -p "$DIR/sensevoice-small-int8"
+HF=https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf
 
 sha() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-get() { # url file sha256
-  if [[ -s "$2" && "$(sha "$2")" == "$3" ]]; then return; fi
-  echo "Downloading $(basename "$2")"
-  curl -fsSL --retry 3 -o "$2.part" "$1"
-  [[ "$(sha "$2.part")" == "$3" ]] || { echo "Checksum mismatch: $1"; exit 1; }
-  mv "$2.part" "$2"
+# get <file in the mirror> <path under DIR> <sha256>
+get() {
+  local dest="$DIR/$2"
+  if [[ -s "$dest" && "$(sha "$dest")" == "$3" ]]; then return; fi
+  mkdir -p "$(dirname "$dest")"
+  echo "Downloading $2"
+  curl -fsSL --retry 3 -o "$dest.part" "$HF/$1"
+  [[ "$(sha "$dest.part")" == "$3" ]] || { echo "Checksum mismatch: $1"; exit 1; }
+  mv "$dest.part" "$dest"
 }
 
-# VoxBar's mirror on Hugging Face, at the commit the app downloads from.
-HF=https://huggingface.co/huangyingting/voxbar-models/resolve/31c84aeb247ec76e3ffc7afbefdef7c859967bbf
-get "$HF/cohere-transcribe-2-nano/cohere-transcribe-2-nano-q5_k.gguf" \
-  "$DIR/cohere-transcribe-2-nano-q5_k.gguf" \
-  3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe
-SV="$HF/sensevoice-small-int8"
-get "$SV/model.int8.onnx" "$DIR/sensevoice-small-int8/sensevoice-small.int8.onnx" \
+# Light preset: SenseVoice Small.
+get sensevoice-small-int8/model.int8.onnx sensevoice-small-int8/sensevoice-small.int8.onnx \
   c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51
-get "$SV/tokens.txt" "$DIR/sensevoice-small-int8/tokens.txt" \
+get sensevoice-small-int8/tokens.txt sensevoice-small-int8/tokens.txt \
   f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc
-get "$HF/dpdfnet/baseline.onnx" \
-  "$DIR/dpdfnet_baseline.onnx" \
+# Balanced preset: Cohere Transcribe 2.0 Nano.
+get cohere-transcribe-2-nano/cohere-transcribe-2-nano-q5_k.gguf cohere-transcribe-2-nano-q5_k.gguf \
+  3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe
+# Noisy places.
+get dpdfnet/baseline.onnx dpdfnet_baseline.onnx \
   371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0
-ls -l "$DIR" "$DIR/sensevoice-small-int8"
+# Speakers: voice identity and the three diarizers.
+get wespeaker-voxceleb-resnet34-LM/voxceleb_resnet34_LM.onnx voxceleb_resnet34_LM.onnx \
+  7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068
+get sortformer-4spk/diar_streaming_sortformer_4spk-v2.1.onnx diar_streaming_sortformer_4spk-v2.1.onnx \
+  f010a62654fd6d2adb70166265df2e53f5a766e354d2cce152b4c7966a04d02d
+get ultra-sortformer-8spk/diar_streaming_sortformer_8spk-v1.onnx diar_streaming_sortformer_8spk-v1.onnx \
+  f8dda3268c0a7009446b44edea789b25e4a01aae921c28da712050c74b75a252
+get nemotron3-diarization/step_int8.onnx nemotron3-diarization/step_int8.onnx \
+  1f18a5aed4909677d3618c9e6ed6e3003720b6d6e766f0f8b337aa4fcb0a9d2a
+get nemotron3-diarization/embed.onnx nemotron3-diarization/embed.onnx \
+  2e8796e42286abe2e2d7d44a97fab7e5a7d06b2d4cbee82a3a0f730cfff84a33
+get nemotron3-diarization/mel_filters.bin nemotron3-diarization/mel_filters.bin \
+  bce5ec5f194a5913f6508cee5a85512e7bad2352db8fc28f5c6ff75af8b09137
+get nemotron3-diarization/silence_embeds.bin nemotron3-diarization/silence_embeds.bin \
+  d4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7
+
+find "$DIR" -type f | sort

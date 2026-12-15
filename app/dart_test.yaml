@@ -2,3 +2,11 @@ tags:
   # Pixel comparisons (test/golden): run on Linux, where the goldens were
   # made; text renders slightly differently on other systems.
   golden:
+  # Real speech libraries and models (test/native). They skip when those
+  # are missing, unless VOXBAR_REQUIRE_NATIVE=1 (CI).
+  native:
+  # Runs in real time; opt in with VOXBAR_BENCH=1.
+  benchmark:
+  # Accuracy evaluations and live cloud checks (test/eval); each needs its
+  # own data or credentials, see the file.
+  eval:

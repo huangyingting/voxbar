@@ -491,8 +491,9 @@ class VaultSecurityConfig {
     pinSaltHex: (json['pinSaltHex'] as String?) ?? '',
     pinHashHex: (json['pinHashHex'] as String?) ?? '',
     biometricEnabled: (json['biometricEnabled'] as bool?) ?? false,
+    // 0: never by itself, only when locked by hand.
     autoLockMinutes: ((json['autoLockMinutes'] as num?)?.toInt() ?? 15).clamp(
-      1,
+      0,
       1440,
     ),
     sqlcipherKeyFingerprint: (json['sqlcipherKeyFingerprint'] as String?) ?? '',

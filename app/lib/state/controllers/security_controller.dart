@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../models/domain_models.dart';
 import '../../services/zip_backup_service.dart';
@@ -32,17 +31,25 @@ class SecurityController extends WorkspaceDomain {
   @override
   void start() {
     _autoLockTimer?.cancel();
-    _autoLockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (vaultConfig.appLockEnabled &&
-          !isVaultLocked &&
-          vaultConfig.autoLockMinutes > 0) {
-        final idle = DateTime.now().difference(_lastUserActivity).inMinutes;
-        if (idle >= vaultConfig.autoLockMinutes) {
-          isVaultLocked = true;
-          notifyListeners();
-        }
-      }
-    });
+    _autoLockTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => checkAutoLock(),
+    );
+  }
+
+  /// Locks when the app lock is on and nothing happened for its auto-lock
+  /// time (checked every minute).
+  void checkAutoLock({DateTime? now}) {
+    if (!vaultConfig.appLockEnabled ||
+        isVaultLocked ||
+        vaultConfig.autoLockMinutes <= 0) {
+      return;
+    }
+    final idle = (now ?? DateTime.now()).difference(_lastUserActivity);
+    if (idle.inMinutes >= vaultConfig.autoLockMinutes) {
+      isVaultLocked = true;
+      notifyListeners();
+    }
   }
 
   @override
@@ -203,8 +210,7 @@ class SecurityController extends WorkspaceDomain {
     isBusy = true;
     notifyListeners();
     try {
-      final docsDir = await getApplicationDocumentsDirectory();
-      final mediaDir = p.join(docsDir.path, 'voxbar_restored_media');
+      final mediaDir = await app.defaultSubdir('restored_media');
       final res = await zipBackup.importEncryptedVaultBackup(
         db: db,
         vaultPath: vaultPath,

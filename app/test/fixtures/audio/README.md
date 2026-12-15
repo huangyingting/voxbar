@@ -21,16 +21,6 @@ Normalized 16 kHz, mono, 16-bit signed PCM (`pcm_s16le`) WAV audio fixtures used
 | `en_jfk.mp4` | English | 11.00 s | 72 KB | `en_jfk.wav` with a black 64x64 H.264 video, AAC 48 kbps, 48 kHz (ffmpeg) | Same as `en_jfk.wav` (a meeting app's video recording) |
 | `noise_cafeteria.wav` | (noise) | 10.00 s | 313 KB | DEMAND (`PCAFETER`, ch01, from 60 s; CC BY 4.0, Thiemann, Ito & Vincent 2013), at -30 dBFS | None: café babble for the noisy-place tests |
 
-## Running the Local ASR Integration Test
+## Using them
 
-1. Build the native shims into `build/native/` (`scripts/build_native_runtimes.sh linux`, or set `VOXBAR_NATIVE_LIB_DIR`): `libvoxbar_crispasr.so` with `libcrispasr.so` beside it, and `libvoxbar_sherpa.so` with `libsherpa-onnx-c-api.so` / `libonnxruntime.so`.
-2. Put the models in `~/.local/share/voxbar/models/` (or set the env overrides):
-   - `cohere-transcribe-2-nano-q5_k.gguf` (`VOXBAR_COHERE_MODEL_PATH`)
-   - `sensevoice-small-int8/` with `sensevoice-small.int8.onnx` and `tokens.txt` (`VOXBAR_SENSEVOICE_MODEL_DIR`)
-3. Run:
-
-```bash
-flutter test test/local_asr_integration_test.dart
-```
-
-When a native library or model is absent (for example in standard CI jobs), the WAV fixture integrity test still runs while the engine groups are skipped cleanly.
+The native tests (`test/native`) transcribe, diarize, denoise and import these with the real speech libraries. [CONTRIBUTING.md › Tests](../../../../CONTRIBUTING.md#tests) shows how to build the libraries, fetch the models and run them. Without the libraries, the fixture integrity test still runs and the engine tests skip (except in CI, where nothing may skip).
