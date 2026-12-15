@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'op_trace.dart';
+
 enum DiagLevel {
   debug,
   info,
@@ -848,6 +850,19 @@ class DiagnosticsService extends ChangeNotifier {
           'Audio retained: ${stop.audioRetained} | Path: ${stop.savedAudioPath ?? '(none)'}',
         )
         ..writeln('Steps: ${jsonEncode(stop.stepDurationsMs)}');
+    }
+    final ops = OpTrace.recent;
+    if (ops.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln('--- Recent Operations (up to 30) ---');
+      for (final span in ops.skip(math.max(0, ops.length - 30))) {
+        final ref = span.requestId;
+        buf.writeln(
+          '${span.start.toIso8601String()} $span'
+          '${ref == null ? '' : ' ref=$ref'}',
+        );
+      }
     }
     buf
       ..writeln()

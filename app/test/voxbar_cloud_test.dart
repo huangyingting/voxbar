@@ -11,6 +11,7 @@ import 'package:voxbar/models/domain_models.dart';
 import 'package:voxbar/services/ai_router_service.dart';
 import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
+import 'package:voxbar/services/op_trace.dart';
 import 'package:voxbar/services/voxbar_cloud_api.dart';
 import 'package:voxbar/state/app_state.dart';
 
@@ -34,6 +35,7 @@ class _FakeServer {
   int issued = 0;
   final chats = <Map<String, dynamic>>[];
   final paths = <String>[];
+  final headers = <Map<String, String>>[];
 
   /// Answers `/v1/ai/chat` with this error code instead.
   String? chatError;
@@ -67,6 +69,7 @@ class _FakeServer {
 
   Future<http.Response> handle(http.Request r) async {
     paths.add('${r.method} ${r.url.path}');
+    headers.add(r.headers);
     final body = r.body.isEmpty
         ? const <String, dynamic>{}
         : jsonDecode(r.body) as Map<String, dynamic>;
@@ -303,6 +306,60 @@ void main() {
         isA<CloudAiException>().having((e) => e.code, 'code', 'quota_exceeded'),
       ),
     );
+  });
+
+  test('cloud requests are traced, and a failure on the server quotes '
+      'its request', () async {
+    OpTrace.reset();
+    final state = await newState();
+    await state.cloud.signIn('ada@example.com', 'correct horse');
+    server.plan = 'pro';
+    final cloud = AppCatalogs.voxbarCloudProvider;
+    await state.aiRouter.translateLines(
+      provider: cloud,
+      lines: const ['hola'],
+      language: 'Spanish',
+    );
+    final sent = server.headers.last;
+    expect(sent['X-VoxBar-Client'], matches(RegExp(r'^voxbar/\S+ \(\w+')));
+    expect(
+      sent['traceparent'],
+      matches(RegExp(r'^00-[0-9a-f]{32}-[0-9a-f]{16}-01$')),
+    );
+    expect(sent['X-Request-ID'], matches(RegExp(r'^[0-9a-f]{16}$')));
+
+    server.chatError = 'upstream_error';
+    final failure = await state.aiRouter
+        .translateLines(
+          provider: cloud,
+          lines: const ['hola'],
+          language: 'Spanish',
+        )
+        .then<CloudAiException?>(
+          (_) => null,
+          onError: (Object e) => e as CloudAiException,
+        );
+    final ref = server.headers.last['X-Request-ID']!;
+    expect(failure!.ref, ref);
+    expect(failure.userMessage, contains('(ref ${ref.substring(0, 8)})'));
+    final span = OpTrace.recent.lastWhere((s) => s.area == 'cloud-ai');
+    expect(span.failed, isTrue);
+    expect(span.error, 'upstream_error');
+    expect(span.requestId, ref);
+
+    // What the user can act on doesn't need a reference.
+    server.chatError = 'quota_exceeded';
+    final quota = await state.aiRouter
+        .translateLines(
+          provider: cloud,
+          lines: const ['hola'],
+          language: 'Spanish',
+        )
+        .then<CloudAiException?>(
+          (_) => null,
+          onError: (Object e) => e as CloudAiException,
+        );
+    expect(quota!.userMessage, isNot(contains('ref')));
   });
 
   test(

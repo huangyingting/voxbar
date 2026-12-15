@@ -11,6 +11,8 @@ import 'package:intl/intl.dart';
 import '../models/domain_models.dart';
 import 'ai_router_service.dart';
 import 'export_service.dart';
+import 'diagnostics_service.dart';
+import 'op_trace.dart';
 
 class ConnectorPublishResult {
   const ConnectorPublishResult({
@@ -95,6 +97,36 @@ class ExternalConnectorsService {
   }
 
   Future<ConnectorPublishResult> publishSession({
+    required Destination connector,
+    required SessionRecord session,
+    required List<TranscriptTurn> turns,
+    required List<ActionItem> actionItems,
+    required List<ContactRecord> contacts,
+    required WorkspaceSettings settings,
+    bool anonymize = false,
+  }) => OpTrace.run('destinations', 'publish ${connector.kind.name}', (
+    span,
+  ) async {
+    final result = await _publishSession(
+      connector: connector,
+      session: session,
+      turns: turns,
+      actionItems: actionItems,
+      contacts: contacts,
+      settings: settings,
+      anonymize: anonymize,
+    );
+    if (!result.success) {
+      span.fail('not_sent');
+      span.attrs['detail'] = _shorten(
+        DiagnosticsService.redact(result.message),
+        160,
+      );
+    }
+    return result;
+  }, attrs: {'session': session.id});
+
+  Future<ConnectorPublishResult> _publishSession({
     required Destination connector,
     required SessionRecord session,
     required List<TranscriptTurn> turns,

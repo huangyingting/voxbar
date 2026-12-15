@@ -17,6 +17,7 @@ import '../../services/model_download_service.dart';
 import '../../services/native_ffi_engine_service.dart';
 import '../../services/speaker_pipeline.dart';
 import 'settings_controller.dart';
+import '../../services/op_trace.dart';
 
 /// Snapshot of whether speech-to-text (on-device or cloud) and AI (VoxBar
 /// Cloud or the user's own provider) are ready.
@@ -851,11 +852,20 @@ class ModelController extends ChangeNotifier {
     ];
     notifyListeners();
     try {
-      await modelDownloader.downloadModel(
-        spec: model,
-        huggingFaceMirror: settings.huggingFaceMirror,
-        onProgress: (p) {
-          if (!_disposed) progress.value = p;
+      await OpTrace.run(
+        'models',
+        'download',
+        (_) => modelDownloader.downloadModel(
+          spec: model,
+          huggingFaceMirror: settings.huggingFaceMirror,
+          onProgress: (p) {
+            if (!_disposed) progress.value = p;
+          },
+        ),
+        attrs: {
+          'model': model.id,
+          'bytes': model.sizeBytes,
+          'mirror': settings.huggingFaceMirror,
         },
       );
       if (_disposed) return;

@@ -7,12 +7,13 @@ import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../services/device_kind.dart';
 import '../../services/diagnostics_service.dart';
+import '../../services/op_trace.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 import '../components/vb_native.dart';
 
-enum DiagnosticsTab { pipeline, audio, logs }
+enum DiagnosticsTab { pipeline, operations, audio, logs }
 
 /// Centered Debug & Tracing Panel for diagnosing audio capture, VAD gating,
 /// STT/FFI execution, Stop latency, and side-by-side WAV verification.
@@ -317,6 +318,11 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                           icon: Icons.speed_rounded,
                         ),
                         VbSegmentOption(
+                          value: DiagnosticsTab.operations,
+                          label: isZh ? '操作' : 'Operations',
+                          icon: Icons.timeline_rounded,
+                        ),
+                        VbSegmentOption(
                           value: DiagnosticsTab.audio,
                           label: isZh ? '录音对照' : 'Audio WAV',
                           icon: Icons.audio_file_outlined,
@@ -354,6 +360,7 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                   telemetry.lastStopTrace,
                   isZh,
                 ),
+                DiagnosticsTab.operations => _buildOperationsTab(context, isZh),
                 DiagnosticsTab.audio => _buildAudioTab(context, state, isZh),
                 DiagnosticsTab.logs => _buildLogsTab(context, diag, isZh),
               },
@@ -1150,6 +1157,74 @@ class _WorkspaceDiagnosticsSheetState extends State<WorkspaceDiagnosticsSheet> {
                 ),
         ),
       ],
+    );
+  }
+
+  /// What the user's recent operations did (cloud requests, downloads,
+  /// imports, sync…), newest first, with the reference support needs.
+  Widget _buildOperationsTab(BuildContext context, bool isZh) {
+    final colors = context.vox;
+    final spans = OpTrace.recent.reversed.toList();
+    if (spans.isEmpty) {
+      return Center(
+        child: VbEmptyState(
+          icon: Icons.timeline_rounded,
+          title: tx('No operations yet'),
+          subtitle: tx(
+            'Cloud AI requests, downloads, imports, exports and syncs appear here with how they went.',
+          ),
+        ),
+      );
+    }
+    String clock(DateTime t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      itemCount: spans.length,
+      separatorBuilder: (_, _) => Divider(height: 1, color: colors.border),
+      itemBuilder: (context, i) {
+        final span = spans[i];
+        final ref = span.requestId;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 64,
+                child: Text(
+                  clock(span.start),
+                  style: VoxbarTypography.mono(
+                    fontSize: 11.5,
+                    color: colors.inkMuted,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  '${span.area} · ${span.name}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: colors.ink),
+                ),
+              ),
+              VbStatusBadge(
+                label: span.failed
+                    ? (span.error ?? tx('Failed'))
+                    : '${span.duration.inMilliseconds} ms',
+                tone: span.failed ? VbTone.danger : VbTone.success,
+                compact: true,
+              ),
+              if (ref != null) ...[
+                const SizedBox(width: 6),
+                VbIconButton(
+                  icon: Icons.content_copy_rounded,
+                  tooltip: txf('Copy reference {0}', [ref]),
+                  onPressed: () => Clipboard.setData(ClipboardData(text: ref)),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 

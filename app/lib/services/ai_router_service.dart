@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
+
 import 'package:intl/intl.dart';
 
 import '../data/app_catalogs.dart';
@@ -11,6 +12,7 @@ import '../l10n/ui_text.dart';
 import '../models/domain_models.dart';
 import 'ai_capabilities.dart';
 import 'local_insights.dart';
+import 'op_trace.dart';
 
 /// Cooperative cancellation token for streaming AI generations.
 class AiStreamCancelToken {
@@ -46,7 +48,7 @@ class LiveCatchUpResult {
 
 /// A Cloud AI request the cloud model did not answer.
 class CloudAiException implements Exception {
-  const CloudAiException(this.providerName, {this.code = ''});
+  const CloudAiException(this.providerName, {this.code = '', this.ref});
 
   final String providerName;
 
@@ -54,8 +56,29 @@ class CloudAiException implements Exception {
   /// empty.
   final String code;
 
-  /// What to tell the user.
-  String get userMessage => switch (code) {
+  /// The failed request's ID, which VoxBar Cloud's log has too.
+  final String? ref;
+
+  /// What to tell the user; a failure on VoxBar Cloud's side quotes the
+  /// request, for support.
+  String get userMessage {
+    final text = _reason;
+    final r = ref;
+    final ours = !const {
+      'quota_exceeded',
+      'upgrade_required',
+      'signed_out',
+      'unauthorized',
+      'network',
+      'rate_limited',
+      '',
+    }.contains(code);
+    return ours && r != null && r.isNotEmpty
+        ? '$text ${txf('(ref {0})', [r.substring(0, min(8, r.length))])}'
+        : text;
+  }
+
+  String get _reason => switch (code) {
     'quota_exceeded' => tx(
       "You've used this month's AI allowance. Upgrade to Pro for more.",
     ),
@@ -736,6 +759,9 @@ class AiRouterService {
               code: provider.type == AiProviderType.voxbarCloud
                   ? _lastCloudError
                   : '',
+              ref: provider.type == AiProviderType.voxbarCloud
+                  ? _lastCloudRef
+                  : null,
             )
           : null,
     );
@@ -899,11 +925,12 @@ class AiRouterService {
     String capability,
     Map<String, dynamic> input, {
     Duration timeout = const Duration(seconds: 300),
-  }) async {
+  }) => OpTrace.run('cloud-ai', 'run $capability', (span) async {
     _lastCloudError = '';
+    _lastCloudRef = null;
     final token = await cloud?.accessToken();
     if (token == null) {
-      _lastCloudError = 'signed_out';
+      _cloudFailed(span, 'signed_out');
       return null;
     }
     final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
@@ -912,26 +939,38 @@ class AiRouterService {
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
+        ...span.cloudHeaders(),
       },
       body: jsonEncode({'capability': capability, 'input': input}),
       timeout: timeout,
     );
     if (resp == null) {
-      _lastCloudError = 'network';
+      _cloudFailed(span, 'network');
       return null;
     }
+    span.attrs['status'] = resp.statusCode;
     if (resp.statusCode != 200) {
-      _lastCloudError = _cloudErrorCode(resp.body);
+      _cloudFailed(span, _cloudErrorCode(resp.body));
       cloud?.onCloudError(resp.statusCode, _lastCloudError);
       return null;
     }
     try {
       final data = jsonDecode(utf8.decode(resp.bodyBytes));
       final result = data is Map ? data['result'] : null;
+      if (result is! Map<String, dynamic>) _cloudFailed(span, 'bad_reply');
       return result is Map<String, dynamic> ? result : null;
     } catch (_) {
+      _cloudFailed(span, 'bad_reply');
       return null;
     }
+  });
+
+  /// Records a VoxBar Cloud failure: its code for [CloudAiException], and
+  /// the request to quote.
+  void _cloudFailed(OpSpan span, String code) {
+    _lastCloudError = code;
+    _lastCloudRef = span.requestId;
+    span.fail(code.isEmpty ? 'error' : code);
   }
 
   /// The notes' decisions, action items and open questions as the session's
@@ -1472,6 +1511,7 @@ class AiRouterService {
         code: provider.type == AiProviderType.voxbarCloud
             ? _lastCloudError
             : '',
+        ref: provider.type == AiProviderType.voxbarCloud ? _lastCloudRef : null,
       ),
     );
   }
@@ -1788,15 +1828,20 @@ class AiRouterService {
       {'role': 'user', 'content': userPrompt},
     ];
     final http.Request req;
+    // A cloud stream is traced from request to its last piece.
+    final span = isCloud ? OpTrace.begin('cloud-ai', 'stream $feature') : null;
     if (isCloud) {
       _lastCloudError = '';
+      _lastCloudRef = null;
       final token = await cloud?.accessToken();
       if (token == null) {
-        _lastCloudError = 'signed_out';
+        _cloudFailed(span!, 'signed_out');
+        OpTrace.finish(span);
         return;
       }
       req = http.Request('POST', Uri.parse('$base/v1/ai/chat'))
         ..headers['Authorization'] = 'Bearer $token'
+        ..headers.addAll(span!.cloudHeaders())
         ..body = jsonEncode({
           'feature': feature,
           'stream': true,
@@ -1830,12 +1875,13 @@ class AiRouterService {
       final streamed = await _http
           .send(req)
           .timeout(const Duration(seconds: 60));
+      span?.attrs['status'] = streamed.statusCode;
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         if (isCloud) {
           final body = await streamed.stream.bytesToString().timeout(
             const Duration(seconds: 20),
           );
-          _lastCloudError = _cloudErrorCode(body);
+          _cloudFailed(span!, _cloudErrorCode(body));
           cloud?.onCloudError(streamed.statusCode, _lastCloudError);
         }
         return;
@@ -1860,9 +1906,12 @@ class AiRouterService {
             if (delta != null && delta.isNotEmpty) yield delta;
             if (obj['error'] != null) {
               final err = obj['error'];
-              _lastCloudError = err is Map && err['code'] is String
-                  ? err['code'] as String
-                  : 'unavailable';
+              _cloudFailed(
+                span!,
+                err is Map && err['code'] is String
+                    ? err['code'] as String
+                    : 'unavailable',
+              );
               break;
             }
             if (obj['done'] == true) break;
@@ -1886,7 +1935,9 @@ class AiRouterService {
       }
     } catch (_) {
       // Network unreachable -> caller falls back cleanly.
-      if (isCloud) _lastCloudError = 'network';
+      if (isCloud) _cloudFailed(span!, 'network');
+    } finally {
+      if (span != null) OpTrace.finish(span);
     }
   }
 
@@ -1904,6 +1955,9 @@ class AiRouterService {
   /// The last VoxBar Cloud refusal, for [CloudAiException.code].
   String _lastCloudError = '';
 
+  /// The request that failed with it, for [CloudAiException.ref].
+  String? _lastCloudRef;
+
   /// Asks VoxBar Cloud for [feature]; `null` when signed out or refused.
   Future<String?> _voxbarCloudChat(
     AiProviderProfile provider, {
@@ -1912,11 +1966,12 @@ class AiRouterService {
     required String user,
     required int maxTokens,
     required Duration timeout,
-  }) async {
+  }) => OpTrace.run('cloud-ai', 'chat $feature', (span) async {
     _lastCloudError = '';
+    _lastCloudRef = null;
     final token = await cloud?.accessToken();
     if (token == null) {
-      _lastCloudError = 'signed_out';
+      _cloudFailed(span, 'signed_out');
       return null;
     }
     final base = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
@@ -1925,6 +1980,7 @@ class AiRouterService {
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
+        ...span.cloudHeaders(),
       },
       body: jsonEncode({
         'feature': feature,
@@ -1937,22 +1993,25 @@ class AiRouterService {
       timeout: timeout,
     );
     if (resp == null) {
-      _lastCloudError = 'network';
+      _cloudFailed(span, 'network');
       return null;
     }
+    span.attrs['status'] = resp.statusCode;
     if (resp.statusCode != 200) {
-      _lastCloudError = _cloudErrorCode(resp.body);
+      _cloudFailed(span, _cloudErrorCode(resp.body));
       cloud?.onCloudError(resp.statusCode, _lastCloudError);
       return null;
     }
     try {
       final data = jsonDecode(utf8.decode(resp.bodyBytes));
       final text = (data is Map ? data['text'] as String? : null)?.trim();
+      if (text == null || text.isEmpty) _cloudFailed(span, 'empty_reply');
       return text == null || text.isEmpty ? null : text;
     } catch (_) {
+      _cloudFailed(span, 'bad_reply');
       return null;
     }
-  }
+  });
 
   Stream<String> _chunkTextStream(
     String fullText, {
@@ -2439,6 +2498,9 @@ class AiRouterService {
               code: provider.type == AiProviderType.voxbarCloud
                   ? _lastCloudError
                   : '',
+              ref: provider.type == AiProviderType.voxbarCloud
+                  ? _lastCloudRef
+                  : null,
             )
           : null,
       actionProposals: citations.isEmpty
@@ -2476,6 +2538,7 @@ class AiRouterService {
         code: provider.type == AiProviderType.voxbarCloud
             ? _lastCloudError
             : '',
+        ref: provider.type == AiProviderType.voxbarCloud ? _lastCloudRef : null,
       );
     }
     return text;

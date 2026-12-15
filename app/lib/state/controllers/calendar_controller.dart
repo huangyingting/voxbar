@@ -11,6 +11,7 @@ import '../../services/export_service.dart';
 import '../app_state.dart';
 import 'workspace_domain.dart';
 import '../../l10n/ui_text.dart';
+import '../../services/op_trace.dart';
 
 class CalendarController extends WorkspaceDomain {
   CalendarController(super.app);
@@ -361,10 +362,14 @@ class CalendarController extends WorkspaceDomain {
     isBusy = true;
     notifyListeners();
     try {
-      final result = await calendarSync.syncAccount(
-        account: account,
-        settings: settings,
-      );
+      final result = await OpTrace.run('calendar', 'sync', (span) async {
+        final result = await calendarSync.syncAccount(
+          account: account,
+          settings: settings,
+        );
+        span.attrs['events'] = result.events.length;
+        return result;
+      }, attrs: {'account': account.id});
       for (final evt in result.events) {
         await db.upsertCalendarEvent(evt);
       }

@@ -24,6 +24,7 @@ import '../../services/meeting_detector_service.dart';
 import '../../services/speaker_pipeline.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
+import '../../services/op_trace.dart';
 
 class RecordingController extends WorkspaceDomain {
   RecordingController(super.app);
@@ -1769,10 +1770,23 @@ class RecordingController extends WorkspaceDomain {
       final outDir = Directory(p.join(docsDir.path, 'voxbar_audio'));
       await outDir.create(recursive: true);
 
-      final res = await audioTranscode.importAudioToWav(
-        sourcePath: inputPath,
-        outputDirectoryPath: outDir.path,
-        decoderShimPath: app.nativeFfi.speechShimPath,
+      final res = await OpTrace.run(
+        'import',
+        'decode',
+        (span) async {
+          final res = await audioTranscode.importAudioToWav(
+            sourcePath: inputPath,
+            outputDirectoryPath: outDir.path,
+            decoderShimPath: app.nativeFfi.speechShimPath,
+          );
+          span.attrs['engine'] = res.engine;
+          span.attrs['audio_ms'] = res.durationMs;
+          return res;
+        },
+        attrs: {
+          'ext': p.extension(inputPath).toLowerCase(),
+          'bytes': await File(inputPath).length(),
+        },
       );
       final bytes = await File(res.wavPath).readAsBytes();
       if (bytes.isEmpty) {

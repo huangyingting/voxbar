@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'op_trace.dart';
+
 /// A release newer than the running app.
 class AvailableUpdate {
   const AvailableUpdate({required this.version, required this.pageUrl});
@@ -42,6 +44,14 @@ class UpdateService {
   /// The newer release, or null when up to date or unknown.
   Future<AvailableUpdate?> check() async {
     if (currentVersion.isEmpty) return null;
+    return OpTrace.run('update', 'check', (span) async {
+      final update = await _check();
+      span.attrs['newer'] = update?.version ?? '';
+      return update;
+    });
+  }
+
+  Future<AvailableUpdate?> _check() async {
     try {
       final res = await _client
           .get(

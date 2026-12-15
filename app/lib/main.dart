@@ -15,6 +15,10 @@ import 'services/model_download_service.dart';
 import 'state/app_state.dart';
 import 'theme/voxbar_theme.dart';
 import 'ui/workspace/workspace_shell.dart';
+import 'services/op_trace.dart';
+
+/// When the app process started, for the cold-start time in the log.
+final DateTime _launchedAt = DateTime.now();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,7 +67,16 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
         modelDownloader: ModelDownloadService(),
       );
       CrashReporter.attach(state.diagnostics);
+      OpTrace.diagnostics = state.diagnostics;
       await state.initialize();
+      state.diagnostics.info(
+        'app',
+        'started',
+        data: {
+          'client': OpTrace.client,
+          'ms': DateTime.now().difference(_launchedAt).inMilliseconds,
+        },
+      );
       // First launch: walk the user through language, speech model, and
       // audio setup before they meet an empty (or sample) workspace.
       if (!state.settings.onboardingCompleted) {
@@ -85,7 +98,10 @@ class _VoxBarBootstrapAppState extends State<_VoxBarBootstrapApp> {
   @override
   void dispose() {
     final state = _state;
-    if (state != null) CrashReporter.detach(state.diagnostics);
+    if (state != null) {
+      CrashReporter.detach(state.diagnostics);
+      if (OpTrace.diagnostics == state.diagnostics) OpTrace.diagnostics = null;
+    }
     _state?.dispose();
     super.dispose();
   }

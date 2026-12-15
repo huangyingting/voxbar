@@ -11,6 +11,7 @@ import '../../models/domain_models.dart';
 import '../../services/zip_backup_service.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
+import '../../services/op_trace.dart';
 
 class SecurityController extends WorkspaceDomain {
   SecurityController(super.app);
@@ -306,6 +307,13 @@ class SecurityController extends WorkspaceDomain {
 
   Future<SyncTransferResult> pushEncryptedSyncToWebDav({
     required String passphrase,
+  }) => _tracedSync(
+    'webdav push',
+    () => _pushEncryptedSyncToWebDav(passphrase: passphrase),
+  );
+
+  Future<SyncTransferResult> _pushEncryptedSyncToWebDav({
+    required String passphrase,
   }) async {
     if (passphrase.trim().isEmpty) {
       final res = const SyncTransferResult(
@@ -358,6 +366,13 @@ class SecurityController extends WorkspaceDomain {
   }
 
   Future<SyncTransferResult> pullEncryptedSyncFromWebDav({
+    required String passphrase,
+  }) => _tracedSync(
+    'webdav pull',
+    () => _pullEncryptedSyncFromWebDav(passphrase: passphrase),
+  );
+
+  Future<SyncTransferResult> _pullEncryptedSyncFromWebDav({
     required String passphrase,
   }) async {
     if (passphrase.trim().isEmpty) {
@@ -477,6 +492,21 @@ class SecurityController extends WorkspaceDomain {
     required int peerPort,
     required String pairingCode,
     required String passphrase,
+  }) => _tracedSync(
+    'lan push',
+    () => _pushEncryptedSyncToLanPeer(
+      peerHost: peerHost,
+      peerPort: peerPort,
+      pairingCode: pairingCode,
+      passphrase: passphrase,
+    ),
+  );
+
+  Future<SyncTransferResult> _pushEncryptedSyncToLanPeer({
+    required String peerHost,
+    required int peerPort,
+    required String pairingCode,
+    required String passphrase,
   }) async {
     if (peerHost.trim().isEmpty || passphrase.trim().isEmpty) {
       final res = const SyncTransferResult(
@@ -532,6 +562,21 @@ class SecurityController extends WorkspaceDomain {
   }
 
   Future<SyncTransferResult> pullEncryptedSyncFromLanPeer({
+    required String peerHost,
+    required int peerPort,
+    required String pairingCode,
+    required String passphrase,
+  }) => _tracedSync(
+    'lan pull',
+    () => _pullEncryptedSyncFromLanPeer(
+      peerHost: peerHost,
+      peerPort: peerPort,
+      pairingCode: pairingCode,
+      passphrase: passphrase,
+    ),
+  );
+
+  Future<SyncTransferResult> _pullEncryptedSyncFromLanPeer({
     required String peerHost,
     required int peerPort,
     required String pairingCode,
@@ -634,27 +679,40 @@ class SecurityController extends WorkspaceDomain {
 
   /// Backs everything up to one file in the backups folder: a ZIP, or an
   /// encrypted `.voxvault` when [password] is set.
-  Future<ZipBackupSummary> backUp({String password = ''}) async {
-    if (password.trim().isEmpty) return exportFullZipBackup();
-    final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-    return exportEncryptedVaultBackupFile(
-      destinationVaultPath: p.join(
-        await app.defaultSubdir('backups'),
-        'voxbar_backup_$stamp.voxvault',
-      ),
-      passphrase: password,
-    );
-  }
+  Future<ZipBackupSummary> backUp({String password = ''}) =>
+      OpTrace.run('backup', 'back up', (_) async {
+        if (password.trim().isEmpty) return exportFullZipBackup();
+        final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+        return exportEncryptedVaultBackupFile(
+          destinationVaultPath: p.join(
+            await app.defaultSubdir('backups'),
+            'voxbar_backup_$stamp.voxvault',
+          ),
+          passphrase: password,
+        );
+      }, attrs: {'encrypted': password.trim().isNotEmpty});
 
   /// Restores a backup made by [backUp] (either kind).
-  Future<void> restoreBackup(String path, {String password = ''}) async {
-    if (path.toLowerCase().endsWith('.voxvault')) {
-      await importEncryptedVaultBackupFile(
-        vaultPath: path,
-        passphrase: password,
-      );
-    } else {
-      await importFullZipBackup(path);
-    }
-  }
+  Future<void> restoreBackup(String path, {String password = ''}) =>
+      OpTrace.run('backup', 'restore', (_) async {
+        if (path.toLowerCase().endsWith('.voxvault')) {
+          await importEncryptedVaultBackupFile(
+            vaultPath: path,
+            passphrase: password,
+          );
+        } else {
+          await importFullZipBackup(path);
+        }
+      }, attrs: {'encrypted': path.toLowerCase().endsWith('.voxvault')});
+
+  /// Runs a sync transfer as a traced operation.
+  Future<SyncTransferResult> _tracedSync(
+    String name,
+    Future<SyncTransferResult> Function() transfer,
+  ) => OpTrace.run('sync', name, (span) async {
+    final result = await transfer();
+    span.attrs['bytes'] = result.bytesTransferred;
+    if (!result.success) span.fail('not_synced');
+    return result;
+  });
 }

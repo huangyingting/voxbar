@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'op_trace.dart';
+
 /// A VoxBar Cloud request that the server refused.
 class CloudApiException implements Exception {
   const CloudApiException(this.status, this.code, this.message);
@@ -97,10 +99,11 @@ class VoxbarCloudApi {
     String path, {
     Object? body,
     String? token,
-  }) async {
+  }) => OpTrace.run('cloud', '$method $path', (span) async {
     final uri = Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path');
     final req = http.Request(method, uri)
-      ..headers['Content-Type'] = 'application/json';
+      ..headers['Content-Type'] = 'application/json'
+      ..headers.addAll(span.cloudHeaders());
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
     if (body != null) req.body = jsonEncode(body);
     final http.Response resp;
@@ -109,12 +112,14 @@ class VoxbarCloudApi {
         await _http.send(req).timeout(_timeout),
       );
     } catch (_) {
+      span.fail('network');
       throw const CloudApiException(
         0,
         'network',
         'VoxBar Cloud is not reachable. Check your connection.',
       );
     }
+    span.attrs['status'] = resp.statusCode;
     Map<String, dynamic> json = const {};
     if (resp.body.isNotEmpty) {
       try {
@@ -124,12 +129,14 @@ class VoxbarCloudApi {
     }
     if (resp.statusCode >= 200 && resp.statusCode < 300) return json;
     final error = (json['error'] as Map?) ?? const {};
+    final code = (error['code'] as String?) ?? 'http_${resp.statusCode}';
+    span.fail(code);
     throw CloudApiException(
       resp.statusCode,
-      (error['code'] as String?) ?? 'http_${resp.statusCode}',
+      code,
       (error['message'] as String?) ?? 'VoxBar Cloud returned an error.',
     );
-  }
+  });
 
   CloudTokens _tokens(Map<String, dynamic> json) => CloudTokens(
     accessToken: '${json['access_token']}',
