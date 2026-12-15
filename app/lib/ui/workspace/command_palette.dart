@@ -114,6 +114,12 @@ class _CommandPaletteState extends State<CommandPalette> {
       ),
       _Hit(
         group: tx('Actions'),
+        icon: Icons.upload_file_outlined,
+        title: tx('Import a recording'),
+        run: () => state.recording.pickAndImportRecording(),
+      ),
+      _Hit(
+        group: tx('Actions'),
         icon: Icons.note_add_outlined,
         title: tx('New document'),
         run: () async {

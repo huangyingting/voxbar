@@ -230,9 +230,7 @@ class RecordingController extends WorkspaceDomain {
           });
     });
 
-    _interruptionSub = audioCapture.micInterruptions.listen(
-      _onMicInterruption,
-    );
+    _interruptionSub = audioCapture.micInterruptions.listen(_onMicInterruption);
 
     _inactivitySub = liveTranscription.inactivityAlerts.listen((alert) {
       final session = activeLiveSession;
@@ -1527,6 +1525,46 @@ class RecordingController extends WorkspaceDomain {
     await audioPlayback.seekTo(max(0, seconds) * 1000);
   }
 
+  /// Extensions offered when importing a recording.
+  static const importableAudio = [
+    'm4a',
+    'mp3',
+    'aac',
+    'wav',
+    'mp4',
+    'mov',
+    'ogg',
+    'opus',
+    'flac',
+    'webm',
+    'wma',
+    'amr',
+    '3gp',
+    'caf',
+  ];
+
+  /// Picks a recording (a phone memo, a meeting app's recording...) and
+  /// transcribes it into a new note, which opens.
+  Future<SessionRecord?> pickAndImportRecording() async {
+    final picked = await nativePlatform.pickLocalFile(
+      title: tx('Import a recording'),
+      allowedExtensions: importableAudio,
+    );
+    if (picked == null || picked.isEmpty) return null;
+    message(txf('Importing {0}…', [p.basename(picked)]));
+    final session = await importMultiFormatAudioFile(inputPath: picked);
+    if (session != null) {
+      shell.openNote(session.id);
+      message(
+        txf('Imported {0}: {1} lines.', [
+          p.basename(picked),
+          meetings.turnsForSession(session.id).length,
+        ]),
+      );
+    }
+    return session;
+  }
+
   Future<SessionRecord?> importMultiFormatAudioFile({
     required String inputPath,
     String? title,
@@ -1545,6 +1583,7 @@ class RecordingController extends WorkspaceDomain {
       final res = await audioTranscode.importAudioToWav(
         sourcePath: inputPath,
         outputDirectoryPath: outDir.path,
+        decoderShimPath: app.nativeFfi.speechShimPath,
       );
       final bytes = await File(res.wavPath).readAsBytes();
       if (bytes.isEmpty) {

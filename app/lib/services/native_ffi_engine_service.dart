@@ -1312,3 +1312,46 @@ class AcousticEchoCanceller {
     _capacity = 0;
   }
 }
+
+typedef _DecodeNative = Int32 Function(Pointer<Utf8>, Pointer<Utf8>);
+typedef _DecodeDart = int Function(Pointer<Utf8>, Pointer<Utf8>);
+typedef _ErrorNative = Pointer<Utf8> Function();
+
+/// Decodes [input]'s audio (m4a, mp3, mp4...) to a 16 kHz mono WAV at
+/// [output] with the speech shim at [shimPath], which uses the platform's
+/// own codecs. Returns the duration in ms, -2 where the shim has no decoder
+/// (Linux; or an older shim), or -1 with the reason. Blocking: run it off
+/// the UI isolate.
+(int, String?) decodeAudioFileWithShim(
+  String shimPath,
+  String input,
+  String output,
+) {
+  final DynamicLibrary lib;
+  try {
+    preloadShimDependencies(shimPath);
+    lib = DynamicLibrary.open(shimPath);
+  } catch (e) {
+    return (-2, '$e');
+  }
+  if (!lib.providesSymbol('voxbar_decode_audio_file')) return (-2, null);
+  final decode = lib.lookupFunction<_DecodeNative, _DecodeDart>(
+    'voxbar_decode_audio_file',
+  );
+  final inPtr = input.toNativeUtf8();
+  final outPtr = output.toNativeUtf8();
+  try {
+    final ms = decode(inPtr, outPtr);
+    String? error;
+    if (ms < 0 && lib.providesSymbol('voxbar_last_error')) {
+      final p = lib.lookupFunction<_ErrorNative, _ErrorNative>(
+        'voxbar_last_error',
+      )();
+      if (p != nullptr) error = p.toDartString();
+    }
+    return (ms, error);
+  } finally {
+    malloc.free(inPtr);
+    malloc.free(outPtr);
+  }
+}

@@ -222,6 +222,15 @@ class _NotesListPaneState extends State<NotesListPane> {
                     ),
                   ),
                 VbIconButton(
+                  icon: Icons.upload_file_outlined,
+                  tooltip: tx('Import a recording'),
+                  outlined: true,
+                  onPressed: state.isBusy
+                      ? null
+                      : () => state.recording.pickAndImportRecording(),
+                ),
+                const SizedBox(width: 6),
+                VbIconButton(
                   icon: Icons.note_add_outlined,
                   tooltip: zh ? '新建文档' : 'New document',
                   outlined: true,

@@ -75,6 +75,18 @@ if(VOXBAR_TARGET STREQUAL "sherpa")
     "${_voxbar_speexdsp}/smallft.c"
   )
   target_sources(voxbar_sherpa PRIVATE voxbar_aec.c ${_voxbar_speexdsp_sources})
+
+  # Imported recordings (m4a, mp3, mp4...) decoded by the platform's codecs.
+  target_sources(voxbar_sherpa PRIVATE voxbar_decode.c)
+  if(WIN32)
+    target_sources(voxbar_sherpa PRIVATE voxbar_decode_win.cpp)
+    target_link_libraries(voxbar_sherpa PRIVATE mfplat mfreadwrite mfuuid ole32)
+  elseif(ANDROID)
+    target_link_libraries(voxbar_sherpa PRIVATE mediandk)
+  elseif(APPLE)
+    target_link_libraries(voxbar_sherpa PRIVATE
+      "-framework AudioToolbox" "-framework CoreFoundation")
+  endif()
   target_include_directories(voxbar_sherpa PRIVATE
     "${_voxbar_speexdsp}" "${_voxbar_speexdsp}/include")
   set_source_files_properties(${_voxbar_speexdsp_sources} PROPERTIES

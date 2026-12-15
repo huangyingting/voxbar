@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'background_compute.dart';
+import 'native_ffi_engine_service.dart';
+
 class AudioTranscodeResult {
   const AudioTranscodeResult({
     required this.wavPath,
@@ -41,10 +44,20 @@ class MicSelfTestResult {
   final String message;
 }
 
-/// Handles multi-format audio/video import (`.mp3`, `.m4a`, `.wav`, `.ogg`,
-/// `.flac`, `.webm`, `.mp4`, `.mov`, `.aac`) by converting to 16 kHz mono
-/// PCM16 WAV via `ffmpeg` when installed, or passing through native WAV files,
-/// plus a deterministic WAV generator and microphone self-test helper.
+/// An audio file VoxBar couldn't turn into audio it can transcribe; the
+/// message is for the user.
+class AudioImportException implements Exception {
+  const AudioImportException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Turns imported recordings (`.m4a`, `.mp3`, `.mp4`, `.aac`, `.wav`...)
+/// into 16 kHz mono PCM16 WAV: the platform's codecs on Android, Apple and
+/// Windows; ffmpeg or GStreamer on Linux. Also a deterministic WAV
+/// generator and a microphone self-test helper.
 class AudioTranscodeService {
   const AudioTranscodeService();
 
@@ -78,10 +91,11 @@ class AudioTranscodeService {
     required String sourcePath,
     String? outputDirectoryPath,
     Duration ffmpegTimeout = const Duration(minutes: 5),
+    String? decoderShimPath,
   }) async {
     final sourceFile = File(sourcePath);
     if (!await sourceFile.exists()) {
-      throw StateError('Audio file not found: $sourcePath');
+      throw AudioImportException('Audio file not found: $sourcePath');
     }
 
     final ext = p.extension(sourcePath).toLowerCase();
@@ -112,6 +126,31 @@ class AudioTranscodeService {
       );
     }
 
+    // The platform's own codecs (Android, Apple, Windows), in the speech
+    // shim, off the UI isolate.
+    if (decoderShimPath != null) {
+      final (ms, error) = await _decodeWithShim(
+        decoderShimPath,
+        sourcePath,
+        destWav,
+      );
+      if (ms >= 0) {
+        return AudioTranscodeResult(
+          wavPath: destWav,
+          durationMs: ms,
+          transcoded: true,
+          sourceFormat: format,
+          engine: 'platform-decoder',
+        );
+      }
+      if (ms == -1 && !Platform.isLinux) {
+        throw AudioImportException(
+          "Couldn't read ${p.basename(sourcePath)}"
+          '${error == null || error.isEmpty ? '' : ' ($error)'}.',
+        );
+      }
+    }
+
     if (await hasFfmpeg()) {
       final proc = await Process.run('ffmpeg', [
         '-y',
@@ -136,24 +175,75 @@ class AudioTranscodeService {
           engine: 'ffmpeg-16k-mono',
         );
       }
-      throw StateError(
-        'ffmpeg failed to transcode $sourcePath (exit ${proc.exitCode}): ${proc.stderr}',
+      throw AudioImportException(
+        "Couldn't read ${p.basename(sourcePath)} (ffmpeg exit "
+        '${proc.exitCode}).',
       );
     }
 
-    // Preserve original file copy with an explicit warning when ffmpeg is absent.
-    final fallbackDest = p.join(outDir.path, '${baseName}_$stamp$ext');
-    await sourceFile.copy(fallbackDest);
-    return AudioTranscodeResult(
-      wavPath: fallbackDest,
-      durationMs: 0,
-      transcoded: false,
-      sourceFormat: format,
-      engine: 'passthrough-no-ffmpeg',
-      warning:
-          'ffmpeg was not found on PATH. Kept original .$format file; install ffmpeg to transcode non-WAV audio to 16 kHz mono WAV for local STT.',
+    // Linux without ffmpeg: GStreamer, which desktops usually have.
+    if (Platform.isLinux && await _hasGstreamer()) {
+      final proc = await Process.run('gst-launch-1.0', [
+        '-q',
+        'filesrc',
+        'location=${_gstQuote(sourcePath)}',
+        '!',
+        'decodebin',
+        '!',
+        'audioconvert',
+        '!',
+        'audioresample',
+        '!',
+        'audio/x-raw,format=S16LE,channels=1,rate=16000',
+        '!',
+        'wavenc',
+        '!',
+        'filesink',
+        'location=${_gstQuote(destWav)}',
+      ]).timeout(ffmpegTimeout);
+      if (proc.exitCode == 0 && await File(destWav).exists()) {
+        final duration = await _probeWavDurationMs(destWav);
+        return AudioTranscodeResult(
+          wavPath: destWav,
+          durationMs: duration,
+          transcoded: true,
+          sourceFormat: format,
+          engine: 'gstreamer-16k-mono',
+        );
+      }
+      throw AudioImportException(
+        "Couldn't read ${p.basename(sourcePath)} (GStreamer exit "
+        '${proc.exitCode}).',
+      );
+    }
+
+    throw AudioImportException(
+      Platform.isLinux
+          ? 'To import .$format recordings, install ffmpeg or GStreamer.'
+          : "Couldn't read ${p.basename(sourcePath)}.",
     );
   }
+
+  static Future<(int, String?)> _decodeWithShim(
+    String shim,
+    String input,
+    String output,
+  ) => BackgroundCompute.run(
+    () => decodeAudioFileWithShim(shim, input, output),
+    debugLabel: 'decode_audio_file',
+  );
+
+  static Future<bool> _hasGstreamer() async {
+    try {
+      final res = await Process.run('gst-launch-1.0', ['--version']);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String _gstQuote(String path) =>
+      '"${path.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
 
   /// Peak-normalizes 16-bit signed PCM audio to [targetPeak] (0.1..0.98) for
   /// clearer ASR recognition on quiet voice memos and laptop microphones.
