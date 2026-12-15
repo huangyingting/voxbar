@@ -472,6 +472,8 @@ jobs:
           flutter test test/echo_cancellation_test.dart -r expanded
           # In a café speech is found in the mic denoised.
           flutter test test/noisy_places_test.dart -r expanded
+          # A native crash leaves a record of what was running.
+          flutter test test/native_crash_guard_test.dart -r expanded
           # Imported m4a, mp3 and mp4 recordings decode and transcribe.
           flutter test test/audio_import_test.dart -r expanded
           # Speech replayed in real time through the live pipeline: the UI
@@ -737,6 +739,8 @@ jobs:
           flutter test test/echo_cancellation_test.dart -r expanded
           # In a café speech is found in the mic denoised.
           flutter test test/noisy_places_test.dart -r expanded
+          # A native crash leaves a record of what was running.
+          flutter test test/native_crash_guard_test.dart -r expanded
           # Imported m4a, mp3 and mp4 recordings decode and transcribe.
           flutter test test/audio_import_test.dart -r expanded
 
@@ -985,6 +989,7 @@ jobs:
           flutter test test/local_asr_integration_test.dart -r expanded
           flutter test test/echo_cancellation_test.dart -r expanded
           flutter test test/noisy_places_test.dart -r expanded
+          flutter test test/native_crash_guard_test.dart -r expanded
           flutter test test/audio_import_test.dart -r expanded
 
       - name: Launch VoxBar.app and check it keeps running

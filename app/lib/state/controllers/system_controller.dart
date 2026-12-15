@@ -42,6 +42,10 @@ class SystemController extends WorkspaceDomain {
 
   NativePlatformCapabilities? nativePlatformCaps;
 
+  /// The record of the native crash that ended the last run, until the
+  /// user has been told.
+  String? lastRunCrash;
+
   /// Whether the bundled sample workspace (demo meetings, notes, contacts,
   /// events…) is still present.
   bool hasSampleData = false;
@@ -126,7 +130,15 @@ class SystemController extends WorkspaceDomain {
       ..writeln('Installed models: ${installed.join(', ')}')
       ..writeln()
       ..writeln('--- Health ---')
-      ..writeln('Errors since launch: ${CrashReporter.count}');
+      ..writeln('Errors since launch: ${CrashReporter.count}')
+      ..writeln('UI stalls since launch: ${CrashReporter.stalls}');
+    final crash = CrashReporter.lastNativeCrash;
+    if (crash != null) {
+      buf
+        ..writeln()
+        ..writeln('--- Native crash that ended the last run ---')
+        ..writeln(crash);
+    }
     if (perf != null) buf.writeln('Last recording: $perf');
     buf
       ..writeln()

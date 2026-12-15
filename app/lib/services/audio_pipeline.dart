@@ -9,6 +9,7 @@ import 'echo_canceller.dart';
 import 'live_transcription_service.dart';
 import 'native_ffi_engine_service.dart';
 import 'speaker_pipeline.dart';
+import 'native_engine_worker.dart';
 
 /// How a channel's speech is found and cut, sent to the pipeline isolate.
 class PipelineChannelConfig {
@@ -482,6 +483,16 @@ void _pipelineMain(List<Object?> args) {
   };
 
   final feeds = {for (final ch in speakerAudio) ch: _DiarizerFeed(ch, out)};
+  final notesShim = shimPath ?? echoShim;
+  CrashNotes.note(
+    notesShim,
+    CrashNotes.pipeline,
+    [
+      'recording: speech detection',
+      if (echo != null) 'echo canceller',
+      if (micDenoiser != null) 'denoiser in noisy places',
+    ].join(', '),
+  );
 
   final inbox = ReceivePort('voxbar-audio-pipeline-inbox');
   out.send(['ready', inbox.sendPort]);
@@ -577,6 +588,7 @@ void _pipelineMain(List<Object?> args) {
         }
         echo?.close();
         micDenoiser?.close();
+        CrashNotes.note(notesShim, CrashNotes.pipeline, '');
         inbox.close();
         Isolate.exit();
     }

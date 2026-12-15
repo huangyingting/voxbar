@@ -76,6 +76,9 @@ if(VOXBAR_TARGET STREQUAL "sherpa")
   )
   target_sources(voxbar_sherpa PRIVATE voxbar_aec.c ${_voxbar_speexdsp_sources})
 
+  # What the app was doing when native code crashed, for the next launch.
+  target_sources(voxbar_sherpa PRIVATE voxbar_crash.c)
+
   # Imported recordings (m4a, mp3, mp4...) decoded by the platform's codecs.
   target_sources(voxbar_sherpa PRIVATE voxbar_decode.c)
   if(WIN32)

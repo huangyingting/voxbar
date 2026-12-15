@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/ui_text.dart';
 import '../../l10n/vox_strings.dart';
+import '../../services/crash_reporter.dart';
 import '../../services/device_kind.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
@@ -66,7 +68,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _shownBannerSerial = shell.statusBannerSerial;
     shell.addListener(_handleShellEvents);
     state.recording.addListener(_offerRecovery);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _handleShellEvents());
+    state.system.addListener(_offerCrashReport);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handleShellEvents();
+      _offerCrashReport();
+    });
   }
 
   @override
@@ -75,8 +81,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (!identical(oldWidget.state, widget.state)) {
       oldWidget.state.shell.removeListener(_handleShellEvents);
       oldWidget.state.recording.removeListener(_offerRecovery);
+      oldWidget.state.system.removeListener(_offerCrashReport);
       shell.addListener(_handleShellEvents);
       state.recording.addListener(_offerRecovery);
+      state.system.addListener(_offerCrashReport);
     }
   }
 
@@ -84,6 +92,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void dispose() {
     shell.removeListener(_handleShellEvents);
     state.recording.removeListener(_offerRecovery);
+    state.system.removeListener(_offerCrashReport);
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -125,6 +134,33 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
         );
     }
+  }
+
+  /// After a native crash ended the last run: say so, and offer to report
+  /// it (with what was running).
+  void _offerCrashReport() {
+    final record = state.system.lastRunCrash;
+    if (!mounted || record == null || _wizardOpen) return;
+    state.system.lastRunCrash = null;
+    final activity = CrashReporter.crashActivity(record);
+    final text = activity.isEmpty
+        ? tx('VoxBar closed unexpectedly last time.')
+        : txf('VoxBar closed unexpectedly last time, while {0}.', [activity]);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(text),
+        behavior: SnackBarBehavior.floating,
+        width: MediaQuery.sizeOf(context).width >= Breakpoints.medium
+            ? 420
+            : null,
+        duration: const Duration(seconds: 12),
+        action: SnackBarAction(
+          label: tx('Report'),
+          onPressed: () =>
+              ReportProblemSheet.show(context, state, message: text),
+        ),
+      ),
+    );
   }
 
   /// Asks what to do with each recording a crash interrupted, one at a time.

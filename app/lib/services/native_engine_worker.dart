@@ -94,6 +94,9 @@ class NativeEngineWorker {
 
   final String lane;
 
+  /// The speech shim keeping [CrashNotes] (set once it is found).
+  String? crashNotesLib;
+
   Isolate? _isolate;
   SendPort? _sendPort;
   ReceivePort? _replyPort;
@@ -122,7 +125,12 @@ class NativeEngineWorker {
     if (skipIfBusy && isBusy) {
       return Future.error(EngineBusyException(lane));
     }
-    final job = _EngineJob(op, args, priority);
+    final notes = crashNotesLib;
+    final job = _EngineJob(
+      op,
+      notes == null ? args : {...args, '_notes': notes, '_lane': lane},
+      priority,
+    );
     _enqueue(job);
     _pump();
     return job.completer.future;
@@ -435,6 +443,46 @@ class _ShimHandle {
   }
 }
 
+/// What each part of VoxBar is doing in native code, kept in the speech
+/// shim (`voxbar_crash_note`) so a native crash's record says what was
+/// running. Any isolate can note; each part has its own slot.
+class CrashNotes {
+  CrashNotes._();
+
+  static const int ui = 0;
+  static const int pipeline = 1;
+  static const int asr = 2;
+  static const int speaker = 3;
+  static const int decode = 4;
+
+  static final Map<String, void Function(int, Pointer<Utf8>)?> _note = {};
+
+  /// Notes [text] for [slot] in the shim at [shimPath] (empty: done).
+  static void note(String? shimPath, int slot, String text) {
+    if (shimPath == null || shimPath.isEmpty) return;
+    final fn = _note.putIfAbsent(shimPath, () {
+      try {
+        preloadShimDependencies(shimPath);
+        final lib = DynamicLibrary.open(shimPath);
+        if (!lib.providesSymbol('voxbar_crash_note')) return null;
+        return lib.lookupFunction<
+          Void Function(Int32, Pointer<Utf8>),
+          void Function(int, Pointer<Utf8>)
+        >('voxbar_crash_note');
+      } catch (_) {
+        return null;
+      }
+    });
+    if (fn == null) return;
+    final ptr = text.toNativeUtf8();
+    try {
+      fn(slot, ptr);
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+}
+
 final Map<String, _ShimHandle> _workerLibs = {};
 
 _ShimHandle _openShim(String path) => _workerLibs.putIfAbsent(path, () {
@@ -487,12 +535,32 @@ void _engineWorkerMain(SendPort replyTo) {
     final id = msg[0] as int;
     final op = msg[1] as String;
     final args = (msg[2] as Map).cast<String, Object?>();
+    final notes = args['_notes'] as String?;
+    final slot = args['_lane'] == 'speaker'
+        ? CrashNotes.speaker
+        : CrashNotes.asr;
+    CrashNotes.note(notes, slot, _describe(op, args));
     try {
       replyTo.send(<Object?>[id, true, _dispatch(op, args)]);
     } catch (e) {
       replyTo.send(<Object?>[id, false, '$op: $e']);
+    } finally {
+      CrashNotes.note(notes, slot, '');
     }
   });
+}
+
+/// What [op] is doing, for the crash notes: the model file and the audio.
+String _describe(String op, Map<String, Object?> args) {
+  final model = (args['model'] as String?) ?? '';
+  final name = model.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty);
+  final samples = args['sampleCount'] as int?;
+  final rate = (args['sampleRate'] as int?) ?? 16000;
+  return [
+    '${args['_lane'] ?? 'engine'}: $op',
+    if (name.isNotEmpty) name.last,
+    if (samples != null) '${(samples / rate).toStringAsFixed(1)} s',
+  ].join(' ');
 }
 
 Map<String, Object?> _dispatch(String op, Map<String, Object?> args) {

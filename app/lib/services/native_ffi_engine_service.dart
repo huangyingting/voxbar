@@ -426,14 +426,48 @@ class NativeFfiEngineService {
 
   /// Background isolate for ASR shims (sherpa-onnx / CrispASR).
   NativeEngineWorker get _asrWorker =>
-      _asrWorkerInstance ??= NativeEngineWorker('asr');
+      _asrWorkerInstance ??= NativeEngineWorker('asr')
+        ..crashNotesLib = _crashNotesLib;
   NativeEngineWorker? _asrWorkerInstance;
 
   /// Speaker embeddings and streaming diarization, so long diarization steps
   /// never delay transcription.
   NativeEngineWorker get _speakerWorker =>
-      _speakerWorkerInstance ??= NativeEngineWorker('speaker');
+      _speakerWorkerInstance ??= NativeEngineWorker('speaker')
+        ..crashNotesLib = _crashNotesLib;
   NativeEngineWorker? _speakerWorkerInstance;
+
+  /// The speech shim keeping the crash notes, once the guard is installed.
+  String? _crashNotesLib;
+
+  /// Has the speech shim record native crashes in [path] (read on the next
+  /// launch: [CrashReporter.takeNativeCrash]); false without a shim that
+  /// can.
+  bool installCrashGuard(String path) {
+    final shim = _speechShimPath;
+    if (shim == null) return false;
+    try {
+      final lib = DynamicLibrary.open(shim);
+      if (!lib.providesSymbol('voxbar_crash_guard_install')) return false;
+      final install = lib
+          .lookupFunction<
+            Int32 Function(Pointer<Utf8>),
+            int Function(Pointer<Utf8>)
+          >('voxbar_crash_guard_install');
+      final ptr = path.toNativeUtf8();
+      try {
+        if (install(ptr) != 1) return false;
+      } finally {
+        malloc.free(ptr);
+      }
+    } catch (_) {
+      return false;
+    }
+    _crashNotesLib = shim;
+    _asrWorkerInstance?.crashNotesLib = shim;
+    _speakerWorkerInstance?.crashNotesLib = shim;
+    return true;
+  }
 
   final Map<String, String> _lastEngineErrors = {};
 
@@ -1411,6 +1445,19 @@ typedef _ErrorNative = Pointer<Utf8> Function();
   String input,
   String output,
 ) {
+  CrashNotes.note(
+    shimPath,
+    CrashNotes.decode,
+    'importing ${input.split('.').last} audio',
+  );
+  try {
+    return _decodeAudioFile(shimPath, input, output);
+  } finally {
+    CrashNotes.note(shimPath, CrashNotes.decode, '');
+  }
+}
+
+(int, String?) _decodeAudioFile(String shimPath, String input, String output) {
   final DynamicLibrary lib;
   try {
     preloadShimDependencies(shimPath);

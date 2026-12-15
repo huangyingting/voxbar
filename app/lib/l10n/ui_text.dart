@@ -373,9 +373,15 @@ class UiText {
     'Edit Rule': '编辑规则',
     'Enable Launch at Login': '开机自动启动',
     'Enable System Tray': '启用系统托盘',
+    'VoxBar closed unexpectedly last time.': 'VoxBar 上次意外关闭。',
+    'VoxBar closed unexpectedly last time, while {0}.':
+        'VoxBar 上次意外关闭，当时正在：{0}。',
+    'Report': '报告',
     'Report a problem': '报告问题',
-    'Tell the VoxBar team what went wrong, with a diagnostic report (no notes, transcripts or audio). You get a reference to quote.': '把遇到的问题告诉 VoxBar 团队，并附上诊断报告（不含笔记、转写和录音）。你会得到一个可引用的编号。',
-    'App, device and settings, recent errors and logs. No notes, transcripts or audio.': '应用、设备和设置、最近的错误与日志。不含笔记、转写和录音。',
+    'Tell the VoxBar team what went wrong, with a diagnostic report (no notes, transcripts or audio). You get a reference to quote.':
+        '把遇到的问题告诉 VoxBar 团队，并附上诊断报告（不含笔记、转写和录音）。你会得到一个可引用的编号。',
+    'App, device and settings, recent errors and logs. No notes, transcripts or audio.':
+        '应用、设备和设置、最近的错误与日志。不含笔记、转写和录音。',
     'Copy report': '复制报告',
     'Email for a reply (optional)': '接收回复的邮箱（可选）',
     'Include the diagnostic report': '附上诊断报告',
@@ -383,12 +389,16 @@ class UiText {
     'Report sent. Your reference is {0} (copied).': '报告已发送，编号 {0}（已复制）。',
     'See what it contains': '查看报告内容',
     'Send': '发送',
-    'Sent with your VoxBar Cloud account, so we can reply.': '将随你的 VoxBar Cloud 账号发送，方便我们回复。',
-    'Tell us what happened. The VoxBar team reads every report.': '告诉我们发生了什么。VoxBar 团队会阅读每一份报告。',
-    "VoxBar Cloud can't be reached. Copy the report and send it another way.": '无法连接 VoxBar Cloud。请复制报告，通过其他方式发送。',
+    'Sent with your VoxBar Cloud account, so we can reply.':
+        '将随你的 VoxBar Cloud 账号发送，方便我们回复。',
+    'Tell us what happened. The VoxBar team reads every report.':
+        '告诉我们发生了什么。VoxBar 团队会阅读每一份报告。',
+    "VoxBar Cloud can't be reached. Copy the report and send it another way.":
+        '无法连接 VoxBar Cloud。请复制报告，通过其他方式发送。',
     'What happened?': '发生了什么？',
     'What the report contains': '报告包含的内容',
-    'e.g. The transcript stopped after 10 minutes of a Zoom call.': '例如：Zoom 通话 10 分钟后转写停止了。',
+    'e.g. The transcript stopped after 10 minutes of a Zoom call.':
+        '例如：Zoom 通话 10 分钟后转写停止了。',
     '(ref {0})': '（编号 {0}）',
     'No operations yet': '还没有操作记录',
     'Cloud AI requests, downloads, imports, exports and syncs appear here with how they went.':

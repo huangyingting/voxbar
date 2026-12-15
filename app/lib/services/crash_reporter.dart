@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import 'diagnostics_service.dart';
 
@@ -21,6 +24,14 @@ class CrashReporter {
   /// Errors recorded since launch.
   static int count = 0;
 
+  /// The native crash that ended the last run (its record), if one did.
+  static String? lastNativeCrash;
+
+  /// UI stalls (the UI isolate busy for more than [stallMs]) since launch.
+  static int stalls = 0;
+  static const int stallMs = 2000;
+  static Timer? _stallTimer;
+
   static void install() {
     final previous = FlutterError.onError;
     FlutterError.onError = (details) {
@@ -38,18 +49,84 @@ class CrashReporter {
     }
   }
 
-  /// Starts writing errors to [diagnostics], first the ones kept until now.
+  /// Starts writing errors to [diagnostics], first the ones kept until now,
+  /// and watching the UI isolate for stalls.
   static void attach(DiagnosticsService diagnostics) {
     _sink = diagnostics;
     for (final (error, stack, context) in _pending) {
       _write(diagnostics, error, stack, context);
     }
     _pending.clear();
+    _watchStalls();
   }
 
   static void detach(DiagnosticsService diagnostics) {
-    if (identical(_sink, diagnostics)) _sink = null;
+    if (identical(_sink, diagnostics)) {
+      _sink = null;
+      _stallTimer?.cancel();
+      _stallTimer = null;
+    }
   }
+
+  /// A one-second tick that arrives more than [stallMs] late means the UI
+  /// isolate was busy (frozen) that long: logged when it is free again.
+  static void _watchStalls() {
+    _stallTimer?.cancel();
+    var expected = DateTime.now().add(const Duration(seconds: 1));
+    _stallTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final now = DateTime.now();
+      final late = now.difference(expected).inMilliseconds;
+      expected = now.add(const Duration(seconds: 1));
+      if (late > stallMs) noteStall(late);
+    });
+  }
+
+  @visibleForTesting
+  static void noteStall(int ms) {
+    stalls++;
+    _sink?.warn('ui', 'UI stalled', data: {'ms': ms});
+  }
+
+  /// Reads the record native code wrote when it crashed in the last run
+  /// (`native_crash.txt` in [dir]), logs it, and keeps it as
+  /// `crash-<time>.txt` (the last 5); null when the last run didn't crash.
+  static Future<String?> takeNativeCrash(String dir) async {
+    final file = File(p.join(dir, 'native_crash.txt'));
+    try {
+      if (!await file.exists()) return null;
+      final record = (await file.readAsString()).trim();
+      final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+      await file.rename(p.join(dir, 'crash-$stamp.txt'));
+      final kept =
+          Directory(dir)
+              .listSync()
+              .whereType<File>()
+              .where((f) => p.basename(f.path).startsWith('crash-'))
+              .toList()
+            ..sort((a, b) => b.path.compareTo(a.path));
+      for (final old in kept.skip(5)) {
+        old.deleteSync();
+      }
+      if (record.isEmpty) return null;
+      lastNativeCrash = record;
+      count++;
+      _sink?.error(
+        'crash',
+        'VoxBar closed unexpectedly last time (native crash)',
+        data: {'record': record},
+      );
+      return record;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// What a native crash [record] says was running ("transcribing with
+  /// SenseVoice"), for the user; empty when it doesn't say.
+  static String crashActivity(String record) => [
+    for (final line in record.split('\n'))
+      if (line.startsWith('doing ')) line.substring(6).trim(),
+  ].join('; ');
 
   static void record(Object error, StackTrace? stack, [String? context]) {
     count++;

@@ -57,6 +57,7 @@ import 'controllers/dictation_controller.dart';
 import 'controllers/automation_controller.dart';
 import 'controllers/security_controller.dart';
 import 'controllers/system_controller.dart';
+import '../services/crash_reporter.dart';
 
 export 'controllers/live_capture_store.dart';
 export 'controllers/workspace_domain.dart';
@@ -355,6 +356,7 @@ class AppState extends ChangeNotifier {
     if (!_startupTasksLaunched) {
       _startupTasksLaunched = true;
       runStartupTask(models.refreshNativeFfiEnginesAsync);
+      runStartupTask(_watchNativeCrashes);
       runStartupTask(recording.refreshAudioDevices);
       runStartupTask(() => models.runDeviceBenchmark(silent: true));
       runStartupTask(recording.pruneExpiredSessionAudio);
@@ -385,6 +387,22 @@ class AppState extends ChangeNotifier {
 
   bool _sttWasReady = false;
   Timer? _catchUpTimer;
+
+  /// Reads the record of a native crash that ended the last run, and has
+  /// the speech engines record the next one.
+  Future<void> _watchNativeCrashes() async {
+    final dir = Directory(
+      p.join((await getApplicationSupportDirectory()).path, 'crash'),
+    );
+    await dir.create(recursive: true);
+    final record = await CrashReporter.takeNativeCrash(dir.path);
+    if (record != null && !_disposed) {
+      system.lastRunCrash = record;
+      system.notifyListeners();
+    }
+    await nativeFfi.probeAllEnginesAsync();
+    nativeFfi.installCrashGuard(p.join(dir.path, 'native_crash.txt'));
+  }
 
   /// A speech model became ready: transcribe what was recorded without one.
   void _onModelsChanged() {
