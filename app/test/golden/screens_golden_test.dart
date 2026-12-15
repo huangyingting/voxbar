@@ -13,6 +13,8 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// The app as a new user first sees it (an empty workspace with the setup
 /// wizard), and the empty Settings page, on a phone and on a desktop.
 void main() {
@@ -41,7 +43,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   for (final (name, size) in [

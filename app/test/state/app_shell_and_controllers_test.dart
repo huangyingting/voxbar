@@ -18,6 +18,8 @@ import 'package:voxbar/ui/settings/settings_page.dart';
 import 'package:voxbar/ui/shell/hint_card.dart';
 import 'package:voxbar/ui/workspace/command_palette.dart';
 
+import '../support/temp_dir.dart';
+
 class _Counter extends ChangeNotifier {
   int a = 0;
   int b = 0;
@@ -98,7 +100,7 @@ void main() {
           expect(await db.hasSampleData(), isTrue);
         } finally {
           await db.close();
-          await dir.delete(recursive: true);
+          await deleteTempDir(dir);
         }
       },
     );
@@ -121,7 +123,7 @@ void main() {
         expect((await db.loadSettings()).transcriptionLanguage, 'auto');
       } finally {
         await db.close();
-        await dir.delete(recursive: true);
+        await deleteTempDir(dir);
       }
     });
 
@@ -144,7 +146,7 @@ void main() {
           expect((await db.loadSettings()).transcriptionLanguage, 'en');
         } finally {
           await db.close();
-          await dir.delete(recursive: true);
+          await deleteTempDir(dir);
         }
       },
     );
@@ -175,7 +177,7 @@ void main() {
     tearDown(() async {
       state.dispose();
       await db.close();
-      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      if (await tempDir.exists()) await deleteTempDir(tempDir);
     });
 
     test('AppState is a facade over focused controllers', () async {

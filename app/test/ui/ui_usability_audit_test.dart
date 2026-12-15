@@ -18,6 +18,8 @@ import 'package:voxbar/ui/screens/settings_screen.dart';
 import 'package:voxbar/ui/workspace/workspace_transcript_sheet.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
 
+import '../support/temp_dir.dart';
+
 double _contrastRatio(Color a, Color b) {
   final la = a.computeLuminance();
   final lb = b.computeLuminance();
@@ -74,7 +76,7 @@ void main() {
       state.dispose();
       await db.close();
       if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        await deleteTempDir(tempDir);
       }
     });
 

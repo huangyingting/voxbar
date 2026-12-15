@@ -18,6 +18,8 @@ import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/native_platform_bridge.dart';
 import 'package:voxbar/services/vault_security_service.dart';
 
+import '../support/temp_dir.dart';
+
 Uint8List _makeTonePcm16({
   required double frequencyHz,
   required double amplitude,
@@ -69,7 +71,7 @@ void main() {
         expect(crispOut, isNull);
         expect(sherpaOut, isNull);
       } finally {
-        await tmpDir.delete(recursive: true);
+        await deleteTempDir(tmpDir);
       }
     });
   });
@@ -147,7 +149,7 @@ void main() {
           expect(reloadedSync.lanPairingCode, '654321');
         } finally {
           await db.close();
-          await tmpDir.delete(recursive: true);
+          await deleteTempDir(tmpDir);
         }
       });
 
@@ -174,7 +176,7 @@ void main() {
             expect(cursor.installed, isTrue);
             expect(claudeDesktop.installed, isTrue);
           } finally {
-            await fakeHome.delete(recursive: true);
+            await deleteTempDir(fakeHome);
           }
         },
       );
@@ -319,7 +321,7 @@ void main() {
         expect(await restored.readAsBytes(), equals(fakeDbBytes));
       } finally {
         expect(prevHome, anyOf(isNull, isNotEmpty));
-        await tmpDir.delete(recursive: true);
+        await deleteTempDir(tmpDir);
       }
     });
 

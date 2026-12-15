@@ -311,6 +311,21 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      # Gradle fetches the NDK Flutter asks for when it is missing, in one
+      # try that now and then fails reading the download: install it first,
+      # with retries, and build the speech libraries with the same one.
+      - name: Install the Android NDK
+        run: |
+          NDK_VERSION="$(sed -n 's/.*val ndkVersion: String = "\(.*\)"/\1/p' \
+            "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt")"
+          [ -n "$NDK_VERSION" ] || { echo "::error::Flutter's NDK version not found"; exit 1; }
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 20
+          done
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
       - name: Build the speech libraries (arm64-v8a, x86_64)
         run: |
           command -v ninja >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ninja-build)

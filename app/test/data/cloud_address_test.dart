@@ -6,6 +6,8 @@ import 'package:voxbar/data/app_catalogs.dart';
 import 'package:voxbar/data/local_database.dart';
 import 'package:voxbar/models/domain_models.dart';
 
+import '../support/temp_dir.dart';
+
 /// VoxBar Cloud runs at voxbar.genisisiq.com. Saved settings that point at
 /// the address it never answered at move there; a self-hosted address the
 /// user entered stays.
@@ -23,7 +25,7 @@ void main() {
 
   tearDown(() async {
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   AiProviderProfile cloud(List<AiProviderProfile> providers) =>

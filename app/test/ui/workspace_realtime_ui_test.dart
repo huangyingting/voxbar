@@ -22,6 +22,8 @@ import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/ui/notes/notes_list_pane.dart';
 import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
 
+import '../support/temp_dir.dart';
+
 class _FakeAudioCaptureService extends AudioCaptureService {
   final StreamController<AudioPcmFrame> _pcm =
       StreamController<AudioPcmFrame>.broadcast();
@@ -194,7 +196,7 @@ void main() {
       state.dispose();
       await db.close();
       if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        await deleteTempDir(tempDir);
       }
     });
 

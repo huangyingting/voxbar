@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 import 'package:voxbar/data/local_database.dart';
 import 'package:voxbar/services/mcp_server_service.dart';
 
+import '../support/temp_dir.dart';
+
 /// The local MCP server serves local MCP clients only. A web page the user
 /// has open can reach 127.0.0.1 too: with its own Origin, through DNS
 /// rebinding (its own Host name), or with a "simple" text/plain POST that
@@ -69,7 +71,7 @@ void main() {
     tearDown(() async {
       await server.stop();
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
 
     Future<int> post({

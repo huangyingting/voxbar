@@ -12,6 +12,8 @@ import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/workspace/interrupted_recording_dialog.dart';
 
+import '../support/temp_dir.dart';
+
 /// After a crash or a quit mid-recording, the dialog shows the cut-off note
 /// and each choice does what it says.
 void main() {
@@ -64,7 +66,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   Future<void> open(WidgetTester tester) async {

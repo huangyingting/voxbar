@@ -15,6 +15,8 @@ import 'package:voxbar/services/op_trace.dart';
 import 'package:voxbar/services/voxbar_cloud_api.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 class _MemorySecrets implements CloudSecretStore {
   final values = <String, String>{};
 
@@ -212,7 +214,7 @@ void main() {
     }
     states.clear();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   test('signing up unlocks the free features and keeps the session', () async {

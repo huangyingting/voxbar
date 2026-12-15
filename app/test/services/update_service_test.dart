@@ -11,6 +11,8 @@ import 'package:voxbar/services/update_service.dart';
 import 'package:voxbar/state/controllers/settings_controller.dart';
 import 'package:voxbar/state/controllers/update_controller.dart';
 
+import '../support/temp_dir.dart';
+
 UpdateService _service(
   String latestTag, {
   String current = '1.4.38',
@@ -60,7 +62,7 @@ void main() {
     );
     addTearDown(() async {
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
     final settings = SettingsController(
       db: db,

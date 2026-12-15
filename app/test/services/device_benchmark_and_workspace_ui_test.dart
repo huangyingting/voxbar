@@ -19,6 +19,8 @@ import 'package:voxbar/ui/workspace/workspace_shell.dart';
 import 'package:voxbar/ui/widgets/model_preset_picker.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
 
+import '../support/temp_dir.dart';
+
 Future<({Directory dir, LocalDatabase db, AppState state})> _createEnv() async {
   final dir = await Directory.systemTemp.createTemp('voxbar_v9_test_');
   final db = await LocalDatabase.open(
@@ -43,7 +45,7 @@ Future<void> _disposeEnv(
   env.state.dispose();
   await env.db.close();
   if (await env.dir.exists()) {
-    await env.dir.delete(recursive: true);
+    await deleteTempDir(env.dir);
   }
 }
 

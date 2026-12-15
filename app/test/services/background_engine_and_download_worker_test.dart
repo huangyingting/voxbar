@@ -16,6 +16,8 @@ import 'package:voxbar/services/native_engine_worker.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// Serves [payload] in 64 KiB chunks with a pause between chunks so tests can
 /// observe and cancel an in-flight download.
 Future<HttpServer> _slowServer(
@@ -311,7 +313,7 @@ void main() {
     });
 
     tearDown(() async {
-      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      if (await tempDir.exists()) await deleteTempDir(tempDir);
     });
 
     test(

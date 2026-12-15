@@ -14,6 +14,8 @@ import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   group('Live transcription cost controls', () {
     test('interim captions stop in low-power mode or when not visible', () {
@@ -187,7 +189,7 @@ void main() {
       MeetingsController.maxCachedTurns = savedMax;
       state.dispose();
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
 
     test('only the newest transcripts load at startup', () {

@@ -16,6 +16,8 @@ import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/ui/widgets/model_preset_picker.dart';
 
+import '../support/temp_dir.dart';
+
 int _isolateHeavySum(int limit) {
   var total = 0;
   for (var i = 1; i <= limit; i++) {
@@ -58,7 +60,7 @@ Future<void> _disposeTestEnv(
   env.state.dispose();
   await env.db.close();
   if (await env.dir.exists()) {
-    await env.dir.delete(recursive: true);
+    await deleteTempDir(env.dir);
   }
 }
 

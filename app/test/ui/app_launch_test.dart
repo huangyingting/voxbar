@@ -15,6 +15,8 @@ import 'package:voxbar/ui/shell/app_navigation.dart';
 import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
 import 'package:voxbar/ui/workspace/workspace_shell.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   late Directory tempDir;
   late LocalDatabase db;
@@ -40,15 +42,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    // Windows keeps a file open a moment after a recording stops.
-    for (var attempt = 1; await tempDir.exists(); attempt++) {
-      try {
-        await tempDir.delete(recursive: true);
-      } on FileSystemException {
-        if (attempt == 10) rethrow;
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      }
-    }
+    await deleteTempDir(tempDir);
   });
 
   testWidgets(

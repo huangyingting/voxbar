@@ -25,6 +25,8 @@ import 'package:voxbar/services/vault_security_service.dart';
 import 'package:voxbar/services/zip_backup_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 Uint8List _sinePcm16({
   double frequencyHz = 440,
   double amplitude = 0.25,
@@ -108,7 +110,7 @@ void main() {
         );
         addTearDown(() async {
           await db.close();
-          if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+          if (await tmpDir.exists()) await deleteTempDir(tmpDir);
         });
 
         final evilArchive = Archive()
@@ -146,7 +148,7 @@ void main() {
         addTearDown(() async {
           await server.stop();
           await db.close();
-          if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+          if (await tmpDir.exists()) await deleteTempDir(tmpDir);
         });
 
         final endpoint = Uri.parse('http://127.0.0.1:$port/mcp');
@@ -230,7 +232,7 @@ void main() {
           );
           addTearDown(() async {
             await db.close();
-            if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+            if (await tmpDir.exists()) await deleteTempDir(tmpDir);
           });
 
           // Queries with SQLite FTS5 operators/quotes must never crash.
@@ -372,7 +374,7 @@ END:VCALENDAR
       if (!Platform.isLinux) return;
       final tmpDir = await Directory.systemTemp.createTemp('voxbar_keystore_');
       addTearDown(() async {
-        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+        if (await tmpDir.exists()) await deleteTempDir(tmpDir);
       });
 
       final bridge = NativePlatformBridge();
@@ -426,7 +428,7 @@ END:VCALENDAR
     test('NativePlatformBridge.scanSharedInbox ignores dotfiles and partial downloads', () async {
       final tmpDir = await Directory.systemTemp.createTemp('voxbar_inbox_');
       addTearDown(() async {
-        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+        if (await tmpDir.exists()) await deleteTempDir(tmpDir);
       });
 
       await File(p.join(tmpDir.path, '.DS_Store')).writeAsString('ignore');
@@ -502,7 +504,7 @@ END:VCALENDAR
         await tester.runAsync(() async {
           state.dispose();
           await db.close();
-          if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+          if (await tmpDir.exists()) await deleteTempDir(tmpDir);
         });
       });
 

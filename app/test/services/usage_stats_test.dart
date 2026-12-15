@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:voxbar/services/op_trace.dart';
 import 'package:voxbar/services/usage_stats.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   late Directory dir;
   late UsageStats stats;
@@ -26,7 +28,7 @@ void main() {
   });
   tearDown(() async {
     UsageStats.instance = null;
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   test('nothing is counted or sent until the user opts in', () async {

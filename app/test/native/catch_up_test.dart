@@ -16,6 +16,7 @@ import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
 import '../support/native_env.dart';
+import '../support/temp_dir.dart';
 
 void main() {
   group('On-device notes language', () {
@@ -124,7 +125,7 @@ void main() {
       await state.nativeFfi.releaseCachedModels();
       state.dispose();
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     },
     skip: NativeEnv.skipUnless(
       libs: ['voxbar_sherpa'],

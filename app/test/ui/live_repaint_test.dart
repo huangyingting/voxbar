@@ -10,6 +10,8 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// While recording, the meters tick 4 times a second and the clock once:
 /// each tick must redraw just the meter or the clock, not the window.
 void main() {
@@ -87,7 +89,7 @@ void main() {
       state.dispose();
       await tester.runAsync(() async {
         await db.close();
-        await dir.delete(recursive: true);
+        await deleteTempDir(dir);
       });
     });
   }
