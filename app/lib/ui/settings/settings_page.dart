@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/third_party_notices.dart';
+
 import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../services/device_kind.dart';
@@ -901,6 +903,37 @@ class _AboutCard extends StatelessWidget {
                 if (v) await updates.check(force: true);
               },
             ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                VbButton(
+                  label: tx('Privacy policy'),
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
+                  onPressed: () => updates.openUrl(LegalLinks.privacy(zh: zh)),
+                ),
+                VbButton(
+                  label: tx('Terms of service'),
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
+                  onPressed: () => updates.openUrl(LegalLinks.terms(zh: zh)),
+                ),
+                VbButton(
+                  label: tx('Open-source licenses'),
+                  variant: VbButtonVariant.ghost,
+                  size: VbButtonSize.sm,
+                  onPressed: () => showLicensePage(
+                    context: context,
+                    applicationName: 'VoxBar',
+                    applicationVersion: version,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

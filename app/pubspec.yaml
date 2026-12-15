@@ -73,6 +73,10 @@ flutter:
   assets:
     - assets/models/silero_vad.onnx
     - assets/models/SILERO_VAD_LICENSE
+    - assets/licenses/
+    - assets/fonts/LICENSE-Inter-OFL.txt
+    - assets/fonts/LICENSE-NotoSansCJK-OFL.txt
+    - assets/fonts/LICENSE-JetBrainsMono-OFL.txt
 
   fonts:
     - family: Inter

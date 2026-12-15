@@ -1,0 +1,65 @@
+name: CodeQL
+
+# Static security analysis of the server (Go), the native speech shims
+# (C/C++) and these workflows. Results: Security › Code scanning.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: autobuild
+          - language: c-cpp
+            build-mode: manual
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: server/go.sum
+
+      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          source-root: ${{ matrix.language == 'go' && 'server' || '.' }}
+
+      - name: Build the native shims
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+          for target in sherpa crispasr; do
+            cmake -S app/native -B "/tmp/voxbar-$target" -G Ninja -DVOXBAR_TARGET="$target"
+            cmake --build "/tmp/voxbar-$target"
+          done
+
+      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          category: /language:${{ matrix.language }}

@@ -9,10 +9,10 @@
 ### Tier 1 — Core Loop (Always 1-Tap Accessible)
 | Feature | Capability | Backing Module |
 |---|---|---|
-| **Live Capture & Streaming Transcript** | Mic + System/Loopback audio capture, VAD chunking, real-time partial & finalized transcript display while speaking. | `AudioCaptureService`, `SystemAudioService`, `LiveTranscriptionService` |
-| **Calm AI Notepad** | Take human rough bullets during a call; tap **Enhance** to merge rough notes + transcript into structured sections, decisions, and action items with editable templates. | `WorkspaceNotepadView`, `AppStateNotepad`, `AiRouterService` |
+| **Live Capture & Streaming Transcript** | Mic + system audio capture (WASAPI loopback, ScreenCaptureKit, PulseAudio/PipeWire monitor, MediaProjection, ReplayKit), an adaptive echo canceller so speech the mic only heard from the speakers isn't transcribed twice, optional noise reduction (DPDFNet), VAD chunking, real-time partial & finalized transcript display while speaking. | `AudioCaptureService`, `AudioPipeline`, `MicEchoCanceller`, `LiveTranscriptionService` |
+| **Calm AI Notepad** | Take human rough bullets during a call; tap **Enhance** to merge rough notes + transcript into structured sections, decisions, and action items with editable templates. | `WorkspaceNotepadView`, `MeetingsController`, `AiRouterService` |
 | **Ask Across Notes** | Grounded Q&A over current meeting transcript or entire meeting archive with source citations. | `AiRouterService`, `KnowledgeScreen` |
-| **Auto Meeting Detection** | Detects a call that is actually happening (desktop): a meeting app (Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex, a browser meeting, …) using the microphone, or playing the call audio while you are muted or listening in — the Windows microphone consent store and WASAPI audio sessions, PulseAudio/PipeWire streams on Linux. An app that is merely open does not count; a browser's sound counts only during a calendar meeting with a join link. Prompts in the app and with a system notification (matched to the calendar event on now), records mic + system audio, and stops about a minute after the call ends. Phones do not detect calls (the call app owns the microphone and call audio). | `MeetingDetectorService`, `AppStateLiveCoach`, `VbMeetingDetectorBanner` |
+| **Auto Meeting Detection** | Detects a call that is actually happening (desktop): a meeting app (Teams, Zoom, Tencent Meeting, Feishu, DingTalk, Webex, a browser meeting, …) using the microphone, or playing the call audio while you are muted or listening in — the Windows microphone consent store and WASAPI audio sessions, Core Audio's process list on macOS 14.2+, PulseAudio/PipeWire streams on Linux. An app that is merely open does not count; a browser's sound counts only during a calendar meeting with a join link. Prompts in the app and with a system notification (matched to the calendar event on now), records mic + system audio, and stops about a minute after the call ends. Phones do not detect calls (the call app owns the microphone and call audio). | `MeetingDetectorService`, `RecordingController`, `VbMeetingDetectorBanner` |
 | **Smart Model Setup & Hardware Advisor** | Speech presets (Light / Balanced / Best) plus an automatic system benchmark (RAM, CPU cores, float32 GFLOPS, FFI engine probe) recommending the speech model; cloud STT (OpenAI, Azure, Groq, Deepgram) as an option. | `DeviceBenchmarkService`, `ModelSetupSheet`, `ModelController` |
 | **AI (VoxBar Cloud / own key)** | Email sign-in, Free and Pro plans with a monthly allowance, Stripe upgrade; or the user's own key (OpenAI, Azure OpenAI, Anthropic, Gemini, DeepSeek, Groq, OpenRouter). Private AI mode keeps everything on device (basic extractive summaries). | `CloudController`, `AiRouterService`, `server/` |
 
@@ -60,7 +60,11 @@ Five main places and two tools; each job has exactly one home.
 │  • AiRouterService          (AI routing: VoxBar Cloud / own key / off)  │
 │  • ModelDownloadService     (Resumable speech model download + SHA)     │
 │  • MeetingDetectorService   (calls: meeting app using the microphone)   │
-│  • LocalDatabaseService     (SQLite/JSON workspace persistence)         │
+│  • AudioPipeline            (VAD, echo canceller, denoiser, speakers)   │
+│  • LocalDatabase            (SQLite + FTS5 workspace persistence)       │
+│  • OpTrace / CrashReporter / UsageStats / DiagnosticsService            │
+│                             (spans, crash records, opt-in statistics,   │
+│                              support report)                            │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Zero-.exe Native FFI Runtime (Bundled Isolated Shared Libraries)       │
 │  • voxbar_sherpa   (.dll/.so/.dylib/.framework) -> sherpa-onnx          │
@@ -101,7 +105,7 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 ## 4. Implementation & Release Roadmap to Production Maturity
 
 ### Phase 1 — Core Runtime & Architectural Foundation *(Completed in current milestone)*
-- [x] Isolated in-process native FFI libraries (`voxbar_crispasr`, `voxbar_sherpa`) with `voxbar_shim_capabilities()` bitmask, Windows `_wfopen` UTF-8 loader, and CI builds across Windows, Linux, Android, and iOS.
+- [x] Isolated in-process native FFI libraries (`voxbar_crispasr`, `voxbar_sherpa`) with `voxbar_shim_capabilities()` bitmask, Windows `_wfopen` UTF-8 loader, and CI builds across Windows, Linux, macOS, Android, and iOS.
 - [x] `DeviceBenchmarkService` hardware probe + off-UI-thread float32 benchmark + speech model advisor.
 - [x] Unified `activateLocalModel()` & off-UI-thread FFI warmup for all speech models.
 - [x] One home per job: Docs merged into Notes (one list, one trash), one skill library replaces note AI commands / dictation prompts / brief presets, automation rules + destinations replace export rules / connectors / notification channels / workflows, one Ask AI conversation component, Memory reduced to four tabs, tags shared by notes and tasks, one backup, one speech setup UI.
@@ -112,23 +116,34 @@ See `docs/UI_DESIGN_SPEC.md` for full design tokens, breakpoints, and `Vb*` comp
 - [x] UI localization via `tx()` / `txf()` (`lib/l10n/ui_text.dart`), compact module pages (calendar event card with a single primary action + ⋯ menu, one AI menu in Docs), Markdown rendering for AI answers, removable sample content (setup wizard toggle + Settings › General), first-launch UI language from the OS locale, and a Chinese sample workspace on Chinese systems.
 - [x] CPU/memory budget: lazy per-session transcripts with an LRU cache and SQLite-backed search, idle model unloading, visibility-gated and duty-cycled interim captions, no per-turn full-text re-index, scoped note/module rebuilds and windowed transcripts, cached hardware probe.
 
-### Phase 2 — Real-Time Audio & Hardware Acceleration Hardening *(Next)*
-- [ ] Windows WASAPI loopback + mic dual-stream echo-aware mixer (separate "Me" vs "Them" speaker tracks without virtual cable drivers).
+### Phase 2 — Real-Time Audio & Hardware Acceleration Hardening
+- [x] Mic + system audio as two channels without virtual cable drivers (WASAPI loopback, ScreenCaptureKit, PulseAudio/PipeWire monitor): the mic is "You", system audio is diarized; an adaptive echo canceller (and a text-level filter) keeps the mic's copy of the speakers' sound from being transcribed twice.
+- [x] Noise reduction for noisy places (DPDFNet, downloaded on demand) with automatic detection.
+- [x] Native crash guard, crash notes per pipeline stage, and a UI stall watchdog.
 - [ ] GPU / NPU backend toggle inside `voxbar_crispasr` & `voxbar_sherpa` builds: Vulkan / DirectML (Windows), Metal (macOS/iOS), NNAPI / Vulkan (Android), surfaced in `DeviceBenchmarkService` telemetry.
 - [ ] Sub-second streaming partial captions via a streaming ASR model (e.g. sherpa-onnx online models) with automatic punctuation.
 
 ### Phase 3 — Persistence, Sync & Enterprise Reliability
-- [ ] Encrypted local SQLite + FTS5 full-text index for instant search across 10,000+ meeting transcripts.
-- [ ] Resumable chunked model downloads with SHA-256 verification and automatic disk-space preflight check.
-- [ ] Calendar OAuth connectors (Google Calendar, Microsoft 365 / Outlook, CalDAV) for real-time meeting metadata & attendee pre-fill.
-- [ ] Export plugins (Markdown, Obsidian vault, Notion, Slack, Jira/Linear tasks, Webhook JSON).
+- [x] Local SQLite + FTS5 full-text index (CJK substring search), sealable as `.voxdb.enc`; encrypted `.voxvault` backups; end-to-end encrypted WebDAV / LAN sync.
+- [x] Resumable model downloads with SHA-256 verification and a disk-space check before downloading and while recording.
+- [x] Calendar sync (Google Calendar, Microsoft 365 / Outlook, CalDAV, ICS feeds) with meeting prep and attendee pre-fill.
+- [ ] Calendar OAuth sign-in (today a token or ICS URL is pasted).
+- [x] Destinations after each meeting (folder / Markdown, Obsidian, Notion, Slack, Teams, Telegram, webhook, desktop notification).
+- [ ] Task destinations (Jira, Linear).
 
 ### Phase 4 — VoxBar Cloud Launch (overseas first)
+- [x] Server image on GHCR with each release; continuous deployment to Azure Container Apps (nightly → staging, stable → production) once configured.
 - [ ] Production deployment (managed Postgres, TLS, secrets), Stripe live mode with prices per region, and the voxbar.app checkout landing pages.
+- [ ] Privacy policy and terms: drafts in [legal/](legal/) need the operator's details and a legal review.
 - [ ] Email verification and password reset; Sign in with Apple / Google.
-- [ ] Usage dashboards and per-model cost tracking from the `usage` table.
+- [x] Observability: request IDs and traces shared with the app, JSON logs, Prometheus metrics (tokens per feature and model = cost), `/readyz`, problem reports (`FB-` references), opt-in app statistics, service notices and a minimum app version; runbook in [OPERATIONS.md](OPERATIONS.md).
+- [ ] Usage dashboards (Grafana) on those metrics.
 
 ### Phase 5 — Release Engineering & Store Distribution
-- [ ] Code-signed installers & auto-updater: Windows MSIX / Inno Setup, macOS notarized DMG, Linux AppImage/Flatpak, Android Play App Bundle (AAB), iOS TestFlight / App Store.
-- [ ] Automated CI smoke tests verifying real FFI library loading (`voxbar_shim_capabilities() != 0`), real audio-to-text inference on a 3-second WAV fixture, and golden widget layout tests across phone & desktop viewports.
-- [ ] Crash reporting (opt-in, PII-redacted) and self-contained diagnostics bundle export for support.
+- [x] GitHub Releases for every platform on two channels (nightly pre-release from every commit, stable on demand): signed Android APKs and App Bundle, Windows installer and ZIP, Linux AppImage and tarball, macOS DMG, unsigned iOS IPA, with checksums and build-provenance attestations; the app checks for a newer stable release once a day ([RELEASING.md](RELEASING.md)).
+- [x] Signing and store uploads wired to switch on with their secrets: Windows code signing, macOS notarization, TestFlight, Google Play internal track.
+- [ ] The certificates and accounts themselves: a Windows code-signing certificate, the Apple Developer Program, a Google Play developer account. Then: Flatpak, App Store and Play production releases.
+- [x] CI smoke tests with the real FFI libraries (`voxbar_shim_capabilities()`), real speech-to-text, echo, noise, import and crash-guard tests on Windows, Linux and macOS, and a real-time pipeline benchmark.
+- [x] Golden screenshot tests (design system, first launch) at phone and desktop sizes; Android release APK started on an emulator; AppImage started on a virtual display.
+- [x] Dependency and security hygiene: Dependabot, CodeQL, govulncheck, pinned actions and Flutter, secret scanning.
+- [x] Crash reporting (Dart errors, native crashes, UI stalls) and a support report without notes, transcripts or audio, sent from "Report a problem" or copied.

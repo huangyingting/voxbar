@@ -625,86 +625,82 @@ class _FilterRow extends StatelessWidget {
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 12, 4),
-      child: Row(
+      // Each chip takes the width it needs; a long folder or tag name
+      // wraps to the next line instead of squeezing the others.
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
         children: [
-          Flexible(
-            child: _MenuChip<NoteKind>(
-              icon: Icons.notes_rounded,
-              label: kindLabel,
-              active: kind != NoteKind.all,
-              tooltip: zh ? '按类型筛选' : 'Filter by type',
-              items: [
-                (NoteKind.all, Icons.notes_rounded, zh ? '全部' : 'All'),
-                (
-                  NoteKind.meetings,
-                  Icons.mic_none_rounded,
-                  zh ? '会议' : 'Meetings',
-                ),
-                (
-                  NoteKind.documents,
-                  Icons.description_outlined,
-                  zh ? '文档' : 'Documents',
-                ),
-              ],
-              onSelected: onKind,
-            ),
+          _MenuChip<NoteKind>(
+            icon: Icons.notes_rounded,
+            label: kindLabel,
+            active: kind != NoteKind.all,
+            tooltip: zh ? '按类型筛选' : 'Filter by type',
+            items: [
+              (NoteKind.all, Icons.notes_rounded, zh ? '全部' : 'All'),
+              (
+                NoteKind.meetings,
+                Icons.mic_none_rounded,
+                zh ? '会议' : 'Meetings',
+              ),
+              (
+                NoteKind.documents,
+                Icons.description_outlined,
+                zh ? '文档' : 'Documents',
+              ),
+            ],
+            onSelected: onKind,
           ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: _MenuChip<String?>(
-              icon: Icons.folder_outlined,
-              label: showTrash
-                  ? (zh ? '回收站' : 'Trash')
-                  : folder?.name ?? (zh ? '文件夹' : 'Folder'),
-              active: folder != null || showTrash,
-              tooltip: zh ? '按文件夹筛选' : 'Filter by folder',
-              items: [
-                (null, Icons.inbox_outlined, zh ? '全部文件夹' : 'All folders'),
-                for (final f in folders) (f.id, subjectIcon(f.kind), f.name),
+          _MenuChip<String?>(
+            icon: Icons.folder_outlined,
+            label: showTrash
+                ? (zh ? '回收站' : 'Trash')
+                : folder?.name ?? (zh ? '文件夹' : 'Folder'),
+            active: folder != null || showTrash,
+            tooltip: zh ? '按文件夹筛选' : 'Filter by folder',
+            items: [
+              (null, Icons.inbox_outlined, zh ? '全部文件夹' : 'All folders'),
+              for (final f in folders) (f.id, subjectIcon(f.kind), f.name),
+              (
+                '__new',
+                Icons.create_new_folder_outlined,
+                zh ? '新建文件夹…' : 'New folder…',
+              ),
+              if (trashCount > 0 || showTrash)
                 (
-                  '__new',
-                  Icons.create_new_folder_outlined,
-                  zh ? '新建文件夹…' : 'New folder…',
+                  '__trash',
+                  Icons.delete_outline_rounded,
+                  zh ? '回收站 ($trashCount)' : 'Trash ($trashCount)',
                 ),
-                if (trashCount > 0 || showTrash)
-                  (
-                    '__trash',
-                    Icons.delete_outline_rounded,
-                    zh ? '回收站 ($trashCount)' : 'Trash ($trashCount)',
-                  ),
-              ],
-              onSelected: (value) {
-                if (value == '__new') {
-                  WorkspaceProjectModal.show(context, state);
-                } else if (value == '__trash') {
-                  onTrash();
-                } else {
-                  onFolder(value);
-                }
-              },
-            ),
+            ],
+            onSelected: (value) {
+              if (value == '__new') {
+                WorkspaceProjectModal.show(context, state);
+              } else if (value == '__trash') {
+                onTrash();
+              } else {
+                onFolder(value);
+              }
+            },
           ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: _MenuChip<String?>(
-              icon: Icons.sell_outlined,
-              label: topic != null ? tx(topic.name) : (zh ? '标签' : 'Tag'),
-              active: topic != null,
-              tooltip: zh ? '按标签筛选' : 'Filter by tag',
-              items: [
-                (null, Icons.clear_all_rounded, zh ? '全部标签' : 'All tags'),
-                for (final t in state.meetings.topics)
-                  (t.id, Icons.sell_outlined, tx(t.name)),
-                ('__new', Icons.add_rounded, zh ? '新建标签…' : 'New tag…'),
-              ],
-              onSelected: (value) {
-                if (value == '__new') {
-                  WorkspaceTopicModal.show(context, state);
-                } else {
-                  onTopic(value);
-                }
-              },
-            ),
+          _MenuChip<String?>(
+            icon: Icons.sell_outlined,
+            label: topic != null ? tx(topic.name) : (zh ? '标签' : 'Tag'),
+            active: topic != null,
+            tooltip: zh ? '按标签筛选' : 'Filter by tag',
+            items: [
+              (null, Icons.clear_all_rounded, zh ? '全部标签' : 'All tags'),
+              for (final t in state.meetings.topics)
+                (t.id, Icons.sell_outlined, tx(t.name)),
+              ('__new', Icons.add_rounded, zh ? '新建标签…' : 'New tag…'),
+            ],
+            onSelected: (value) {
+              if (value == '__new') {
+                WorkspaceTopicModal.show(context, state);
+              } else {
+                onTopic(value);
+              }
+            },
           ),
         ],
       ),

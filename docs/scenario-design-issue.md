@@ -1,3 +1,5 @@
+> **Status:** implemented (issue #3, closed). The capture track's phone checks (90-minute endurance, pocket recording, Bluetooth headsets) continue in #4.
+
 ## Summary
 
 Make VoxBar fit its most common uses (work meetings, formal minutes, sales calls online and in person, classes and training, hiring, user research, cross-language meetings) without making users pick a "meeting type". The design:
@@ -212,17 +214,17 @@ Outputs are the existing **meeting skills** (`SkillScope.meeting`, `AutomationCo
 
 ## Feature checklist (phases 1 and 2)
 
-- [ ] Fix the dangling default template ids; adaptive notes by default
-- [ ] Adaptive notes prompt with key facts, suggested outputs and subject; on-device fallbacks
-- [ ] Pinned formats for folders and calendar series (the existing templates)
-- [ ] New outputs: formal minutes, CRM update, study notes, flashcards (Markdown and Anki CSV), practice quiz, interview scorecard, quotes & insights, chapters
-- [ ] "Next" strip on notes; output usage learning; offers to automate; conditional automation rules
-- [ ] `.docx` export (formal minutes and general)
-- [ ] Subjects: folder kinds, organisation link, automatic linking (series, domain, suggestion), create suggestions
-- [ ] Subject page: state, timeline, open items, people, scoped Ask, cross-meeting outputs by kind
-- [ ] Subject-aware pre-meeting brief (card, notification, live note)
-- [ ] Capture track: 90-min phone endurance, pocket recording, noise presets, code-switching fixture, in-person speaker naming
-- [ ] Schema v10 migration and tests; translations; large-text layouts
+- [x] Fix the dangling default template ids; adaptive notes by default
+- [x] Adaptive notes prompt with key facts, suggested outputs and subject; on-device fallbacks
+- [x] Pinned formats for folders and calendar series (the existing templates)
+- [x] New outputs: formal minutes, CRM update, study notes, flashcards (Markdown and Anki CSV), practice quiz, interview scorecard, quotes & insights, chapters
+- [x] "Next" strip on notes; output usage learning; offers to automate; conditional automation rules
+- [x] `.docx` export (formal minutes and general)
+- [x] Subjects: folder kinds, organisation link, automatic linking (series, domain, suggestion), create suggestions
+- [x] Subject page: state, timeline, open items, people, scoped Ask, cross-meeting outputs by kind
+- [x] Subject-aware pre-meeting brief (card, notification, live note)
+- [ ] Capture track: noise reduction, code-switching fixture and in-person speaker naming done; 90-min phone endurance and pocket recording need real phones (#4)
+- [x] Schema v10 migration and tests; translations; large-text layouts
 
 ## Later
 - Integrations: Feishu, DingTalk and WeCom; HubSpot, Salesforce and Slack (CRM update fields map to these).

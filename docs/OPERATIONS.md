@@ -14,12 +14,47 @@ How to run, watch and fix the server in [`server/`](../server/README.md) once pe
 
 ## Deploy
 
-1. Build with the version: `docker build --build-arg VERSION=1.4.60 -t voxbar-server:1.4.60 server/`. The version is in every log line, `/healthz` and `voxbar_build_info`.
+CI publishes the server image with every release (see [RELEASING.md](RELEASING.md)): `ghcr.io/huangyingting/voxbar-server:<version>`, plus `:nightly` for nightly builds and `:latest` for stable ones. Each image has a build-provenance attestation (`gh attestation verify oci://ghcr.io/huangyingting/voxbar-server:<version> -R huangyingting/voxbar`). Production runs stable versions only.
+
+1. Pick the image: `ghcr.io/huangyingting/voxbar-server:1.4.70`. To build one by hand: `docker build --build-arg VERSION=1.4.70 -t voxbar-server:1.4.70 server/`. The version is in every log line, `/healthz` and `voxbar_build_info`.
 2. Configure it (README › Configuration): at least `VOXBAR_JWT_SECRET`, `VOXBAR_DATABASE_URL` and a model key. Set `VOXBAR_METRICS_TOKEN` to enable `/metrics`, and `VOXBAR_STATUS_FILE` (a mounted file or config map) to be able to post notices.
 3. Probes: liveness `GET /healthz`, readiness `GET /readyz` (503 while Postgres doesn't answer).
 4. Roll out one instance first, watch its 5xx and model errors for ten minutes, then the rest.
 
-**Rollback:** run the previous image. Schema changes are additive (a column or table is never dropped in the release that stops using it), so the previous version runs on the newer schema.
+**Rollback:** run the previous image (`az containerapp update … --image ghcr.io/huangyingting/voxbar-server:<previous>`, or re-run the previous release's *deploy-server* job). Schema changes are additive (a column or table is never dropped in the release that stops using it), so the previous version runs on the newer schema.
+
+### Continuous deployment (Azure Container Apps)
+
+The workflow's *deploy-server* job updates a container app after each published release: **staging** gets every nightly, **production** every stable release. Then it waits until `/healthz` reports the new version and `/readyz` answers. It signs in to Azure with OpenID Connect, so no Azure password is stored in GitHub. Until the variables below exist, the job is skipped.
+
+One-time setup (a resource group, Postgres and the container apps are assumed to exist; the container app needs the secrets from step 2 above):
+
+```bash
+APP_ID=$(az ad app create --display-name voxbar-github-deploy --query appId -o tsv)
+az ad sp create --id "$APP_ID"
+for env in staging production; do
+  az ad app federated-credential create --id "$APP_ID" --parameters "{
+    \"name\": \"voxbar-$env\",
+    \"issuer\": \"https://token.actions.githubusercontent.com\",
+    \"subject\": \"repo:huangyingting/voxbar:environment:$env\",
+    \"audiences\": [\"api://AzureADTokenExchange\"]}"
+done
+az role assignment create --assignee "$APP_ID" --role Contributor \
+  --scope "/subscriptions/<subscription>/resourceGroups/<resource group>"
+
+gh variable set AZURE_CLIENT_ID --body "$APP_ID"
+gh variable set AZURE_TENANT_ID --body "$(az account show --query tenantId -o tsv)"
+gh variable set AZURE_SUBSCRIPTION_ID --body "$(az account show --query id -o tsv)"
+for env in staging production; do
+  gh variable set CONTAINERAPP_NAME --env "$env" --body "voxbar-$env"
+  gh variable set CONTAINERAPP_RESOURCE_GROUP --env "$env" --body "<resource group>"
+  gh variable set CLOUD_URL --env "$env" --body "https://<the app's address>"
+done
+```
+
+- In the repository's **Settings › Environments › production**, add yourself as a required reviewer, so a stable release waits for your approval before it reaches production.
+- If the image package on GHCR is private, give the container app a registry login: `az containerapp registry set --server ghcr.io --username <user> --password <token with read:packages>`.
+- Keep logs (Log Analytics) for **30 days**, as the privacy policy says.
 
 ## Watch
 
@@ -102,4 +137,5 @@ Recording, transcription and notes keep working on the device, and signing out a
 - Deleting an account (in the app, or `DELETE /v1/account`) removes it with its refresh tokens, usage counts and problem reports.
 - App statistics are anonymous: a random install ID that the app resets when the user turns sharing off and on, and that is never linked to an account. They are only sent after the user opts in, and the app shows exactly what is sent.
 - Problem reports contain what the user wrote and, if they chose, a diagnostic report without notes, transcripts or audio. Keep them no longer than needed (see Housekeeping).
-- Logs carry account IDs but never email addresses, IP addresses, prompts or answers.
+- Logs carry account IDs but never email addresses, IP addresses, prompts or answers. Keep them 30 days.
+- The [privacy policy](legal/privacy.md) promises these retention periods (logs 30 days, problem reports 180 days, statistics 13 months); change it before changing them.

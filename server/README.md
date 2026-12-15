@@ -101,7 +101,7 @@ Levels: `ERROR` for the server's own 5xx (and recovered panics, with the stack),
 | `voxbar_stripe_webhooks_total` | `type`, `outcome` |
 | `voxbar_build_info` | `version`, `go` |
 
-Set the version when building: `docker build --build-arg VERSION=1.4.60 .`
+Released images are on GHCR: `ghcr.io/huangyingting/voxbar-server:<version>`, `:latest` (stable) and `:nightly`. They carry the release version. To build one yourself: `docker build --build-arg VERSION=1.4.60 .`. Deploying and continuous deployment are covered in [docs/OPERATIONS.md](../docs/OPERATIONS.md).
 
 ## Operator commands
 

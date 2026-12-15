@@ -1,0 +1,12 @@
+Copyright (c) 2026 huangyingting. All rights reserved.
+
+This repository is published so that its source can be read. No license is
+granted to copy, modify, distribute or run it, except:
+
+- installing and using the VoxBar app as released on
+  https://github.com/huangyingting/voxbar/releases, under the Terms of
+  Service in docs/legal/terms.md;
+- the third-party components it contains, which remain under their own
+  licenses (see THIRD_PARTY_NOTICES.md).
+
+For any other use, ask the copyright holder.

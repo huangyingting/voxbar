@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_catalogs.dart';
+import '../../data/third_party_notices.dart';
 import '../../l10n/ui_text.dart';
 import '../../models/domain_models.dart';
 import '../../services/ai_router_service.dart';
@@ -582,6 +583,33 @@ class _CloudAiSheetState extends State<CloudAiSheet> {
           text: tx(
             'VoxBar Cloud writes your AI notes. Only the text you use AI on is sent; audio and speech recognition stay on this device, and nothing is kept after the answer.',
           ),
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              _create
+                  ? tx('By creating an account you agree to the')
+                  : tx('VoxBar Cloud is covered by the'),
+              style: TextStyle(fontSize: VbFont.caption, color: c.inkMuted),
+            ),
+            VbButton(
+              label: tx('Terms of service'),
+              variant: VbButtonVariant.ghost,
+              size: VbButtonSize.sm,
+              onPressed: () =>
+                  state.updates.openUrl(LegalLinks.terms(zh: UiText.isChinese)),
+            ),
+            VbButton(
+              label: tx('Privacy policy'),
+              variant: VbButtonVariant.ghost,
+              size: VbButtonSize.sm,
+              onPressed: () => state.updates.openUrl(
+                LegalLinks.privacy(zh: UiText.isChinese),
+              ),
+            ),
+          ],
         ),
       ],
     );

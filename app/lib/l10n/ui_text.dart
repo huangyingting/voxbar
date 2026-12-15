@@ -392,6 +392,11 @@ class UiText {
         'VoxBar 上次意外关闭，当时正在：{0}。',
     'Report': '报告',
     'Report a problem': '报告问题',
+    'Privacy policy': '隐私政策',
+    'Terms of service': '服务条款',
+    'Open-source licenses': '开源许可',
+    'By creating an account you agree to the': '创建账号即表示你同意',
+    'VoxBar Cloud is covered by the': 'VoxBar Cloud 适用',
     'Tell the VoxBar team what went wrong, with a diagnostic report (no notes, transcripts or audio). You get a reference to quote.':
         '把遇到的问题告诉 VoxBar 团队，并附上诊断报告（不含笔记、转写和录音）。你会得到一个可引用的编号。',
     'App, device and settings, recent errors and logs. No notes, transcripts or audio.':

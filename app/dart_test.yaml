@@ -1,0 +1,4 @@
+tags:
+  # Pixel comparisons (test/golden): run on Linux, where the goldens were
+  # made; text renders slightly differently on other systems.
+  golden:

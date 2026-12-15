@@ -1,43 +1,112 @@
 name: VoxBar CI & Multi-Platform Release
 
+# Every commit on main is tested and published as the rolling *nightly*
+# pre-release (the app never offers it as an update). A *stable* release
+# (v<major>.<minor>.<run>, marked latest) comes from Actions › Run workflow
+# › stable on main, or from pushing a v* tag. Pull requests are tested and
+# built, never published. docs/RELEASING.md has the details.
 on:
   push:
     branches: [main]
     tags: ['v*']
+    # Documentation alone doesn't need a build (tags always build).
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
   workflow_dispatch:
     inputs:
+      channel:
+        description: 'nightly: replace the nightly pre-release. stable: publish the release users are offered.'
+        type: choice
+        options: [nightly, stable]
+        default: nightly
       release_tag:
-        description: 'Optional release tag (e.g. v1.2.0). Leave empty for automatic v<major>.<minor>.<run_number>.'
+        description: 'Stable only, optional: the tag (e.g. v1.5.0). Empty: v<major>.<minor>.<run number>.'
         required: false
         type: string
 
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main are
+# never cancelled, so every commit there is tested; publishing takes turns
+# (see the release job).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # One Flutter for every job; change it here (and locally) together.
+  FLUTTER_VERSION: '3.50.1'
 
 jobs:
+  version:
+    name: Version and channel
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.v.outputs.name }}
+      tag: ${{ steps.v.outputs.tag }}
+      channel: ${{ steps.v.outputs.channel }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          MAJOR_MINOR="$(awk '/^version:/ {print $2; exit}' app/pubspec.yaml | cut -d'+' -f1 | awk -F. '{print $1 "." $2}')"
+          CHANNEL=none
+          TAG=""
+          if [[ "$EVENT" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
+            CHANNEL=stable; TAG="$GITHUB_REF_NAME"
+          elif [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            CHANNEL=nightly
+          elif [[ "$EVENT" == workflow_dispatch && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/tags/v* ) ]]; then
+            CHANNEL="$INPUT_CHANNEL"
+            [[ "$CHANNEL" == stable ]] && TAG="$INPUT_TAG"
+          fi
+          if [[ -n "$TAG" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::A release tag looks like v1.5.0, not '$TAG'."
+            exit 1
+          fi
+          NAME="${TAG#v}"
+          [[ -z "$NAME" ]] && NAME="${MAJOR_MINOR}.${GITHUB_RUN_NUMBER}"
+          [[ "$CHANNEL" == stable && -z "$TAG" ]] && TAG="v$NAME"
+          [[ "$CHANNEL" == nightly ]] && TAG=nightly
+          echo "Version $NAME, channel $CHANNEL, tag ${TAG:-none}"
+          { echo "name=$NAME"; echo "tag=$TAG"; echo "channel=$CHANNEL"; } >> "$GITHUB_OUTPUT"
+
   analyze-and-test:
     name: Analyze & Test (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Linux SQLite & desktop dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libsqlite3-dev clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Install Dart/Flutter dependencies
@@ -46,11 +115,22 @@ jobs:
       - name: Static analysis
         run: flutter analyze --fatal-infos
 
-      - name: Run unit & integration tests
+      # Includes the golden (pixel) tests, which only run on Linux.
+      - name: Run unit, widget & golden tests
         run: flutter test -r expanded
 
+      - name: Upload golden differences
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: golden-failures
+          path: app/test/golden/failures/
+          if-no-files-found: ignore
+
       - name: Script syntax checks
-        run: bash -n scripts/*.sh
+        run: |
+          for f in scripts/*.sh scripts/ci/*.sh; do bash -n "$f"; done
+          shellcheck -S warning scripts/ci/*.sh
 
       - name: Verify C FFI shim compiles cleanly (Linux 2-target CMake)
         run: |
@@ -65,6 +145,7 @@ jobs:
   server:
     name: Server (Go)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
@@ -84,11 +165,13 @@ jobs:
     env:
       VOXBAR_TEST_DATABASE_URL: postgres://voxbar:voxbar@localhost:5432/voxbar_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The newest Go 1.26 patch release, as the image's golang:1.26 is: the
+      # standard library's security fixes come with it.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: server/go.mod
+          go-version: '1.26'
+          check-latest: true
           cache-dependency-path: server/go.sum
 
       - name: Vet
@@ -97,27 +180,35 @@ jobs:
       - name: Test (in-memory and Postgres stores)
         run: go test -race ./...
 
+      # Known vulnerabilities in the code the server actually calls (its
+      # modules and the Go standard library).
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
       - name: Build the container image
         run: docker build --build-arg VERSION="$(git rev-parse --short HEAD)" -t voxbar-server .
 
   build-android:
     name: Build Android APK
-    needs: analyze-and-test
+    needs: [analyze-and-test, version]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VOXBAR_VERSION: ${{ needs.version.outputs.name }}
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build bundled in-process native FFI libraries (Android arm64-v8a, x86_64)
@@ -171,24 +262,87 @@ jobs:
           done
           ls build/app/outputs/flutter-apk/*.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxbar-android-apks
           path: app/build/app/outputs/flutter-apk/*.apk
 
+      # For Google Play (uploaded by the release job when configured); the
+      # same upload key signs it.
+      - name: Build Android App Bundle
+        env:
+          VOXBAR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VOXBAR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VOXBAR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          flutter build appbundle --release --target-platform android-arm64,android-x64 ${{ env.VOXBAR_BUILD_ARGS }}
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          for abi in arm64-v8a x86_64; do
+            for lib in libvoxbar_sherpa.so libvoxbar_crispasr.so libsherpa-onnx-c-api.so libonnxruntime.so; do
+              unzip -l "$AAB" | grep -q "base/lib/$abi/$lib" || { echo "$lib ($abi) missing from the bundle"; exit 1; }
+            done
+          done
+          ls -lh "$AAB"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voxbar-android-aab
+          path: app/build/app/outputs/bundle/release/app-release.aab
+
+  android-smoke:
+    name: Android emulator smoke test
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: voxbar-android-apks
+          path: apks
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The release APK starts, stays up and logs no crash.
+      - name: Start the release APK on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash app/scripts/ci/android_smoke.sh apks/app-x86_64-release.apk android-smoke
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: android-smoke
+          path: android-smoke/
+          if-no-files-found: ignore
+
   build-windows:
     name: Build Windows Desktop
-    needs: analyze-and-test
+    needs: [analyze-and-test, version]
     runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VOXBAR_VERSION: ${{ needs.version.outputs.name }}
+      # Code signing switches on when the certificate is configured.
+      SIGN_WINDOWS: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - run: flutter pub get
@@ -237,7 +391,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Flutter unit tests on Windows
-        run: flutter test -r expanded
+        run: flutter test -r expanded --exclude-tags golden
 
       - name: Set the version
         shell: bash
@@ -448,7 +602,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Cache speech models for the real-speech test
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/voxbar-test-models
           key: voxbar-test-models-v2
@@ -607,34 +761,63 @@ jobs:
             if (Test-Path $smokeHome) { Remove-Item -Recurse -Force $smokeHome }
           }
 
+      - name: Sign voxbar.exe and the speech libraries
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $r = "build\windows\x64\runner\Release"
+          & scripts\ci\windows_sign.ps1 "$r\voxbar.exe" "$r\voxbar_sherpa.dll" "$r\voxbar_crispasr.dll"
+
       - name: Package Windows ZIP
         shell: pwsh
         run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath voxbar-windows-x64.zip
 
-      - uses: actions/upload-artifact@v4
+      # Builds the installer, then installs and uninstalls it once.
+      - name: Build and check the installer
+        shell: pwsh
+        run: scripts\ci\windows_installer.ps1 build\windows\x64\runner\Release $env:VOXBAR_VERSION dist
+
+      - name: Sign the installer
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: scripts\ci\windows_sign.ps1 dist\voxbar-windows-x64-setup.exe
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxbar-windows-x64
-          path: app/voxbar-windows-x64.zip
+          path: |
+            app/voxbar-windows-x64.zip
+            app/dist/voxbar-windows-x64-setup.exe
 
   build-linux:
     name: Build Linux Desktop
-    needs: analyze-and-test
+    needs: [analyze-and-test, version]
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VOXBAR_VERSION: ${{ needs.version.outputs.name }}
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           # ffmpeg: how VoxBar imports m4a, mp3 and mp4 recordings on Linux.
-          sudo apt-get install -y libsqlite3-dev clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev ffmpeg
+          # xvfb: the launch test.
+          sudo apt-get install -y libsqlite3-dev clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev ffmpeg xvfb
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - run: flutter pub get
@@ -718,7 +901,7 @@ jobs:
           PY
 
       - name: Cache speech models for the real-speech test
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/voxbar-test-models
           key: voxbar-test-models-v2
@@ -760,27 +943,40 @@ jobs:
           VOXBAR_BENCH_MODEL=cohere-transcribe-2-nano-q5_k VOXBAR_BENCH_SECONDS=120 \
             flutter test test/realtime_pipeline_benchmark_test.dart -r expanded
 
-      - name: Package Linux tarball
-        run: tar -czf voxbar-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+      - name: Package Linux tarball and AppImage
+        run: |
+          tar -czf voxbar-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+          bash scripts/ci/linux_appimage.sh build/linux/x64/release/bundle voxbar-linux-x86_64.AppImage
 
-      - uses: actions/upload-artifact@v4
+      # The AppImage starts on a virtual display and keeps running.
+      - name: Launch the AppImage
+        run: bash scripts/ci/linux_launch_smoke.sh ./voxbar-linux-x86_64.AppImage --appimage-extract-and-run
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxbar-linux-x64
-          path: app/voxbar-linux-x64.tar.gz
+          path: |
+            app/voxbar-linux-x64.tar.gz
+            app/voxbar-linux-x86_64.AppImage
 
   build-ios:
-    name: Build iOS (Unsigned)
-    needs: analyze-and-test
+    name: Build iOS
+    needs: [analyze-and-test, version]
     runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VOXBAR_VERSION: ${{ needs.version.outputs.name }}
+      # Stable releases go to TestFlight when the signing secrets are set.
+      TESTFLIGHT: ${{ needs.version.outputs.channel == 'stable' && secrets.IOS_DIST_CERT_P12_BASE64 != '' && secrets.ASC_KEY_P8_BASE64 != '' }}
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - run: flutter pub get
@@ -839,20 +1035,14 @@ jobs:
       - name: Build iOS release (no codesign)
         run: flutter build ios --release --no-codesign ${{ env.VOXBAR_BUILD_ARGS }}
 
-      - name: Bundle both native FFI shims and crispasr.framework into Runner.app
+      # Each shim as a framework, as the App Store requires.
+      - name: Put the speech libraries into Runner.app
         run: |
-          FW_DIR="build/ios/iphoneos/Runner.app/Frameworks"
-          mkdir -p "$FW_DIR"
-          cp /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib "$FW_DIR/"
-          cp /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib "$FW_DIR/"
-          CRISP_FW="$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)"
-          cp -R "$CRISP_FW" "$FW_DIR/"
-          ls -lh "$FW_DIR"/libvoxbar_*.dylib
-          for lib in "$FW_DIR"/libvoxbar_*.dylib; do
-            echo "=== $lib ==="
-            otool -L "$lib"
-            nm -gU "$lib" | grep voxbar_shim_capabilities
-          done
+          bash scripts/ci/ios_frameworks.sh build/ios/iphoneos/Runner.app \
+            /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib \
+            /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib \
+            "$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)" \
+            "$VOXBAR_VERSION"
 
       - name: Package unsigned .app archive
         run: |
@@ -860,24 +1050,52 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry voxbar-ios-unsigned.ipa Payload
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxbar-ios-unsigned
           path: app/voxbar-ios-unsigned.ipa
 
+      - name: Archive for the App Store
+        if: env.TESTFLIGHT == 'true'
+        run: |
+          flutter build ipa --release --no-codesign ${{ env.VOXBAR_BUILD_ARGS }}
+          bash scripts/ci/ios_frameworks.sh build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app \
+            /tmp/build-ios-sherpa/libvoxbar_sherpa.dylib \
+            /tmp/build-ios-crispasr/libvoxbar_crispasr.dylib \
+            "$(find /tmp/crispasr-ios -type d -name 'crispasr.framework' | head -n 1)" \
+            "$VOXBAR_VERSION"
+
+      - name: Sign and upload to TestFlight
+        if: env.TESTFLIGHT == 'true'
+        env:
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash scripts/ci/ios_testflight.sh build/ios/archive/Runner.xcarchive
+
   build-macos:
     name: Build macOS (Apple Silicon)
-    needs: analyze-and-test
+    needs: [analyze-and-test, version]
     runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      notarized: ${{ steps.notarize.outputs.notarized || 'false' }}
+    env:
+      VOXBAR_VERSION: ${{ needs.version.outputs.name }}
+      # Developer ID signing and notarization switch on with their secrets.
+      NOTARIZE: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.ASC_KEY_P8_BASE64 != '' }}
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - run: flutter pub get
@@ -915,7 +1133,7 @@ jobs:
           cmake --build /tmp/build-mac-crispasr -j
 
       - name: Run Flutter unit tests on macOS
-        run: flutter test
+        run: flutter test --exclude-tags golden
 
       - name: Set the version
         shell: bash
@@ -936,10 +1154,17 @@ jobs:
             echo "=== $lib ==="
             otool -L "$lib"
           done
-          # Ad-hoc signatures (no Developer ID yet): each library, then the app.
-          find "$FW" -name '*.dylib' -type f -exec codesign --force --sign - {} \;
-          codesign --force --deep --sign - --entitlements macos/Runner/Release.entitlements "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
+
+      # Developer ID with the hardened runtime when configured, else ad hoc.
+      - name: Sign VoxBar.app
+        env:
+          MACOS_CERT_P12_BASE64: ${{ env.NOTARIZE == 'true' && secrets.MACOS_CERT_P12_BASE64 || '' }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: bash scripts/ci/macos_sign.sh build/macos/Build/Products/Release/VoxBar.app macos/Runner/Release.entitlements
+
+      - name: Load both shims from the bundle
+        run: |
+          FW="build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
 
           # Both shims load from the bundle (caps = 2|8), and the speech
           # models find sherpa-onnx's onnxruntime.
@@ -969,7 +1194,7 @@ jobs:
           PY
 
       - name: Cache speech models for the real-speech test
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/voxbar-test-models
           key: voxbar-test-models-v2
@@ -1014,58 +1239,189 @@ jobs:
           hdiutil create -volname VoxBar -srcfolder /tmp/dmg -ov -format UDZO voxbar-macos-arm64.dmg
           ls -lh voxbar-macos-arm64.dmg
 
-      - uses: actions/upload-artifact@v4
+      - name: Notarize the DMG
+        id: notarize
+        if: env.NOTARIZE == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          bash scripts/ci/macos_notarize.sh voxbar-macos-arm64.dmg
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxbar-macos-arm64
           path: app/voxbar-macos-arm64.dmg
 
   release:
-    name: Publish GitHub Release
-    if: |
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      github.event_name == 'workflow_dispatch'
-    needs: [server, build-android, build-windows, build-linux, build-ios, build-macos]
+    name: Publish (${{ needs.version.outputs.channel }})
+    needs: [version, server, build-android, android-smoke, build-windows, build-linux, build-ios, build-macos]
+    if: needs.version.outputs.channel != 'none'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One publish per channel at a time; a newer one waits for it.
+    concurrency:
+      group: publish-${{ needs.version.outputs.channel }}
+      cancel-in-progress: false
     permissions:
       contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      published: ${{ steps.guard.outputs.publish }}
+    env:
+      CHANNEL: ${{ needs.version.outputs.channel }}
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.name }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/voxbar-server
+      GH_TOKEN: ${{ github.token }}
+      PLAY: ${{ needs.version.outputs.channel == 'stable' && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
-      - name: Resolve release tag
-        id: version
-        env:
-          INPUT_TAG: ${{ inputs.release_tag }}
+      # A nightly that is no longer main's newest commit stays unpublished
+      # (runs finish out of order).
+      - name: Check this is still the newest commit
+        id: guard
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [[ -n "${INPUT_TAG}" ]]; then
-            TAG="${INPUT_TAG}"
-          else
-            RAW_VERSION="$(awk '/^version:/ {print $2; exit}' app/pubspec.yaml | cut -d'+' -f1)"
-            MAJOR_MINOR="$(echo "${RAW_VERSION}" | awk -F'.' '{print $1 "." $2}')"
-            TAG="v${MAJOR_MINOR}.${GITHUB_RUN_NUMBER}"
+          PUBLISH=true
+          if [[ "$CHANNEL" == nightly ]]; then
+            HEAD="$(git ls-remote origin refs/heads/main | cut -f1)"
+            if [[ "$HEAD" != "$GITHUB_SHA" ]]; then
+              echo "::notice::main moved on to $HEAD; not publishing $GITHUB_SHA as nightly."
+              PUBLISH=false
+            fi
           fi
-          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          echo "Resolved release tag: ${TAG}"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.guard.outputs.publish == 'true'
         with:
-          path: release-artifacts
+          path: artifacts
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Collect the downloads and their checksums
+        if: steps.guard.outputs.publish == 'true'
+        run: |
+          mkdir dist
+          for a in voxbar-android-apks voxbar-windows-x64 voxbar-linux-x64 voxbar-ios-unsigned voxbar-macos-arm64; do
+            find "artifacts/$a" -type f -exec cp {} dist/ \;
+          done
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      # Signed statements of which workflow and commit built each file
+      # (`gh attestation verify <file> -R <repo>`).
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        if: steps.guard.outputs.publish == 'true'
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: VoxBar ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          make_latest: true
-          generate_release_notes: true
-          body: |
-            **macOS** (Apple Silicon, macOS 13+): open the DMG and drag VoxBar to Applications. VoxBar isn't notarized by Apple yet, so the first time, right-click VoxBar › Open (on macOS 15: try to open it, then System Settings › Privacy & Security › Open Anyway). To record calls, allow VoxBar under Screen & System Audio Recording when asked.
-          files: |
-            release-artifacts/voxbar-android-apks/*.apk
-            release-artifacts/voxbar-windows-x64/voxbar-windows-x64.zip
-            release-artifacts/voxbar-linux-x64/voxbar-linux-x64.tar.gz
-            release-artifacts/voxbar-ios-unsigned/voxbar-ios-unsigned.ipa
-            release-artifacts/voxbar-macos-arm64/voxbar-macos-arm64.dmg
+          subject-path: 'dist/*'
+
+      - name: Write the release notes
+        if: steps.guard.outputs.publish == 'true'
+        run: bash app/scripts/ci/release_notes.sh "$CHANNEL" "$TAG" "${{ needs.build-macos.outputs.notarized }}" > notes.md
+
+      - name: Publish the nightly pre-release
+        if: steps.guard.outputs.publish == 'true' && env.CHANNEL == 'nightly'
+        run: |
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly dist/* --prerelease --latest=false \
+            --title "VoxBar nightly $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+
+      - name: Publish the stable release
+        if: steps.guard.outputs.publish == 'true' && env.CHANNEL == 'stable'
+        run: |
+          gh release create "$TAG" dist/* --latest \
+            --title "VoxBar $TAG" --notes-file notes.md --target "$GITHUB_SHA"
+
+      - name: Build and push the server image
+        id: image
+        if: steps.guard.outputs.publish == 'true'
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          MOVING=$([[ "$CHANNEL" == stable ]] && echo latest || echo nightly)
+          docker build --build-arg VERSION="$VERSION" -t "$IMAGE:$VERSION" -t "$IMAGE:$MOVING" server
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:$MOVING"
+          DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION" | cut -d@ -f2)"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE:$VERSION ($DIGEST) and :$MOVING"
+
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        if: steps.guard.outputs.publish == 'true'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+
+      # Google Play's internal testing track, when the service account is
+      # set (the app's first upload has to be done by hand in Play Console).
+      - name: Upload to Google Play (internal testing)
+        if: steps.guard.outputs.publish == 'true' && env.PLAY == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.voxbar.voxbar
+          releaseFiles: artifacts/voxbar-android-aab/app-release.aab
+          track: internal
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+
+  # Rolls the new server image out to Azure Container Apps: nightly to the
+  # staging environment, stable to production. Skipped until configured
+  # (docs/OPERATIONS.md › Continuous deployment).
+  deploy-server:
+    name: Deploy VoxBar Cloud (${{ needs.version.outputs.channel == 'stable' && 'production' || 'staging' }})
+    needs: [version, release]
+    if: needs.release.outputs.published == 'true' && vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ needs.version.outputs.channel == 'stable' && 'production' || 'staging' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.name }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/voxbar-server
+      APP: ${{ vars.CONTAINERAPP_NAME }}
+      RESOURCE_GROUP: ${{ vars.CONTAINERAPP_RESOURCE_GROUP }}
+      URL: ${{ vars.CLOUD_URL }}
+    steps:
+      - name: Check the environment is configured
+        id: config
+        run: |
+          if [[ -z "$APP" || -z "$RESOURCE_GROUP" || -z "$URL" ]]; then
+            echo "::notice::This environment has no CONTAINERAPP_NAME, CONTAINERAPP_RESOURCE_GROUP or CLOUD_URL: not deploying."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        if: steps.config.outputs.ready == 'true'
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Roll out the new image
+        if: steps.config.outputs.ready == 'true'
+        run: az containerapp update --name "$APP" --resource-group "$RESOURCE_GROUP" --image "$IMAGE:$VERSION" --output none
+
+      # The new revision answers with the new version and its database.
+      - name: Check the deployment
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          for _ in $(seq 1 30); do
+            GOT="$(curl -fsS "$URL/healthz" | jq -r .version || true)"
+            if [[ "$GOT" == "$VERSION" ]] && curl -fsS "$URL/readyz" >/dev/null; then
+              echo "VoxBar Cloud at $URL runs $VERSION and is ready."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$URL didn't report version $VERSION and ready within 5 minutes (last: '${GOT:-no answer}')."
+          exit 1

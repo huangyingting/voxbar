@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_catalogs.dart';
+import '../../data/third_party_notices.dart';
 import '../../l10n/vox_strings.dart';
 import '../../models/domain_models.dart';
 import '../../services/device_benchmark_service.dart';
@@ -698,6 +699,16 @@ class _OnDeviceModelRow extends StatelessWidget {
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (ThirdPartyNotices.forModel(spec.id) case final notice?) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '${zh ? '许可' : 'License'}: ${notice.license}',
+                  style: tt.bodySmall?.copyWith(
+                    color: colors.inkMuted,
+                    fontSize: VbFont.caption,
+                  ),
                 ),
               ],
               if (downloading) ...[

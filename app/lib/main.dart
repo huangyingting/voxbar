@@ -1,10 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/local_database.dart';
+import 'data/third_party_notices.dart';
 import 'l10n/ui_text.dart';
 import 'l10n/vox_strings.dart';
 import 'models/domain_models.dart';
@@ -23,11 +22,7 @@ final DateTime _launchedAt = DateTime.now();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   CrashReporter.install();
-  LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(const [
-      'Silero VAD',
-    ], await rootBundle.loadString('assets/models/SILERO_VAD_LICENSE'));
-  });
+  ThirdPartyNotices.register();
   // Call runApp immediately so Flutter paints frame #1 and Win32
   // FlutterWindow::OnCreate shows the window right away instead of blocking
   // behind SQLite/FFI startup work.
