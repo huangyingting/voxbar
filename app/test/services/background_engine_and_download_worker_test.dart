@@ -65,6 +65,17 @@ LocalModelSpec _spec({
 );
 
 void main() {
+  test('efficient model work runs and returns its result anywhere', () {
+    // Apple platforms switch the thread's quality of service around it;
+    // elsewhere, or without a shim, it just runs.
+    expect(EfficientThread.run(null, () => 42), 42);
+    expect(EfficientThread.run('/no/such/shim', () => 'done'), 'done');
+    expect(
+      () => EfficientThread.run(null, () => throw StateError('x')),
+      throwsStateError,
+    );
+  });
+
   group('NativeEngineWorker scheduling', () {
     test(
       'runs queued jobs by priority while never preempting the running one',
