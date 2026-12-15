@@ -54,7 +54,19 @@ lib = ctypes.CDLL(shim)
 assert lib.voxbar_crash_guard_install(sys.argv[2].encode()) == 1
 lib.voxbar_crash_note(2, b"asr: sherpa sensevoice-small.int8.onnx 4.2 s")
 lib.voxbar_crash_note(1, b"recording: speech detection, echo canceller")
-lib.voxbar_crash_guard_test($kind)
+if os.name == "nt":
+    # ctypes catches exceptions in the calls it makes (an access violation
+    # becomes an OSError): crash on a native thread, as the app's engines do.
+    k = ctypes.windll.kernel32
+    k.CreateThread.restype = ctypes.c_void_p
+    k.CreateThread.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+                               ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    start = ctypes.cast(lib.voxbar_crash_guard_test, ctypes.c_void_p)
+    thread = k.CreateThread(None, 0, start, ctypes.c_void_p($kind), 0, None)
+    k.WaitForSingleObject(thread, 20000)
+else:
+    lib.voxbar_crash_guard_test($kind)
 ''';
         final result = await Process.run(python, ['-c', script, shim, record]);
         expect(
