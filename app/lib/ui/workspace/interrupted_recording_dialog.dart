@@ -10,7 +10,7 @@ import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 import '../components/vb_components.dart';
 
-/// TalkBar's "Recording interrupted" prompt for a note that a crash or
+/// The "Recording interrupted" prompt for a note that a crash or
 /// force-quit stopped. The recording's waveform runs up to the moment it
 /// stopped; continuing is the obvious next step, finishing (with AI notes)
 /// or keeping it for later are the alternatives.

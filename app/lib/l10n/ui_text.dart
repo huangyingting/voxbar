@@ -946,7 +946,7 @@ class UiText {
     'Last:': '最近：',
     'ZIP backup written ({0} media files, {1} KB):':
         '已写入 ZIP 备份（{0} 个媒体文件，{1} KB）：',
-    'Loopback-only JSON-RPC 2.0 MCP server ({0}) + stdio CLI (bin/voxbar_mcp.dart) exposing TalkBar-compatible tools:': '仅限本机的 JSON-RPC 2.0 MCP 服务（{0}）及 stdio 命令行（bin/voxbar_mcp.dart），提供兼容 TalkBar 的工具：',
+    'Loopback-only JSON-RPC 2.0 MCP server ({0}) + stdio CLI (bin/voxbar_mcp.dart) with the tools:': '仅限本机的 JSON-RPC 2.0 MCP 服务（{0}）及 stdio 命令行（bin/voxbar_mcp.dart），提供以下工具：',
     'Locks after {0} min idle': '空闲 {0} 分钟后锁定',
     'Pairing Code:': '配对码：',
     'Peak RMS {0} · avg RMS {1} · {2} samples': '峰值音量 {0} · 平均音量 {1} · {2} 个采样',

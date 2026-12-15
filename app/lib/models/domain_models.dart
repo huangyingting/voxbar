@@ -2761,7 +2761,7 @@ class WorkspaceSettings {
   final String activeAsrModelId;
   final String activeVadModelId;
 
-  /// TalkBar's diarizer choice: `auto` (Sortformer for up to four speakers,
+  /// The diarizer: `auto` (Sortformer for up to four speakers,
   /// Nemotron 3 for more), `sortformer`, or `nemotron3`.
   final String diarizationModel;
 

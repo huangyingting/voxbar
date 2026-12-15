@@ -390,19 +390,12 @@ void main() {
         final tools = ((listResp['result'] as Map)['tools'] as List)
             .cast<Map<String, dynamic>>();
         final toolNames = tools.map((t) => t['name']).toSet();
-        expect(
-          toolNames,
-          containsAll([
-            'voxbar_find',
-            'talkbar_find',
-            'voxbar_read',
-            'talkbar_read',
-            'voxbar_change',
-            'talkbar_change',
-            'voxbar_delete',
-            'talkbar_delete',
-          ]),
-        );
+        expect(toolNames, {
+          'voxbar_find',
+          'voxbar_read',
+          'voxbar_change',
+          'voxbar_delete',
+        });
 
         // Create a note via MCP `voxbar_change`
         final createResp = await rpc({
@@ -426,13 +419,13 @@ void main() {
         final createdId = createPayload['id'] as String;
         expect(createdId, isNotEmpty);
 
-        // Read it back via TalkBar alias `talkbar_read`
+        // Read it back via `voxbar_read`
         final readResp = await rpc({
           'jsonrpc': '2.0',
           'id': 4,
           'method': 'tools/call',
           'params': {
-            'name': 'talkbar_read',
+            'name': 'voxbar_read',
             'arguments': {'kind': 'note', 'id': createdId},
           },
         });

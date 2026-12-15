@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:voxbar/data/local_database.dart';
 import 'package:voxbar/services/mcp_server_service.dart';
 
-/// Standalone stdio JSON-RPC 2.0 MCP server CLI (VoxBar equivalent of
-/// TalkBar 0.3.7's `talkbar-cli.exe` MCP server).
+/// Standalone stdio JSON-RPC 2.0 MCP server CLI: the same tools as the app's
+/// local MCP server, for MCP clients that start a command.
 ///
 /// Usage:
 ///   dart run bin/voxbar_mcp.dart --db /path/to/voxbar.db
@@ -16,7 +16,7 @@ Future<void> main(List<String> args) async {
       dbPath = args[i + 1];
       i++;
     } else if (args[i] == '--help' || args[i] == '-h') {
-      stderr.writeln('VoxBar MCP stdio server (TalkBar 0.3.7 parity)');
+      stderr.writeln('VoxBar MCP stdio server');
       stderr.writeln('Usage: dart run bin/voxbar_mcp.dart [--db <path>]');
       exit(0);
     }
@@ -37,11 +37,13 @@ Future<void> main(List<String> args) async {
         stdout.writeln(jsonEncode(resp));
       }
     } catch (e) {
-      stdout.writeln(jsonEncode({
-        'jsonrpc': '2.0',
-        'id': null,
-        'error': {'code': -32700, 'message': 'Parse error: $e'},
-      }));
+      stdout.writeln(
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'id': null,
+          'error': {'code': -32700, 'message': 'Parse error: $e'},
+        }),
+      );
     }
   }
 

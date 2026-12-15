@@ -390,9 +390,9 @@ class _VadFrame {
   final double score;
 }
 
-/// Per-channel speech segmenter modeled after TalkBar's `voice:segment`
-/// settled / overflow / flush cadence. Speech frames come from Silero VAD
-/// when [silero] is set, otherwise from an energy + zero-crossing gate.
+/// Per-channel speech segmenter with a settled / overflow / flush cadence.
+/// Speech frames come from Silero VAD when [silero] is set, otherwise from an
+/// energy + zero-crossing gate.
 ///
 /// For live recording ([realtime]) text should appear soon after each
 /// pause, so segments are committed at natural pauses: after
@@ -781,7 +781,6 @@ class ChannelVadBuffer {
   }
 }
 
-/// Dual-channel live transcription engine replicating TalkBar's VAD -> ASR ->
 class _QueuedSegment {
   const _QueuedSegment({required this.segment, required this.sessionId});
 
@@ -2071,7 +2070,7 @@ class LiveTranscriptionService {
     }
   }
 
-  /// Transcribes one PCM16 [VadSegment] across TalkBar's priority chain while
+  /// Transcribes one PCM16 [VadSegment] across the engine priority chain while
   /// strictly respecting Private AI Mode & Trusted Local Hosts.
   ///
   /// With [interim] the in-process engine runs the segment as low-priority

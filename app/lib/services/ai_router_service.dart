@@ -1333,7 +1333,7 @@ class AiRouterService {
   );
 
   /// Extracts one-click chat action proposals (Create Task / Save Note / Save
-  /// Memory) matching TalkBar's grounded chat workflow.
+  /// Memory) for a grounded chat answer.
   List<ChatActionProposal> proposeChatActions({
     required String question,
     required String answerText,
@@ -2721,7 +2721,7 @@ class AiRouterService {
     return null;
   }
 
-  /// Hardware Advisor (TalkBar parity): detects CPU cores and estimates system
+  /// Hardware Advisor: detects CPU cores and estimates system
   /// RAM tier so model setup can recommend speech models.
   HardwareProfile detectHardwareProfile() {
     final cores = max(1, Platform.numberOfProcessors);

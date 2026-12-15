@@ -819,7 +819,7 @@ class ModelController extends ChangeNotifier {
     LocalModelKind.speaker || LocalModelKind.denoiser => model.isInstalled,
   };
 
-  /// The installed diarizer that sessions use (TalkBar's model choice and
+  /// The installed diarizer that sessions use (from the model choice and
   /// speaker mode), or null.
   String? get activeDiarizerModelId => pickDiarizerModel(
     choice: settings.diarizationModel,

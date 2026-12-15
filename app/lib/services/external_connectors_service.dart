@@ -782,7 +782,7 @@ class ExternalConnectorsService {
     },
   };
 
-  // ---- Telegram Bot Connector (TalkBar telegram_probe / detect_chats / send) ----
+  // ---- Telegram Bot Connector (probe / detect chats / send) ----
 
   Future<ConnectorPublishResult> _publishToTelegram({
     required Destination connector,
@@ -942,7 +942,7 @@ class ExternalConnectorsService {
   }
 }
 
-/// Local detector for installed desktop AI tools (TalkBar `detect_installed_ai_tools`).
+/// Local detector for installed desktop AI tools.
 /// 100% local filesystem/PATH inspection — zero network calls.
 class InstalledAiToolsDetector {
   static List<InstalledAiTool> detect({

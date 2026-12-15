@@ -19,8 +19,8 @@ int _computeCpuBenchmarkSync(int iterations) {
 }
 
 /// Probes local CPU, RAM, GPU accelerator, and executes a short deterministic
-/// arithmetic benchmark to recommend optimal TalkBar 0.3.7 local models and
-/// compute mode (replicates TalkBar's Hardware Benchmark Model Advisor).
+/// arithmetic benchmark to recommend the best local speech models and
+/// compute mode for this machine.
 class HardwareAdvisorService {
   HardwareAdvisorService();
 

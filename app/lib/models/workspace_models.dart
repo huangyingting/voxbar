@@ -20,7 +20,7 @@ Map<String, dynamic> _safeWorkspaceMap(String? raw) {
   return const {};
 }
 
-/// Supported TalkBar 0.3.7 UI locales (matching all 15 shipped locale packs).
+/// Supported UI locales (all 15 shipped locale packs).
 class SupportedLocaleInfo {
   const SupportedLocaleInfo({
     required this.code,
@@ -749,19 +749,17 @@ class HardwareBenchmarkResult {
 class McpToolDescriptor {
   const McpToolDescriptor({
     required this.name,
-    required this.talkbarAlias,
     required this.description,
     required this.inputSchema,
   });
 
   final String name;
-  final String talkbarAlias;
   final String description;
   final Map<String, dynamic> inputSchema;
 }
 
 /// Cached summary variant per (session, template, length, language),
-/// matching TalkBar's `session_summary_variants` table.
+/// (the `session_summary_variants` table).
 class SessionSummaryVariant {
   const SessionSummaryVariant({
     required this.id,
@@ -812,7 +810,7 @@ class SessionSummaryVariant {
 }
 
 /// Extracted keyword/facet for a session (dismissible or promotable to a Topic),
-/// matching TalkBar's `session_keywords` table.
+/// (the `session_keywords` table).
 class SessionKeyword {
   const SessionKeyword({
     required this.id,

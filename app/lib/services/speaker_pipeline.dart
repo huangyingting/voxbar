@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../models/domain_models.dart';
 import 'native_ffi_engine_service.dart';
 
-/// Speaker separation and identity for transcripts, as in TalkBar:
+/// Speaker separation and identity for transcripts:
 /// a streaming diarizer (Sortformer / Nemotron 3) decides who spoke when, and
 /// WeSpeaker voiceprints keep speakers stable across pauses and recognize
 /// known people (including "You").
@@ -34,7 +34,7 @@ const sileroVadModelId = 'silero-vad';
 /// Speech detection in noisy places hears the mic denoised by this model.
 const denoiserModelId = 'dpdfnet-baseline';
 
-/// Diarizer for a session, following TalkBar: Automatic runs Sortformer for
+/// Diarizer for a session: Automatic runs Sortformer for
 /// up to four speakers and Nemotron 3 when the session expects more; any
 /// choice falls back to another installed model. `null` for solo sessions or
 /// when no diarizer is installed.

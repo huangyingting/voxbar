@@ -9,7 +9,7 @@ import '../../l10n/ui_text.dart';
 import '../../state/app_state.dart';
 import '../../theme/voxbar_theme.dart';
 
-/// TalkBar-inspired floating Compact Session Bar HUD that stays accessible
+/// Floating Compact Session Bar HUD that stays accessible
 /// while navigating other sections during a live recording.
 class CompactSessionBar extends StatelessWidget {
   const CompactSessionBar({

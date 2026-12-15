@@ -1717,8 +1717,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            '${txf('Loopback-only JSON-RPC 2.0 MCP server ({0}) + stdio CLI (bin/voxbar_mcp.dart) exposing TalkBar-compatible tools:', [state.mcpServer.endpointUrl])} '
-                            '${VoxBarMcpEngine.toolDescriptors.map((t) => '${t.name}/${t.talkbarAlias}').join(', ')}.',
+                            '${txf('Loopback-only JSON-RPC 2.0 MCP server ({0}) + stdio CLI (bin/voxbar_mcp.dart) with the tools:', [state.mcpServer.endpointUrl])} '
+                            '${VoxBarMcpEngine.toolDescriptors.map((t) => t.name).join(', ')}.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           const SizedBox(height: 10),

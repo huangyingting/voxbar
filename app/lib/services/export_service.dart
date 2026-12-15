@@ -90,7 +90,7 @@ class ExportService {
   }
 
   /// Anonymizes emails, phone numbers, and named speakers/contacts/orgs for
-  /// TalkBar-style privacy-safe share previews.
+  /// privacy-safe share previews.
   static String anonymizeText(
     String input, {
     List<String> speakerNames = const [],

@@ -865,7 +865,7 @@ class RecordingController extends WorkspaceDomain {
   }
 
   /// Imports a WAV file (path or raw bytes) into a new or existing session via
-  /// the TalkBar-style VAD + STT pipeline.
+  /// the VAD + speech-to-text pipeline.
   Future<SessionRecord?> importAudioWavBytes({
     required Uint8List wavBytes,
     required String fileName,
