@@ -22,6 +22,7 @@ import 'native_ffi_engine_service.dart';
 class MicEchoCanceller {
   MicEchoCanceller(
     this._aec, {
+    this.openShadow,
     this.filterMs = defaultFilterMs,
     this.targetPeakMs = defaultTargetPeakMs,
     int? initialLeadMs,
@@ -29,6 +30,10 @@ class MicEchoCanceller {
        _leadMs = initialLeadMs ?? defaultTargetPeakMs;
 
   final AcousticEchoCanceller _aec;
+
+  /// Opens another canceller like [_aec], to judge again the audio heard
+  /// while it learned (see [onLearned]); without it nothing is judged again.
+  final AcousticEchoCanceller? Function()? openShadow;
 
   static const int sampleRate = 16000;
   static const int _perMs = sampleRate ~/ 1000;
@@ -53,6 +58,12 @@ class MicEchoCanceller {
   /// the user speaking softly under a loud far end isn't.
   static const double echoMedianDb = 15;
 
+  /// A frame reduced less than this with more than [voiceLeftRatio] times
+  /// the mic's noise left holds a voice (echo leaves little behind).
+  static const double voiceRemovedDb = 14;
+  static const double voiceLeftRatio = 31.6; // 15 dB
+  static const double aboveRestRatio = 6.3; // 8 dB over the median frame
+
   /// System audio that stops arriving for this long (in mic time) counts
   /// as silence: some platforms send nothing while nothing plays.
   static const int maxWaitMs = 400;
@@ -71,6 +82,17 @@ class MicEchoCanceller {
 
   final List<(int, Int16List)> _pending = [];
   final Map<int, _FrameResult> _results = {};
+
+  /// Mic audio already judged, kept to judge again once the echo path is
+  /// learned ([onLearned]).
+  final Map<int, Int16List> _micHistory = {};
+  static const int historyMs = 28000; // within the system audio's ring
+  bool _learnedSinceReset = false;
+
+  /// Told when the filter has (re)learned the echo path and the last
+  /// [historyMs] of mic audio was judged again with it: segments let
+  /// through while it learned may turn out to be echo ([isEcho]).
+  void Function()? onLearned;
   int _newestMicMs = 0;
   int _micAtLastSystem = 0; // the newest mic time when system audio last came
 
@@ -134,6 +156,73 @@ class MicEchoCanceller {
   }
 
   void _process(int ts, Int16List mic, int refStart) {
+    _micHistory[ts] = mic;
+    _micHistory.removeWhere((t, _) => t < ts - historyMs);
+    _judge(ts, mic, refStart);
+    if (_converged && !_learnedSinceReset) {
+      _learnedSinceReset = true;
+      // Now, and twice more as the filter settles further.
+      _judgeAgainAt
+        ..clear()
+        ..addAll([ts, ts + 15000, ts + 30000]);
+    }
+    if (_judgeAgainAt.isNotEmpty && ts >= _judgeAgainAt.first) {
+      _judgeAgainAt.removeAt(0);
+      _judgeHistoryAgain(before: ts);
+      onLearned?.call();
+    }
+  }
+
+  final List<int> _judgeAgainAt = [];
+
+  /// The earlier mic audio judged again by a shadow canceller that learns
+  /// the echo path on it (a first pass) and then judges it (a second): the
+  /// live filter isn't disturbed, and judges as it does now.
+  void _judgeHistoryAgain({required int before}) {
+    final times = _micHistory.keys.where((t) => t < before).toList()..sort();
+    if (times.length < 20) return;
+    final shadow = openShadow?.call();
+    if (shadow == null) return;
+    try {
+      final judged = <int, _FrameResult>{};
+      for (final pass in [0, 1]) {
+        for (final t in times) {
+          final mic = _micHistory[t]!;
+          final refStart = (t + _leadMs) * _perMs;
+          if (refStart < _ringEnd - _ring.length) continue; // not kept
+          final ref = _reference(refStart, mic.length);
+          final out = shadow.process(mic, ref);
+          if (pass == 0) continue;
+          if (_lastActiveRef < refStart - filterMs * _perMs) continue;
+          final micEnergy = _energy(mic);
+          final left = _energy(out);
+          judged[t] = _FrameResult(
+            micEnergy,
+            left,
+            micEnergy <= 0
+                ? 0.0
+                : 10 * math.log(micEnergy / math.max(1, left)) / math.ln10,
+          );
+        }
+      }
+      _results.addAll(judged);
+    } finally {
+      shadow.close();
+    }
+  }
+
+  /// [length] samples of system audio from [start] (silence where none).
+  Int16List _reference(int start, int length) {
+    final ref = Int16List(length);
+    final n = _ring.length;
+    for (var i = 0; i < length; i++) {
+      final at = start + i;
+      ref[i] = at < _ringEnd && at >= _ringEnd - n ? _ring[at % n] : 0;
+    }
+    return ref;
+  }
+
+  void _judge(int ts, Int16List mic, int refStart) {
     final micEnergy = _energy(mic);
     _results.removeWhere((t, _) => t < ts - 60000);
     _micEnergies.add(micEnergy);
@@ -144,13 +233,7 @@ class MicEchoCanceller {
       _results[ts] = _FrameResult(micEnergy, micEnergy, null);
       return;
     }
-    final ref = Int16List(mic.length);
-    final n = _ring.length;
-    for (var i = 0; i < ref.length; i++) {
-      final at = refStart + i;
-      ref[i] = at < _ringEnd && at >= _ringEnd - n ? _ring[at % n] : 0;
-    }
-    final out = _aec.process(mic, ref);
+    final out = _aec.process(mic, _reference(refStart, mic.length));
     final left = _energy(out);
     final removed = micEnergy <= 0
         ? 0.0
@@ -226,6 +309,8 @@ class MicEchoCanceller {
   void _realign(int leadMs) {
     _leadMs = leadMs.clamp(-1500, 1800);
     _learnedPeakMs = null;
+    _learnedSinceReset = false;
+    _judgeAgainAt.clear();
     onRealign?.call(_leadMs, true);
     _aec.reset();
     _recentRemoved.clear();
@@ -310,12 +395,23 @@ class MicEchoCanceller {
     if (compared.length < frames.length * 0.8) return false;
     var weak = 0;
     var run = 0;
+    // What a voice leaves after cancelling: well above the mic's noise and
+    // above what the rest of this speech left (a filter still learning
+    // leaves a lot everywhere; the user's words stand out).
+    final lefts = [for (final f in frames) f.value.leftEnergy]..sort();
+    final loudLeft = math.max(
+      _noiseFloor * voiceLeftRatio,
+      lefts[lefts.length ~/ 2] * aboveRestRatio,
+    );
     for (final f in frames) {
-      // Sound left after cancelling that echo can't explain.
+      // Sound left after cancelling that echo can't explain: little
+      // removed, or not much removed and a voice's worth left (the user
+      // speaking softly under a loud far end).
       final removed = f.value.removedDb;
+      final left = f.value.leftEnergy;
       if (removed != null &&
-          removed < echoRemovedDb &&
-          f.value.leftEnergy > audible) {
+          ((removed < echoRemovedDb && left > audible) ||
+              (removed < voiceRemovedDb && left > loudLeft))) {
         weak++;
         run++;
         if (run >= 3) return false;
@@ -329,11 +425,15 @@ class MicEchoCanceller {
   }
 
   /// Per-frame results from [startMs] to [endMs] (diagnostics, tests).
-  List<(int, double, double?)> framesBetween(int startMs, int endMs) => [
-    for (final e in _results.entries)
-      if (e.key >= startMs && e.key < endMs)
-        (e.key, e.value.micEnergy, e.value.removedDb),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  List<(int, double, double?, double)> framesBetween(int startMs, int endMs) =>
+      [
+        for (final e in _results.entries)
+          if (e.key >= startMs && e.key < endMs)
+            (e.key, e.value.micEnergy, e.value.removedDb, e.value.leftEnergy),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+
+  /// The mic's own noise (energy), for diagnostics and tests.
+  double get noiseFloor => _noiseFloor;
 
   void close() => _aec.close();
 

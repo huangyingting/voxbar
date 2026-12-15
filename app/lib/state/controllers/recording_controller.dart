@@ -110,6 +110,7 @@ class RecordingController extends WorkspaceDomain {
     _speakerSub?.cancel();
     _inactivitySub?.cancel();
     _interruptionSub?.cancel();
+    _retractSub?.cancel();
     _levelSub?.cancel();
     _playbackSub?.cancel();
     super.dispose();
@@ -141,6 +142,7 @@ class RecordingController extends WorkspaceDomain {
 
   StreamSubscription<InactivityAlert>? _inactivitySub;
   StreamSubscription<bool>? _interruptionSub;
+  StreamSubscription<(int, int)>? _retractSub;
 
   /// Where in the recording the microphone was taken (a call), while it is.
   int? _interruptedAtSeconds;
@@ -186,6 +188,7 @@ class RecordingController extends WorkspaceDomain {
     _speakerSub?.cancel();
     _inactivitySub?.cancel();
     _interruptionSub?.cancel();
+    _retractSub?.cancel();
     _levelSub?.cancel();
 
     _levelSub = audioCapture.channelLevels.listen((lvl) {
@@ -218,6 +221,13 @@ class RecordingController extends WorkspaceDomain {
           .then((_) => _ingestLivePipelineTurn(turn))
           .catchError((Object e) {
             diagnostics.warn('stt', 'Saving a transcript turn failed: $e');
+          });
+    });
+    _retractSub = liveTranscription.echoRetractions.listen((range) {
+      _turnWork = _turnWork
+          .then((_) => _retractEchoTurns(range.$1, range.$2))
+          .catchError((Object e) {
+            diagnostics.warn('stt', 'Removing echo turns failed: $e');
           });
     });
 
@@ -290,6 +300,63 @@ class RecordingController extends WorkspaceDomain {
   /// A turn joined from live segments stays under this long.
   static const int maxJoinedTurnSeconds = 60;
 
+  /// [speakers] after the [echoes] turns went: less talk time, and gone if
+  /// they were only ever heard as an echo ([remaining] turns).
+  static List<SessionSpeaker> _withoutEchoes(
+    List<SessionSpeaker> speakers,
+    List<TranscriptTurn> echoes,
+    List<TranscriptTurn> remaining,
+  ) {
+    final out = List<SessionSpeaker>.from(speakers);
+    for (final echo in echoes) {
+      final i = out.indexWhere((s) => s.id == echo.speakerId);
+      if (i < 0) continue;
+      if (!remaining.any((t) => t.speakerId == echo.speakerId)) {
+        out.removeAt(i);
+        continue;
+      }
+      out[i] = out[i].copyWith(
+        talkSeconds: max(
+          0,
+          out[i].talkSeconds - max(1, echo.endSeconds - echo.startSeconds),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Mic turns from [fromMs] to [toMs] turned out to be the system audio's
+  /// echo (heard while the echo canceller was still learning): they go.
+  Future<void> _retractEchoTurns(int fromMs, int toMs) async {
+    final sessionId = activeLiveSessionId;
+    final session = sessionId == null
+        ? null
+        : meetings.getSessionById(sessionId);
+    if (session == null) return;
+    final list = List<TranscriptTurn>.from(
+      meetings.turnsForSession(session.id),
+    );
+    final from = fromMs ~/ 1000;
+    final to = (toMs / 1000).ceil();
+    final gone = [
+      for (final t in list)
+        if (t.channel == AudioChannel.mic.name &&
+            !t.isEdited &&
+            t.startSeconds >= from - 1 &&
+            t.endSeconds <= to + 1)
+          t,
+    ];
+    if (gone.isEmpty) return;
+    await db.deleteTurns([for (final t in gone) t.id]);
+    list.removeWhere(gone.contains);
+    meetings.turnsBySession[session.id] = list;
+    await meetings.replaceSession(
+      session.copyWith(speakers: _withoutEchoes(session.speakers, gone, list)),
+      reindex: false,
+    );
+    notifyListeners();
+  }
+
   Future<void> _ingestLivePipelineTurn(TranscriptTurn turn) async {
     final session = meetings.getSessionById(turn.sessionId);
     if (session == null) return;
@@ -331,22 +398,7 @@ class RecordingController extends WorkspaceDomain {
 
     // Ensure speaker exists & update talk time
     final dur = max(1, turn.endSeconds - turn.startSeconds);
-    var speakers = List<SessionSpeaker>.from(session.speakers);
-    for (final echo in echoes) {
-      final i = speakers.indexWhere((s) => s.id == echo.speakerId);
-      if (i < 0) continue;
-      // Only heard as an echo so far: not a speaker of this meeting.
-      if (!list.any((t) => t.speakerId == echo.speakerId)) {
-        speakers.removeAt(i);
-        continue;
-      }
-      speakers[i] = speakers[i].copyWith(
-        talkSeconds: max(
-          0,
-          speakers[i].talkSeconds - max(1, echo.endSeconds - echo.startSeconds),
-        ),
-      );
-    }
+    var speakers = _withoutEchoes(session.speakers, echoes, list);
     final idx = speakers.indexWhere(
       (s) => s.id == turn.speakerId || s.name == turn.speakerName,
     );

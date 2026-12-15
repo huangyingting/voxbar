@@ -1071,6 +1071,17 @@ class LiveTranscriptionService {
       _partialsController.stream;
   Stream<InactivityAlert> get inactivityAlerts => _inactivityController.stream;
 
+  /// Mic speech (recording ms from, to) whose text turned out to be the
+  /// system audio's echo once the echo canceller learned it: remove it.
+  Stream<(int, int)> get echoRetractions => _retractions.stream;
+  final StreamController<(int, int)> _retractions =
+      StreamController<(int, int)>.broadcast();
+  final List<(int, int)> _retracted = [];
+
+  bool _wasRetracted(VadSegment s) =>
+      s.channel == AudioChannel.mic &&
+      _retracted.any((r) => s.startMs >= r.$1 - 50 && s.endMs <= r.$2 + 50);
+
   int get inFlightTranscriptions => _inFlightTranscriptions;
   int get queuedSegments => _pendingSegments.length;
   int get droppedSegments => _droppedSegments;
@@ -1119,6 +1130,7 @@ class LiveTranscriptionService {
     _pendingSegments.clear();
     _droppedSegments = 0;
     _usedFallbackInSession = false;
+    _retracted.clear();
     _lastFallbackReason = null;
     _unreachableHttpBackoffUntil.clear();
     _lastPartial.clear();
@@ -1607,6 +1619,17 @@ class LiveTranscriptionService {
         _trackerFor(channel)?.countAudio(samples);
       case PipelineSpeakerSkip(:final samples):
         _trackerFor(channel)?.skipAudio(samples);
+      case PipelineEchoRetract(:final startMs, :final endMs):
+        _retracted.add((startMs, endMs));
+        if (_retracted.length > 40) _retracted.removeAt(0);
+        perf.recordEcho(endMs - startMs);
+        diagnostics?.info(
+          'vad',
+          'Mic speech from the echo canceller\'s first seconds was echo; '
+              'its text is removed',
+          data: {'startMs': startMs, 'endMs': endMs},
+        );
+        if (!_retractions.isClosed) _retractions.add((startMs, endMs));
       case PipelineEchoAlign(:final leadMs, :final relearn):
         diagnostics?.info(
           'vad',
@@ -1921,6 +1944,8 @@ class LiveTranscriptionService {
         joinsMidSentence: continues && last.cutMidSpeech,
       );
       if (_activeSessionId != sessionId) return;
+      // Found to be echo while it waited for the engine.
+      if (_wasRetracted(segment)) return;
       _safeEmitTurn(turn);
       final queuedAt = _queuedAtUs[segment];
       if (queuedAt != null) {
@@ -2836,6 +2861,7 @@ class LiveTranscriptionService {
     await _finalTurnsController.close();
     await _partialsController.close();
     await _inactivityController.close();
+    await _retractions.close();
     _client.close();
   }
 }

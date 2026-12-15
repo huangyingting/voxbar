@@ -89,6 +89,15 @@ class PipelineEchoAlign extends PipelineEvent {
   final bool relearn;
 }
 
+/// Mic speech from [startMs] to [endMs] let through while the echo canceller
+/// was still learning turned out to be the system audio's echo: its text
+/// should go.
+class PipelineEchoRetract extends PipelineEvent {
+  const PipelineEchoRetract(this.startMs, this.endMs) : super(AudioChannel.mic);
+  final int startMs;
+  final int endMs;
+}
+
 /// Audio of a diarized channel left out of diarization: a long silence
 /// ([ChannelSpeakerTracker.skipAudio]).
 class PipelineSpeakerSkip extends PipelineEvent {
@@ -229,6 +238,8 @@ class AudioPipeline {
         _onEvent(
           PipelineSpeakerCount(AudioChannel.values[m[1]! as int], m[2]! as int),
         );
+      case 'echoRetract':
+        _onEvent(PipelineEchoRetract(m[1]! as int, m[2]! as int));
       case 'echoAlign':
         _onEvent(PipelineEchoAlign(m[1]! as int, relearn: m[2]! as bool));
       case 'speakerSkip':
@@ -289,11 +300,38 @@ void _pipelineMain(List<Object?> args) {
           echoShim,
           filterSamples: MicEchoCanceller.filterSamples,
         );
-  final echo = aec == null ? null : MicEchoCanceller(aec)
-    ?..onRealign = (lead, relearn) => out.send(['echoAlign', lead, relearn]);
-  bool isEcho(VadSegment s) =>
-      s.channel == AudioChannel.mic &&
-      (echo?.isEcho(s.startMs, s.speechEndMs) ?? false);
+  final echo =
+      aec == null
+            ? null
+            : MicEchoCanceller(
+                aec,
+                openShadow: () => AcousticEchoCanceller.openAt(
+                  echoShim!,
+                  filterSamples: MicEchoCanceller.filterSamples,
+                ),
+              )
+        ?..onRealign = (lead, relearn) =>
+            out.send(['echoAlign', lead, relearn]);
+  // Mic segments let through as not echo, to judge again once the
+  // canceller has learned the echo path: (start, speech end, end).
+  final passed = <(int, int, int)>[];
+  echo?.onLearned = () {
+    for (final (start, speechEnd, end) in List.of(passed)) {
+      if (echo.isEcho(start, speechEnd)) {
+        passed.remove((start, speechEnd, end));
+        out.send(['echoRetract', start, end]);
+      }
+    }
+  };
+  bool isEcho(VadSegment s, {bool finished = true}) {
+    if (s.channel != AudioChannel.mic || echo == null) return false;
+    if (echo.isEcho(s.startMs, s.speechEndMs)) return true;
+    if (!finished) return false;
+    passed
+      ..add((s.startMs, s.speechEndMs, s.endMs))
+      ..removeWhere((p) => p.$3 < s.endMs - 60000);
+    return false;
+  }
 
   final silero = <SileroVad>[];
   SileroVad? openSilero() {
@@ -366,7 +404,10 @@ void _pipelineMain(List<Object?> args) {
         }
         final onset = vad.takePauseOnset();
         if (onset != null) {
-          out.send(['onset', _encodeSegment(onset, echo: isEcho(onset))]);
+          out.send([
+            'onset',
+            _encodeSegment(onset, echo: isEcho(onset, finished: false)),
+          ]);
         }
         if (completed != null) {
           out.send([

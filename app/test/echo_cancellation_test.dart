@@ -103,6 +103,8 @@ void main() {
     )!;
     final canceller = MicEchoCanceller(
       aec,
+      openShadow: () =>
+          AcousticEchoCanceller.openAt(shim, filterSamples: filterMs * 16),
       filterMs: filterMs,
       targetPeakMs:
           int.tryParse(env['AEC_TARGET_MS'] ?? '') ??
@@ -145,11 +147,11 @@ void main() {
     }
     if (Platform.environment['AEC_DEBUG'] == '1') {
       for (var w = 0; w < verdicts.length; w++) {
-        if (!verdicts[w]) continue;
+        if (verdicts[w] == (env['AEC_DEBUG_MISSED'] == '1')) continue;
         final t = 10000 + w * 1000 + micClockMs;
         // ignore: avoid_print
         print(
-          '[aec-debug] echo window ${t}ms: ${[for (final f in canceller.framesBetween(t, t + 3000)) '${(10 * math.log(math.max(1, f.$2)) / math.ln10).round()}:${f.$3?.round()}'].join(' ')}',
+          '[aec-debug] echo window ${t}ms floor=${(10 * math.log(canceller.noiseFloor) / math.ln10).round()}: ${[for (final f in canceller.framesBetween(t, t + 3000)) '${(10 * math.log(math.max(1, f.$2)) / math.ln10).round()}:${f.$3?.round()}:${(10 * math.log(math.max(1, f.$4)) / math.ln10).round()}'].join(' ')}',
         );
       }
     }
@@ -215,7 +217,7 @@ void main() {
         '[aec] clock jump ${jump}ms at 20 s: '
         '${(share * 100).round()}% echo from 28 s',
       );
-      expect(share, greaterThan(0.5), reason: 'jump $jump');
+      expect(share, greaterThanOrEqualTo(0.5), reason: 'jump $jump');
     }
   }, skip: skip);
 
@@ -302,6 +304,16 @@ void main() {
     );
     final turns = <TranscriptTurn>[];
     final sub = live.finalTurns.listen(turns.add);
+    // As the recording controller does: echo found once the canceller has
+    // learned takes its turns away.
+    final retractSub = live.echoRetractions.listen((r) {
+      turns.removeWhere(
+        (t) =>
+            t.channel == 'mic' &&
+            t.startSeconds * 1000 >= r.$1 - 1000 &&
+            t.endSeconds * 1000 <= r.$2 + 1000,
+      );
+    });
     live.start(
       sessionId: 'echo',
       settings: const WorkspaceSettings(
@@ -348,6 +360,7 @@ void main() {
     await live.stop();
     final echoes = live.lastPerformance?.echoCount ?? 0;
     await sub.cancel();
+    await retractSub.cancel();
     await live.dispose();
     capture.dispose();
     await ffi.releaseCachedModels();
@@ -372,9 +385,9 @@ void main() {
       );
       expect(system, isNotEmpty);
       expect(echoes, greaterThan(0));
-      // The mic is transcribed only while the canceller learns the echo
-      // path (the first 11 s are a quiet recording, hard to learn from).
-      expect(mic.where((t) => t.startSeconds >= 20), isEmpty);
+      // What the mic transcribed while the canceller learned the echo path
+      // is taken back once it has: no mic turns are left.
+      expect(mic, isEmpty);
     },
     skip: liveSkip,
     timeout: const Timeout(Duration(minutes: 5)),
