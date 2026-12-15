@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "desktop_bridge.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -26,6 +27,7 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_set_size_request(GTK_WIDGET(window), 400, 560);
 
   gtk_window_set_title(window, "VoxBar");
+  desktop_bridge_attach_window(window);
 
   // The icon ships next to the app (data/), and is in the icon theme once
   // installed.
@@ -57,6 +59,8 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  desktop_bridge_register(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

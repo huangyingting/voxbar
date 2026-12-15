@@ -3287,8 +3287,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               spacing: 10,
               runSpacing: 8,
               children: [
-                // The tray (menu bar) and global hotkeys: Windows, macOS.
-                if (Platform.isWindows || Platform.isMacOS) ...[
+                // The tray (menu bar) and global hotkeys on computers.
+                if (Platform.isWindows ||
+                    Platform.isMacOS ||
+                    Platform.isLinux) ...[
                   OutlinedButton.icon(
                     onPressed: () => widget.state.system.configureSystemTray(
                       enabled: !widget.state.system.trayConfigured,

@@ -82,7 +82,8 @@ class SharedInboxImportItem {
 /// - macOS (`DesktopBridge.swift`, `AudioCapture.swift`): menu-bar item,
 ///   Carbon global hotkeys, SMAppService launch at login, IOPMAssertion
 ///   keep-awake, NSOpenPanel, ScreenCaptureKit system audio, Touch ID
-/// - Linux: `.desktop` XDG autostart, clipboard/xdotool fallback, graceful degradation
+/// - Linux (`desktop_bridge.cc`): AppIndicator tray icon, X11 global
+///   hotkeys, `.desktop` XDG autostart, graceful degradation
 class NativePlatformBridge {
   static const MethodChannel _desktopChannel = MethodChannel(
     'com.voxbar.app/desktop_platform',
@@ -185,8 +186,8 @@ class NativePlatformBridge {
     }
     return const NativePlatformCapabilities(
       platform: 'Linux',
-      supportsSystemTray: false,
-      supportsGlobalHotkeys: false,
+      supportsSystemTray: true,
+      supportsGlobalHotkeys: true,
       supportsSystemLoopback: true,
       supportsBackgroundService: true,
       supportsBiometrics: false,
@@ -197,7 +198,7 @@ class NativePlatformBridge {
       supportsNativeShare: true,
       supportsSecureKeystore: true,
       supportsQuickLaunchTrigger: false,
-      summary: 'Linux desktop runtime: XDG autostart .desktop writer, zenity/kdialog file picker, 0600 user keystore, xdg-open share helper, and in-app hotkey/tray support.',
+      summary: 'Linux desktop runtime: AppIndicator tray icon, X11 global hotkeys, XDG autostart .desktop writer, zenity/kdialog file picker, 0600 user keystore, and xdg-open share helper.',
     );
   }
 
@@ -207,7 +208,7 @@ class NativePlatformBridge {
   /// Starts listening for native global hotkey and tray events.
   void attachEventListeners() {
     if (_disposed || _hotkeySub != null || _attachingEventListeners) return;
-    if (!Platform.isWindows && !Platform.isMacOS) return;
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isLinux) return;
     _attachingEventListeners = true;
     unawaited(_attachEventListenersAsync());
   }
@@ -278,7 +279,7 @@ class NativePlatformBridge {
     String tooltip = 'VoxBar — Private Meeting Intelligence',
     bool isRecording = false,
   }) async {
-    if (Platform.isWindows || Platform.isMacOS) {
+    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
       try {
         final ok = await _desktopChannel.invokeMethod<bool>('configureTray', {
           'enabled': enabled,
@@ -302,7 +303,7 @@ class NativePlatformBridge {
   ) async {
     _registeredHotkeys.clear();
     for (final entry in shortcutsByAction.entries) {
-      if (Platform.isWindows || Platform.isMacOS) {
+      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
         try {
           final res = await _desktopChannel.invokeMapMethod<String, dynamic>(
             'registerHotkey',

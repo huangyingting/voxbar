@@ -373,6 +373,7 @@ class UiText {
     'Edit Rule': '编辑规则',
     'Enable Launch at Login': '开机自动启动',
     'Enable System Tray': '启用系统托盘',
+    'The tray icon needs AppIndicator: install libayatana-appindicator3-1 (e.g. sudo apt install libayatana-appindicator3-1).': '托盘图标需要 AppIndicator：请安装 libayatana-appindicator3-1（例如 sudo apt install libayatana-appindicator3-1）。',
     'Enable Vault App Lock': '启用应用锁',
     'Enable WebDAV Sync': '启用 WebDAV 同步',
     'Enabled': '已启用',

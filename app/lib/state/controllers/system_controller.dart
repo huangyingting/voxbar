@@ -152,6 +152,10 @@ class SystemController extends WorkspaceDomain {
       enabled
           ? (ok
                 ? tx('System tray icon enabled.')
+                : Platform.isLinux
+                ? tx(
+                    'The tray icon needs AppIndicator: install libayatana-appindicator3-1 (e.g. sudo apt install libayatana-appindicator3-1).',
+                  )
                 : tx('System tray unavailable on this platform.'))
           : tx('System tray disabled.'),
     );
