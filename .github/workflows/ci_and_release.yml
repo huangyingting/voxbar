@@ -644,7 +644,9 @@ jobs:
   build-ios:
     name: Build iOS
     needs: [analyze-and-test, version]
-    runs-on: macos-latest
+    # The image by name: jobs asking for macos-latest (or macos-15) often
+    # waited for a runner until GitHub cancelled them; macos-26 starts.
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       VOXBAR_VERSION: ${{ needs.version.outputs.name }}
@@ -715,8 +717,7 @@ jobs:
     # The iOS job is short; if it fails this one still runs.
     needs: [analyze-and-test, version, build-ios]
     if: ${{ !cancelled() && needs.analyze-and-test.result == 'success' && needs.version.result == 'success' }}
-    # Apple Silicon, the image iOS builds on too (macos-15 runners waited in
-    # the queue until GitHub cancelled the job). The app still runs on
+    # Apple Silicon, the image iOS builds on too. The app still runs on
     # macOS 13 and later (its deployment target).
     runs-on: macos-26
     timeout-minutes: 90
