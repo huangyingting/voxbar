@@ -77,12 +77,17 @@ class HardwareAdvisorService {
       recommendedComputeMode = hasDedicatedGpu ? 'gpu_accelerated' : 'balanced';
       // Full Cohere Transcribe 2.0 was the most accurate local model in our
       // FLEURS evaluation (zh/en/ja/ko/de/fr); workstations run it in real time.
-      recommendedAsrId = 'cohere-transcribe-2-q5_k';
+      // Chinese meetings: SenseVoice did better on real meetings.
+      recommendedAsrId = preferChinese
+          ? 'sensevoice-small-int8'
+          : 'cohere-transcribe-2-q5_k';
       recommendedDiarizerId = 'sortformer-4spk';
     } else if (totalRamGb >= 12 && cpuCores >= 6) {
       tierLabel = 'Standard Laptop / Balanced';
       recommendedComputeMode = hasDedicatedGpu ? 'gpu_accelerated' : 'balanced';
-      recommendedAsrId = 'cohere-transcribe-2-nano-q5_k';
+      recommendedAsrId = preferChinese
+          ? 'sensevoice-small-int8'
+          : 'cohere-transcribe-2-nano-q5_k';
       recommendedDiarizerId = 'sortformer-4spk';
     } else if (totalRamGb >= 8) {
       tierLabel = 'Compact / 8 GB RAM';

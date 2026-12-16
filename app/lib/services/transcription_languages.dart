@@ -53,6 +53,21 @@ class TranscriptionLanguages {
   static String format(List<String> codes) =>
       codes.isEmpty ? 'auto' : codes.join(',');
 
+  /// The on-device speech model for meetings mostly in Chinese.
+  static const String chineseModelId = 'sensevoice-small-int8';
+
+  /// Whether meetings are mostly in Chinese (Mandarin or Cantonese): the
+  /// first transcription language, or for `auto` the [locale] (the system's
+  /// or the app's language). They are transcribed with [chineseModelId]: on
+  /// real far-field meetings it made about a sixth fewer errors than either
+  /// Cohere Transcribe model (app/README, "Accuracy in meetings"), at about
+  /// an eighth of Nano's CPU.
+  static bool chineseMeetings(String setting, {String locale = ''}) {
+    final codes = parse(setting);
+    final first = codes.isEmpty ? _code(locale) : codes.first;
+    return first == 'zh' || first == 'yue';
+  }
+
   /// What the speech engine is told: the one language, or `auto`.
   static String engineLanguage(String setting) {
     final codes = parse(setting);

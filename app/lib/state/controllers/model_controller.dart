@@ -16,6 +16,7 @@ import '../../services/disk_space.dart';
 import '../../services/model_download_service.dart';
 import '../../services/native_ffi_engine_service.dart';
 import '../../services/speaker_pipeline.dart';
+import '../../services/transcription_languages.dart';
 import 'settings_controller.dart';
 import '../../services/op_trace.dart';
 
@@ -98,6 +99,11 @@ class ModelController extends ChangeNotifier {
   List<AiProviderProfile> get providers => settingsController.providers;
   bool get _isChineseLocale => settingsController.isChinese;
 
+  bool get _chineseMeetings => TranscriptionLanguages.chineseMeetings(
+    settings.transcriptionLanguage,
+    locale: settings.uiLocale,
+  );
+
   List<LocalModelSpec> localModels = [];
   int totalInstalledModelBytes = 0;
   NativeFfiStatusSnapshot? ffiStatusSnapshot;
@@ -178,6 +184,7 @@ class ModelController extends ChangeNotifier {
     modelRecommendation = aiRouter.recommendModels(
       hardwareProfile,
       preferredLocale: settings.uiLocale,
+      chineseMeetings: _chineseMeetings,
     );
     await _installBundledVad();
     localModels = await modelDownloader.refreshCatalog(
@@ -215,8 +222,10 @@ class ModelController extends ChangeNotifier {
   // ---- Model presets: everything a recording needs, in one choice ----
 
   /// The preset to suggest for this device: the light one on phones and
-  /// smaller computers, balanced from 12 GB of memory.
+  /// smaller computers, balanced from 12 GB of memory. Chinese meetings get
+  /// the light one everywhere: SenseVoice does them best.
   String get recommendedModelPresetId {
+    if (_chineseMeetings) return 'light';
     final hw = hardwareProfile;
     final mobile = hw.platform == 'android' || hw.platform == 'ios';
     return !mobile && deviceRamGb >= 12 ? 'balanced' : 'light';
@@ -393,8 +402,8 @@ class ModelController extends ChangeNotifier {
     if (active != null && active.kind == LocalModelKind.asr) {
       return active.id;
     }
-    return _isChineseLocale
-        ? 'sensevoice-small-int8'
+    return _chineseMeetings
+        ? TranscriptionLanguages.chineseModelId
         : 'cohere-transcribe-2-nano-q5_k';
   }
 
@@ -585,6 +594,7 @@ class ModelController extends ChangeNotifier {
         catalog: localModels.isNotEmpty ? localModels : AppCatalogs.localModels,
         engines: engines,
         uiLocale: settings.uiLocale,
+        chineseMeetings: _chineseMeetings,
         cachedProbe: cached,
       );
       if (cached == null) {

@@ -1325,11 +1325,11 @@ class UiText {
     'Light': '轻快',
     'Best quality': '高精度',
     'Balanced': '均衡',
-    'Fastest live captions, smallest download. For phones, thin laptops and older computers.':
-        '实时字幕最快，下载最小。适合手机、轻薄本和较旧的电脑。',
-    'The most accurate transcripts. Needs a powerful computer.':
-        '转写最准确。需要一台性能强的电脑。',
-    'More accurate transcripts in 14 languages.': '14 种语言，转写更准确。',
+    'The most accurate for Chinese meetings, the fastest and the smallest download. For phones and older computers too.':
+        '中文会议转写最准确，速度最快，下载最小。手机和较旧的电脑也能用。',
+    'The most accurate on clear speech in 14 languages. Needs a powerful computer.':
+        '14 种语言，在清晰的语音上最准确。需要一台性能强的电脑。',
+    'More accurate for English and 13 other languages.': '英文等 14 种语言，转写更准确。',
     'Prefer cloud speech-to-text? Use your own API key instead.':
         '更想用云端语音识别？可以改用你自己的 API 密钥。',
     'Use cloud': '使用云端',

@@ -70,6 +70,17 @@ void main() {
     ], contains(state.models.recommendedModelPresetId));
   });
 
+  test('Chinese meetings get the light preset (SenseVoice)', () async {
+    await state.settingsController.updateSettings(
+      state.settings.copyWith(transcriptionLanguage: 'zh,en'),
+    );
+    expect(state.models.recommendedModelPresetId, 'light');
+    expect(
+      AppCatalogs.modelPresetById('light')!.asrModelId,
+      'sensevoice-small-int8',
+    );
+  });
+
   test('applying an installed preset switches every model at once', () async {
     final best = AppCatalogs.modelPresetById('best')!;
     for (final id in best.modelIds) {

@@ -53,8 +53,8 @@ Setting up, building the speech libraries, running each kind of test and what CI
 
 | Model | Engine | Size | Use |
 | --- | --- | --- | --- |
-| Cohere Transcribe 2.0 Nano Q5_K (`cohere-transcribe-2-nano-q5_k`) | CrispASR | ~0.4 GB RAM | Default: 14 languages, best speed/accuracy balance |
-| SenseVoice Small INT8 (`sensevoice-small-int8`) | sherpa-onnx | ~0.37 GB RAM | Chinese / Cantonese, low-end PCs and phones (fastest) |
+| Cohere Transcribe 2.0 Nano Q5_K (`cohere-transcribe-2-nano-q5_k`) | CrispASR | ~0.4 GB RAM | Default outside Chinese: 14 languages, best speed/accuracy balance |
+| SenseVoice Small INT8 (`sensevoice-small-int8`) | sherpa-onnx | ~0.37 GB RAM | Default for Chinese meetings (the most accurate on them), Cantonese, phones and low-end PCs (fastest) |
 | Cohere Transcribe 2.0 Q5_K (`cohere-transcribe-2-q5_k`) | CrispASR | ~1.5 GB RAM | Highest accuracy on desktops with ≥16 GB RAM |
 | GigaAM v3 (`gigaamV3`) | sherpa-onnx | small | Russian |
 
@@ -90,6 +90,8 @@ FLEURS is read speech close to the microphone. Meetings are harder: people talk 
 | SenseVoice Small INT8 | 25.9% | – |
 | Cohere 2.0 Nano Q5_K | 33.8% | 37.0% |
 | Cohere 2.0 Q5_K | 30.7% | 38.3% |
+
+So meetings in Chinese get SenseVoice on every device: when the first transcription language is Chinese or Cantonese (on first launch, a Chinese system's language), the app starts with it, and the device check and the preset picker (*Light*) recommend it (`TranscriptionLanguages.chineseMeetings`).
 
 ## Speakers (VAD, Diarization, Voice Identity)
 

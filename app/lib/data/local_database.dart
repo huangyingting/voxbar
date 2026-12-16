@@ -2965,9 +2965,10 @@ class LocalDatabase {
     }
   }
 
-  /// On a brand-new database, follow the OS language (mapped onto a
-  /// supported UI locale) instead of defaulting to English. The choice is
-  /// saved, so later launches keep whatever the user has picked since.
+  /// On a brand-new database, follow the OS language instead of defaulting
+  /// to English: the UI locale, the transcription languages and, for
+  /// Chinese, the speech model. The choice is saved, so later launches keep
+  /// whatever the user has picked since.
   Future<void> _applySystemLocaleOnFirstLaunch(String? systemLocale) async {
     if (systemLocale == null) return;
     final saved = await _db.query(
@@ -2978,12 +2979,15 @@ class LocalDatabase {
     );
     const languagesKey = 'transcription_languages_v1';
     if (saved.isEmpty) {
+      final languages = TranscriptionLanguages.defaultFor(systemLocale);
       await saveSettings(
         WorkspaceSettings(
           uiLocale: VoxStrings.normalizeLocale(systemLocale),
-          transcriptionLanguage: TranscriptionLanguages.defaultFor(
-            systemLocale,
-          ),
+          transcriptionLanguage: languages,
+          // Chinese meetings: the model that does them best.
+          activeAsrModelId: TranscriptionLanguages.chineseMeetings(languages)
+              ? TranscriptionLanguages.chineseModelId
+              : const WorkspaceSettings().activeAsrModelId,
         ),
       );
       await writeKv(languagesKey, '1');
