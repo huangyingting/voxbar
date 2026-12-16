@@ -78,6 +78,7 @@ VOXBAR_MODELS_DIR=~/voxbar-test-models flutter test --tags native --concurrency 
 - `VOXBAR_NATIVE_LIB_DIR` picks another library folder, such as a release bundle's `lib/`.
 - `VOXBAR_REQUIRE_NATIVE=1` turns every skip into a failure, as CI does.
 - The real-time benchmark also needs `VOXBAR_BENCH=1`; it takes as long as the speech it replays.
+- **Accuracy in meetings**: `app/tool/meeting_eval/prepare.py` turns AliMeeting (Chinese) and AMI (English) into 10-minute meetings with reference transcripts; `VOXBAR_BENCH=1 VOXBAR_MEETING_DIR=… flutter test test/eval/meeting_eval_test.dart` runs them through the app's import path and prints CER/WER, speaker error and domain-term recall per meeting (the file's header lists the options). A change to speech detection, recognition or speakers should come with its numbers before and after.
 
 **Goldens.** After an intended visual change, on Linux, run `flutter test --update-goldens --tags golden`, then look at the new images in `test/golden/goldens/` before committing them.
 

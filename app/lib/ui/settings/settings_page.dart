@@ -396,6 +396,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           _speakersCard(zh),
+          _accuracyCard(),
         ];
       case SettingsCategory.privacy:
         return [
@@ -623,6 +624,58 @@ class _CategoryHeader extends StatelessWidget {
 }
 
 extension on _SettingsPageState {
+  /// What makes transcripts more accurate.
+  Widget _accuracyCard() {
+    final settings = state.settings;
+    void update(WorkspaceSettings next) =>
+        state.settingsController.updateSettings(next);
+    Widget row(
+      String title,
+      String subtitle,
+      bool value,
+      ValueChanged<bool> on,
+    ) => VbSwitchTile(
+      title: title,
+      subtitle: subtitle,
+      value: value,
+      onChanged: on,
+    );
+    return _ActionCard(
+      icon: Icons.spellcheck_rounded,
+      title: tx('Transcript accuracy'),
+      subtitle: tx(
+        'These help the most in real meetings, where people speak away from the microphone.',
+      ),
+      actions: [
+        row(
+          tx('Raise quiet speech'),
+          tx(
+            "Speech recorded across a room is raised so it isn't missed. The recording stays as it was.",
+          ),
+          settings.speechGain,
+          (v) => update(settings.copyWith(speechGain: v)),
+        ),
+        row(
+          tx('Favour known words and names'),
+          tx(
+            "The glossary's spellings and the names of the meeting's people and of voices you named are preferred where they fit (Cohere Transcribe models).",
+          ),
+          settings.asrHotwords,
+          (v) => update(settings.copyWith(asrHotwords: v)),
+        ),
+        if (!DeviceKind.isComputer)
+          row(
+            tx("Use the phone's voice processing"),
+            tx(
+              "Records through the phone's echo cancelling and noise suppression for calls, often on a low-power audio chip. Whether it helps transcripts depends on the phone: try it in a noisy place.",
+            ),
+            settings.platformVoiceProcessing,
+            (v) => update(settings.copyWith(platformVoiceProcessing: v)),
+          ),
+      ],
+    );
+  }
+
   /// How many people a recording separates, and with which model.
   Widget _speakersCard(bool zh) {
     final settings = state.settings;

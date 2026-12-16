@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../models/domain_models.dart';
@@ -9,7 +10,15 @@ import 'echo_canceller.dart';
 import 'live_transcription_service.dart';
 import 'native_ffi_engine_service.dart';
 import 'speaker_pipeline.dart';
+import 'speech_gain.dart';
 import 'native_engine_worker.dart';
+
+Float32List _raised(Float32List samples, double db) {
+  final factor = math.pow(10, db / 20).toDouble();
+  return Float32List.fromList([
+    for (final s in samples) (s * factor).clamp(-1.0, 1.0),
+  ]);
+}
 
 /// How a channel's speech is found and cut, sent to the pipeline isolate.
 class PipelineChannelConfig {
@@ -246,6 +255,7 @@ class AudioPipeline {
     String? echoShimPath,
     String? denoiserModelPath,
     MicDenoise denoise = MicDenoise.auto,
+    bool speechGain = false,
   }) {
     final pipeline = AudioPipeline._(onEvent);
     pipeline._inbox.listen(pipeline._receive);
@@ -262,6 +272,7 @@ class AudioPipeline {
         echoShimPath,
         denoiserModelPath,
         denoise.index,
+        speechGain,
       ], debugName: 'voxbar-audio-pipeline').then((isolate) {
         pipeline._isolate = isolate;
         if (pipeline._closed) isolate.kill(priority: Isolate.immediate);
@@ -483,6 +494,13 @@ void _pipelineMain(List<Object?> args) {
   };
 
   final feeds = {for (final ch in speakerAudio) ch: _DiarizerFeed(ch, out)};
+  // Quiet speech raised for speech detection and the recognizer (segments
+  // are cut from the raised frames); speaker separation and the echo and
+  // noise detectors hear the audio as it came.
+  final gains = {
+    if (args[8] == true)
+      for (final ch in AudioChannel.values) ch: SpeechGain(),
+  };
   final notesShim = shimPath ?? echoShim;
   CrashNotes.note(
     notesShim,
@@ -509,10 +527,16 @@ void _pipelineMain(List<Object?> args) {
       out.send(['speakerCount', channel.index, samples.length]);
     }
     final wasSpeaking = vad.isSpeaking;
+    final gain = gains[channel];
+    final raised = gain != null && samples != null
+        ? gain.apply(samples)
+        : samples;
+    final gainDb = gain?.frameGainDb ?? 0;
+    // The level stays the recorded one: digital silence is still silence.
     final frame = AudioPcmFrame(
       channel: channel,
       sampleRate: sampleRate,
-      pcm16: pcm,
+      pcm16: SpeechGain.scalePcm16(pcm, gainDb),
       rms: m[4]! as double,
       timestampMs: m[5]! as int,
     );
@@ -524,14 +548,13 @@ void _pipelineMain(List<Object?> args) {
         echo.addMic(frame.timestampMs, pcm16k);
       }
     }
-    final completed = vad.ingestFrame(
-      frame,
-      samples16k: samples,
-      heard:
-          channel == AudioChannel.mic && vad.silero != null && samples != null
-          ? micDenoiser?.heard(frame, samples)
-          : null,
-    );
+    // In a noisy place Silero hears the microphone denoised, raised too.
+    var heard =
+        channel == AudioChannel.mic && vad.silero != null && samples != null
+        ? micDenoiser?.heard(frame, samples)
+        : null;
+    if (heard != null && gainDb > 0) heard = _raised(heard, gainDb);
+    final completed = vad.ingestFrame(frame, samples16k: raised, heard: heard);
     if (wantsAudio && samples != null) {
       feeds[channel]!.add(
         samples,

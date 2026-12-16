@@ -381,6 +381,18 @@ class UiText {
     'Helps make VoxBar better: weekly counts of recordings, crashes and features used, never your notes, transcripts or audio. You can change this in Settings › Privacy.':
         '帮助改进 VoxBar：每周统计录音次数、崩溃和功能使用情况，绝不包含你的笔记、转写或录音。可在“设置 › 隐私”中更改。',
     'Share anonymous usage statistics': '分享匿名使用统计',
+    'Transcript accuracy': '转写准确度',
+    'These help the most in real meetings, where people speak away from the microphone.':
+        '在真实会议中效果最明显，因为大家说话时离麦克风较远。',
+    'Raise quiet speech': '放大小声的语音',
+    "Speech recorded across a room is raised so it isn't missed. The recording stays as it was.":
+        '隔着房间录到的小声语音会被放大，避免漏掉。录音本身保持原样。',
+    'Favour known words and names': '优先识别常用词和人名',
+    "The glossary's spellings and the names of the meeting's people and of voices you named are preferred where they fit (Cohere Transcribe models).":
+        '词汇表里的写法、会议参与者以及你命名过的声音的名字，会在合适时优先识别（Cohere Transcribe 模型）。',
+    "Use the phone's voice processing": '使用手机自带的语音处理',
+    "Records through the phone's echo cancelling and noise suppression for calls, often on a low-power audio chip. Whether it helps transcripts depends on the phone: try it in a noisy place.":
+        '通过手机为通话准备的回声消除和降噪来录音，通常运行在低功耗的音频芯片上。对转写是否有帮助因手机而异，可以在嘈杂的地方试试。',
     'Once a week: the app version and platform, how many recordings worked or failed, crashes, how fast speech recognition runs, and which features are used. No notes, transcripts, audio, names or emails. Off unless you turn it on.':
         '每周一次：应用版本和平台、录音成功或失败的次数、崩溃、语音识别的速度，以及使用了哪些功能。不含笔记、转写、录音、姓名或邮箱。默认关闭。',
     "See what's sent": '查看发送的内容',

@@ -72,6 +72,25 @@ FLEURS validation subset (20 clips for zh/en, 8 for other languages; 16 min of a
 
 Local Whisper, Parakeet v3, Canary 180M Flash and the Cohere Nano Q8_0 / INT4 builds were removed; saved settings that point at them migrate to Cohere Nano Q5_K. Cloud Whisper-compatible APIs (OpenAI, Groq) remain available as BYOK providers. The `voxbar_sherpa` shim only loads single-file SenseVoice / GigaAM (NeMo CTC) sherpa-onnx exports and reject other layouts with an error instead of crashing.
 
+### Accuracy in meetings
+
+FLEURS is read speech close to the microphone. Meetings are harder: people talk over each other, away from the microphone, with fillers and half sentences. `test/eval/meeting_eval_test.dart` runs real meetings through the app's import path (speech detection, recognition, speaker separation) and scores them against their reference transcripts. The set is the first 10 minutes of 8 AliMeeting meetings (Mandarin, 2–4 speakers, one channel of the table's microphone array) and 8 AMI meetings (English, 3–4 speakers, one distant microphone), prepared by `tool/meeting_eval/prepare.py`. CER/WER is over the whole meeting after normalization (punctuation, case, fillers). Speaker error is a diarization error rate at 1 s steps; overlapping speech beyond one speaker counts as missed, so it can't reach 0.
+
+| Setup | zh CER | zh speaker error | en WER | en speaker error | en domain terms right |
+| --- | --- | --- | --- | --- | --- |
+| Before (SenseVoice for zh, Cohere Nano for en) | 43.9% | 53.0% | 35.4% | 43.0% | 82.7% |
+| Quiet speech raised, hotwords (now) | 26.4% | 42.2% | 35.7% | 42.8% | 86.9% |
+
+- **Raising quiet speech** (*Speech Pipeline Design*) did the most: far-field audio is quiet (AliMeeting speech around -37 dBFS, AMI -49 dBFS), and speech detection missed much of it; one Chinese meeting went from 92% to 17% CER. In English it is about even: better on four meetings, worse on four. Raising the speech for speaker separation too made it more confused (Chinese speaker error 43.8% instead of 42.2%), so separation hears the audio as recorded.
+- **Hotwords**: each meeting's domain words (words of 6+ letters said at least twice in it and in at most a quarter of the meetings, up to 30, as a glossary would hold them) given to Cohere's decoder as hotwords came out right more often in all 8 meetings, and WER didn't rise. The boost is 2, as measured upstream on a meeting with domain terms; 3 made the decoder loop.
+- **Models in meetings** (the same 4 meetings per language; quiet speech raised): the most accurate model on FLEURS is not the most accurate in meetings.
+
+| Model | zh CER | en WER |
+| --- | --- | --- |
+| SenseVoice Small INT8 | 25.9% | – |
+| Cohere 2.0 Nano Q5_K | 33.8% | 37.0% |
+| Cohere 2.0 Q5_K | 30.7% | 38.3% |
+
 ## Speakers (VAD, Diarization, Voice Identity)
 
 Run in-process by `voxbar_sherpa` on the onnxruntime that sherpa-onnx loads (`native/voxbar_speech.c`); downloaded from VoxBar's mirror ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists their licenses):
@@ -96,6 +115,9 @@ Verified on a 67 s FLEURS conversation of four voices (4-core CPU): every diariz
 The choices behind the pipeline, and what they were measured on. Change one only with a measurement that beats it.
 
 - **The recognizer hears the audio as recorded.** In a noisy place only speech detection hears the denoised microphone (DPDFNet): Silero told speech from noise as well or better on it, while the recognizer did worse on denoised speech (FLEURS mixed with DEMAND noise). A place is noisy when the quietest tenth of the last 15 s is above -55 dBFS, and quiet again under -60 dBFS.
+- **Quiet speech is raised, but not for speaker separation.** A room recorded across the table arrives 15–30 dB under close speech, and speech detection missed much of it (Chinese meetings: CER 43.9% without, 26.4% with; *Accuracy in meetings*). Each channel's loud end (the 90th percentile of the last 10 s) is brought to -18 dBFS, at most +30 dB, rising 0.5 dB per 100 ms and falling at once, never clipping, holding on steady noise (`SpeechGain`). Silero and the recognizer hear it: SenseVoice did the same either way, Cohere Nano better with it. Speaker separation was more confused by it, so it hears the audio as recorded, as do the echo and noise detectors and the saved recording. A lower target (-24 dBFS, at most +24 or +18 dB) did worse in Chinese and no better in English.
+- **Known words are favoured.** Cohere Transcribe gets up to 60 hotwords per recording: the glossary's spellings, the custom vocabulary, the meeting's attendees and the people saved by voice, as contextual biasing in its decoder (boost 2). SenseVoice has no such input. Settings › Recording › *Transcript accuracy* turns it off.
+- **The phone's voice processing is an option, off by default.** It is tuned for calls (echo cancelling, noise suppression and gain, often on the audio chip); by default Android records the microphone as tuned for speech recognition, and iOS without processing. Whether it helps transcripts depends on the phone and hasn't been measured.
 - **Echo is detected, not removed.** With the microphone and the system audio both recorded, an adaptive filter (speexdsp) learns how the speakers reach the microphone. VoxBar keeps only how much each 100 ms could be reduced: a segment that was nearly all reduced is the call's echo and isn't transcribed; the user's voice, absent from the system audio, stays at full strength even while the far end talks. The microphone audio itself is left as it was (residual suppression would take the voice down in double-talk), and a segment let through before the filter learned the echo is withdrawn once it has.
 - **Only digital silence skips speech detection.** Frames under -90 dBFS (an output playing nothing, a muted microphone) aren't given to Silero. A higher gate loses quiet speakers: FLEURS English lost a third of its words with a -60 dBFS gate.
 - **Segments end at natural pauses.** The longer someone talks, the shorter the pause that ends a segment, so text keeps coming during a monologue. A segment is at most what decodes in about 2 s at the measured speed (5–8 s); when one has to be cut, it is cut where speech is weakest in its last stretch, not mid-word.

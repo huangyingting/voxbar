@@ -175,6 +175,12 @@ static const char* voxbar_normalize_lang_code(
 static crispasr_session* g_crispasr_session = NULL;
 static char* g_crispasr_path = NULL;
 static int32_t g_crispasr_threads = 0;
+/* Words and names the decoder favours (Cohere Transcribe 2 / Nano: logits
+ * of a hotword's tokens raised by the boost), comma-separated; NULL: none.
+ * Applied to the session at its next decode. */
+static char* g_crispasr_hotwords = NULL;
+static float g_crispasr_boost = 2.0f;
+static int g_crispasr_hotwords_applied = 0;
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
@@ -691,6 +697,29 @@ VOXBAR_EXPORT const char* voxbar_last_error(void) {
   return g_voxbar_last_error;
 }
 
+/* Sets the words and names the recognizer favours: comma-separated (empty
+ * or NULL: none), with a boost of the decoder's scores for them (0: the
+ * default, 2, measured upstream on a meeting with domain terms; 3 made the
+ * decoder loop). For the Cohere Transcribe models; others ignore it.
+ * Returns 0, or -1 without CrispASR. */
+VOXBAR_EXPORT int32_t voxbar_crispasr_set_hotwords(const char* hotwords,
+                                                   float boost) {
+#ifdef VOXBAR_WITH_CRISPASR
+  voxbar_lock();
+  free(g_crispasr_hotwords);
+  g_crispasr_hotwords =
+      hotwords && hotwords[0] ? voxbar_strdup(hotwords) : NULL;
+  g_crispasr_boost = boost > 0 ? boost : 2.0f;
+  g_crispasr_hotwords_applied = 0;
+  voxbar_unlock();
+  return 0;
+#else
+  (void)hotwords;
+  (void)boost;
+  return -1;
+#endif
+}
+
 VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
     const char* model_path,
     const float* pcm_float,
@@ -757,6 +786,13 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
     g_crispasr_session = session;
     g_crispasr_path = path_copy;
     g_crispasr_threads = n_threads;
+    g_crispasr_hotwords_applied = 0;
+  }
+  if (!g_crispasr_hotwords_applied) {
+    crispasr_session_set_hotwords(g_crispasr_session,
+                                  g_crispasr_hotwords ? g_crispasr_hotwords : "",
+                                  g_crispasr_boost);
+    g_crispasr_hotwords_applied = 1;
   }
 
   crispasr_session_result* res = NULL;

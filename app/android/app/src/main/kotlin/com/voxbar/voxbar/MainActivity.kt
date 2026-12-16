@@ -164,6 +164,9 @@ class MainActivity : FlutterActivity() {
                         val outputPath = call.argument<String>("outputPath")
                             ?: File(cacheDir, "voxbar_capture.wav").absolutePath
                         CaptureEngine.micEnabled.set(call.argument<Boolean>("micEnabled") ?: true)
+                        CaptureEngine.voiceProcessing.set(
+                            call.argument<Boolean>("voiceProcessing") ?: false
+                        )
                         CaptureEngine.isMicMuted.set(false)
                         // First recording: ask for the microphone, and start
                         // once the user answers.

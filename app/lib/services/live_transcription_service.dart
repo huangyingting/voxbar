@@ -18,6 +18,7 @@ import 'glossary_service.dart';
 import 'native_ffi_engine_service.dart';
 import 'performance_monitor.dart';
 import 'speaker_pipeline.dart';
+import 'speech_gain.dart';
 import 'transcription_languages.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
@@ -1124,7 +1125,9 @@ class LiveTranscriptionService {
     AudioSourceMode audioMode = AudioSourceMode.micAndSystem,
     SpeakerDirectory? speakers,
     int offsetMs = 0,
+    Iterable<String> names = const [],
   }) {
+    unawaited(_useHotwords(settings, names: names, speakers: speakers));
     // Turn times count from the start of the recording (plus [offsetMs]
     // already recorded when continuing), not wall-clock time.
     _startOffsetMs = offsetMs;
@@ -1284,6 +1287,7 @@ class LiveTranscriptionService {
         for (final ch in AudioChannel.values)
           if (_trackerFor(ch)?.isDiarized ?? false) ch,
       },
+      speechGain: effectiveSettings.speechGain,
       onEvent: _onPipelineEvent,
     );
 
@@ -2725,8 +2729,10 @@ class LiveTranscriptionService {
     bool? sessionPrivateOnly,
     AudioChannel channel = AudioChannel.system,
     SpeakerDirectory? speakers,
+    Iterable<String> names = const [],
   }) async {
     resetHttpBackoff();
+    await _useHotwords(settings, names: names, speakers: speakers);
     final effectiveSettings =
         sessionPrivateOnly == true && !settings.privateAiMode
         ? settings.copyWith(privateAiMode: true)
@@ -2749,6 +2755,7 @@ class LiveTranscriptionService {
         speechProbability: preset.sileroProbability,
         shimPath: sileroPath == null ? null : ffiEngine?.speechShimPath,
         sileroModelPath: sileroPath,
+        speechGain: effectiveSettings.speechGain,
       ),
     );
     return _importSegments(
@@ -2884,6 +2891,57 @@ class LiveTranscriptionService {
     ];
   }
 
+  /// Words and names a recording is likely to contain, for the recognizer
+  /// to favour: the glossary's spellings, the custom vocabulary and [names]
+  /// (a meeting's attendees, the people VoxBar knows by voice). At most
+  /// [maxHotwords], each 2-40 characters, without commas.
+  static List<String> hotwordsFor(
+    WorkspaceSettings settings, {
+    Iterable<String> names = const [],
+  }) {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String raw) {
+      final word = raw
+          .replaceAll(',', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (word.length < 2 || word.length > 40) return;
+      if (!seen.add(word.toLowerCase()) || out.length >= maxHotwords) return;
+      out.add(word);
+    }
+
+    for (final v in settings.glossaryReplacements.values) {
+      add(v);
+    }
+    for (final term in settings.customVocabulary) {
+      add(term.contains('=>') ? term.split('=>').last : term);
+    }
+    names.forEach(add);
+    return out;
+  }
+
+  /// Hotwords given to the recognizer at most (each costs a little at every
+  /// decoding step).
+  static const int maxHotwords = 60;
+
+  Future<void> _useHotwords(
+    WorkspaceSettings settings, {
+    Iterable<String> names = const [],
+    SpeakerDirectory? speakers,
+  }) async {
+    final ffi = ffiEngine;
+    if (ffi == null) return;
+    final people = [
+      ...names,
+      for (final v in speakers?.savedVoices ?? const <Voiceprint>[])
+        if (!v.isYou) v.name,
+    ];
+    await ffi.setAsrHotwords(
+      settings.asrHotwords ? hotwordsFor(settings, names: people) : const [],
+    );
+  }
+
   /// Applies custom vocabulary terms (canonical casing for ASCII terms or
   /// explicit `wrong=>right` mappings) to recognized text.
   static String applyCustomVocabulary(String text, List<String> terms) {
@@ -2935,6 +2993,7 @@ class _ImportVadConfig {
     required this.speechProbability,
     this.shimPath,
     this.sileroModelPath,
+    this.speechGain = false,
   });
 
   final AudioChannel channel;
@@ -2944,6 +3003,9 @@ class _ImportVadConfig {
   final double speechProbability;
   final String? shimPath;
   final String? sileroModelPath;
+
+  /// Quiet speech raised before it is detected and recognized.
+  final bool speechGain;
 }
 
 /// An imported recording, decoded and cut into speech segments.
@@ -2989,6 +3051,9 @@ _ImportAudio _segmentWav(Uint8List wavBytes, _ImportVadConfig config) {
     final segments = <VadSegment>[];
     var timestampMs = 0;
     var overallPeakRms = 0.0;
+    // Quiet speech raised for speech detection and the recognizer; speaker
+    // separation hears the recording as it is.
+    final gain = config.speechGain && silero != null ? SpeechGain() : null;
 
     for (
       var offset = 0;
@@ -2999,19 +3064,20 @@ _ImportAudio _segmentWav(Uint8List wavBytes, _ImportVadConfig config) {
       final slice = decoded.pcm16.sublist(offset, end);
       final rms = ChannelVadBuffer.computeRms(slice);
       if (rms > overallPeakRms) overallPeakRms = rms;
+      final samples = silero != null
+          ? pcm16To16kFloat(slice, decoded.sampleRate)
+          : null;
+      final raised = gain != null && samples != null
+          ? gain.apply(samples)
+          : samples;
       final frame = AudioPcmFrame(
         channel: channel,
         sampleRate: decoded.sampleRate,
-        pcm16: slice,
+        pcm16: SpeechGain.scalePcm16(slice, gain?.frameGainDb ?? 0),
         rms: rms,
         timestampMs: timestampMs,
       );
-      final seg = vad.ingestFrame(
-        frame,
-        samples16k: silero != null
-            ? pcm16To16kFloat(slice, decoded.sampleRate)
-            : null,
-      );
+      final seg = vad.ingestFrame(frame, samples16k: raised);
       if (seg != null) segments.add(seg);
       timestampMs += frame.durationMs > 0 ? frame.durationMs : 100;
     }

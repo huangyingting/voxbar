@@ -351,6 +351,7 @@ class NativeFfiEngineService {
       optionalSymbols: const [
         'voxbar_release_cached_models',
         'voxbar_crispasr_transcribe_pcm16',
+        'voxbar_crispasr_set_hotwords',
       ],
       searchDirs: searchDirs,
       allowProcessFallback: false,
@@ -491,6 +492,31 @@ class NativeFfiEngineService {
   static int get recommendedThreads =>
       int.tryParse(Platform.environment['VOXBAR_ASR_THREADS'] ?? '') ??
       (Platform.numberOfProcessors >= 4 ? 2 : 1);
+
+  /// The words and names the recognizer favours from its next decode
+  /// (Cohere Transcribe: contextual biasing in its decoder; SenseVoice has
+  /// none). An empty list clears them. Returns whether the engine took them.
+  Future<bool> setAsrHotwords(List<String> words, {double boost = 2}) async {
+    final shimPath = _resolveShimPathForCapability(
+      capCrispAsr,
+      'voxbar_crispasr_set_hotwords',
+      preferredKeys: const [voxbarCrispAsrKey],
+    );
+    if (shimPath == null) return false;
+    try {
+      final reply = await _asrWorker.submit('crispHotwords', {
+        'lib': shimPath,
+        'hotwords': words.join(','),
+        'boost': boost,
+      }, priority: EngineJobPriority.urgent);
+      final ok = (reply as Map)['ok'] == true;
+      if (!ok) _recordEngineError('crispasr', '${reply['error']}');
+      return ok;
+    } catch (e) {
+      _recordEngineError('crispasr', '$e');
+      return false;
+    }
+  }
 
   /// Loads an ASR model into its engine cache by decoding half a second of
   /// silence on the ASR worker, so the first real segment is not delayed by

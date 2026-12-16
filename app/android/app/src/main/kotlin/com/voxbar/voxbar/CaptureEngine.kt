@@ -47,6 +47,36 @@ object CaptureEngine {
     val dropMicOnce = AtomicBoolean(false)
     val isMicMuted = AtomicBoolean(false)
     val micEnabled = AtomicBoolean(true)
+    val voiceProcessing = AtomicBoolean(false)
+    private val voiceEffects = mutableListOf<android.media.audiofx.AudioEffect>()
+
+    /** The platform's echo canceller, noise suppressor and gain control on
+     *  [sessionId], where the phone has them. */
+    private fun attachVoiceEffects(sessionId: Int) {
+        releaseVoiceEffects()
+        listOfNotNull(
+            if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
+                android.media.audiofx.AcousticEchoCanceler.create(sessionId) else null,
+            if (android.media.audiofx.NoiseSuppressor.isAvailable())
+                android.media.audiofx.NoiseSuppressor.create(sessionId) else null,
+            if (android.media.audiofx.AutomaticGainControl.isAvailable())
+                android.media.audiofx.AutomaticGainControl.create(sessionId) else null,
+        ).forEach { effect ->
+            try {
+                effect.enabled = true
+                synchronized(voiceEffects) { voiceEffects.add(effect) }
+            } catch (_: Exception) {
+                effect.release()
+            }
+        }
+    }
+
+    // The capture thread reopens the recorder; stop() runs on the main one.
+    private fun releaseVoiceEffects() = synchronized(voiceEffects) {
+        voiceEffects.forEach { it.release() }
+        voiceEffects.clear()
+    }
+
     @Volatile var currentLevel: Double = 0.0
     @Volatile var currentSystemLevel: Double = 0.0
     @Volatile var currentOutputPath: String = ""
@@ -120,10 +150,15 @@ object CaptureEngine {
         val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, encoding)
             .coerceAtLeast(3200)
 
+        // The plain microphone tuned for speech recognition, or, when asked,
+        // the system's voice processing for calls (echo cancelling, noise
+        // suppression and gain, often on the audio DSP).
+        val processed = voiceProcessing.get()
         fun openRecorder(): AudioRecord? {
             val r = try {
                 AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    if (processed) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                    else MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     sampleRate,
                     channelConfig,
                     encoding,
@@ -136,6 +171,7 @@ object CaptureEngine {
                 r.release()
                 return null
             }
+            if (processed) attachVoiceEffects(r.audioSessionId)
             return r
         }
 
@@ -427,6 +463,7 @@ object CaptureEngine {
         captureThread = null
         systemCaptureThread?.join(1500)
         systemCaptureThread = null
+        releaseVoiceEffects()
         currentLevel = 0.0
         currentSystemLevel = 0.0
         // Each recording asks for screen-capture consent again (Android 14+).

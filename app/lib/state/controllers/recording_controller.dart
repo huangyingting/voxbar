@@ -646,6 +646,7 @@ class RecordingController extends WorkspaceDomain {
       systemEnabled: live.systemStreamEnabled,
       micDeviceId: settings.preferredMicDeviceId,
       keepAudioLocally: settings.keepAudioLocally,
+      voiceProcessing: settings.platformVoiceProcessing,
     );
     live.audioEngine = handle.message;
     UsageStats.instance?.count('recordings_started');
@@ -690,6 +691,12 @@ class RecordingController extends WorkspaceDomain {
       sessionPrivateOnly: session.privateAiOnly,
       // Continuing a recording: new turns follow the earlier ones.
       offsetMs: session.durationSeconds * 1000,
+      // The meeting's people (a calendar meeting's attendees): their names
+      // are the words a recognizer most often gets wrong.
+      names: [
+        for (final s in session.speakers)
+          if (!s.name.startsWith('Speaker ')) s.name,
+      ],
     );
 
     final withAudio = session.copyWith(audioFilePath: handle.filePath);

@@ -36,6 +36,8 @@ VoxBar runs its speech models through C shims (`app/native/`) over sherpa-onnx, 
 
 **Modified models need their own notices.** Upstream licenses apply to quantized files too. The mirror's README and NOTICE say which files VoxBar quantized and how (`tools/quantize_int8.py`), and the app's third-party notices say so per model. A test keeps the in-app notices and THIRD_PARTY_NOTICES.md in step.
 
+**Measure on the audio users have, not only on a benchmark.** On FLEURS (read speech, close to the microphone) the large Cohere Transcribe 2.0 was the most accurate model in every language. On real meetings recorded across a table it was worse than Nano in English and worse than SenseVoice in Chinese, so a planned "transcribe again with the best model after the meeting" would have spent battery to make transcripts worse; it was dropped before shipping. The same meetings showed the biggest loss was elsewhere: far-field speech is 15–30 dB quieter, and speech detection skipped it. Raising it took Chinese CER from 43.9% to 26.4%, more than any model change. `test/eval/meeting_eval_test.dart` runs AliMeeting and AMI meetings through the app's own import path; each part of the pipeline (detection, recognition, speakers) was tested with and without the change, because a change that helps one part can hurt another. Raising the speech helped detection, did nothing or helped recognition, and confused speaker separation.
+
 ## 3. Tests
 
 **Tests must not touch the developer's real data.** On Linux, `path_provider` in a test returns the real app-support folder. A test that didn't pass its own folder ran the model catalog's cleanup on the developer's actual models and deleted them. Every test run now gets temporary app folders (`test/flutter_test_config.dart`, `test/support/app_folders.dart`), and `app_folders_test.dart` checks it. If code reaches the file system through a plugin, make the test setup redirect the plugin, not each test.
@@ -87,6 +89,7 @@ VoxBar runs its speech models through C shims (`app/native/`) over sherpa-onnx, 
 - New native dependency: check every platform's artifacts, its thread pools, what it does on bad input, and how it takes options.
 - Windows: load your DLLs by full path, use the wide file APIs, expect files to stay open a moment.
 - New or changed model: a new file name, its checksum, the superseded entry, the notices.
+- Change to speech detection, recognition or speakers: the meeting evaluation before and after, per language, for each part it touches.
 - New test: temporary folders, no fixed sleeps, real I/O outside fake async, nothing that skips in CI.
 - New CI step that downloads: retries with a limit.
 - Flaky run: find the cause before re-running.

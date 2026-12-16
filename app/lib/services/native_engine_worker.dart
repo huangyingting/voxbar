@@ -622,6 +622,8 @@ Map<String, Object?> _dispatch(String op, Map<String, Object?> args) {
       return _runCrispDirect(args);
     case 'release':
       return _runRelease(args);
+    case 'crispHotwords':
+      return _runCrispHotwords(args);
     case 'speakerEmbed':
       return _runSpeakerEmbed(args);
     case 'diarOpen':
@@ -868,6 +870,27 @@ Map<String, Object?> _runCrispDirect(Map<String, Object?> args) {
     calloc.free(modelPtr);
     if (langPtr != null) calloc.free(langPtr);
     calloc.free(buf);
+  }
+}
+
+Map<String, Object?> _runCrispHotwords(Map<String, Object?> args) {
+  final shim = _openShim(args['lib'] as String);
+  if (!shim.lib.providesSymbol('voxbar_crispasr_set_hotwords')) {
+    return {'ok': false, 'error': 'hotwords not supported by this shim'};
+  }
+  final set = shim.fn<int Function(Pointer<Utf8>, double)>(
+    'voxbar_crispasr_set_hotwords',
+    () =>
+        shim.lib.lookupFunction<
+          Int32 Function(Pointer<Utf8>, Float),
+          int Function(Pointer<Utf8>, double)
+        >('voxbar_crispasr_set_hotwords'),
+  );
+  final words = (args['hotwords'] as String).toNativeUtf8();
+  try {
+    return {'ok': set(words, (args['boost'] as num).toDouble()) == 0};
+  } finally {
+    calloc.free(words);
   }
 }
 

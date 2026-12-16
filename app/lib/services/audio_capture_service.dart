@@ -528,6 +528,7 @@ class AudioCaptureService {
     String? systemDeviceId,
     bool keepAudioLocally = true,
     String? outputPathOverride,
+    bool voiceProcessing = false,
   }) async {
     if (_isCapturing) {
       await stopCapture();
@@ -643,6 +644,8 @@ class AudioCaptureService {
           'systemEnabled': systemEnabled,
           'micDeviceId': micDeviceId ?? '',
           'systemDeviceId': systemDeviceId ?? '',
+          // The phone's own echo cancelling, noise suppression and gain.
+          'voiceProcessing': voiceProcessing,
         },
       );
       if (result != null && result['ok'] == true) {
