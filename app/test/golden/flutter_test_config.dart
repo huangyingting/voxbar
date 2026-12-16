@@ -5,11 +5,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/app_folders.dart';
+
 /// Golden tests render with the app's real fonts (Inter, Noto Sans SC,
 /// JetBrains Mono, Material icons) so the images look like the app, and
-/// tolerate a sliver of anti-aliasing difference between machines.
+/// tolerate a sliver of anti-aliasing difference between machines. The
+/// app's folders are temporary, as for every test (../flutter_test_config).
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
+  await useTemporaryAppFolders();
   await _loadAppFonts();
   if (goldenFileComparator is LocalFileComparator) {
     goldenFileComparator = _TolerantComparator(
