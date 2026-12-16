@@ -6,6 +6,7 @@
 | [UI_DESIGN_SPEC.md](UI_DESIGN_SPEC.md) | App developers | Design tokens, components and messaging patterns (enforced by the design lint) |
 | [design/adaptive-notes.md](design/adaptive-notes.md) | Product | The design behind adaptive notes, outputs and subjects |
 | [PERFORMANCE.md](PERFORMANCE.md) | App developers | What a recording costs in CPU and battery, what saves it, and how to measure |
+| [PERFORMANCE_LESSONS.md](PERFORMANCE_LESSONS.md) | App developers | What optimizing for battery and speed taught us: method, traps, a checklist |
 | [OPERATIONS.md](OPERATIONS.md) | Operators | Deploying VoxBar Cloud, alerts, playbooks, privacy obligations |
 | [RELEASING.md](RELEASING.md) | Maintainers | Release channels, cutting a release, rollback, signing and stores |
 | [legal/privacy.md](legal/privacy.md), [legal/terms.md](legal/terms.md) | Users | Privacy policy and terms of service (drafts; [中文](legal/privacy.zh-CN.md)) |

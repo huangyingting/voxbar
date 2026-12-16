@@ -1,6 +1,6 @@
 # Performance and battery
 
-What uses CPU and battery while VoxBar records, what the app does to keep it low, and how to measure it.
+What uses CPU and battery while VoxBar records, what the app does to keep it low, and how to measure it. The reasoning behind it, and the traps found on the way: [PERFORMANCE_LESSONS.md](PERFORMANCE_LESSONS.md).
 
 ## What a recording costs
 
