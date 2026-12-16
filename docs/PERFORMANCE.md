@@ -52,7 +52,7 @@ VOXBAR_BENCH=1 VOXBAR_BENCH_SECONDS=120 VOXBAR_BENCH_MODEL=sensevoice-small-int8
   flutter test test/native/realtime_benchmark_test.dart
 ```
 
-CI runs it on every desktop build. Runs vary by about 10%; compare several.
+CI runs it on every desktop build and puts the numbers in the run's summary. Runs vary by about 10%, and GitHub's runners vary more: the same job lands on an AMD EPYC 7763 (Zen 3, no VNNI) or on newer Intel and AMD CPUs with VNNI, which run the INT8 models two to three times as fast. Compare runs on the same CPU (the summary names it). On Windows with a VNNI Xeon the standard setting used 13.0 CPU s per minute and low-power 8.4, as on Linux. On the EPYC 7763 low-power mode's single recognition thread falls behind during continuous speech, and text came up to 8 s late.
 
 **Apple in CI.** The macOS job runs the same benchmark on GitHub's Apple Silicon runner, and every platform's numbers land in the run's summary. That runner is a virtual M1 with 3 cores: Core ML can't build models there, and its Metal device is a paravirtual GPU that runs Cohere Transcribe at a fraction of a Mac's speed (0.84× real time, against SenseVoice's 0.1× on its CPU). So CI measures the CPU path (where the INT8 SenseVoice is 2.7× as fast as FP32: 474 ms against 1,262 ms per 11 s of audio). On first use ggml compiles its Metal shaders (minutes on that VM; cached afterwards). The Neural Engine, a real GPU and iPhones need real hardware: a self-hosted Mac runner, or a device cloud, which needs an Apple Developer account to sign the test build.
 
