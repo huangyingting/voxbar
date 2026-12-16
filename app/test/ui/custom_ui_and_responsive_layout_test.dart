@@ -22,6 +22,8 @@ import 'package:voxbar/ui/screens/tasks_board_screen.dart';
 import 'package:voxbar/ui/screens/workflows_screen.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
 
+import '../support/temp_dir.dart';
+
 Widget _wrapTheme(Widget child, {ThemeMode mode = ThemeMode.light}) {
   return MaterialApp(
     theme: VoxbarTheme.build(Brightness.light),
@@ -258,7 +260,7 @@ void main() {
       state.dispose();
       await db.close();
       if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        await deleteTempDir(tempDir);
       }
     });
 

@@ -12,12 +12,15 @@ import 'package:voxbar/services/device_benchmark_service.dart';
 import 'package:voxbar/services/meeting_detector_service.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
+import 'package:voxbar/services/transcription_languages.dart';
 import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/components/vb_components.dart';
 import 'package:voxbar/ui/workspace/workspace_shell.dart';
 import 'package:voxbar/ui/widgets/model_preset_picker.dart';
 import 'package:voxbar/ui/widgets/model_setup_sheet.dart';
+
+import '../support/temp_dir.dart';
 
 Future<({Directory dir, LocalDatabase db, AppState state})> _createEnv() async {
   final dir = await Directory.systemTemp.createTemp('voxbar_v9_test_');
@@ -43,7 +46,7 @@ Future<void> _disposeEnv(
   env.state.dispose();
   await env.db.close();
   if (await env.dir.exists()) {
-    await env.dir.delete(recursive: true);
+    await deleteTempDir(env.dir);
   }
 }
 
@@ -99,6 +102,39 @@ void main() {
 
       expect(report.recommendedAsrLocation, equals(ModelRunLocation.local));
       expect(report.recommendedAsrModelId, isNotEmpty);
+    });
+
+    test('Chinese meetings get SenseVoice on any machine', () {
+      const highProbe = HardwareProbeSnapshot(
+        platform: 'windows',
+        cpuCores: 12,
+        totalRamMb: 32768,
+        availableRamMb: 18000,
+        computeGflops: 6.5,
+        computeScore: 88,
+        benchmarkDurationMs: 18,
+      );
+      const engines = LocalEngineAvailability(
+        onnxAsrReady: true,
+        crispAsrReady: true,
+      );
+      String pick({required bool chinese}) =>
+          DeviceBenchmarkService.evaluateHardware(
+            probe: highProbe,
+            engines: engines,
+            chineseMeetings: chinese,
+          ).recommendedAsrModelId;
+      expect(pick(chinese: true), 'sensevoice-small-int8');
+      expect(pick(chinese: false), startsWith('cohere-transcribe-2'));
+
+      expect(TranscriptionLanguages.chineseMeetings('zh,en'), isTrue);
+      expect(TranscriptionLanguages.chineseMeetings('yue'), isTrue);
+      expect(TranscriptionLanguages.chineseMeetings('en,zh'), isFalse);
+      expect(
+        TranscriptionLanguages.chineseMeetings('auto', locale: 'zh-CN'),
+        isTrue,
+      );
+      expect(TranscriptionLanguages.chineseMeetings('auto'), isFalse);
     });
 
     test('low-end or engine-missing hardware marks models as engineMissing and recommends Cloud safely', () {

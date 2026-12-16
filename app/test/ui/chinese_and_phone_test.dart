@@ -15,6 +15,8 @@ import 'package:voxbar/services/hardware_advisor_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   group('Chinese and phone recording', () {
     test('VoxStrings normalizes locales and provides zh-CN and zh-TW copy', () {
@@ -118,7 +120,7 @@ void main() {
       addTearDown(() async {
         await db.close();
         if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
+          await deleteTempDir(tempDir);
         }
       });
 
@@ -287,7 +289,7 @@ void main() {
         state.dispose();
         await db.close();
         if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
+          await deleteTempDir(tempDir);
         }
       });
 
@@ -344,7 +346,7 @@ void main() {
       state.dispose();
       await db.close();
       if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        await deleteTempDir(tempDir);
       }
     });
 

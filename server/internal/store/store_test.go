@@ -19,7 +19,7 @@ func stores(t *testing.T) map[string]Store {
 			t.Fatal(err)
 		}
 		ctx := context.Background()
-		if _, err := pg.pool.Exec(ctx, `TRUNCATE accounts, telemetry CASCADE`); err != nil {
+		if _, err := pg.pool.Exec(ctx, `TRUNCATE accounts, telemetry, service_status CASCADE`); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(pg.Close)
@@ -140,6 +140,23 @@ func TestStores(t *testing.T) {
 			}
 			if later, _ := st.TelemetrySince(ctx, time.Now().Add(time.Hour)); len(later) != 0 {
 				t.Fatalf("telemetry from the future: %+v", later)
+			}
+
+			if s0, err := st.ServiceStatus(ctx); err != nil || s0.NoticeEN != "" || s0.MinAppVersion != "" {
+				t.Fatalf("status before any is set: %+v %v", s0, err)
+			}
+			want := ServiceStatus{NoticeLevel: "warning", NoticeEN: "Slow", NoticeZH: "较慢", MinAppVersion: "1.6.0"}
+			if err := st.SetServiceStatus(ctx, want); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := st.ServiceStatus(ctx); got.NoticeZH != "较慢" || got.MinAppVersion != "1.6.0" || got.UpdatedAt.IsZero() {
+				t.Fatalf("status: %+v", got)
+			}
+			if err := st.SetServiceStatus(ctx, ServiceStatus{}); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := st.ServiceStatus(ctx); got.NoticeEN != "" || got.MinAppVersion != "" {
+				t.Fatalf("cleared status: %+v", got)
 			}
 
 			if err := st.DeleteAccount(ctx, a.ID); err != nil {

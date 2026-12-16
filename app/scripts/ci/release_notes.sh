@@ -1,22 +1,54 @@
 #!/usr/bin/env bash
-# CI: release notes for the commit being released: the commits since the
-# previous stable release (the newest v* tag that isn't this one).
-# Usage: release_notes.sh <channel: nightly|stable> <tag> <notarized: true|false>
+# Release notes: the commits since the latest release tag, grouped by their
+# Conventional Commits type, plus how to install.
+# Usage: release_notes.sh <stable|nightly|preview> <tag> [notarized: true|false]
+#   preview: only the changes (the Release PR's description).
 set -euo pipefail
 CHANNEL="$1"
 TAG="$2"
 NOTARIZED="${3:-false}"
-PREV="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -vx "$TAG" | head -n 1 || true)"
+PREV="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | head -n 1 || true)"
 RANGE="${PREV:+$PREV..}HEAD"
 
+# section <title> <grep flags> <pattern for subjects> [keep: the type too]
+section() {
+  local lines
+  lines="$(git log --no-merges --format='%s (%h)' "$RANGE" | grep "$2" "$3" || true)"
+  [[ -z "$lines" ]] && return
+  echo "### $1"
+  echo
+  if [[ "${4:-}" == keep ]]; then
+    sed 's/^/- /' <<< "$lines" | head -n 100
+  else
+    # "feat(server): …" → "**server:** …"; the type is the heading already.
+    sed -E 's/^[a-z]+\(([^)]*)\)!?: /- **\1:** /; s/^[a-z]+!?: /- /' <<< "$lines" | head -n 100
+  fi
+  echo
+}
+
+changes() {
+  echo "## Changes${PREV:+ since $PREV}"
+  echo
+  if git log --no-merges --format='%B' "$RANGE" | grep -Eq '^BREAKING CHANGE:|^[a-z]+(\([^)]*\))?!:'; then
+    echo "> **Breaking changes**: see the commits marked \`!\` below."
+    echo
+  fi
+  section "Features" -E '^feat(\([^)]*\))?!?:'
+  section "Fixes" -E '^fix(\([^)]*\))?!?:'
+  section "Performance" -E '^perf(\([^)]*\))?!?:'
+  section "Other changes" -Ev '^(feat|fix|perf)(\([^)]*\))?!?:' keep
+}
+
+if [[ "$CHANNEL" == preview ]]; then
+  changes
+  exit 0
+fi
+
 if [[ "$CHANNEL" == nightly ]]; then
-  echo "Built from \`$(git rev-parse --short HEAD)\` on \`main\`. Nightly builds are for testing: the app doesn't offer them as updates."
+  echo "Built from \`$(git rev-parse --short HEAD)\` on \`dev\`. Nightly builds are for testing: the app offers them no updates, and offers the next release when it is out."
   echo
 fi
-echo "## Changes${PREV:+ since $PREV}"
-echo
-git log --no-merges --format='- %s' "$RANGE" | head -n 200
-echo
+changes
 echo "## Install"
 echo
 echo "- **Windows**: \`voxbar-windows-x64-setup.exe\` installs for the current user (or unzip \`voxbar-windows-x64.zip\`)."

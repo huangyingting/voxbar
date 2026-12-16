@@ -790,7 +790,7 @@ void WasapiAudioCapture::CaptureChannelLoop(bool is_loopback,
           }
 
           chunk_accum.insert(chunk_accum.end(), pcm16k.begin(), pcm16k.end());
-          if (chunk_accum.size() >= 1600) {  // ~100ms chunks for TalkBar VAD
+          if (chunk_accum.size() >= 1600) {  // ~100ms chunks for speech detection
             double c_sq = 0.0;
             for (int16_t s : chunk_accum) {
               const double n = s / 32768.0;

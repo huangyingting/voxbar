@@ -154,15 +154,17 @@ void main() {
       String choice,
       String mode, {
       SpeakerDirectory? speakers,
+      bool lowPower = false,
     }) => live.importWavBytes(
       wavBytes: wav,
-      sessionId: 'sess_$choice$mode',
+      sessionId: 'sess_$choice$mode$lowPower',
       settings: WorkspaceSettings(
         activeAsrModelId: 'sensevoice-small-int8',
         sttBackendMode: 'local',
         privateAiMode: true,
         diarizationModel: choice,
         speakerMode: mode,
+        lowPowerMode: lowPower,
       ),
       providers: const [],
       sessionPrivateOnly: true,
@@ -204,6 +206,14 @@ void main() {
         timeout: const Timeout(Duration(minutes: 5)),
       );
     }
+
+    // Low power: one thread and Sortformer steps twice as long.
+    test(
+      'separates three voices with sortformer in low-power mode',
+      () async =>
+          expectSeparated(await import('sortformer', 'normal', lowPower: true)),
+      timeout: const Timeout(Duration(minutes: 5)),
+    );
 
     for (final pauseMs in const [1200, 4000]) {
       // Pauses over 2 s are left out of diarization.

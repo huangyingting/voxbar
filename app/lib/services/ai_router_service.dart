@@ -1333,7 +1333,7 @@ class AiRouterService {
   );
 
   /// Extracts one-click chat action proposals (Create Task / Save Note / Save
-  /// Memory) matching TalkBar's grounded chat workflow.
+  /// Memory) for a grounded chat answer.
   List<ChatActionProposal> proposeChatActions({
     required String question,
     required String answerText,
@@ -2721,7 +2721,7 @@ class AiRouterService {
     return null;
   }
 
-  /// Hardware Advisor (TalkBar parity): detects CPU cores and estimates system
+  /// Hardware Advisor: detects CPU cores and estimates system
   /// RAM tier so model setup can recommend speech models.
   HardwareProfile detectHardwareProfile() {
     final cores = max(1, Platform.numberOfProcessors);
@@ -2752,15 +2752,21 @@ class AiRouterService {
   ModelRecommendation recommendModels(
     HardwareProfile hw, {
     String preferredLocale = 'en',
+    bool? chineseMeetings,
   }) {
     final isChinese = preferredLocale.toLowerCase().startsWith('zh');
     final isMobile = hw.platform == 'android' || hw.platform == 'ios';
-    if (isMobile) {
+    // Chinese meetings: SenseVoice on every device (it does them best).
+    if (isMobile || (chineseMeetings ?? isChinese)) {
       return ModelRecommendation(
         asrModelId: 'sensevoice-small-int8',
         vadModelId: 'silero-vad',
         diarizerModelId: 'nemotron3-diarization',
-        rationale: isChinese
+        rationale: !isMobile
+            ? (isChinese
+                  ? '中文会议：SenseVoice Small 在真实会议中最准确，也最省电（+ Silero VAD + Nemotron 3）。'
+                  : 'Chinese meetings: SenseVoice Small is the most accurate on real meetings, and the lightest (+ Silero VAD + Nemotron 3).')
+            : isChinese
             ? '手机随身模式：采用轻量本地模型（SenseVoice Small 228MB + Silero VAD + Nemotron 3），兼顾中文/中英混说识别与省电内存占用。'
             : 'Phones: SenseVoice Small + Silero VAD + Nemotron 3 keep memory and battery use low.',
       );

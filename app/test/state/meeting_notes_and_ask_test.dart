@@ -13,6 +13,8 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// An OpenAI-compatible model that records what it is asked and answers
 /// with [reply].
 class _FakeModel {
@@ -409,7 +411,7 @@ void main() {
     tearDown(() async {
       state.dispose();
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
 
     test('notes the model could not write wait, and are written when it '

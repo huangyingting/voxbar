@@ -17,4 +17,7 @@ COPY --from=build /voxbar-server /voxbar-server
 COPY config /config
 ENV VOXBAR_MODELS_CONFIG=/config/models.yaml
 EXPOSE 8080
+# Ready = it answers /readyz (its database too); compose waits for it.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/voxbar-server", "healthcheck"]
 ENTRYPOINT ["/voxbar-server"]

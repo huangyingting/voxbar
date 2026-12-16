@@ -13,6 +13,8 @@ import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/notes/note_outputs.dart';
 import 'package:voxbar/ui/notes/subject_page.dart';
 
+import '../support/temp_dir.dart';
+
 SessionSummary _summary({SubjectRef? subject}) => SessionSummary(
   overview: 'Acme wants a pilot of 20 seats.',
   decisions: const ['Run a pilot'],
@@ -93,7 +95,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   Widget app(Widget child, {double scale = 1}) => MaterialApp(

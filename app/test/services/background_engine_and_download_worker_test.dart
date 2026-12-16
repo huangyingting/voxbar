@@ -16,6 +16,8 @@ import 'package:voxbar/services/native_engine_worker.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// Serves [payload] in 64 KiB chunks with a pause between chunks so tests can
 /// observe and cancel an in-flight download.
 Future<HttpServer> _slowServer(
@@ -65,6 +67,17 @@ LocalModelSpec _spec({
 );
 
 void main() {
+  test('efficient model work runs and returns its result anywhere', () {
+    // Apple platforms switch the thread's quality of service around it;
+    // elsewhere, or without a shim, it just runs.
+    expect(EfficientThread.run(null, () => 42), 42);
+    expect(EfficientThread.run('/no/such/shim', () => 'done'), 'done');
+    expect(
+      () => EfficientThread.run(null, () => throw StateError('x')),
+      throwsStateError,
+    );
+  });
+
   group('NativeEngineWorker scheduling', () {
     test(
       'runs queued jobs by priority while never preempting the running one',
@@ -300,9 +313,31 @@ void main() {
     });
 
     tearDown(() async {
-      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      if (await tempDir.exists()) await deleteTempDir(tempDir);
     });
 
+    test(
+      'a replaced model file is deleted once its replacement is there',
+      () async {
+        final modelsDir = p.join(tempDir.path, 'models');
+        final downloader = ModelDownloadService(customModelsDir: modelsDir);
+        final replaced = File(p.join(modelsDir, 'm', 'old.onnx'))
+          ..createSync(recursive: true);
+        final waiting = File(p.join(modelsDir, 'other.onnx'))..createSync();
+        final superseded = {
+          'm/old.onnx': 'm/new.onnx',
+          'other.onnx': 'other.int8.onnx',
+        };
+
+        await downloader.refreshCatalog(const [], superseded: superseded);
+        expect(replaced.existsSync(), isTrue, reason: 'no replacement yet');
+
+        File(p.join(modelsDir, 'm', 'new.onnx')).createSync();
+        await downloader.refreshCatalog(const [], superseded: superseded);
+        expect(replaced.existsSync(), isFalse);
+        expect(waiting.existsSync(), isTrue);
+      },
+    );
     test(
       'cancel aborts an in-flight worker download and removes partial data',
       () async {

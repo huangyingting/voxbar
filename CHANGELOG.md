@@ -5,23 +5,38 @@ Notable changes for people who use or run VoxBar. Each release's notes on [GitHu
 ## Unreleased
 
 ### App
+- **Meetings recorded across a room are transcribed far more completely.** Quiet speech is raised before speech detection and recognition, so it is no longer skipped: on far-field Chinese meetings the character error rate fell from 43.9% to 26.4%, and speakers are told apart better (speaker error 53.0% → 42.2%). English meetings are about the same. The recording itself is kept as it was. Measured on real meetings ([app/README.md](app/README.md#accuracy-in-meetings)).
+- **Chinese meetings use SenseVoice** on every device, chosen from the system's language on first launch and recommended whenever the first transcription language is Chinese: on real meetings it made about a sixth fewer errors than either Cohere Transcribe model, for far less CPU.
+- **Cohere Transcribe favours your words and people's names**: the glossary, the custom vocabulary, a meeting's attendees and the people VoxBar knows by voice. Domain terms in English meetings came out right 87% of the time instead of 83%.
+- Phones can record through their own voice processing (echo cancelling and noise suppression for calls) instead of the plain microphone; off by default. Settings › Recording › *Transcript accuracy* has all three. The custom vocabulary no longer starts with VoxBar's own product terms.
+- **Recording uses about a third less CPU, and in low-power mode about half of what it used before** ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). Speaker separation runs INT8 models (a 174 MB download instead of 469 MB), and in low-power mode on one thread at a lighter pace. SenseVoice is re-quantized: twice as fast on PCs with the new speech runtime, and closer to the full model's text. Speech threads no longer spin while idle; on Macs and iPhones, background speech work runs on the efficiency cores. Captions aren't decoded ahead while the app is minimized, and a new transcript turn no longer rebuilds the others. SenseVoice and the Sortformer models download once more; the old files are removed after.
+- **A recording redraws only its meter and clock.** Each meter or clock tick used to repaint the whole window (440–580 render objects); now 0–17. Meters update 4 times a second in 10% steps, the clock shows in the same frame, and in low-power mode both tick once a second: 3.7 frames a second while someone speaks instead of 5.1.
+- Voiceprints come from the middle 3 s of a turn, and only until a speaker has 10 in the recording; recognizing people works as before, for less CPU. The iPhone microphone hands over 100 ms of audio at a time instead of 33 ms, and the app no longer wakes every second in the background to watch for UI stalls.
+- **VoxBar Cloud is live at `voxbar.genisisiq.com`**, which the app now uses; settings that pointed at the old, never-live address move there. (#35)
+- Nightly builds count as older than their release, so nightly testers are offered it. (#34)
+- The local MCP server offers the `voxbar_find`, `voxbar_read`, `voxbar_change` and `voxbar_delete` tools only.
 - Speech models download from VoxBar's own mirror on Hugging Face (`huangyingting/voxbar-models`, pinned and checksummed) instead of third-party repositories.
 - "Never" for the app lock's auto-lock really means never; it used to lock after a minute.
 - The local MCP server only answers local MCP clients: requests from web pages (another Origin, DNS rebinding, text/plain posts) are refused. (#30)
 - Restoring an encrypted backup no longer depends on the Documents folder being available.
 
 ### Server
+- Service notices and the minimum app version live in the database, set with `voxbar-server status`. (#35)
+- Reads `DATABASE_URL` too, and the image has a Docker healthcheck (`voxbar-server healthcheck`). (#35)
 - Go 1.27.
 
 ### Speech engines
-- sherpa-onnx 2.0.4 (from 1.12.40) and CrispASR 0.8.60. sherpa-onnx 2.x publishes no iOS build, so the iOS speech library now compiles it from source. Built with Flutter 3.50.3.
+- sherpa-onnx 2.0.4 (from 1.12.40) and CrispASR 0.8.60. On iOS, sherpa-onnx now comes as its official SherpaOnnxC framework, since 2.x publishes no iOS archive. Built with Flutter 3.50.3.
 
 ### Releases and operations
-- An Azure template (Container Apps, Postgres, 30-day logs, status share) and ready-made Prometheus alert rules. (#29)
+- Development happens on `dev`. A rolling Release PR into `main` shows the coming version, and merging it releases. Versions follow SemVer from Conventional Commits, and release notes are grouped by type. (#34)
+- Each release deploys VoxBar Cloud to the WebStack VM: an image scan, the deploy, then checks on the live site. Rollback is one click. (#35)
+- Ready-made Prometheus alert rules. (#29)
 - The server image carries an SBOM; the nightly release is updated in place, without a notification for each commit. (#29)
 
 ### Project
-- `main` requires the *CI result* check. Dependabot patch and minor updates merge by themselves once green; a weekly watch reports newer Flutter and speech runtimes. A lint job covers formatting, scripts, workflows, doc links, alert rules and the template, and the coverage floors are app 65% and server 75%. (#29)
+- `main` requires the *CI result* check. Dependabot patch and minor updates merge by themselves once green; a weekly watch reports newer Flutter and speech runtimes. A lint job covers formatting, scripts, workflows, doc links and the alert rules, and the coverage floors are app 65% and server 75%. (#29)
+- CI runs the real-time transcription benchmark on Apple Silicon too, and every platform's numbers (CPU per minute of recording, decode speed, text latency) appear in the run's summary.
 - One build script per platform for the speech libraries, used by CI and developers, with versions in one file. (#29)
 - Every native test runs in CI on Windows, Linux and macOS with real models, including speaker separation, which never ran there before. Tests are organized by area, with new tests for the app lock, backups, the MCP server, the interrupted-recording dialog, tokens and Stripe webhooks. (#30)
 - CONTRIBUTING.md, a docs index, issue forms and a pull-request template; the obsolete feature plan is gone. (#31)

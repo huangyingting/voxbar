@@ -13,7 +13,9 @@
   (CI runs the same, with -Strict.)
 #>
 param(
-  [string]$WorkDir = "$env:TEMP\voxbar-native-win",
+  # Downloads and builds; by default one folder per sherpa-onnx/CrispASR
+  # version pair, so a version bump downloads afresh.
+  [string]$WorkDir = "",
   # Where to stage the DLLs; windows\native_libs is what the build bundles.
   [string]$OutDir = "",
   # Fail instead of warning when the MSVC redistributables can't be found
@@ -31,6 +33,9 @@ foreach ($line in Get-Content (Join-Path $Root "native\versions.env")) {
 }
 $SherpaVersion = $Versions["SHERPA_VERSION"]
 $CrispAsrVersion = $Versions["CRISPASR_VERSION"]
+if (-not $WorkDir) {
+  $WorkDir = Join-Path $env:TEMP "voxbar-native-win-$SherpaVersion-$CrispAsrVersion"
+}
 New-Item -ItemType Directory -Force -Path $WorkDir, $OutDir | Out-Null
 # Whisper and llama.cpp were removed; drop DLLs staged by older versions so
 # windows\CMakeLists.txt does not keep bundling them.

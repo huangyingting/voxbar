@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-/// Automated Pre-Meeting Prep brief (TalkBar `meeting_prep_*`).
+/// Automated pre-meeting prep brief.
 class MeetingPrepRecord {
   const MeetingPrepRecord({
     required this.id,
@@ -418,7 +418,7 @@ class Destination {
   );
 }
 
-/// Encrypted vault & app lock configuration (TalkBar `tb_restore_vault` + lock).
+/// Encrypted vault & app lock configuration.
 class VaultSecurityConfig {
   const VaultSecurityConfig({
     this.appLockEnabled = false,
@@ -508,7 +508,7 @@ class VaultSecurityConfig {
   );
 }
 
-/// Persisted recording checkpoint for TalkBar-parity crash recovery
+/// Persisted recording checkpoint for crash recovery
 /// (`session_check_recoverable`, `session_recover`, `session_discard_recoverable`).
 class RecoverableSessionCheckpoint {
   const RecoverableSessionCheckpoint({
@@ -553,7 +553,7 @@ class RecoverableSessionCheckpoint {
       );
 }
 
-/// Detected desktop AI tool (TalkBar `detect_installed_ai_tools`).
+/// A desktop AI tool found on this computer.
 class InstalledAiTool {
   const InstalledAiTool({
     required this.id,

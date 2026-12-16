@@ -1400,7 +1400,8 @@ class _LiveCaptionStrip extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    RepaintBoundary(
+                    VbTicker(
+                      size: _AcousticBars.size,
                       child: ValueListenableBuilder<AudioLevelsSnapshot>(
                         valueListenable: state.live.levels,
                         builder: (context, levels, _) {
@@ -1431,18 +1432,25 @@ class _LiveCaptionStrip extends StatelessWidget {
                         borderRadius: BorderRadius.circular(VbRadius.pill),
                         border: Border.all(color: colors.border),
                       ),
-                      child: RepaintBoundary(
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: state.live.elapsedSeconds,
-                          builder: (context, seconds, _) => Text(
-                            _formatElapsed(seconds),
-                            style: VoxbarTypography.mono(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: colors.inkSecondary,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: state.live.elapsedSeconds,
+                        builder: (context, seconds, _) {
+                          final style = VoxbarTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: colors.inkSecondary,
+                          );
+                          return VbTicker(
+                            // Same-width digits: the size changes only when
+                            // the clock gains its hours.
+                            size: VbTicker.textSize(
+                              context,
+                              seconds >= 3600 ? '00:00:00' : '00:00',
+                              style,
                             ),
-                          ),
-                        ),
+                            child: Text(_formatElapsed(seconds), style: style),
+                          );
+                        },
                       ),
                     ),
                     if (needsSetup)
@@ -1583,6 +1591,9 @@ class _LiveNoticeRow extends StatelessWidget {
 class _AcousticBars extends StatelessWidget {
   const _AcousticBars({required this.level, required this.color});
 
+  /// Four 2.5 px bars 2 px apart, up to 16 px tall.
+  static const Size size = Size(18, 16);
+
   final double level;
   final Color color;
 
@@ -1598,7 +1609,7 @@ class _AcousticBars extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Levels arrive 5 times a second: stepping to them costs 5 frames,
+        // Levels arrive 4 times a second: stepping to them costs 4 frames,
         // a tween to each would draw ~35 a second while someone talks.
         for (final h in heights)
           Container(
@@ -2608,6 +2619,24 @@ class _InlineTranscriptPane extends StatefulWidget {
 class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
   int _shown = _InlineTranscriptPane.pageSize;
 
+  /// Each turn's card, kept while the turn is unchanged: a new turn while
+  /// recording then builds one card instead of every visible one.
+  final Map<String, (TranscriptTurn, bool, Widget)> _cards = {};
+
+  Widget _card(TranscriptTurn turn, bool isZh) {
+    final cached = _cards[turn.id];
+    if (cached != null && identical(cached.$1, turn) && cached.$2 == isZh) {
+      return cached.$3;
+    }
+    final card = _TranscriptTurnCard(
+      key: ValueKey(turn.id),
+      turn: turn,
+      isZh: isZh,
+    );
+    _cards[turn.id] = (turn, isZh, card);
+    return card;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.vox;
@@ -2621,6 +2650,10 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
         : (isLive
               ? turns.sublist(hidden)
               : turns.sublist(0, turns.length - hidden));
+    if (_cards.length > visible.length * 2) {
+      final ids = {for (final t in visible) t.id};
+      _cards.removeWhere((id, _) => !ids.contains(id));
+    }
     final showMore = hidden == 0
         ? null
         : Padding(
@@ -2686,87 +2719,7 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
           )
         else ...[
           if (isLive && showMore != null) showMore,
-          for (final turn in visible)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: turn.isExcluded
-                      ? colors.elevated.withAlpha(140)
-                      : colors.elevated,
-                  borderRadius: BorderRadius.circular(VbRadius.md),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          turn.speakerName,
-                          style: TextStyle(
-                            fontSize: VbFont.small,
-                            fontWeight: FontWeight.w700,
-                            color: turn.isExcluded
-                                ? colors.inkMuted
-                                : colors.olive,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _SessionTopicsAndMarkersStrip._formatSeconds(
-                            turn.startSeconds.round(),
-                          ),
-                          style: VoxbarTypography.mono(
-                            fontSize: 11,
-                            color: colors.inkMuted,
-                          ),
-                        ),
-                        if (turn.isExcluded) ...[
-                          const SizedBox(width: 6),
-                          VbStatusBadge(
-                            label: isZh ? '已排除AI' : 'Excluded',
-                            tone: VbTone.warning,
-                            compact: true,
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      turn.text,
-                      style: TextStyle(
-                        fontSize: VbFont.bodyStrong,
-                        height: 1.5,
-                        color: turn.isExcluded ? colors.inkMuted : colors.ink,
-                      ),
-                    ),
-                    if (turn.translatedText.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(top: 6),
-                        padding: const EdgeInsets.only(left: 9),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            left: BorderSide(
-                              color: colors.questionBlue.withAlpha(120),
-                              width: 2,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          turn.translatedText,
-                          style: TextStyle(
-                            fontSize: VbFont.body,
-                            height: 1.5,
-                            color: colors.inkSecondary,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          for (final turn in visible) _card(turn, isZh),
           if (!isLive && showMore != null) showMore,
         ],
       ],
@@ -2774,6 +2727,100 @@ class _InlineTranscriptPaneState extends State<_InlineTranscriptPane> {
     // One selection area for the whole pane is far cheaper than a
     // SelectableText per turn, and lets users select across turns.
     return SelectionArea(child: pane);
+  }
+}
+
+class _TranscriptTurnCard extends StatelessWidget {
+  const _TranscriptTurnCard({
+    super.key,
+    required this.turn,
+    required this.isZh,
+  });
+
+  final TranscriptTurn turn;
+  final bool isZh;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vox;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: turn.isExcluded
+              ? colors.elevated.withAlpha(140)
+              : colors.elevated,
+          borderRadius: BorderRadius.circular(VbRadius.md),
+          border: Border.all(color: colors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  turn.speakerName,
+                  style: TextStyle(
+                    fontSize: VbFont.small,
+                    fontWeight: FontWeight.w700,
+                    color: turn.isExcluded ? colors.inkMuted : colors.olive,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _SessionTopicsAndMarkersStrip._formatSeconds(
+                    turn.startSeconds.round(),
+                  ),
+                  style: VoxbarTypography.mono(
+                    fontSize: 11,
+                    color: colors.inkMuted,
+                  ),
+                ),
+                if (turn.isExcluded) ...[
+                  const SizedBox(width: 6),
+                  VbStatusBadge(
+                    label: isZh ? '已排除AI' : 'Excluded',
+                    tone: VbTone.warning,
+                    compact: true,
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              turn.text,
+              style: TextStyle(
+                fontSize: VbFont.bodyStrong,
+                height: 1.5,
+                color: turn.isExcluded ? colors.inkMuted : colors.ink,
+              ),
+            ),
+            if (turn.translatedText.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(left: 9),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                      color: colors.questionBlue.withAlpha(120),
+                      width: 2,
+                    ),
+                  ),
+                ),
+                child: Text(
+                  turn.translatedText,
+                  style: TextStyle(
+                    fontSize: VbFont.body,
+                    height: 1.5,
+                    color: colors.inkSecondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

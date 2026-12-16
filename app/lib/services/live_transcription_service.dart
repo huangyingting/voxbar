@@ -18,6 +18,7 @@ import 'glossary_service.dart';
 import 'native_ffi_engine_service.dart';
 import 'performance_monitor.dart';
 import 'speaker_pipeline.dart';
+import 'speech_gain.dart';
 import 'transcription_languages.dart';
 
 enum VadTriggerReason { settled, overflow, flush }
@@ -390,9 +391,9 @@ class _VadFrame {
   final double score;
 }
 
-/// Per-channel speech segmenter modeled after TalkBar's `voice:segment`
-/// settled / overflow / flush cadence. Speech frames come from Silero VAD
-/// when [silero] is set, otherwise from an energy + zero-crossing gate.
+/// Per-channel speech segmenter with a settled / overflow / flush cadence.
+/// Speech frames come from Silero VAD when [silero] is set, otherwise from an
+/// energy + zero-crossing gate.
 ///
 /// For live recording ([realtime]) text should appear soon after each
 /// pause, so segments are committed at natural pauses: after
@@ -781,7 +782,6 @@ class ChannelVadBuffer {
   }
 }
 
-/// Dual-channel live transcription engine replicating TalkBar's VAD -> ASR ->
 class _QueuedSegment {
   const _QueuedSegment({required this.segment, required this.sessionId});
 
@@ -803,6 +803,10 @@ class _Speculation {
 
   /// Taken as a segment's final text.
   bool reused = false;
+
+  /// Replaced or dropped without being taken: its decode was extra work.
+  bool retired = false;
+  bool counted = false;
 }
 
 /// Where the last final segment of a channel ended, to tell whether the
@@ -993,7 +997,8 @@ class LiveTranscriptionService {
     return rtf == null || rtf <= maxInterimRealtimeFactor;
   }
 
-  /// ASR threads: the engine default, or 1 in low-power mode.
+  /// ASR threads: the engine default, or 1 in low-power mode (which also
+  /// runs it at the efficient quality of service on Apple platforms).
   static int? _asrThreads(WorkspaceSettings settings) =>
       settings.lowPowerMode ? 1 : null;
 
@@ -1098,13 +1103,14 @@ class LiveTranscriptionService {
     if (channel != null) {
       _channelEpoch[channel] = (_channelEpoch[channel] ?? 0) + 1;
       _latestInterimText.remove(channel);
-      _speculations.remove(channel);
+      _retire(_speculations.remove(channel));
       return;
     }
     for (final ch in AudioChannel.values) {
       _channelEpoch[ch] = (_channelEpoch[ch] ?? 0) + 1;
     }
     _latestInterimText.clear();
+    _speculations.values.forEach(_retire);
     _speculations.clear();
     _lastFinal.clear();
     _fallbackBackoffUntil.clear();
@@ -1119,7 +1125,9 @@ class LiveTranscriptionService {
     AudioSourceMode audioMode = AudioSourceMode.micAndSystem,
     SpeakerDirectory? speakers,
     int offsetMs = 0,
+    Iterable<String> names = const [],
   }) {
+    unawaited(_useHotwords(settings, names: names, speakers: speakers));
     // Turn times count from the start of the recording (plus [offsetMs]
     // already recorded when continuing), not wall-clock time.
     _startOffsetMs = offsetMs;
@@ -1279,6 +1287,7 @@ class LiveTranscriptionService {
         for (final ch in AudioChannel.values)
           if (_trackerFor(ch)?.isDiarized ?? false) ch,
       },
+      speechGain: effectiveSettings.speechGain,
       onEvent: _onPipelineEvent,
     );
 
@@ -1319,6 +1328,7 @@ class LiveTranscriptionService {
       diarizerModelPath: diarizerId == null ? null : resolve!(diarizerId),
       embeddingModelPath: speechReady ? resolve(speakerEmbeddingModelId) : null,
       canBeYou: canBeYou,
+      lowPower: settings.lowPowerMode,
       fixedSpeaker:
           fixed ??
           (diarizerId == null
@@ -1362,6 +1372,8 @@ class LiveTranscriptionService {
   void setLowPowerMode(bool enabled) {
     if (_settings.lowPowerMode == enabled) return;
     _settings = _settings.copyWith(lowPowerMode: enabled);
+    _micSpeakers?.lowPower = enabled;
+    _systemSpeakers?.lowPower = enabled;
   }
 
   Future<void> pause() async {
@@ -1747,26 +1759,46 @@ class LiveTranscriptionService {
     _enqueueSegment(completed);
   }
 
+  /// A speculation that was not taken as a segment's text: its decode
+  /// counts as extra (interim) work once it is done.
+  void _retire(_Speculation? speculation) {
+    if (speculation == null || speculation.reused) return;
+    speculation.retired = true;
+    _countExtraDecode(speculation);
+  }
+
+  void _countExtraDecode(_Speculation speculation) {
+    if (speculation.counted || speculation.decodeMs == 0) return;
+    speculation.counted = true;
+    perf.recordDecode(
+      interim: true,
+      audioMs: speculation.segment.durationMs,
+      decodeMs: speculation.decodeMs,
+    );
+  }
+
   /// Starts decoding [segment], the speech up to a pause that just began,
   /// while the engine is idle. If the pause holds, the segment finalizes
   /// with no new speech and takes this result (see [_processSegment]); if
   /// speech resumes it is shown as the caption.
   void _speculate(AudioChannel channel, VadSegment segment) {
     final sessionId = _activeSessionId;
+    // Not in low-power mode, nor while nobody sees the captions: the
+    // segment waits for its final decode, and a speculation is lost work
+    // whenever speech goes on.
     if (sessionId == null ||
         _paused ||
-        _settings.lowPowerMode ||
+        !interimCaptionsEnabled ||
         _inFlightTranscriptions > 0 ||
         _pendingSegments.isNotEmpty ||
         (ffiEngine?.isAsrBusy ?? false)) {
       return;
     }
-    final rtf = _measuredRealtimeFactor;
-    if (rtf != null && rtf > maxInterimRealtimeFactor) return;
     final backoffUntil = _fallbackBackoffUntil[channel];
     if (backoffUntil != null && DateTime.now().isBefore(backoffUntil)) return;
     final epoch = _channelEpoch[channel] ?? 0;
     final speculation = _Speculation(segment: segment, epoch: epoch);
+    _retire(_speculations[channel]);
     _speculations[channel] = speculation;
     speculation.result = _decodeSpeculation(speculation);
     unawaited(
@@ -1819,11 +1851,7 @@ class LiveTranscriptionService {
       _recordDecodeSpeed(speculation.decodeMs, segment.durationMs);
     }
     if (speculation.reused) return;
-    perf.recordDecode(
-      interim: true,
-      audioMs: segment.durationMs,
-      decodeMs: speculation.decodeMs,
-    );
+    if (speculation.retired) _countExtraDecode(speculation);
     if (!_running ||
         _paused ||
         _activeSessionId != sessionId ||
@@ -2071,7 +2099,7 @@ class LiveTranscriptionService {
     }
   }
 
-  /// Transcribes one PCM16 [VadSegment] across TalkBar's priority chain while
+  /// Transcribes one PCM16 [VadSegment] across the engine priority chain while
   /// strictly respecting Private AI Mode & Trusted Local Hosts.
   ///
   /// With [interim] the in-process engine runs the segment as low-priority
@@ -2145,6 +2173,7 @@ class LiveTranscriptionService {
                 threads: _asrThreads(settings),
                 priority: priority,
                 skipIfBusy: interim,
+                efficient: settings.lowPowerMode,
               )
             : ffi.transcribeCrispAsrPcm16(
                 modelPath: modelPath,
@@ -2154,6 +2183,7 @@ class LiveTranscriptionService {
                 threads: _asrThreads(settings),
                 priority: priority,
                 skipIfBusy: interim,
+                efficient: settings.lowPowerMode,
               );
         if (engine == 'onnx-asr') {
           errorKey = 'sherpa';
@@ -2699,8 +2729,10 @@ class LiveTranscriptionService {
     bool? sessionPrivateOnly,
     AudioChannel channel = AudioChannel.system,
     SpeakerDirectory? speakers,
+    Iterable<String> names = const [],
   }) async {
     resetHttpBackoff();
+    await _useHotwords(settings, names: names, speakers: speakers);
     final effectiveSettings =
         sessionPrivateOnly == true && !settings.privateAiMode
         ? settings.copyWith(privateAiMode: true)
@@ -2723,6 +2755,7 @@ class LiveTranscriptionService {
         speechProbability: preset.sileroProbability,
         shimPath: sileroPath == null ? null : ffiEngine?.speechShimPath,
         sileroModelPath: sileroPath,
+        speechGain: effectiveSettings.speechGain,
       ),
     );
     return _importSegments(
@@ -2858,6 +2891,57 @@ class LiveTranscriptionService {
     ];
   }
 
+  /// Words and names a recording is likely to contain, for the recognizer
+  /// to favour: the glossary's spellings, the custom vocabulary and [names]
+  /// (a meeting's attendees, the people VoxBar knows by voice). At most
+  /// [maxHotwords], each 2-40 characters, without commas.
+  static List<String> hotwordsFor(
+    WorkspaceSettings settings, {
+    Iterable<String> names = const [],
+  }) {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String raw) {
+      final word = raw
+          .replaceAll(',', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (word.length < 2 || word.length > 40) return;
+      if (!seen.add(word.toLowerCase()) || out.length >= maxHotwords) return;
+      out.add(word);
+    }
+
+    for (final v in settings.glossaryReplacements.values) {
+      add(v);
+    }
+    for (final term in settings.customVocabulary) {
+      add(term.contains('=>') ? term.split('=>').last : term);
+    }
+    names.forEach(add);
+    return out;
+  }
+
+  /// Hotwords given to the recognizer at most (each costs a little at every
+  /// decoding step).
+  static const int maxHotwords = 60;
+
+  Future<void> _useHotwords(
+    WorkspaceSettings settings, {
+    Iterable<String> names = const [],
+    SpeakerDirectory? speakers,
+  }) async {
+    final ffi = ffiEngine;
+    if (ffi == null) return;
+    final people = [
+      ...names,
+      for (final v in speakers?.savedVoices ?? const <Voiceprint>[])
+        if (!v.isYou) v.name,
+    ];
+    await ffi.setAsrHotwords(
+      settings.asrHotwords ? hotwordsFor(settings, names: people) : const [],
+    );
+  }
+
   /// Applies custom vocabulary terms (canonical casing for ASCII terms or
   /// explicit `wrong=>right` mappings) to recognized text.
   static String applyCustomVocabulary(String text, List<String> terms) {
@@ -2909,6 +2993,7 @@ class _ImportVadConfig {
     required this.speechProbability,
     this.shimPath,
     this.sileroModelPath,
+    this.speechGain = false,
   });
 
   final AudioChannel channel;
@@ -2918,6 +3003,9 @@ class _ImportVadConfig {
   final double speechProbability;
   final String? shimPath;
   final String? sileroModelPath;
+
+  /// Quiet speech raised before it is detected and recognized.
+  final bool speechGain;
 }
 
 /// An imported recording, decoded and cut into speech segments.
@@ -2963,6 +3051,9 @@ _ImportAudio _segmentWav(Uint8List wavBytes, _ImportVadConfig config) {
     final segments = <VadSegment>[];
     var timestampMs = 0;
     var overallPeakRms = 0.0;
+    // Quiet speech raised for speech detection and the recognizer; speaker
+    // separation hears the recording as it is.
+    final gain = config.speechGain && silero != null ? SpeechGain() : null;
 
     for (
       var offset = 0;
@@ -2973,19 +3064,20 @@ _ImportAudio _segmentWav(Uint8List wavBytes, _ImportVadConfig config) {
       final slice = decoded.pcm16.sublist(offset, end);
       final rms = ChannelVadBuffer.computeRms(slice);
       if (rms > overallPeakRms) overallPeakRms = rms;
+      final samples = silero != null
+          ? pcm16To16kFloat(slice, decoded.sampleRate)
+          : null;
+      final raised = gain != null && samples != null
+          ? gain.apply(samples)
+          : samples;
       final frame = AudioPcmFrame(
         channel: channel,
         sampleRate: decoded.sampleRate,
-        pcm16: slice,
+        pcm16: SpeechGain.scalePcm16(slice, gain?.frameGainDb ?? 0),
         rms: rms,
         timestampMs: timestampMs,
       );
-      final seg = vad.ingestFrame(
-        frame,
-        samples16k: silero != null
-            ? pcm16To16kFloat(slice, decoded.sampleRate)
-            : null,
-      );
+      final seg = vad.ingestFrame(frame, samples16k: raised);
       if (seg != null) segments.add(seg);
       timestampMs += frame.durationMs > 0 ? frame.durationMs : 100;
     }

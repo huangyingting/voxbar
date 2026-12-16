@@ -1,43 +1,48 @@
 name: VoxBar CI & Multi-Platform Release
 
-# Every commit on main is tested and published as the rolling *nightly*
-# pre-release (the app never offers it as an update). A *stable* release
-# (v<major>.<minor>.<run>, marked latest) comes from Actions › Run workflow
-# › stable on main, or from pushing a v* tag. Pull requests are tested and
-# built, never published. docs/RELEASING.md has the details; CONTRIBUTING.md
-# says how to run the same checks locally.
+# Work happens on dev: every green push there updates the rolling *nightly*
+# pre-release (vX.Y.Z-dev.N; the app offers no updates to it), and
+# release-pr.yml keeps a "Release vX.Y.Z" pull request from dev to main up
+# to date. Merging that PR is the release: CI runs on main, then tags
+# vX.Y.Z (SemVer from Conventional Commits, see
+# app/scripts/ci/next_version.sh), publishes it as the latest release and
+# deploys VoxBar Cloud. Pull requests are tested and built, never
+# published. docs/RELEASING.md has the details; CONTRIBUTING.md says how to
+# run the same checks locally.
 on:
   push:
-    branches: [main]
+    branches: [main, dev, 'hotfix/**']
     tags: ['v*']
-    # Documentation alone doesn't need a build on main (tags always build).
+    # Documentation alone doesn't need a build (tags always build).
     paths:
       - '**'
       - '!docs/**'
       - '!**/*.md'
       - '!LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
-  # Pull requests always run, so the required "CI result" check reports.
+  # Pull requests into dev run here. Those into main come from dev or a
+  # hotfix/ branch, whose own push runs test the same commit (and report
+  # the required "CI result" check on it).
   pull_request:
-    branches: [main]
+    branches: [dev]
   workflow_dispatch:
     inputs:
       channel:
-        description: 'nightly: replace the nightly pre-release. stable: publish the release users are offered.'
+        description: 'nightly (from dev) or stable (from main: release main again, e.g. after a failed publish)'
         type: choice
         options: [nightly, stable]
         default: nightly
-      release_tag:
-        description: 'Stable only, optional: the tag (e.g. v1.5.0). Empty: v<major>.<minor>.<run number>.'
+      version:
+        description: 'Stable only, optional: the version (e.g. 1.6.1). Empty: from the commits since the last release.'
         required: false
         type: string
 
 permissions:
   contents: read
 
-# A newer push to a pull request cancels its older run. Runs on main are
-# never cancelled, so every commit there is tested; publishing takes turns
-# (see the release job).
+# A newer push to a pull request cancels its older run. Runs on dev and
+# main are never cancelled, so every commit there is tested; publishing
+# takes turns (see the release job).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,42 +56,59 @@ jobs:
     name: Version and channel
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       name: ${{ steps.v.outputs.name }}
       tag: ${{ steps.v.outputs.tag }}
       channel: ${{ steps.v.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - id: v
         env:
           EVENT: ${{ github.event_name }}
           INPUT_CHANNEL: ${{ inputs.channel }}
-          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          MAJOR_MINOR="$(awk '/^version:/ {print $2; exit}' app/pubspec.yaml | cut -d'+' -f1 | awk -F. '{print $1 "." $2}')"
+          # A release:major|minor|patch label on the merged Release PR wins.
+          if [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            LABEL="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq '[.[0].labels[]?.name | select(startswith("release:"))][0] // ""' || true)"
+            export RELEASE_BUMP="${LABEL#release:}"
+          fi
+          read -r NEXT BUMP LAST < <(bash app/scripts/ci/next_version.sh)
+          echo "Latest release ${LAST}; next ${NEXT} (${BUMP})"
           CHANNEL=none
+          NAME="${NEXT}-pr.${GITHUB_RUN_NUMBER}"
           TAG=""
           if [[ "$EVENT" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
-            CHANNEL=stable; TAG="$GITHUB_REF_NAME"
+            CHANNEL=stable; TAG="$GITHUB_REF_NAME"; NAME="${TAG#v}"
           elif [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main ]]; then
-            CHANNEL=nightly
-          elif [[ "$EVENT" == workflow_dispatch && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/tags/v* ) ]]; then
-            CHANNEL="$INPUT_CHANNEL"
-            [[ "$CHANNEL" == stable ]] && TAG="$INPUT_TAG"
-          fi
-          if [[ -n "$TAG" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::A release tag looks like v1.5.0, not '$TAG'."
+            CHANNEL=stable; NAME="$NEXT"; TAG="v$NAME"
+          elif [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/dev ]]; then
+            CHANNEL=nightly; NAME="${NEXT}-dev.${GITHUB_RUN_NUMBER}"; TAG=nightly
+          elif [[ "$EVENT" == workflow_dispatch && "$INPUT_CHANNEL" == stable && "$GITHUB_REF" == refs/heads/main ]]; then
+            CHANNEL=stable; NAME="${INPUT_VERSION:-$NEXT}"; NAME="${NAME#v}"; TAG="v$NAME"
+          elif [[ "$EVENT" == workflow_dispatch && "$INPUT_CHANNEL" == nightly && "$GITHUB_REF" == refs/heads/dev ]]; then
+            CHANNEL=nightly; NAME="${NEXT}-dev.${GITHUB_RUN_NUMBER}"; TAG=nightly
+          elif [[ "$EVENT" == workflow_dispatch ]]; then
+            echo "::error::Stable releases come from main, nightlies from dev."
             exit 1
           fi
-          NAME="${TAG#v}"
-          [[ -z "$NAME" ]] && NAME="${MAJOR_MINOR}.${GITHUB_RUN_NUMBER}"
-          [[ "$CHANNEL" == stable && -z "$TAG" ]] && TAG="v$NAME"
-          [[ "$CHANNEL" == nightly ]] && TAG=nightly
+          if [[ "$CHANNEL" == stable && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::A release version looks like 1.6.0, not '${TAG#v}'."
+            exit 1
+          fi
           echo "Version $NAME, channel $CHANNEL, tag ${TAG:-none}"
           { echo "name=$NAME"; echo "tag=$TAG"; echo "channel=$CHANNEL"; } >> "$GITHUB_OUTPUT"
+          echo "### ${CHANNEL^}: ${NAME}" >> "$GITHUB_STEP_SUMMARY"
 
-  # Fast checks that need no build: formatting, scripts, workflows, docs,
-  # alert rules and the infrastructure template.
+  # Fast checks that need no build: formatting, scripts, workflows, docs
+  # and the alert rules.
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -136,11 +158,6 @@ jobs:
           docker run --rm -v "$PWD/server/deploy/prometheus:/rules" -w /rules \
             --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
 
-      - name: Infrastructure template
-        run: |
-          az bicep install
-          az bicep build -f server/deploy/azure/main.bicep --stdout > /dev/null
-          az bicep lint -f server/deploy/azure/main.bicep
 
   analyze-and-test:
     name: Analyze & Test (Linux)
@@ -293,6 +310,21 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+
+      # Gradle fetches the NDK Flutter asks for when it is missing, in one
+      # try that now and then fails reading the download: install it first,
+      # with retries, and build the speech libraries with the same one.
+      - name: Install the Android NDK
+        run: |
+          NDK_VERSION="$(sed -n 's/.*val ndkVersion: String = "\(.*\)"/\1/p' \
+            "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt")"
+          [ -n "$NDK_VERSION" ] || { echo "::error::Flutter's NDK version not found"; exit 1; }
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 20
+          done
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Build the speech libraries (arm64-v8a, x86_64)
         run: |
@@ -471,7 +503,10 @@ jobs:
           # The test runner is not voxbar.exe: let Windows find the shims'
           # DLLs next to them, as it does for the app.
           export PATH="$PWD/build/windows/x64/runner/Release:$PATH"
-          flutter test -r expanded --exclude-tags golden
+          flutter test -r expanded --exclude-tags golden,native
+          # One file at a time: the live tests replay speech in real time, and
+          # the echo canceller's timing suffers when they share the CPU.
+          flutter test -r expanded --tags native --concurrency 1
           # Speech replayed in real time through the live pipeline: the UI
           # isolate stays free and text keeps up with the speech.
           VOXBAR_BENCH=1 VOXBAR_BENCH_SECONDS=120 \
@@ -572,7 +607,8 @@ jobs:
           VOXBAR_MODELS_DIR: /home/runner/voxbar-test-models
         run: |
           bash scripts/fetch_test_models.sh "$VOXBAR_MODELS_DIR"
-          flutter test -r expanded --tags native
+          # One file at a time: the live tests replay speech in real time.
+          flutter test -r expanded --tags native --concurrency 1
 
       # Speech replayed in real time through the live pipeline: the UI
       # isolate stays free and text keeps up with the speech.
@@ -608,7 +644,9 @@ jobs:
   build-ios:
     name: Build iOS
     needs: [analyze-and-test, version]
-    runs-on: macos-latest
+    # The image by name: jobs asking for macos-latest (or macos-15) often
+    # waited for a runner until GitHub cancelled them; macos-26 starts.
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       VOXBAR_VERSION: ${{ needs.version.outputs.name }}
@@ -628,17 +666,7 @@ jobs:
 
       - run: flutter pub get
 
-      # sherpa-onnx 2.x has no prebuilt iOS archive, so the script compiles
-      # it (about 15 minutes); the result is kept per version.
-      - name: Cache the iOS speech runtimes
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/voxbar-native-ios
-          key: voxbar-native-ios-${{ hashFiles('app/native/versions.env') }}
-
       - name: Build the speech libraries (iOS arm64)
-        env:
-          VOXBAR_NATIVE_WORK: /Users/runner/voxbar-native-ios
         run: bash scripts/build_native_runtimes.sh ios "$RUNNER_TEMP/native-ios"
 
       - name: Set the version
@@ -651,9 +679,7 @@ jobs:
       # Each shim as a framework, as the App Store requires.
       - name: Put the speech libraries into Runner.app
         run: |
-          N="$RUNNER_TEMP/native-ios"
-          bash scripts/ci/ios_frameworks.sh build/ios/iphoneos/Runner.app \
-            "$N/libvoxbar_sherpa.dylib" "$N/libvoxbar_crispasr.dylib" "$N/crispasr.framework" "$VOXBAR_VERSION"
+          bash scripts/ci/ios_frameworks.sh build/ios/iphoneos/Runner.app "$RUNNER_TEMP/native-ios" "$VOXBAR_VERSION"
 
       - name: Package unsigned .app archive
         run: |
@@ -670,9 +696,8 @@ jobs:
         if: env.TESTFLIGHT == 'true'
         run: |
           flutter build ipa --release --no-codesign ${{ env.VOXBAR_BUILD_ARGS }}
-          N="$RUNNER_TEMP/native-ios"
           bash scripts/ci/ios_frameworks.sh build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app \
-            "$N/libvoxbar_sherpa.dylib" "$N/libvoxbar_crispasr.dylib" "$N/crispasr.framework" "$VOXBAR_VERSION"
+            "$RUNNER_TEMP/native-ios" "$VOXBAR_VERSION"
 
       - name: Sign and upload to TestFlight
         if: env.TESTFLIGHT == 'true'
@@ -687,8 +712,14 @@ jobs:
 
   build-macos:
     name: Build macOS (Apple Silicon)
-    needs: [analyze-and-test, version]
-    runs-on: macos-15
+    # After the iOS build, not beside it: this account gets one macOS runner
+    # at a time, and a job left waiting for one is cancelled after 15 min.
+    # The iOS job is short; if it fails this one still runs.
+    needs: [analyze-and-test, version, build-ios]
+    if: ${{ !cancelled() && needs.analyze-and-test.result == 'success' && needs.version.result == 'success' }}
+    # Apple Silicon, the image iOS builds on too. The app still runs on
+    # macOS 13 and later (its deployment target).
+    runs-on: macos-26
     timeout-minutes: 90
     outputs:
       notarized: ${{ steps.notarize.outputs.notarized || 'false' }}
@@ -755,7 +786,27 @@ jobs:
           export VOXBAR_MODELS_DIR="$HOME/voxbar-test-models"
           export VOXBAR_NATIVE_LIB_DIR="$PWD/build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
           bash scripts/fetch_test_models.sh "$VOXBAR_MODELS_DIR"
-          flutter test -r expanded --exclude-tags golden
+          flutter test -r expanded --exclude-tags golden,native
+          # One file at a time: the live tests replay speech in real time.
+          flutter test -r expanded --tags native --concurrency 1
+
+      # Speed on Apple Silicon (the runner is a virtual M1), next to Linux's
+      # and Windows' in the run's summary. A VM has no Neural Engine, and its
+      # GPU is a paravirtual one that Cohere Transcribe (Metal) runs on at
+      # a fraction of a Mac's speed: its numbers are recorded, its latency
+      # bound loosened.
+      - name: Real-time transcription benchmark
+        env:
+          VOXBAR_BENCH: '1'
+          VOXBAR_REQUIRE_NATIVE: '1'
+        run: |
+          export VOXBAR_MODELS_DIR="$HOME/voxbar-test-models"
+          export VOXBAR_NATIVE_LIB_DIR="$PWD/build/macos/Build/Products/Release/VoxBar.app/Contents/Frameworks"
+          VOXBAR_BENCH_MODEL=sensevoice-small-int8 VOXBAR_BENCH_SECONDS=300 \
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
+          VOXBAR_BENCH_MODEL=cohere-transcribe-2-nano-q5_k VOXBAR_BENCH_SECONDS=120 \
+          VOXBAR_BENCH_MAX_P95_MS=15000 \
+            flutter test -r expanded test/native/realtime_benchmark_test.dart
 
       - name: Launch VoxBar.app and check it keeps running
         run: |
@@ -842,16 +893,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A nightly that is no longer main's newest commit stays unpublished
+      # A nightly that is no longer dev's newest commit stays unpublished
       # (runs finish out of order).
       - name: Check this is still the newest commit
         id: guard
         run: |
           PUBLISH=true
           if [[ "$CHANNEL" == nightly ]]; then
-            HEAD="$(git ls-remote origin refs/heads/main | cut -f1)"
+            HEAD="$(git ls-remote origin refs/heads/dev | cut -f1)"
             if [[ "$HEAD" != "$GITHUB_SHA" ]]; then
-              echo "::notice::main moved on to $HEAD; not publishing $GITHUB_SHA as nightly."
+              echo "::notice::dev moved on to $HEAD; not publishing $GITHUB_SHA as nightly."
               PUBLISH=false
             fi
           fi
@@ -938,58 +989,19 @@ jobs:
           track: internal
           status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
 
-  # Rolls the new server image out to Azure Container Apps: nightly to the
-  # staging environment, stable to production. Skipped until configured
-  # (docs/OPERATIONS.md › Continuous deployment).
+  # A stable release goes live on the WebStack VM (deploy-vm.yml: image
+  # scan, deploy, live checks). Skipped until VM_DEPLOY_ENABLED is set.
   deploy-server:
     name: Deploy VoxBar Cloud
     needs: [version, release]
-    if: needs.release.outputs.published == 'true' && vars.AZURE_CLIENT_ID != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: ${{ needs.version.outputs.channel == 'stable' && 'production' || 'staging' }}
+    if: needs.version.outputs.channel == 'stable' && needs.release.outputs.published == 'true' && vars.VM_DEPLOY_ENABLED == 'true'
     permissions:
       contents: read
       id-token: write
-    env:
-      VERSION: ${{ needs.version.outputs.name }}
-      IMAGE: ghcr.io/${{ github.repository_owner }}/voxbar-server
-      APP: ${{ vars.CONTAINERAPP_NAME }}
-      RESOURCE_GROUP: ${{ vars.CONTAINERAPP_RESOURCE_GROUP }}
-      URL: ${{ vars.CLOUD_URL }}
-    steps:
-      - name: Check the environment is configured
-        id: config
-        run: |
-          if [[ -z "$APP" || -z "$RESOURCE_GROUP" || -z "$URL" ]]; then
-            echo "::notice::This environment has no CONTAINERAPP_NAME, CONTAINERAPP_RESOURCE_GROUP or CLOUD_URL: not deploying."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        if: steps.config.outputs.ready == 'true'
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Roll out the new image
-        if: steps.config.outputs.ready == 'true'
-        run: az containerapp update --name "$APP" --resource-group "$RESOURCE_GROUP" --image "$IMAGE:$VERSION" --output none
-
-      # The new revision answers with the new version and its database.
-      - name: Check the deployment
-        if: steps.config.outputs.ready == 'true'
-        run: |
-          for _ in $(seq 1 30); do
-            GOT="$(curl -fsS "$URL/healthz" | jq -r .version || true)"
-            if [[ "$GOT" == "$VERSION" ]] && curl -fsS "$URL/readyz" >/dev/null; then
-              echo "VoxBar Cloud at $URL runs $VERSION and is ready."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::$URL didn't report version $VERSION and ready within 5 minutes (last: '${GOT:-no answer}')."
-          exit 1
+      packages: write
+    uses: ./.github/workflows/deploy-vm.yml
+    with:
+      image: ghcr.io/${{ github.repository_owner }}/voxbar-server:${{ needs.version.outputs.name }}
+      version: ${{ needs.version.outputs.name }}
+      ref: ${{ needs.version.outputs.tag }}
+    secrets: inherit

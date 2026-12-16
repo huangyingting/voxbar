@@ -19,6 +19,8 @@ import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/theme/voxbar_theme.dart';
 import 'package:voxbar/ui/workspace/workspace_diagnostics_sheet.dart';
 
+import '../support/temp_dir.dart';
+
 Uint8List _makeSinePcm16Bytes({
   int sampleRate = 16000,
   double durationSec = 1.0,
@@ -47,7 +49,7 @@ Future<void> _deleteTempDirSafely(Directory dir) async {
   if (!await dir.exists()) return;
   for (var attempt = 0; attempt < 12; attempt++) {
     try {
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
       return;
     } on FileSystemException catch (e) {
       final isWindowsLock =

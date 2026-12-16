@@ -14,6 +14,8 @@ import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   group('Live transcription cost controls', () {
     test('interim captions stop in low-power mode or when not visible', () {
@@ -73,13 +75,17 @@ void main() {
       );
     }, skip: Platform.isLinux || Platform.isMacOS ? null : 'libgomp only');
 
-    test('meters update once a second in the background', () {
+    test('meters update once a second in the background or low power', () {
       final capture = AudioCaptureService();
-      expect(capture.levelInterval, const Duration(milliseconds: 200));
+      expect(capture.levelInterval, const Duration(milliseconds: 250));
       capture.slowLevels = true;
       expect(capture.levelInterval, const Duration(seconds: 1));
       capture.slowLevels = false;
-      expect(capture.levelInterval, const Duration(milliseconds: 200));
+      expect(capture.levelInterval, const Duration(milliseconds: 250));
+      capture.savePower = true;
+      expect(capture.levelInterval, const Duration(seconds: 1));
+      capture.savePower = false;
+      expect(capture.levelInterval, const Duration(milliseconds: 250));
       capture.dispose();
     });
 
@@ -183,7 +189,7 @@ void main() {
       MeetingsController.maxCachedTurns = savedMax;
       state.dispose();
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
 
     test('only the newest transcripts load at startup', () {

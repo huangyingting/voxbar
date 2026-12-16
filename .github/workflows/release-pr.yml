@@ -1,0 +1,68 @@
+name: Release PR
+
+# Keeps one pull request from dev to main up to date: "Release vX.Y.Z",
+# with the version the merge will publish (app/scripts/ci/next_version.sh:
+# Conventional Commits, or a release:major|minor|patch label on the PR) and
+# the changes grouped by type. Merging it (with a merge commit) releases.
+# Its checks come from CI on dev's newest commit, which is the PR's head.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Create or update the Release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Write the PR
+        run: |
+          git fetch -q origin main
+          AHEAD="$(git rev-list --count --no-merges origin/main..HEAD)"
+          PR="$(gh pr list --base main --head dev --state open --json number --jq '.[0].number // ""')"
+          if [[ "$AHEAD" == 0 ]]; then
+            echo "dev has nothing main doesn't; no Release PR needed."
+            exit 0
+          fi
+          LABEL=""
+          if [[ -n "$PR" ]]; then
+            LABEL="$(gh pr view "$PR" --json labels --jq '[.labels[].name | select(startswith("release:"))][0] // ""')"
+          fi
+          export RELEASE_BUMP="${LABEL#release:}"
+          read -r NEXT BUMP LAST < <(bash app/scripts/ci/next_version.sh)
+          WHY="from the commits since $LAST"
+          [[ -n "$RELEASE_BUMP" ]] && WHY="set by the \`$LABEL\` label"
+          {
+            echo "Merging this releases **v$NEXT** (a $BUMP release, $WHY): CI runs on \`main\`, then the release is tagged and published as the latest, the apps are offered the update, and VoxBar Cloud is deployed."
+            echo
+            echo "Merge with **Create a merge commit**, so \`dev\` and \`main\` keep the same history. To change the version, add a \`release:major\`, \`release:minor\` or \`release:patch\` label; this description updates on the next push to \`dev\` (or *Run workflow* on *Release PR*)."
+            echo
+            bash app/scripts/ci/release_notes.sh preview "v$NEXT"
+            echo "### Before merging"
+            echo
+            echo "- [ ] The nightly built from this commit works on the devices you care about"
+            echo "- [ ] CHANGELOG.md has the highlights under *Unreleased*, moved under v$NEXT"
+          } > body.md
+          TITLE="Release v$NEXT"
+          if [[ -n "$PR" ]]; then
+            gh pr edit "$PR" --title "$TITLE" --body-file body.md
+            echo "Updated #$PR: $TITLE"
+          else
+            gh pr create --base main --head dev --title "$TITLE" --body-file body.md
+          fi

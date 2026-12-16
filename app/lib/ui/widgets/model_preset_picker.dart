@@ -24,10 +24,12 @@ extension ModelPresetText on ModelPreset {
 
   String get tagline => switch (id) {
     'light' => tx(
-      'Fastest live captions, smallest download. For phones, thin laptops and older computers.',
+      'The most accurate for Chinese meetings, the fastest and the smallest download. For phones and older computers too.',
     ),
-    'best' => tx('The most accurate transcripts. Needs a powerful computer.'),
-    _ => tx('More accurate transcripts in 14 languages.'),
+    'best' => tx(
+      'The most accurate on clear speech in 14 languages. Needs a powerful computer.',
+    ),
+    _ => tx('More accurate for English and 13 other languages.'),
   };
 }
 

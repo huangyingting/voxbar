@@ -16,6 +16,8 @@ import 'package:voxbar/ui/notes/document_view.dart';
 import 'package:voxbar/ui/screens/chats_screen.dart';
 import 'package:voxbar/ui/workspace/workspace_session_modals.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   group('Domain persistence', () {
     late Directory tempDir;
@@ -28,7 +30,7 @@ void main() {
 
     tearDown(() async {
       if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        await deleteTempDir(tempDir);
       }
     });
 
@@ -249,7 +251,7 @@ void main() {
         state.dispose();
         await db.close();
         if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
+          await deleteTempDir(tempDir);
         }
       });
 

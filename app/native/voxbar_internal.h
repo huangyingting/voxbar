@@ -17,4 +17,8 @@ void voxbar_unlock(void);
 void voxbar_clear_error(void);
 void voxbar_set_error(const char* stage, const char* detail);
 
+/* Whether onnxruntime must use its slower, exact kernels for INT8 models
+ * (session.x64quantprecision): x86 without VNNI. */
+int voxbar_int8_needs_precise_kernels(void);
+
 #endif

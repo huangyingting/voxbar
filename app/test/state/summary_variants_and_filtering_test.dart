@@ -11,6 +11,8 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -42,7 +44,7 @@ void main() {
     state.dispose();
     await db.close();
     if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     }
   });
 

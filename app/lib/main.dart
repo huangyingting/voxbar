@@ -216,6 +216,9 @@ class _VoxBarAppState extends State<VoxBarApp> with WidgetsBindingObserver {
     // Behind another window (in a call, say) the meters move once a second.
     widget.state.audioCapture.slowLevels =
         lifecycleState != AppLifecycleState.resumed;
+    CrashReporter.watchingStalls =
+        widget.state.appInForeground ||
+        widget.state.recording.activeLiveSessionId != null;
   }
 
   @override

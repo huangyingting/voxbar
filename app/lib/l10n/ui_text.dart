@@ -381,6 +381,18 @@ class UiText {
     'Helps make VoxBar better: weekly counts of recordings, crashes and features used, never your notes, transcripts or audio. You can change this in Settings › Privacy.':
         '帮助改进 VoxBar：每周统计录音次数、崩溃和功能使用情况，绝不包含你的笔记、转写或录音。可在“设置 › 隐私”中更改。',
     'Share anonymous usage statistics': '分享匿名使用统计',
+    'Transcript accuracy': '转写准确度',
+    'These help the most in real meetings, where people speak away from the microphone.':
+        '在真实会议中效果最明显，因为大家说话时离麦克风较远。',
+    'Raise quiet speech': '放大小声的语音',
+    "Speech recorded across a room is raised so it isn't missed. The recording stays as it was.":
+        '隔着房间录到的小声语音会被放大，避免漏掉。录音本身保持原样。',
+    'Favour known words and names': '优先识别常用词和人名',
+    "The glossary's spellings and the names of the meeting's people and of voices you named are preferred where they fit (Cohere Transcribe models).":
+        '词汇表里的写法、会议参与者以及你命名过的声音的名字，会在合适时优先识别（Cohere Transcribe 模型）。',
+    "Use the phone's voice processing": '使用手机自带的语音处理',
+    "Records through the phone's echo cancelling and noise suppression for calls, often on a low-power audio chip. Whether it helps transcripts depends on the phone: try it in a noisy place.":
+        '通过手机为通话准备的回声消除和降噪来录音，通常运行在低功耗的音频芯片上。对转写是否有帮助因手机而异，可以在嘈杂的地方试试。',
     'Once a week: the app version and platform, how many recordings worked or failed, crashes, how fast speech recognition runs, and which features are used. No notes, transcripts, audio, names or emails. Off unless you turn it on.':
         '每周一次：应用版本和平台、录音成功或失败的次数、崩溃、语音识别的速度，以及使用了哪些功能。不含笔记、转写、录音、姓名或邮箱。默认关闭。',
     "See what's sent": '查看发送的内容',
@@ -946,7 +958,7 @@ class UiText {
     'Last:': '最近：',
     'ZIP backup written ({0} media files, {1} KB):':
         '已写入 ZIP 备份（{0} 个媒体文件，{1} KB）：',
-    'Loopback-only JSON-RPC 2.0 MCP server ({0}) + stdio CLI (bin/voxbar_mcp.dart) exposing TalkBar-compatible tools:': '仅限本机的 JSON-RPC 2.0 MCP 服务（{0}）及 stdio 命令行（bin/voxbar_mcp.dart），提供兼容 TalkBar 的工具：',
+    'Loopback-only JSON-RPC 2.0 MCP server ({0}) + stdio CLI (bin/voxbar_mcp.dart) with the tools:': '仅限本机的 JSON-RPC 2.0 MCP 服务（{0}）及 stdio 命令行（bin/voxbar_mcp.dart），提供以下工具：',
     'Locks after {0} min idle': '空闲 {0} 分钟后锁定',
     'Pairing Code:': '配对码：',
     'Peak RMS {0} · avg RMS {1} · {2} samples': '峰值音量 {0} · 平均音量 {1} · {2} 个采样',
@@ -1313,11 +1325,11 @@ class UiText {
     'Light': '轻快',
     'Best quality': '高精度',
     'Balanced': '均衡',
-    'Fastest live captions, smallest download. For phones, thin laptops and older computers.':
-        '实时字幕最快，下载最小。适合手机、轻薄本和较旧的电脑。',
-    'The most accurate transcripts. Needs a powerful computer.':
-        '转写最准确。需要一台性能强的电脑。',
-    'More accurate transcripts in 14 languages.': '14 种语言，转写更准确。',
+    'The most accurate for Chinese meetings, the fastest and the smallest download. For phones and older computers too.':
+        '中文会议转写最准确，速度最快，下载最小。手机和较旧的电脑也能用。',
+    'The most accurate on clear speech in 14 languages. Needs a powerful computer.':
+        '14 种语言，在清晰的语音上最准确。需要一台性能强的电脑。',
+    'More accurate for English and 13 other languages.': '英文等 14 种语言，转写更准确。',
     'Prefer cloud speech-to-text? Use your own API key instead.':
         '更想用云端语音识别？可以改用你自己的 API 密钥。',
     'Use cloud': '使用云端',

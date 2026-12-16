@@ -11,6 +11,7 @@ import '../../services/crash_reporter.dart';
 import '../../services/diagnostics_service.dart';
 import '../../services/native_platform_bridge.dart';
 import '../../services/op_trace.dart';
+import '../../services/transcription_languages.dart';
 import '../app_state.dart';
 import '../../l10n/ui_text.dart';
 
@@ -362,6 +363,10 @@ class SystemController extends WorkspaceDomain {
     models.modelRecommendation = aiRouter.recommendModels(
       models.hardwareProfile,
       preferredLocale: localeCode,
+      chineseMeetings: TranscriptionLanguages.chineseMeetings(
+        settings.transcriptionLanguage,
+        locale: localeCode,
+      ),
     );
     message(
       localeCode.startsWith('zh')
@@ -371,7 +376,7 @@ class SystemController extends WorkspaceDomain {
   }
 
   /// One-tap configuration for Chinese pocket/mobile usage:
-  /// switches UI & ASR to Chinese, selects lightweight SenseVoice Small (228 MB),
+  /// switches UI & ASR to Chinese, selects lightweight SenseVoice Small (230 MB),
   /// enables low-power Pocket Mode, Wi-Fi-only downloads,
   /// and keeps the screen awake while recording.
   Future<void> applyChineseMobilePocketPreset({
@@ -394,6 +399,10 @@ class SystemController extends WorkspaceDomain {
     models.modelRecommendation = aiRouter.recommendModels(
       models.hardwareProfile,
       preferredLocale: normalizedLocale,
+      chineseMeetings: TranscriptionLanguages.chineseMeetings(
+        settings.transcriptionLanguage,
+        locale: normalizedLocale,
+      ),
     );
     message(
       normalizedLocale == 'zh-TW'

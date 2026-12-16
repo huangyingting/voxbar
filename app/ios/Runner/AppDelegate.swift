@@ -120,7 +120,10 @@ import UserNotifications
           ?? (NSTemporaryDirectory() + "voxbar_capture.wav")
         self.micEnabled = (args?["micEnabled"] as? Bool) ?? true
         self.isMicMuted = false
-        let started = self.startCapture(outputPath: outputPath)
+        let started = self.startCapture(
+          outputPath: outputPath,
+          voiceProcessing: (args?["voiceProcessing"] as? Bool) ?? false
+        )
         result([
           "ok": started,
           "filePath": self.currentOutputPath,
@@ -472,7 +475,7 @@ import UserNotifications
     }
   }
 
-  private func startCapture(outputPath: String) -> Bool {
+  private func startCapture(outputPath: String, voiceProcessing: Bool = false) -> Bool {
     _ = stopCapture()
     let session = AVAudioSession.sharedInstance()
     do {
@@ -485,6 +488,21 @@ import UserNotifications
 
       let engine = AVAudioEngine()
       let input = engine.inputNode
+      // When asked: the system's voice processing (echo cancelling, noise
+      // suppression, gain), with other apps' audio ducked as little as
+      // possible. Before reading the format: enabling it changes it.
+      if voiceProcessing {
+        do {
+          try input.setVoiceProcessingEnabled(true)
+          if #available(iOS 17.0, *) {
+            input.voiceProcessingOtherAudioDuckingConfiguration =
+              AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+                enableAdvancedDucking: false, duckingLevel: .min)
+          }
+        } catch {
+          NSLog("VoxBar: voice processing unavailable: \(error)")
+        }
+      }
       let inputFormat = input.outputFormat(forBus: 0)
       guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
         _ = stopCapture()
@@ -518,7 +536,11 @@ import UserNotifications
       isPaused = false
       isInterrupted = false
 
-      input.installTap(onBus: 0, bufferSize: 1600, format: inputFormat) { [weak self] buffer, _ in
+      // 100 ms of audio per buffer at the hardware rate (as on Android):
+      // each buffer wakes the app and crosses into Dart, and Apple's
+      // supported range starts there (1600 frames was 33 ms at 48 kHz).
+      let tapFrames = AVAudioFrameCount(max(1600, inputFormat.sampleRate / 10))
+      input.installTap(onBus: 0, bufferSize: tapFrames, format: inputFormat) { [weak self] buffer, _ in
         guard let self = self,
               !self.isPaused,
               !self.isInterrupted,

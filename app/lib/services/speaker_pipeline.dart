@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../models/domain_models.dart';
 import 'native_ffi_engine_service.dart';
 
-/// Speaker separation and identity for transcripts, as in TalkBar:
+/// Speaker separation and identity for transcripts:
 /// a streaming diarizer (Sortformer / Nemotron 3) decides who spoke when, and
 /// WeSpeaker voiceprints keep speakers stable across pauses and recognize
 /// known people (including "You").
@@ -25,6 +25,25 @@ const double voiceMatchThreshold = 0.5;
 /// Shortest speech that gets a voiceprint (shorter clips embed unreliably).
 const int minVoiceprintSamples = speechSampleRate;
 
+/// Longest speech a voiceprint is taken from: its middle 3 s. A voiceprint
+/// costs about 30 ms of CPU per second of audio, and 3 s describe a voice.
+const int maxVoiceprintSamples = 3 * speechSampleRate;
+
+/// Voiceprints taken for one speaker in a recording: after these, more of
+/// the same voice change its average little and cost CPU on every turn.
+/// A turn whose speaker isn't known yet always gets one.
+const int voiceprintsPerSpeaker = 10;
+
+/// The part of [audio] a voiceprint is taken from.
+Float32List voiceprintAudio(Float32List audio) {
+  if (audio.length <= maxVoiceprintSamples) return audio;
+  final start = (audio.length - maxVoiceprintSamples) ~/ 2;
+  return audio.sublist(start, start + maxVoiceprintSamples);
+}
+
+bool _wantsVoiceprint(SessionVoice? voice) =>
+    voice == null || (voice.voiceprint?.count ?? 0) < voiceprintsPerSpeaker;
+
 const sortformer4ModelId = 'sortformer-4spk';
 const sortformer8ModelId = 'ultra-sortformer-8spk';
 const nemotronModelId = 'nemotron3-diarization';
@@ -34,7 +53,7 @@ const sileroVadModelId = 'silero-vad';
 /// Speech detection in noisy places hears the mic denoised by this model.
 const denoiserModelId = 'dpdfnet-baseline';
 
-/// Diarizer for a session, following TalkBar: Automatic runs Sortformer for
+/// Diarizer for a session: Automatic runs Sortformer for
 /// up to four speakers and Nemotron 3 when the session expects more; any
 /// choice falls back to another installed model. `null` for solo sessions or
 /// when no diarizer is installed.
@@ -249,9 +268,10 @@ class DiarizerStream {
 
   static Future<DiarizerStream?> open(
     NativeFfiEngineService ffi,
-    String modelPath,
-  ) async {
-    final opened = await ffi.openDiarizer(modelPath);
+    String modelPath, {
+    bool lowPower = false,
+  }) async {
+    final opened = await ffi.openDiarizer(modelPath, lowPower: lowPower);
     return opened == null ? null : DiarizerStream._(ffi, opened.$1, opened.$2);
   }
 
@@ -361,6 +381,7 @@ class ChannelSpeakerTracker {
     this.embeddingModelPath,
     this.fixedSpeaker,
     this.canBeYou = true,
+    this.lowPower = false,
   });
 
   /// Needed when [diarizerModelPath] or [embeddingModelPath] is set.
@@ -378,6 +399,11 @@ class ChannelSpeakerTracker {
   /// voice like theirs on the call (or their own voice echoed back) is
   /// someone else.
   final bool canBeYou;
+
+  /// Low-power mode: the next diarizer stream runs at a fraction of the CPU
+  /// and decides speakers a little later ([NativeFfiEngineService
+  /// .openDiarizer]). A stream already open keeps its pace.
+  bool lowPower;
 
   DiarizerStream? _stream;
   Future<DiarizerStream?>? _opening;
@@ -452,11 +478,12 @@ class ChannelSpeakerTracker {
     _streamBase = _samples;
     _skipped.clear();
     _slots.clear();
-    _opening = DiarizerStream.open(ffi!, diarizerModelPath!).then((s) {
-      _stream = s;
-      _opening = null;
-      return s;
-    });
+    _opening = DiarizerStream.open(ffi!, diarizerModelPath!, lowPower: lowPower)
+        .then((s) {
+          _stream = s;
+          _opening = null;
+          return s;
+        });
   }
 
   void _sendBatch() {
@@ -498,11 +525,11 @@ class ChannelSpeakerTracker {
         audio != null &&
             audio.length >= minVoiceprintSamples &&
             embeddingModelPath != null
-        ? audio
+        ? voiceprintAudio(audio)
         : null;
     if (!isDiarized) {
       final speaker = fixedSpeaker;
-      if (speaker != null && useAudio != null) {
+      if (speaker != null && useAudio != null && _wantsVoiceprint(speaker)) {
         _work = _work.then((_) async {
           final e = await _embed(useAudio);
           if (e != null) directory.addEmbedding(speaker, e);
@@ -535,8 +562,10 @@ class ChannelSpeakerTracker {
       if (slot == null) return; // not yet diarized
       _pending.removeAt(0);
       if (slot < 0) continue; // no speech heard: keep the provisional speaker
-      final embedding = turn.audio == null ? null : await _embed(turn.audio!);
       var voice = directory.voices[_slots[slot]];
+      final embedding = turn.audio == null || !_wantsVoiceprint(voice)
+          ? null
+          : await _embed(turn.audio!);
       if (voice == null) {
         final taken = {..._slots.values, if (!canBeYou) SpeakerDirectory.youId};
         final first = _firstSpeaker;

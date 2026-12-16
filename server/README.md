@@ -16,14 +16,13 @@ Without Docker: `VOXBAR_DEV=1 VOXBAR_JWT_SECRET=… OPENAI_API_KEY=… go run ./
 | Variable | Default | |
 | --- | --- | --- |
 | `VOXBAR_JWT_SECRET` | – | Required, ≥ 32 characters. Signs access tokens (HS256, 1 hour). |
-| `VOXBAR_DATABASE_URL` | – | Postgres; migrations run at startup. Required unless `VOXBAR_DEV=1`. |
+| `VOXBAR_DATABASE_URL` (or `DATABASE_URL`) | – | Postgres; migrations run at startup. Required unless `VOXBAR_DEV=1`. |
 | `VOXBAR_ADDR` | `:8080` | Listen address. |
 | `VOXBAR_MODELS_CONFIG` | `config/models.yaml` | Providers, plans and routes (below). |
 | `VOXBAR_PUBLIC_URL` | `https://voxbar.app` | Where Stripe sends people back after checkout. |
 | `VOXBAR_AI_RPM` / `VOXBAR_AUTH_RPM` | 30 / 10 | Requests per minute per account (AI) and per IP (sign-in). |
 | `VOXBAR_TRUST_PROXY` | off | `1` behind a load balancer: client IP from `X-Forwarded-For`. |
 | `VOXBAR_METRICS_TOKEN` | – | Enables `GET /metrics` for `Authorization: Bearer <token>` (Prometheus text). |
-| `VOXBAR_STATUS_FILE` | – | JSON `{notice: {level, en, zh}, min_app_version}` the apps are told (`GET /v1/status`); re-read within seconds of a change. Apps older than `min_app_version` get `426 app_update_required` from sign-in and AI. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO` | – | Billing; upgrades are hidden in the app without them. |
 | Model keys | – | Whatever `api_key_env` names in `models.yaml` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`). |
 | `AZURE_OPENAI_BASE_URL` | – | With [`config/models.azure.yaml`](config/models.azure.yaml): `https://<resource>.openai.azure.com/openai/v1`. |
@@ -66,7 +65,7 @@ Errors are `{"error": {"code", "message", "request_id"}}`. Every response carrie
 | `POST /v1/billing/webhook` | Stripe events (`checkout.session.completed`, `customer.subscription.*`), signature-checked. Point a Stripe webhook here. |
 | `POST /v1/feedback` | `{message, contact?, report?}` → `{id, reference}` (`FB-1A2B3C4D`). A problem report from the app; works signed out, and is tied to the account (and deleted with it) when signed in. At most 5 per IP in 10 minutes; message ≤ 5000 characters, report ≤ 512 KB. Codes: `empty`, `too_large`, `rate_limited`. |
 | `POST /v1/telemetry` | Anonymous weekly statistics from apps whose users opted in (Settings › Privacy): `{install, period_start, period_end, app, platform, os, arch, lang, preset, counters, rtf, ops, errors}` → 204. A random install ID, no account, content or names; unknown fields, unknown counters and free-text labels are refused (`bad_request`). One row per install and week (sending again replaces it); 20 per IP an hour. |
-| `GET /v1/status` | `{notice, min_app_version}` from `VOXBAR_STATUS_FILE`, for every app (no sign-in; cached 60 s). |
+| `GET /v1/status` | `{notice, min_app_version}` (set with `voxbar-server status`), for every app (no sign-in; cached 60 s). Apps older than `min_app_version` get `426 app_update_required` from sign-in and AI. |
 | `GET /healthz` | Liveness, with the build's `version`. |
 | `GET /readyz` | Readiness: 503 `not_ready` while the database doesn't answer. |
 | `GET /metrics` | Prometheus metrics (with `VOXBAR_METRICS_TOKEN`; see Observe it). |
@@ -101,17 +100,21 @@ Levels: `ERROR` for the server's own 5xx (and recovered panics, with the stack),
 | `voxbar_stripe_webhooks_total` | `type`, `outcome` |
 | `voxbar_build_info` | `version`, `go` |
 
-Released images are on GHCR: `ghcr.io/huangyingting/voxbar-server:<version>`, `:latest` (stable) and `:nightly`. They carry the release version. To build one yourself: `docker build --build-arg VERSION=1.4.60 .`. Deploying and continuous deployment are covered in [docs/OPERATIONS.md](../docs/OPERATIONS.md).
+Released images are on GHCR: `ghcr.io/huangyingting/voxbar-server:<version>`, `:latest` (stable) and `:nightly`. They carry the release version. To build one yourself: `docker build --build-arg VERSION=1.4.60 .`. The image's HEALTHCHECK runs `voxbar-server healthcheck` (it asks `/readyz`). VoxBar Cloud runs on the WebStack VM; deploying, rollback and the playbooks are in [docs/OPERATIONS.md](../docs/OPERATIONS.md).
 
 ## Operator commands
 
-Run against the database in `VOXBAR_DATABASE_URL` (in a container: `docker compose exec server /voxbar-server feedback`):
+Run against the database in `VOXBAR_DATABASE_URL` or `DATABASE_URL` (in a container: `docker compose exec web /voxbar-server feedback`):
 
 | Command | |
 | --- | --- |
 | `voxbar-server feedback [-n 20]` | The newest problem reports: reference, time, account (or signed out), app version and platform, first line. |
 | `voxbar-server feedback show FB-1A2B3C4D` | One report in full, with its diagnostic report. |
 | `voxbar-server stats [-days 30]` | Accounts (new, plans, active this month) and AI requests and tokens per feature this month; then what opted-in apps reported: installs, versions and platforms, crash-free installs, failed recordings and transcriptions, decode speed per model, the most used operations with their failure rates, and error codes. |
+| `voxbar-server status` | The notice and minimum app version the apps are told. |
+| `voxbar-server status set -level warning -en "…" -zh "…" [-min-version 1.6.0]` | Sets them; every server picks the change up within seconds. `-no-notice` removes the notice, `-min-version ""` the minimum. |
+| `voxbar-server status clear` | Removes both. |
+| `voxbar-server healthcheck` | Exits 0 when the server in this container answers `/readyz` (the image's HEALTHCHECK). |
 
 ## Develop
 

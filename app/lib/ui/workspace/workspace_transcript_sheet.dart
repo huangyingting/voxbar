@@ -364,67 +364,69 @@ class _LiveInterimCaptionRow extends StatelessWidget {
     return ValueListenableBuilder<LivePartialTranscript?>(
       valueListenable: state.live.partial,
       builder: (context, partial, _) {
-        return ValueListenableBuilder<AudioLevelsSnapshot>(
-          valueListenable: state.live.levels,
-          builder: (context, levels, _) {
-            final text = partial?.text.trim() ?? '';
-            final speaker = (partial?.speakerLabel ?? '').trim();
-            final level = levels.combined.clamp(0.0, 1.0);
-            return Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-              decoration: BoxDecoration(
-                color: colors.oliveSoft.withAlpha(140),
-                border: Border(bottom: BorderSide(color: colors.border)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: _MiniLevelDots(
-                      level: isRecording ? level : 0.05,
+        final text = partial?.text.trim() ?? '';
+        final speaker = (partial?.speakerLabel ?? '').trim();
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+          decoration: BoxDecoration(
+            color: colors.oliveSoft.withAlpha(140),
+            border: Border(bottom: BorderSide(color: colors.border)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: VbTicker(
+                  size: _MiniLevelDots.size,
+                  child: ValueListenableBuilder<AudioLevelsSnapshot>(
+                    valueListenable: state.live.levels,
+                    builder: (context, levels, _) => _MiniLevelDots(
+                      level: isRecording
+                          ? levels.combined.clamp(0.0, 1.0)
+                          : 0.05,
                       color: isRecording ? colors.olive : colors.inkMuted,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          speaker.isNotEmpty
-                              ? speaker
-                              : (isRecording
-                                    ? (isZh ? '实时聆听中…' : 'Listening live…')
-                                    : (isZh ? '已暂停' : 'Paused')),
-                          style: TextStyle(
-                            fontSize: VbFont.caption,
-                            fontWeight: FontWeight.w600,
-                            color: colors.olive,
-                          ),
-                        ),
-                        if (text.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            text,
-                            style: TextStyle(
-                              fontSize: VbFont.reading,
-                              height: 1.45,
-                              fontStyle: (partial?.isInterimResult ?? false)
-                                  ? FontStyle.italic
-                                  : FontStyle.normal,
-                              color: colors.ink,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
-            );
-          },
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      speaker.isNotEmpty
+                          ? speaker
+                          : (isRecording
+                                ? (isZh ? '实时聆听中…' : 'Listening live…')
+                                : (isZh ? '已暂停' : 'Paused')),
+                      style: TextStyle(
+                        fontSize: VbFont.caption,
+                        fontWeight: FontWeight.w600,
+                        color: colors.olive,
+                      ),
+                    ),
+                    if (text.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: VbFont.reading,
+                          height: 1.45,
+                          fontStyle: (partial?.isInterimResult ?? false)
+                              ? FontStyle.italic
+                              : FontStyle.normal,
+                          color: colors.ink,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -543,6 +545,9 @@ class _TranscriptTurnRow extends StatelessWidget {
 class _MiniLevelDots extends StatelessWidget {
   const _MiniLevelDots({required this.level, required this.color});
 
+  /// Three 3 px bars 2 px apart, up to 14 px tall.
+  static const Size size = Size(15, 14);
+
   final double level;
   final Color color;
 
@@ -557,7 +562,7 @@ class _MiniLevelDots extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Stepped, not tweened: 5 frames a second instead of ~35.
+        // Stepped, not tweened: 4 frames a second instead of ~35.
         for (final h in bars)
           Container(
             width: 3,

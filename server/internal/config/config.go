@@ -34,9 +34,6 @@ type Config struct {
 	// MetricsToken guards /metrics (Authorization: Bearer); without one
 	// there is no /metrics.
 	MetricsToken string
-	// StatusFile is the JSON notice and minimum app version the apps are
-	// told (GET /v1/status); re-read when it changes.
-	StatusFile string
 
 	Stripe Stripe
 	Models Models
@@ -102,8 +99,9 @@ func (p Plan) Includes(feature string) bool {
 // Load reads the configuration from the environment.
 func Load() (Config, error) {
 	c := Config{
-		Addr:                  env("VOXBAR_ADDR", ":8080"),
-		DatabaseURL:           os.Getenv("VOXBAR_DATABASE_URL"),
+		Addr: env("VOXBAR_ADDR", ":8080"),
+		// WebStack and most hosts provide DATABASE_URL.
+		DatabaseURL:           env("VOXBAR_DATABASE_URL", os.Getenv("DATABASE_URL")),
 		Dev:                   os.Getenv("VOXBAR_DEV") == "1",
 		PublicURL:             strings.TrimRight(env("VOXBAR_PUBLIC_URL", "https://voxbar.app"), "/"),
 		AccessTokenTTL:        time.Hour,
@@ -111,7 +109,6 @@ func Load() (Config, error) {
 		AIRequestsPerMinute:   envInt("VOXBAR_AI_RPM", 30),
 		AuthRequestsPerMinute: envInt("VOXBAR_AUTH_RPM", 10),
 		MetricsToken:          os.Getenv("VOXBAR_METRICS_TOKEN"),
-		StatusFile:            os.Getenv("VOXBAR_STATUS_FILE"),
 		Stripe: Stripe{
 			SecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
 			WebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
@@ -133,7 +130,7 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("VOXBAR_JWT_SECRET must be at least 32 characters")
 	}
 	if c.DatabaseURL == "" && !c.Dev {
-		return c, fmt.Errorf("VOXBAR_DATABASE_URL is required (or VOXBAR_DEV=1 for an in-memory store)")
+		return c, fmt.Errorf("VOXBAR_DATABASE_URL (or DATABASE_URL) is required (or VOXBAR_DEV=1 for an in-memory store)")
 	}
 	models, err := LoadModels(env("VOXBAR_MODELS_CONFIG", "config/models.yaml"))
 	if err != nil {

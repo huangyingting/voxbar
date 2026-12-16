@@ -14,6 +14,8 @@ import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/services/wav_waveform_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// Generates a valid mono PCM16 RIFF/WAVE buffer with a 440Hz tone burst in the
 /// middle half and near-silence at the edges so peak extraction & clipping can
 /// be verified deterministically.
@@ -143,7 +145,7 @@ ignored line without separator
         // Middle buckets should be noticeably louder than quiet edge buckets.
         expect(env.peaks[16], greaterThan(env.peaks[0] * 3));
       } finally {
-        await tmpDir.delete(recursive: true);
+        await deleteTempDir(tmpDir);
       }
     });
 
@@ -355,7 +357,7 @@ Sink Input #7
         state.dispose();
         // Windows keeps an open database file locked.
         await state.db.close();
-        await tmpDir.delete(recursive: true);
+        await deleteTempDir(tmpDir);
       }
     });
 
@@ -402,7 +404,7 @@ Sink Input #7
         state.dispose();
         // Windows keeps an open database file locked.
         await state.db.close();
-        await tmpDir.delete(recursive: true);
+        await deleteTempDir(tmpDir);
       }
     });
 
@@ -448,7 +450,7 @@ Sink Input #7
         } finally {
           state.dispose();
           await state.db.close();
-          await tmpDir.delete(recursive: true);
+          await deleteTempDir(tmpDir);
         }
       },
     );
@@ -474,7 +476,7 @@ Sink Input #7
     } finally {
       state.dispose();
       await state.db.close();
-      await tmpDir.delete(recursive: true);
+      await deleteTempDir(tmpDir);
     }
   });
 
@@ -544,7 +546,7 @@ Sink Input #7
         state.dispose();
         // Windows keeps an open database file locked.
         await state.db.close();
-        await tmpDir.delete(recursive: true);
+        await deleteTempDir(tmpDir);
       }
     });
   });
@@ -603,7 +605,7 @@ Sink Input #7
           state.dispose();
           await state.db.close();
           if (await tmpDir.exists()) {
-            await tmpDir.delete(recursive: true);
+            await deleteTempDir(tmpDir);
           }
         }
       },

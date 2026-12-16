@@ -11,6 +11,7 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/diagnostics_service.dart';
 import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/native_ffi_engine_service.dart';
+import 'package:voxbar/services/performance_monitor.dart';
 
 import '../support/native_env.dart';
 
@@ -114,7 +115,10 @@ void main() {
         '\n[bench] model=$modelId seconds=$seconds turns=${turns.length} rtf=${live.measuredRealtimeFactor?.toStringAsFixed(3)}\n'
         '[bench] $report\n',
       );
+      _summarize(modelId, seconds, live.measuredRealtimeFactor, report);
       expect(turns, isNotEmpty);
+      // The speech model ran (not a placeholder for missing libraries).
+      expect(report.finalDecodeSeconds, greaterThan(0), reason: '$report');
       // The UI isolate only forwards frames (segmenting is on the pipeline
       // isolate): no more than 1 in 500 takes a display frame (a shared CI
       // machine pauses now and then), and the event loop stays responsive.
@@ -158,4 +162,49 @@ Uint8List _playlist() {
     out.add(Uint8List(16000 * 2 * (1 + i % 3)));
   }
   return out.toBytes();
+}
+
+/// A row of the CI run's summary: the same numbers for every platform.
+void _summarize(String model, int seconds, double? rtf, PerformanceReport r) {
+  final path = Platform.environment['GITHUB_STEP_SUMMARY'];
+  if (path == null || path.isEmpty) return;
+  String cpu() {
+    try {
+      if (Platform.isMacOS) {
+        return (Process.runSync('sysctl', [
+                  '-n',
+                  'machdep.cpu.brand_string',
+                ]).stdout
+                as String)
+            .trim();
+      }
+      if (Platform.isLinux) {
+        return RegExp(r'model name\s*:\s*(.*)')
+                .firstMatch(File('/proc/cpuinfo').readAsStringSync())
+                ?.group(1)
+                ?.trim() ??
+            '';
+      }
+      return Platform.environment['PROCESSOR_IDENTIFIER'] ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  final file = File(path);
+  if (!file.readAsStringSync().contains('| Platform | CPU |')) {
+    file.writeAsStringSync(
+      '### Real-time transcription benchmark\n\n'
+      '| Platform | CPU | Model | Seconds | CPU s per minute | Decode speed (RTF) | Text latency p95 | Extra decodes |\n'
+      '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |\n',
+      mode: FileMode.append,
+    );
+  }
+  file.writeAsStringSync(
+    '| ${Platform.operatingSystem} | ${cpu()} (${Platform.numberOfProcessors}) '
+    '| $model | $seconds | ${r.cpuPerMinute?.toStringAsFixed(1) ?? '-'} '
+    '| ${rtf?.toStringAsFixed(3) ?? '-'} | ${r.textLatencyP95Ms} ms '
+    '| ${((r.decodeMultiplier - 1) * 100).round()}% |\n',
+    mode: FileMode.append,
+  );
 }

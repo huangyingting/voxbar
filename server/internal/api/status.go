@@ -1,9 +1,8 @@
 package api
 
 import (
-	"encoding/json"
+	"context"
 	"net/http"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,9 +10,9 @@ import (
 	"time"
 )
 
-// ServiceStatus is what operators tell the apps (VOXBAR_STATUS_FILE, JSON):
-// a notice shown in the app ("AI answers are slow right now"), and the
-// oldest app version VoxBar Cloud still serves.
+// ServiceStatus is what operators tell the apps (`voxbar-server status
+// set`, kept in the store): a notice shown in the app ("AI answers are slow
+// right now"), and the oldest app version VoxBar Cloud still serves.
 type ServiceStatus struct {
 	Notice        *ServiceNotice `json:"notice"`
 	MinAppVersion string         `json:"min_app_version"`
@@ -27,47 +26,36 @@ type ServiceNotice struct {
 	ZH    string `json:"zh"`
 }
 
-// statusFile reads the status file again when it changes (checked at most
-// every few seconds), so a notice goes out without a restart.
-type statusFile struct {
-	path    string
+// statusCache reads the status from the store at most every few seconds,
+// so a change reaches every instance quickly without a query per request.
+type statusCache struct {
 	mu      sync.Mutex
 	checked time.Time
-	modTime time.Time
 	status  ServiceStatus
 }
 
-func (f *statusFile) get(now time.Time) ServiceStatus {
-	if f == nil || f.path == "" {
-		return ServiceStatus{}
+func (s *Server) serviceStatus() ServiceStatus {
+	c := &s.status
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := s.now()
+	if !c.checked.IsZero() && now.Sub(c.checked) < 5*time.Second {
+		return c.status
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if now.Sub(f.checked) < 5*time.Second {
-		return f.status
-	}
-	f.checked = now
-	info, err := os.Stat(f.path)
+	c.checked = now
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	st, err := s.Store.ServiceStatus(ctx)
 	if err != nil {
-		f.status = ServiceStatus{}
-		return f.status
+		// Keep telling what was last known.
+		return c.status
 	}
-	if info.ModTime().Equal(f.modTime) {
-		return f.status
+	c.status = ServiceStatus{MinAppVersion: st.MinAppVersion}
+	if st.NoticeEN != "" || st.NoticeZH != "" {
+		c.status.Notice = &ServiceNotice{Level: st.NoticeLevel, EN: st.NoticeEN, ZH: st.NoticeZH}
 	}
-	data, err := os.ReadFile(f.path)
-	var st ServiceStatus
-	if err == nil && json.Unmarshal(data, &st) == nil {
-		if st.Notice != nil && st.Notice.EN == "" && st.Notice.ZH == "" {
-			st.Notice = nil
-		}
-		f.status = st
-		f.modTime = info.ModTime()
-	}
-	return f.status
+	return c.status
 }
-
-func (s *Server) serviceStatus() ServiceStatus { return s.status.get(s.now()) }
 
 // statusHandler tells the app the notice and the minimum version.
 func (s *Server) statusHandler(w http.ResponseWriter, _ *http.Request) {

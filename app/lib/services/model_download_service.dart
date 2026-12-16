@@ -189,9 +189,28 @@ class ModelDownloadService {
     );
   }
 
+  /// The install state of [specs]. Files in [superseded] (path under the
+  /// models folder → the file that replaced it) are deleted once their
+  /// replacement is there: they would only take space, and an old file left
+  /// in a model's folder could be loaded instead of the new one.
   Future<List<LocalModelSpec>> refreshCatalog(
-    List<LocalModelSpec> specs,
-  ) async {
+    List<LocalModelSpec> specs, {
+    Map<String, String> superseded = const {},
+  }) async {
+    if (superseded.isNotEmpty) {
+      final root = (await modelsDirectory()).path;
+      for (final MapEntry(key: old, value: replacement) in superseded.entries) {
+        final file = File(p.join(root, old));
+        try {
+          if (await file.exists() &&
+              await File(p.join(root, replacement)).exists()) {
+            await file.delete();
+          }
+        } on FileSystemException {
+          // Tried again next time.
+        }
+      }
+    }
     final updated = <LocalModelSpec>[];
     for (final spec in specs) {
       final inspection = await _inspectSingleModel(spec);

@@ -267,6 +267,7 @@ class DeviceBenchmarkService {
     required LocalEngineAvailability engines,
     List<LocalModelSpec> catalog = AppCatalogs.localModels,
     String uiLocale = 'en',
+    bool chineseMeetings = false,
     HardwareProbeSnapshot? cachedProbe,
   }) async {
     final HardwareProbeSnapshot probe;
@@ -283,6 +284,7 @@ class DeviceBenchmarkService {
       engines: engines,
       catalog: catalog,
       uiLocale: uiLocale,
+      chineseMeetings: chineseMeetings,
     );
   }
 
@@ -293,6 +295,7 @@ class DeviceBenchmarkService {
     required LocalEngineAvailability engines,
     List<LocalModelSpec> catalog = AppCatalogs.localModels,
     String uiLocale = 'en',
+    bool chineseMeetings = false,
     DateTime? now,
   }) {
     final isZh = uiLocale.toLowerCase().startsWith('zh');
@@ -325,9 +328,12 @@ class DeviceBenchmarkService {
     // Cohere's engine is present: it is ~7× faster at similar zh/en accuracy.
     // The full Cohere Transcribe 2.0 (2B) was the most accurate model but
     // ~3.5× slower than Nano, so only fast desktops get it by default.
+    // Chinese meetings get SenseVoice on any machine: on real meetings it
+    // did better than both Cohere models.
     final roomy = totalMb >= 6144 && score >= 30;
     final powerful = totalMb >= 16384 && availMb >= 6144 && score >= 65;
     final preferredAsrCandidates = <String>[
+      if (engines.onnxAsrReady && chineseMeetings) 'sensevoice-small-int8',
       if (engines.crispAsrReady && powerful) 'cohere-transcribe-2-q5_k',
       if (engines.crispAsrReady && roomy) 'cohere-transcribe-2-nano-q5_k',
       if (engines.onnxAsrReady) 'sensevoice-small-int8',

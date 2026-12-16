@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # CI: puts the speech libraries into Runner.app/Frameworks the way the App
 # Store accepts them: each shim wrapped as a framework
-# (voxbar_sherpa.framework/voxbar_sherpa, which the app loads), plus
-# CrispASR's own crispasr.framework.
-# Usage: ios_frameworks.sh <Runner.app> <libvoxbar_sherpa.dylib> <libvoxbar_crispasr.dylib> <crispasr.framework> <version>
+# (voxbar_sherpa.framework/voxbar_sherpa, which the app loads), plus the
+# frameworks they load (crispasr.framework, SherpaOnnxC.framework).
+# Usage: ios_frameworks.sh <Runner.app> <staging dir from build_native_runtimes.sh ios> <version>
 set -euo pipefail
 APP="$1"
-SHERPA="$2"
-CRISPASR="$3"
-CRISP_FW="$4"
-VERSION="$5"
+STAGED="$2"
+VERSION="$3"
+SHERPA="$STAGED/libvoxbar_sherpa.dylib"
+CRISPASR="$STAGED/libvoxbar_crispasr.dylib"
 FW="$APP/Frameworks"
 mkdir -p "$FW"
 
@@ -46,5 +46,7 @@ PLIST
 
 wrap "$SHERPA" voxbar_sherpa
 wrap "$CRISPASR" voxbar_crispasr
-rm -rf "$FW/crispasr.framework"
-cp -R "$CRISP_FW" "$FW/"
+for fw in "$STAGED"/*.framework; do
+  rm -rf "${FW:?}/$(basename "$fw")"
+  cp -R "$fw" "$FW/"
+done

@@ -75,7 +75,7 @@ type Server struct {
 	feedbackLimit  *limiter
 	telemetryLimit *limiter
 	metrics        *serverMetrics
-	status         *statusFile
+	status         statusCache
 }
 
 // New builds a server from cfg.
@@ -133,7 +133,6 @@ func (s *Server) Handler() http.Handler {
 		s.Version = "dev"
 	}
 	s.metrics = newServerMetrics(s.Version)
-	s.status = &statusFile{path: s.Config.StatusFile}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})

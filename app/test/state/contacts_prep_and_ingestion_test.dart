@@ -21,6 +21,8 @@ import 'package:voxbar/services/vault_security_service.dart';
 import 'package:voxbar/services/zip_backup_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Allow real loopback HttpServer calls in connector & calendar sync tests.
@@ -54,7 +56,7 @@ void main() {
     state.dispose();
     await db.close();
     if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     }
   });
 

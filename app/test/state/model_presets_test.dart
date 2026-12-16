@@ -9,6 +9,8 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -35,7 +37,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   /// Puts placeholder files where [id]'s model is installed.
@@ -66,6 +68,17 @@ void main() {
       'light',
       'balanced',
     ], contains(state.models.recommendedModelPresetId));
+  });
+
+  test('Chinese meetings get the light preset (SenseVoice)', () async {
+    await state.settingsController.updateSettings(
+      state.settings.copyWith(transcriptionLanguage: 'zh,en'),
+    );
+    expect(state.models.recommendedModelPresetId, 'light');
+    expect(
+      AppCatalogs.modelPresetById('light')!.asrModelId,
+      'sensevoice-small-int8',
+    );
   });
 
   test('applying an installed preset switches every model at once', () async {

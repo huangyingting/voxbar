@@ -44,9 +44,15 @@ func command(args []string) error {
 		fmt.Println(admin.Usage)
 		return nil
 	}
+	if args[0] == "healthcheck" {
+		return healthcheck()
+	}
 	url := os.Getenv("VOXBAR_DATABASE_URL")
 	if url == "" {
-		return errors.New("VOXBAR_DATABASE_URL is not set")
+		url = os.Getenv("DATABASE_URL")
+	}
+	if url == "" {
+		return errors.New("VOXBAR_DATABASE_URL (or DATABASE_URL) is not set")
 	}
 	ctx := context.Background()
 	st, err := store.OpenPostgres(ctx, url)
@@ -55,6 +61,28 @@ func command(args []string) error {
 	}
 	defer st.Close()
 	return admin.Run(ctx, st, args, os.Stdout)
+}
+
+// healthcheck asks the server in this container whether it is ready (the
+// image's Docker HEALTHCHECK: the image has no curl).
+func healthcheck() error {
+	addr := os.Getenv("VOXBAR_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	if addr[0] == ':' {
+		addr = "127.0.0.1" + addr
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://" + addr + "/readyz")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("readyz: %s", resp.Status)
+	}
+	return nil
 }
 
 func run(log *slog.Logger) error {
@@ -73,7 +101,7 @@ func run(log *slog.Logger) error {
 		}
 		st = pg
 	} else {
-		log.Warn("VOXBAR_DATABASE_URL not set: using an in-memory store (development only)")
+		log.Warn("no database URL: using an in-memory store (development only)")
 		st = store.NewMemory()
 	}
 	defer st.Close()

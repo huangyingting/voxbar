@@ -16,6 +16,8 @@ import 'package:voxbar/services/meeting_reminder_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// An OpenAI-compatible model: answers each capability by its system prompt.
 class _Model {
   final calls = <({String system, String user})>[];
@@ -164,7 +166,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   group('Subjects', () {

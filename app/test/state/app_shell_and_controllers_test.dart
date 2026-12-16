@@ -18,6 +18,8 @@ import 'package:voxbar/ui/settings/settings_page.dart';
 import 'package:voxbar/ui/shell/hint_card.dart';
 import 'package:voxbar/ui/workspace/command_palette.dart';
 
+import '../support/temp_dir.dart';
+
 class _Counter extends ChangeNotifier {
   int a = 0;
   int b = 0;
@@ -91,14 +93,19 @@ void main() {
         );
         try {
           expect((await db.loadSettings()).uiLocale, 'zh-CN');
-          // Meetings are transcribed in Chinese and English.
+          // Meetings are transcribed in Chinese and English, with the model
+          // that does Chinese meetings best.
           expect((await db.loadSettings()).transcriptionLanguage, 'zh,en');
+          expect(
+            (await db.loadSettings()).activeAsrModelId,
+            'sensevoice-small-int8',
+          );
           final sessions = await db.listSessions();
           expect(sessions.map((s) => s.title), contains('语音模型与跨平台录音架构评审'));
           expect(await db.hasSampleData(), isTrue);
         } finally {
           await db.close();
-          await dir.delete(recursive: true);
+          await deleteTempDir(dir);
         }
       },
     );
@@ -121,7 +128,7 @@ void main() {
         expect((await db.loadSettings()).transcriptionLanguage, 'auto');
       } finally {
         await db.close();
-        await dir.delete(recursive: true);
+        await deleteTempDir(dir);
       }
     });
 
@@ -136,6 +143,10 @@ void main() {
         );
         expect((await db.loadSettings()).uiLocale, 'en');
         expect((await db.loadSettings()).transcriptionLanguage, 'en');
+        expect(
+          (await db.loadSettings()).activeAsrModelId,
+          'cohere-transcribe-2-nano-q5_k',
+        );
         await db.close();
         // A later launch on a Chinese system must not override the saved UI.
         db = await LocalDatabase.open(customPath: path, systemLocale: 'zh-CN');
@@ -144,7 +155,7 @@ void main() {
           expect((await db.loadSettings()).transcriptionLanguage, 'en');
         } finally {
           await db.close();
-          await dir.delete(recursive: true);
+          await deleteTempDir(dir);
         }
       },
     );
@@ -175,7 +186,7 @@ void main() {
     tearDown(() async {
       state.dispose();
       await db.close();
-      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      if (await tempDir.exists()) await deleteTempDir(tempDir);
     });
 
     test('AppState is a facade over focused controllers', () async {

@@ -351,6 +351,7 @@ class NativeFfiEngineService {
       optionalSymbols: const [
         'voxbar_release_cached_models',
         'voxbar_crispasr_transcribe_pcm16',
+        'voxbar_crispasr_set_hotwords',
       ],
       searchDirs: searchDirs,
       allowProcessFallback: false,
@@ -479,6 +480,10 @@ class NativeFfiEngineService {
   /// True while the ASR worker is running or has queued jobs.
   bool get isAsrBusy => _asrWorkerInstance?.isBusy ?? false;
 
+  /// Sortformer step in low-power mode, in 80 ms frames (the models' own
+  /// is 124).
+  static const int lowPowerDiarizerChunk = 248;
+
   /// Threads for one speech-model run (VOXBAR_ASR_THREADS overrides). More
   /// threads mostly add contention: in live transcription on a 4-core /
   /// 8-thread machine, SenseVoice with 2 threads used 56% less CPU than with
@@ -487,6 +492,31 @@ class NativeFfiEngineService {
   static int get recommendedThreads =>
       int.tryParse(Platform.environment['VOXBAR_ASR_THREADS'] ?? '') ??
       (Platform.numberOfProcessors >= 4 ? 2 : 1);
+
+  /// The words and names the recognizer favours from its next decode
+  /// (Cohere Transcribe: contextual biasing in its decoder; SenseVoice has
+  /// none). An empty list clears them. Returns whether the engine took them.
+  Future<bool> setAsrHotwords(List<String> words, {double boost = 2}) async {
+    final shimPath = _resolveShimPathForCapability(
+      capCrispAsr,
+      'voxbar_crispasr_set_hotwords',
+      preferredKeys: const [voxbarCrispAsrKey],
+    );
+    if (shimPath == null) return false;
+    try {
+      final reply = await _asrWorker.submit('crispHotwords', {
+        'lib': shimPath,
+        'hotwords': words.join(','),
+        'boost': boost,
+      }, priority: EngineJobPriority.urgent);
+      final ok = (reply as Map)['ok'] == true;
+      if (!ok) _recordEngineError('crispasr', '${reply['error']}');
+      return ok;
+    } catch (e) {
+      _recordEngineError('crispasr', '$e');
+      return false;
+    }
+  }
 
   /// Loads an ASR model into its engine cache by decoding half a second of
   /// silence on the ASR worker, so the first real segment is not delayed by
@@ -754,6 +784,7 @@ class NativeFfiEngineService {
         'lib': path,
         'model': modelPath,
         'threads': _normalizeThreads(2),
+        'efficient': true,
         'pcm': TransferableTypedData.fromList([samples]),
       });
       final map = (reply as Map).cast<String, Object?>();
@@ -769,15 +800,22 @@ class NativeFfiEngineService {
   }
 
   /// Opens a streaming diarizer: a Sortformer .onnx file or a Nemotron 3
-  /// folder. Returns `(stream id, max speakers)`.
-  Future<(int, int)?> openDiarizer(String modelPath) async {
+  /// folder. Returns `(stream id, max speakers)`. [lowPower] runs it on one
+  /// thread with Sortformer steps twice as long ([lowPowerDiarizerChunk]):
+  /// about 40% less CPU, speakers about 10 s later.
+  Future<(int, int)?> openDiarizer(
+    String modelPath, {
+    bool lowPower = false,
+  }) async {
     final path = _speechShimPath;
     if (path == null) return null;
     try {
       final reply = await _speakerWorker.submit('diarOpen', {
         'lib': path,
         'model': modelPath,
-        'threads': _normalizeThreads(recommendedThreads),
+        'threads': lowPower ? 1 : _normalizeThreads(recommendedThreads),
+        'chunkFrames': lowPower ? lowPowerDiarizerChunk : 0,
+        'efficient': true,
       });
       final map = (reply as Map).cast<String, Object?>();
       if (map['ok'] != true) {
@@ -805,6 +843,7 @@ class NativeFfiEngineService {
         {
           'id': id,
           'speakers': speakers,
+          'efficient': true,
           if (samples != null) 'pcm': TransferableTypedData.fromList([samples]),
         },
       );
@@ -877,6 +916,7 @@ class NativeFfiEngineService {
     int? threads,
     EngineJobPriority priority = EngineJobPriority.normal,
     bool skipIfBusy = false,
+    bool efficient = false,
   }) async {
     if (!await _validAsrInput('crispasr', pcm16, modelPath, sampleRate)) {
       return null;
@@ -901,6 +941,7 @@ class NativeFfiEngineService {
           'language': normLang,
           'threads': effectiveThreads,
           'sampleRate': sampleRate,
+          'efficient': efficient,
         },
         pcm16: pcm16,
         resultLanguage: resultLanguage,
@@ -928,6 +969,7 @@ class NativeFfiEngineService {
           'language': normLang,
           'threads': effectiveThreads,
           'sampleRate': sampleRate,
+          'efficient': efficient,
         },
         pcm16: pcm16,
         resultLanguage: resultLanguage,
@@ -949,6 +991,7 @@ class NativeFfiEngineService {
     int? threads,
     EngineJobPriority priority = EngineJobPriority.normal,
     bool skipIfBusy = false,
+    bool efficient = false,
   }) async {
     if (!await _validAsrInput('sherpa', pcm16, modelDirOrFile, sampleRate)) {
       return null;
@@ -972,6 +1015,7 @@ class NativeFfiEngineService {
         'language': language.isEmpty || language == 'auto' ? 'auto' : language,
         'sampleRate': sampleRate,
         'threads': _normalizeThreads(threads ?? recommendedThreads),
+        'efficient': efficient,
       },
       pcm16: pcm16,
       resultLanguage: language,

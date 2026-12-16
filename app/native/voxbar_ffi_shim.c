@@ -33,6 +33,10 @@
 
 #include "voxbar_internal.h"
 
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+#endif
 #ifdef VOXBAR_WITH_CRISPASR
 #include "crispasr_session.h"
 #endif
@@ -81,6 +85,41 @@ static int voxbar_str_eq(const char* a, const char* b) {
   return strcmp(a, b) == 0;
 }
 #endif
+
+#if defined(_M_X64) || defined(__x86_64__)
+#if defined(_MSC_VER)
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
+#endif
+
+/* x86 without VNNI (AVX2, or AVX-512 without it: most AMD before Zen 4,
+ * Intel before Ice Lake): onnxruntime's fast kernel overflows there on INT8
+ * models with full 8-bit signed weights (Nemotron 3), which then output
+ * garbage. VoxBar's own INT8 models use 7-bit weights, which it handles. */
+int voxbar_int8_needs_precise_kernels(void) {
+#if defined(_M_X64) || defined(__x86_64__)
+#if defined(_MSC_VER)
+  int s[4]; /* eax, ebx, ecx, edx */
+  __cpuidex(s, 0, 0);
+  if (s[0] < 7) return 1;
+  __cpuidex(s, 7, 0);
+  if (s[2] & (1 << 11)) return 0; /* AVX512_VNNI */
+  __cpuidex(s, 7, 1);
+  return (s[0] & (1 << 4)) ? 0 : 1; /* AVX_VNNI */
+#else
+  unsigned int r[4] = {0, 0, 0, 0}; /* eax, ebx, ecx, edx */
+  if (__get_cpuid_max(0, NULL) < 7) return 1;
+  __cpuid_count(7, 0, r[0], r[1], r[2], r[3]);
+  if (r[2] & (1u << 11)) return 0; /* AVX512_VNNI */
+  __cpuid_count(7, 1, r[0], r[1], r[2], r[3]);
+  return (r[0] & (1u << 4)) ? 0 : 1; /* AVX_VNNI */
+#endif
+#else
+  return 0;
+#endif
+}
 
 /* Per-thread description of the most recent failure so Dart can surface why a
  * call returned NULL (model load failure vs. decode failure vs. bad input)
@@ -136,6 +175,12 @@ static const char* voxbar_normalize_lang_code(
 static crispasr_session* g_crispasr_session = NULL;
 static char* g_crispasr_path = NULL;
 static int32_t g_crispasr_threads = 0;
+/* Words and names the decoder favours (Cohere Transcribe 2 / Nano: logits
+ * of a hotword's tokens raised by the boost), comma-separated; NULL: none.
+ * Applied to the session at its next decode. */
+static char* g_crispasr_hotwords = NULL;
+static float g_crispasr_boost = 2.0f;
+static int g_crispasr_hotwords_applied = 0;
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
@@ -587,6 +632,33 @@ VOXBAR_EXPORT int32_t voxbar_shim_capabilities(void) {
   return caps;
 }
 
+/* Runs the calling thread at the utility quality of service on Apple
+ * platforms, which the system schedules for energy efficiency (the
+ * efficiency cores, lower clocks); onnxruntime's and ggml's worker threads
+ * created meanwhile inherit it. For model work that keeps up with a
+ * recording without having to finish as soon as possible. Returns the
+ * class to restore with voxbar_efficient_end; -1 elsewhere (no change). */
+VOXBAR_EXPORT int32_t voxbar_efficient_begin(void) {
+#if defined(__APPLE__)
+  qos_class_t saved = qos_class_self();
+  if (pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) != 0) return -1;
+  return (int32_t)saved;
+#else
+  return -1;
+#endif
+}
+
+VOXBAR_EXPORT void voxbar_efficient_end(int32_t saved) {
+#if defined(__APPLE__)
+  if (saved < 0) return;
+  qos_class_t qos = (qos_class_t)saved;
+  (void)pthread_set_qos_class_self_np(
+      qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : qos, 0);
+#else
+  (void)saved;
+#endif
+}
+
 VOXBAR_EXPORT void voxbar_release_cached_models(void) {
 #ifdef VOXBAR_HAS_ANY_ENGINE
   voxbar_lock();
@@ -623,6 +695,29 @@ VOXBAR_EXPORT void voxbar_free_string(char* ptr) {
  * pointer stays owned by the shim; do not free it. */
 VOXBAR_EXPORT const char* voxbar_last_error(void) {
   return g_voxbar_last_error;
+}
+
+/* Sets the words and names the recognizer favours: comma-separated (empty
+ * or NULL: none), with a boost of the decoder's scores for them (0: the
+ * default, 2, measured upstream on a meeting with domain terms; 3 made the
+ * decoder loop). For the Cohere Transcribe models; others ignore it.
+ * Returns 0, or -1 without CrispASR. */
+VOXBAR_EXPORT int32_t voxbar_crispasr_set_hotwords(const char* hotwords,
+                                                   float boost) {
+#ifdef VOXBAR_WITH_CRISPASR
+  voxbar_lock();
+  free(g_crispasr_hotwords);
+  g_crispasr_hotwords =
+      hotwords && hotwords[0] ? voxbar_strdup(hotwords) : NULL;
+  g_crispasr_boost = boost > 0 ? boost : 2.0f;
+  g_crispasr_hotwords_applied = 0;
+  voxbar_unlock();
+  return 0;
+#else
+  (void)hotwords;
+  (void)boost;
+  return -1;
+#endif
 }
 
 VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
@@ -691,6 +786,13 @@ VOXBAR_EXPORT char* voxbar_crispasr_transcribe_pcm16(
     g_crispasr_session = session;
     g_crispasr_path = path_copy;
     g_crispasr_threads = n_threads;
+    g_crispasr_hotwords_applied = 0;
+  }
+  if (!g_crispasr_hotwords_applied) {
+    crispasr_session_set_hotwords(g_crispasr_session,
+                                  g_crispasr_hotwords ? g_crispasr_hotwords : "",
+                                  g_crispasr_boost);
+    g_crispasr_hotwords_applied = 1;
   }
 
   crispasr_session_result* res = NULL;
@@ -776,6 +878,30 @@ static void voxbar_sherpa_apply_lang(int family, const char* lang) {
     g_sherpa_cfg.model_config.sense_voice.language = g_sherpa_cfg_lang;
   }
 }
+
+/* onnxruntime's pool threads spin between a recognizer's operators and
+ * after each decode, burning CPU and battery for nothing between the
+ * segments of a recording. sherpa-onnx takes onnxruntime settings from a
+ * file named in the provider ("cpu:<file>"), so one is written next to the
+ * model; when it can't be, the recognizer runs with the defaults. */
+static char g_sherpa_provider[2200];
+
+static const char* voxbar_sherpa_provider(const char* dir) {
+  char path[2100];
+  int n = snprintf(path, sizeof(path), "%s/voxbar-onnxruntime.config", dir);
+  if (n < 0 || (size_t)n >= sizeof(path)) return "cpu";
+  FILE* f = fopen(path, "w");
+  if (!f) return "cpu";
+  int ok = fputs("SessionConfig.session.intra_op.allow_spinning=0\n"
+                 "SessionConfig.session.inter_op.allow_spinning=0\n", f) >= 0;
+  if (ok && voxbar_int8_needs_precise_kernels()) {
+    ok = fputs("SessionConfig.session.x64quantprecision=1\n", f) >= 0;
+  }
+  ok = fclose(f) == 0 && ok;
+  if (!ok) return "cpu";
+  n = snprintf(g_sherpa_provider, sizeof(g_sherpa_provider), "cpu:%s", path);
+  return n > 0 && (size_t)n < sizeof(g_sherpa_provider) ? g_sherpa_provider : "cpu";
+}
 #endif
 /* Transcribes mono float PCM with a SenseVoice or GigaAM model (threads:
  * 0 = 4). The recognizer is cached per model directory and thread count; a
@@ -842,7 +968,7 @@ VOXBAR_EXPORT char* voxbar_sherpa_transcribe_pcm16(
     cfg->feat_config.feature_dim = 80;
     cfg->model_config.tokens = files->tokens;
     cfg->model_config.num_threads = n_threads;
-    cfg->model_config.provider = "cpu";
+    cfg->model_config.provider = voxbar_sherpa_provider(files->resolved_dir);
     cfg->model_config.debug = 0;
 
     int family;

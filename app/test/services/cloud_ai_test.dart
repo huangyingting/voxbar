@@ -13,6 +13,8 @@ import 'package:voxbar/services/audio_capture_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// A cloud chat model that translates, proofreads and recaps.
 class _FakeCloud {
   final requests = <String>[];
@@ -137,7 +139,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    await dir.delete(recursive: true);
+    await deleteTempDir(dir);
   });
 
   Future<void> connect() async {

@@ -15,6 +15,8 @@ import 'package:voxbar/ui/shell/app_navigation.dart';
 import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
 import 'package:voxbar/ui/workspace/workspace_shell.dart';
 
+import '../support/temp_dir.dart';
+
 void main() {
   late Directory tempDir;
   late LocalDatabase db;
@@ -40,9 +42,7 @@ void main() {
   tearDown(() async {
     state.dispose();
     await db.close();
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
-    }
+    await deleteTempDir(tempDir);
   });
 
   testWidgets(

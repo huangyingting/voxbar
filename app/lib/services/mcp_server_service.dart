@@ -9,12 +9,8 @@ import 'package:uuid/uuid.dart';
 import '../data/local_database.dart';
 import '../models/domain_models.dart';
 
-/// Shared JSON-RPC 2.0 MCP tool engine exposing the exact 4 TalkBar 0.3.7
-/// `talkbar-cli.exe` MCP operations under both VoxBar and TalkBar aliases:
-///   - `voxbar_find` / `talkbar_find`
-///   - `voxbar_read` / `talkbar_read`
-///   - `voxbar_change` / `talkbar_change`
-///   - `voxbar_delete` / `talkbar_delete`
+/// Shared JSON-RPC 2.0 MCP tool engine with VoxBar's four tools:
+/// `voxbar_find`, `voxbar_read`, `voxbar_change` and `voxbar_delete`.
 ///
 /// Used both by the embedded loopback HTTP server (`McpServerService`) and
 /// the standalone stdio CLI (`bin/voxbar_mcp.dart`).
@@ -27,7 +23,6 @@ class VoxBarMcpEngine {
   static List<McpToolDescriptor> get toolDescriptors => const [
     McpToolDescriptor(
       name: 'voxbar_find',
-      talkbarAlias: 'talkbar_find',
       description: 'Search sessions, notes, tasks, memories, projects, topics, or calendar events in the local VoxBar SQLite database.',
       inputSchema: {
         'type': 'object',
@@ -57,7 +52,6 @@ class VoxBarMcpEngine {
     ),
     McpToolDescriptor(
       name: 'voxbar_read',
-      talkbarAlias: 'talkbar_read',
       description: 'Read the full details of a session (including transcript turns & summary), note, task, memory card, or folder by ID.',
       inputSchema: {
         'type': 'object',
@@ -73,7 +67,6 @@ class VoxBarMcpEngine {
     ),
     McpToolDescriptor(
       name: 'voxbar_change',
-      talkbarAlias: 'talkbar_change',
       description: 'Create or update a local note, task, memory card, or topic in VoxBar.',
       inputSchema: {
         'type': 'object',
@@ -95,7 +88,6 @@ class VoxBarMcpEngine {
     ),
     McpToolDescriptor(
       name: 'voxbar_delete',
-      talkbarAlias: 'talkbar_delete',
       description: 'Soft-delete or remove a local note, task, memory card, session, or topic by ID.',
       inputSchema: {
         'type': 'object',
@@ -148,11 +140,6 @@ class VoxBarMcpEngine {
             'description': t.description,
             'inputSchema': t.inputSchema,
           });
-          tools.add({
-            'name': t.talkbarAlias,
-            'description': '${t.description} (TalkBar 0.3.7 alias)',
-            'inputSchema': t.inputSchema,
-          });
         }
         return _ok(id, {'tools': tools});
       case 'tools/call':
@@ -190,16 +177,12 @@ class VoxBarMcpEngine {
   ) async {
     switch (name) {
       case 'voxbar_find':
-      case 'talkbar_find':
         return _toolFind(args);
       case 'voxbar_read':
-      case 'talkbar_read':
         return _toolRead(args);
       case 'voxbar_change':
-      case 'talkbar_change':
         return _toolChange(args);
       case 'voxbar_delete':
-      case 'talkbar_delete':
         return _toolDelete(args);
       default:
         throw ArgumentError('Unknown MCP tool: $name');

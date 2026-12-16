@@ -108,8 +108,9 @@ class ThirdPartyNotices {
       source: 'https://github.com/FunAudioLLM/SenseVoice',
       licenseAsset: 'assets/licenses/funasr-model-license.txt',
       attribution:
-          'SenseVoice Small by Alibaba Group (FunASR / FunAudioLLM); INT8 '
-          'ONNX export by the sherpa-onnx project.',
+          'SenseVoice Small by Alibaba Group (FunASR / FunAudioLLM); ONNX '
+          'export by the sherpa-onnx project, weights quantized to INT8 by '
+          'VoxBar.',
       modelIds: ['sensevoice-small-int8'],
     ),
     ThirdPartyNotice(
@@ -150,7 +151,8 @@ class ThirdPartyNotices {
       source:
           'https://huggingface.co/nvidia/diar_streaming_sortformer_4spk-v2.1',
       licenseAsset: _nvidia,
-      attribution: '$_nvidiaNotice ONNX export, weights unchanged.',
+      attribution:
+          '$_nvidiaNotice ONNX export, weights quantized to INT8 by VoxBar.',
       modelIds: ['sortformer-4spk'],
     ),
     ThirdPartyNotice(
@@ -161,7 +163,8 @@ class ThirdPartyNotices {
       licenseAsset: _nvidia,
       attribution:
           '$_nvidiaNotice Derived from NVIDIA Streaming Sortformer by the '
-          'Ultra-Sortformer project; ONNX export, weights unchanged.',
+          'Ultra-Sortformer project; ONNX export, weights quantized to INT8 '
+          'by VoxBar.',
       modelIds: ['ultra-sortformer-8spk'],
     ),
     ThirdPartyNotice(

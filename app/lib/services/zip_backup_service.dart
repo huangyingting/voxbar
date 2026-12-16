@@ -39,8 +39,7 @@ class ZipRestoreSummary {
 }
 
 /// Full local ZIP archive backup & restore (workspace JSON + recorded audio +
-/// voice memos + SHA-256 integrity manifest), matching TalkBar 0.3.7's
-/// `export_workspace_zip` / `import_workspace_zip` commands.
+/// voice memos + SHA-256 integrity manifest).
 class ZipBackupService {
   const ZipBackupService();
 

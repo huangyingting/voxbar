@@ -2709,13 +2709,7 @@ class WorkspaceSettings {
       'skillRun': 'voxbar-cloud',
       'briefGeneration': 'voxbar-cloud',
     },
-    this.customVocabulary = const [
-      'VoxBar',
-      'WASAPI',
-      'SenseVoice',
-      'Silero VAD',
-      'Cohere Transcribe',
-    ],
+    this.customVocabulary = const [],
     this.activeWorkspaceId = 'ws_default',
     this.uiLocale = 'en',
     this.computeMode = 'auto', // auto | gpu | cpu
@@ -2738,6 +2732,9 @@ class WorkspaceSettings {
     this.meetingDetectorEnabled = true,
     this.meetingRemindersEnabled = true,
     this.lowPowerMode = false,
+    this.speechGain = true,
+    this.asrHotwords = true,
+    this.platformVoiceProcessing = false,
     this.modelIdleUnloadMinutes = 5,
     this.sttBackendMode =
         'local', // local | openai | azure | groq | deepgram | custom
@@ -2761,7 +2758,7 @@ class WorkspaceSettings {
   final String activeAsrModelId;
   final String activeVadModelId;
 
-  /// TalkBar's diarizer choice: `auto` (Sortformer for up to four speakers,
+  /// The diarizer: `auto` (Sortformer for up to four speakers,
   /// Nemotron 3 for more), `sortformer`, or `nemotron3`.
   final String diarizationModel;
 
@@ -2846,6 +2843,21 @@ class WorkspaceSettings {
   /// threads.
   final bool lowPowerMode;
 
+  /// Quiet speech (a room recorded from across the table) is raised for
+  /// speech detection (`SpeechGain`); the recognizer, speaker separation and
+  /// the recording keep the audio as it was.
+  final bool speechGain;
+
+  /// The recognizer favours the glossary's words and the names of people
+  /// in the meeting (Cohere Transcribe models).
+  final bool asrHotwords;
+
+  /// Phones: record through the system's voice processing (echo
+  /// cancelling, noise suppression and gain, often on a low-power audio
+  /// chip) instead of the plain microphone. Off: it is tuned for calls, and
+  /// whether it helps recognition depends on the phone.
+  final bool platformVoiceProcessing;
+
   /// Frees local AI models from memory after this many idle minutes
   /// (0 keeps them loaded until recording stops or the app exits).
   final int modelIdleUnloadMinutes;
@@ -2915,6 +2927,9 @@ class WorkspaceSettings {
     bool? meetingDetectorEnabled,
     bool? meetingRemindersEnabled,
     bool? lowPowerMode,
+    bool? speechGain,
+    bool? asrHotwords,
+    bool? platformVoiceProcessing,
     int? modelIdleUnloadMinutes,
     String? sttBackendMode,
     String? cloudSttApiKey,
@@ -2984,6 +2999,10 @@ class WorkspaceSettings {
     meetingRemindersEnabled:
         meetingRemindersEnabled ?? this.meetingRemindersEnabled,
     lowPowerMode: lowPowerMode ?? this.lowPowerMode,
+    speechGain: speechGain ?? this.speechGain,
+    asrHotwords: asrHotwords ?? this.asrHotwords,
+    platformVoiceProcessing:
+        platformVoiceProcessing ?? this.platformVoiceProcessing,
     modelIdleUnloadMinutes:
         modelIdleUnloadMinutes ?? this.modelIdleUnloadMinutes,
     sttBackendMode: sttBackendMode ?? this.sttBackendMode,
@@ -3049,6 +3068,9 @@ class WorkspaceSettings {
     'meetingDetectorEnabled': meetingDetectorEnabled,
     'meetingRemindersEnabled': meetingRemindersEnabled,
     'lowPowerMode': lowPowerMode,
+    'speechGain': speechGain,
+    'asrHotwords': asrHotwords,
+    'platformVoiceProcessing': platformVoiceProcessing,
     'modelIdleUnloadMinutes': modelIdleUnloadMinutes,
     'sttBackendMode': sttBackendMode,
     'cloudSttApiKey': cloudSttApiKey,
@@ -3154,6 +3176,10 @@ class WorkspaceSettings {
     meetingDetectorEnabled: (json['meetingDetectorEnabled'] as bool?) ?? true,
     meetingRemindersEnabled: (json['meetingRemindersEnabled'] as bool?) ?? true,
     lowPowerMode: (json['lowPowerMode'] as bool?) ?? false,
+    speechGain: (json['speechGain'] as bool?) ?? true,
+    asrHotwords: (json['asrHotwords'] as bool?) ?? true,
+    platformVoiceProcessing:
+        (json['platformVoiceProcessing'] as bool?) ?? false,
     modelIdleUnloadMinutes:
         ((json['modelIdleUnloadMinutes'] as num?)?.toInt() ?? 5).clamp(0, 240),
     sttBackendMode: (json['sttBackendMode'] as String?) ?? 'local',

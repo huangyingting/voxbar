@@ -22,4 +22,16 @@ void main() {
     expect(crashes.first.data['context'], 'startup');
     expect(crashes.first.data['stack'], isNotEmpty);
   });
+
+  test('stalls are watched only while someone could notice', () {
+    final diagnostics = DiagnosticsService(enableFileLogging: false);
+    addTearDown(diagnostics.dispose);
+    CrashReporter.attach(diagnostics);
+    addTearDown(() => CrashReporter.detach(diagnostics));
+    expect(CrashReporter.watchingStalls, isTrue);
+    CrashReporter.watchingStalls = false;
+    expect(CrashReporter.watchingStalls, isFalse);
+    CrashReporter.watchingStalls = true;
+    expect(CrashReporter.watchingStalls, isTrue);
+  });
 }

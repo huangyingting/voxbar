@@ -10,8 +10,8 @@ import '../models/domain_models.dart';
 import '../services/transcription_languages.dart';
 import 'app_catalogs.dart';
 
-/// Local-first SQLite + FTS5 persistence store mirroring TalkBar's local
-/// workspace architecture across iOS, Android, Windows, and Linux.
+/// Local-first SQLite + FTS5 persistence store for the workspace, on every
+/// platform.
 class LocalDatabase {
   LocalDatabase._(this._db, this.dbPath);
 
@@ -1411,7 +1411,9 @@ class LocalDatabase {
             if (!AppCatalogs.removedProviderIds.contains(e['id']) &&
                 e['type'] != 'builtInLocal' &&
                 e['type'] != 'ollama')
-              AiProviderProfile.fromJson(Map<String, dynamic>.from(e)),
+              _currentCloudUrl(
+                AiProviderProfile.fromJson(Map<String, dynamic>.from(e)),
+              ),
         ];
         if (!parsed.any((p) => p.type == AiProviderType.voxbarCloud)) {
           parsed.insert(0, AppCatalogs.voxbarCloudProvider);
@@ -1421,6 +1423,16 @@ class LocalDatabase {
     } catch (_) {}
     return List<AiProviderProfile>.from(AppCatalogs.defaultProviders);
   }
+
+  /// VoxBar Cloud at an address it never answered at moves to the current
+  /// one; an address the user chose (a self-hosted server) stays.
+  static AiProviderProfile _currentCloudUrl(AiProviderProfile p) =>
+      p.type == AiProviderType.voxbarCloud &&
+          AppCatalogs.retiredVoxbarCloudUrls.contains(
+            p.baseUrl.replaceAll(RegExp(r'/+$'), ''),
+          )
+      ? p.copyWith(baseUrl: AppCatalogs.voxbarCloudUrl)
+      : p;
 
   Future<void> saveProviders(List<AiProviderProfile> providers) async {
     await _db.insert('kv_settings', {
@@ -2953,9 +2965,10 @@ class LocalDatabase {
     }
   }
 
-  /// On a brand-new database, follow the OS language (mapped onto a
-  /// supported UI locale) instead of defaulting to English. The choice is
-  /// saved, so later launches keep whatever the user has picked since.
+  /// On a brand-new database, follow the OS language instead of defaulting
+  /// to English: the UI locale, the transcription languages and, for
+  /// Chinese, the speech model. The choice is saved, so later launches keep
+  /// whatever the user has picked since.
   Future<void> _applySystemLocaleOnFirstLaunch(String? systemLocale) async {
     if (systemLocale == null) return;
     final saved = await _db.query(
@@ -2966,12 +2979,15 @@ class LocalDatabase {
     );
     const languagesKey = 'transcription_languages_v1';
     if (saved.isEmpty) {
+      final languages = TranscriptionLanguages.defaultFor(systemLocale);
       await saveSettings(
         WorkspaceSettings(
           uiLocale: VoxStrings.normalizeLocale(systemLocale),
-          transcriptionLanguage: TranscriptionLanguages.defaultFor(
-            systemLocale,
-          ),
+          transcriptionLanguage: languages,
+          // Chinese meetings: the model that does them best.
+          activeAsrModelId: TranscriptionLanguages.chineseMeetings(languages)
+              ? TranscriptionLanguages.chineseModelId
+              : const WorkspaceSettings().activeAsrModelId,
         ),
       );
       await writeKv(languagesKey, '1');

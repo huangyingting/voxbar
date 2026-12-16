@@ -129,6 +129,11 @@ type Store interface {
 	// TelemetrySince returns the reports received since [since].
 	TelemetrySince(ctx context.Context, since time.Time) ([]Telemetry, error)
 
+	// ServiceStatus is the notice and minimum app version the apps are
+	// told; SetServiceStatus replaces it.
+	ServiceStatus(ctx context.Context) (ServiceStatus, error)
+	SetServiceStatus(ctx context.Context, s ServiceStatus) error
+
 	// Ping checks the store answers (readiness).
 	Ping(ctx context.Context) error
 	Close()

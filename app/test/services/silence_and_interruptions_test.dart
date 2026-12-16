@@ -10,6 +10,8 @@ import 'package:voxbar/services/live_transcription_service.dart';
 import 'package:voxbar/services/model_download_service.dart';
 import 'package:voxbar/state/app_state.dart';
 
+import '../support/temp_dir.dart';
+
 /// A recording goes on through silence (nothing pauses it), asks "Still
 /// recording?" after a long quiet stretch and stops only much later; a call
 /// taking the microphone is said and marked in the note.
@@ -104,7 +106,7 @@ void main() {
       }
       state.dispose();
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
 
     Future<void> settle() async {

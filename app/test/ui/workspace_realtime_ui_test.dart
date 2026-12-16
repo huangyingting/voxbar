@@ -22,6 +22,8 @@ import 'package:voxbar/state/app_state.dart';
 import 'package:voxbar/ui/notes/notes_list_pane.dart';
 import 'package:voxbar/ui/workspace/workspace_notepad_view.dart';
 
+import '../support/temp_dir.dart';
+
 class _FakeAudioCaptureService extends AudioCaptureService {
   final StreamController<AudioPcmFrame> _pcm =
       StreamController<AudioPcmFrame>.broadcast();
@@ -194,7 +196,7 @@ void main() {
       state.dispose();
       await db.close();
       if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        await deleteTempDir(tempDir);
       }
     });
 
@@ -309,6 +311,43 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('the transcript view keeps unchanged turns as they were', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final note = state.meetings.sessions.firstWhere(
+        (s) => state.meetings.turnsForSession(s.id).isNotEmpty,
+      );
+      final turn = state.meetings.turnsForSession(note.id).first;
+      await tester.pumpWidget(VoxBarApp(state: state));
+      await tester.pumpAndSettle();
+      state.shell.openNote(note.id);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.subject_rounded).first);
+      await tester.pumpAndSettle();
+
+      final card = find.byKey(ValueKey(turn.id));
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text(turn.text)),
+        findsOneWidget,
+      );
+      // Anything else that rebuilds the note reuses the turn's card.
+      final before = tester.widget(card);
+      await tester.runAsync(
+        () => state.settingsController.updateSettings(
+          state.settings.copyWith(lowPowerMode: !state.settings.lowPowerMode),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(identical(tester.widget(card), before), isTrue);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('large text on a phone: the main pages lay out', (
       WidgetTester tester,

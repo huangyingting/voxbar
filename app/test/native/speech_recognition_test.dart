@@ -165,6 +165,24 @@ void main() {
       }
     }, timeout: const Timeout(Duration(minutes: 5)));
 
+    // The shim takes them (an optional symbol: missing, they are silently
+    // not used), and speech unrelated to them comes out as before.
+    test('takes hotwords and still transcribes', () async {
+      addTearDown(() => ffi.setAsrHotwords(const []));
+      expect(
+        await ffi.setAsrHotwords(['Kubernetes', 'pricing proposal']),
+        isTrue,
+        reason: '${ffi.lastEngineErrors}',
+      );
+      final out = await ffi.transcribeCrispAsrPcm16(
+        modelPath: cohere,
+        pcm16: _pcm16(_fixturePath('en_jfk.wav')),
+        language: 'en',
+      );
+      expect(out, isNotNull, reason: '${ffi.lastEngineErrors}');
+      _expectContains(out!.text, ['fellow americans', 'country'], 'en_jfk');
+    }, timeout: const Timeout(Duration(minutes: 3)));
+
     test(
       'importWavBytes runs WAV -> VAD -> CrispASR in Private AI mode',
       () async {

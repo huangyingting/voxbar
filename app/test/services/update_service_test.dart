@@ -11,6 +11,8 @@ import 'package:voxbar/services/update_service.dart';
 import 'package:voxbar/state/controllers/settings_controller.dart';
 import 'package:voxbar/state/controllers/update_controller.dart';
 
+import '../support/temp_dir.dart';
+
 UpdateService _service(
   String latestTag, {
   String current = '1.4.38',
@@ -35,6 +37,11 @@ void main() {
     expect(UpdateService.isNewer('1.4.38', '1.4.38'), isFalse);
     expect(UpdateService.isNewer('1.4.9', '1.4.60'), isFalse);
     expect(UpdateService.isNewer('2.0', '1.9.9'), isTrue);
+    // A nightly comes before its release, and after the release before.
+    expect(UpdateService.isNewer('1.6.0', '1.6.0-dev.83'), isTrue);
+    expect(UpdateService.isNewer('1.6.0-dev.83', '1.6.0'), isFalse);
+    expect(UpdateService.isNewer('1.6.0-dev.90', '1.6.0-dev.83'), isFalse);
+    expect(UpdateService.isNewer('1.6.0', '1.5.0-dev.70'), isTrue);
   });
 
   test('finds a newer release, and only a newer one', () async {
@@ -55,7 +62,7 @@ void main() {
     );
     addTearDown(() async {
       await db.close();
-      await dir.delete(recursive: true);
+      await deleteTempDir(dir);
     });
     final settings = SettingsController(
       db: db,
