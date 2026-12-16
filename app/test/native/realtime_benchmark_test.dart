@@ -117,6 +117,8 @@ void main() {
       );
       _summarize(modelId, seconds, live.measuredRealtimeFactor, report);
       expect(turns, isNotEmpty);
+      // The speech model ran (not a placeholder for missing libraries).
+      expect(report.finalDecodeSeconds, greaterThan(0), reason: '$report');
       // The UI isolate only forwards frames (segmenting is on the pipeline
       // isolate): no more than 1 in 500 takes a display frame (a shared CI
       // machine pauses now and then), and the event loop stays responsive.
