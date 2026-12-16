@@ -5,8 +5,11 @@
 | [PRODUCT_ARCHITECTURE_PLAN.md](PRODUCT_ARCHITECTURE_PLAN.md) | Everyone | What VoxBar does, how the app is layered, and the roadmap |
 | [UI_DESIGN_SPEC.md](UI_DESIGN_SPEC.md) | App developers | Design tokens, components and messaging patterns (enforced by the design lint) |
 | [design/adaptive-notes.md](design/adaptive-notes.md) | Product | The design behind adaptive notes, outputs and subjects |
+| [SPEECH_PIPELINE.md](SPEECH_PIPELINE.md) | App developers | How a recording becomes a transcript: each step, its model and its thread |
 | [PERFORMANCE.md](PERFORMANCE.md) | App developers | What a recording costs in CPU and battery, what saves it, and how to measure |
 | [PERFORMANCE_LESSONS.md](PERFORMANCE_LESSONS.md) | App developers | What optimizing for battery and speed taught us: method, traps, a checklist |
+| [SPEECH_LESSONS.md](SPEECH_LESSONS.md) | App developers | What evaluating and tuning speech taught us: models, real time, detection, noise, echo, speakers |
+| [APP_DESIGN_LESSONS.md](APP_DESIGN_LESSONS.md) | App developers | What threads, state, settings and phones taught us about the app's design |
 | [ENGINEERING_LESSONS.md](ENGINEERING_LESSONS.md) | Developers, maintainers | What native code, tests, CI and releases taught us, and why things are done as they are |
 | [OPERATIONS.md](OPERATIONS.md) | Operators | Deploying VoxBar Cloud, alerts, playbooks, privacy obligations |
 | [RELEASING.md](RELEASING.md) | Maintainers | Release channels, cutting a release, rollback, signing and stores |

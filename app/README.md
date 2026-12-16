@@ -114,7 +114,7 @@ Verified on a 67 s FLEURS conversation of four voices (4-core CPU): every diariz
 
 ## Speech Pipeline Design
 
-The choices behind the pipeline, and what they were measured on. Change one only with a measurement that beats it.
+The choices behind the pipeline, and what they were measured on. Change one only with a measurement that beats it. The pipeline step by step: [docs/SPEECH_PIPELINE.md](../docs/SPEECH_PIPELINE.md); what tuning it taught us: [docs/SPEECH_LESSONS.md](../docs/SPEECH_LESSONS.md).
 
 - **The recognizer hears the audio as recorded.** In a noisy place only speech detection hears the denoised microphone (DPDFNet): Silero told speech from noise as well or better on it, while the recognizer did worse on denoised speech (FLEURS mixed with DEMAND noise). A place is noisy when the quietest tenth of the last 15 s is above -55 dBFS, and quiet again under -60 dBFS.
 - **Quiet speech is raised, but not for speaker separation.** A room recorded across the table arrives 15–30 dB under close speech, and speech detection missed much of it (Chinese meetings: CER 43.9% without, 26.4% with; *Accuracy in meetings*). Each channel's loud end (the 90th percentile of the last 10 s) is brought to -18 dBFS, at most +30 dB, rising 0.5 dB per 100 ms and falling at once, never clipping, holding on steady noise (`SpeechGain`). Silero and the recognizer hear it: SenseVoice did the same either way, Cohere Nano better with it. Speaker separation was more confused by it, so it hears the audio as recorded, as do the echo and noise detectors and the saved recording. A lower target (-24 dBFS, at most +24 or +18 dB) did worse in Chinese and no better in English.

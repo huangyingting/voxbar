@@ -1,6 +1,6 @@
 # Performance lessons
 
-What optimizing VoxBar for battery and speed taught us: how to find where the time goes, the traps we fell into, and what to check before changing anything. [PERFORMANCE.md](PERFORMANCE.md) has the current numbers and the measuring commands; this page is the reasoning behind them, for the next round. Native code, tests, CI and releases: [ENGINEERING_LESSONS.md](ENGINEERING_LESSONS.md).
+What optimizing VoxBar for battery and speed taught us: how to find where the time goes, the traps we fell into, and what to check before changing anything. [PERFORMANCE.md](PERFORMANCE.md) has the current numbers and the measuring commands; this page is the reasoning behind them, for the next round. Speech accuracy: [SPEECH_LESSONS.md](SPEECH_LESSONS.md); the app's threads and state: [APP_DESIGN_LESSONS.md](APP_DESIGN_LESSONS.md); native code, tests, CI and releases: [ENGINEERING_LESSONS.md](ENGINEERING_LESSONS.md).
 
 The work behind it: recording CPU went from 19.6 to 13.2 CPU seconds per minute in the standard setting and 9.2 in low-power mode, and a recording now repaints its meter and clock instead of the whole window.
 
