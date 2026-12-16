@@ -79,8 +79,8 @@ Run in-process by `voxbar_sherpa` on the onnxruntime that sherpa-onnx loads (`na
 | Model | Role |
 | --- | --- |
 | Silero VAD (1.7 MB) | Cuts live and imported audio into speech segments before transcription (energy gate when not installed). |
-| Sortformer 4-speaker v2.1 (470 MB) | Streaming speaker separation for up to 4 speakers. |
-| Sortformer 8-speaker (470 MB) | The same for larger meetings. |
+| Sortformer 4-speaker v2.1, INT8 (174 MB) | Streaming speaker separation for up to 4 speakers. |
+| Sortformer 8-speaker, INT8 (174 MB) | The same for larger meetings. |
 | Nemotron 3 INT8 (100 MB) | Up to 8 speakers; ~4× faster than Sortformer. |
 | WeSpeaker ResNet34 (25 MB) | Voiceprints: keeps speakers stable across pause/resume and names people you named before (and "You"). |
 
@@ -90,6 +90,18 @@ Run in-process by `voxbar_sherpa` on the onnxruntime that sherpa-onnx loads (`na
 - **Voiceprints**: each session speaker stores a normalized WeSpeaker embedding; renaming a speaker saves it under that name, and mic-channel speech teaches the app your own voice.
 
 Verified on a 67 s FLEURS conversation of four voices (4-core CPU): every diarizer assigns all turns correctly; the native code matches the Python reference (Sortformer to 1e-6, Silero bit-exact); RTF Sortformer 0.06, Nemotron 3 0.013, Silero 0.006; WeSpeaker scores 0.81–0.91 for the same speaker and ≤ 0.20 for different speakers.
+
+## Speech Pipeline Design
+
+The choices behind the pipeline, and what they were measured on. Change one only with a measurement that beats it.
+
+- **The recognizer hears the audio as recorded.** In a noisy place only speech detection hears the denoised microphone (DPDFNet): Silero told speech from noise as well or better on it, while the recognizer did worse on denoised speech (FLEURS mixed with DEMAND noise). A place is noisy when the quietest tenth of the last 15 s is above -55 dBFS, and quiet again under -60 dBFS.
+- **Echo is detected, not removed.** With the microphone and the system audio both recorded, an adaptive filter (speexdsp) learns how the speakers reach the microphone. VoxBar keeps only how much each 100 ms could be reduced: a segment that was nearly all reduced is the call's echo and isn't transcribed; the user's voice, absent from the system audio, stays at full strength even while the far end talks. The microphone audio itself is left as it was (residual suppression would take the voice down in double-talk), and a segment let through before the filter learned the echo is withdrawn once it has.
+- **Only digital silence skips speech detection.** Frames under -90 dBFS (an output playing nothing, a muted microphone) aren't given to Silero. A higher gate loses quiet speakers: FLEURS English lost a third of its words with a -60 dBFS gate.
+- **Segments end at natural pauses.** The longer someone talks, the shorter the pause that ends a segment, so text keeps coming during a monologue. A segment is at most what decodes in about 2 s at the measured speed (5–8 s); when one has to be cut, it is cut where speech is weakest in its last stretch, not mid-word.
+- **Decoding starts as a pause begins.** The decode is timed to finish as the pause is confirmed; when the pause holds, it is the segment's text (four times in five). When speech goes on, it was a caption.
+- **Speakers.** Silences over 2 s are left out of speaker separation, so it hears the conversation as continuous. With the microphone and the system audio, the microphone is "You" and only the system audio is separated. Voiceprints come from the middle 3 s of a turn, and up to 10 per speaker in a recording.
+- **Models are picked by measurement.** The tables above: error rate, speed and memory on the same clips and machine, for the models shipped and the ones that weren't.
 
 ## Threading Model
 
@@ -101,7 +113,7 @@ The Flutter UI isolate only renders and routes events; all heavy work runs elsew
 
 ## CPU & Memory Budget
 
-- **Live transcription**: VAD cuts speech into segments of at most `vadMaxSegmentMs` (12 s); each segment is decoded once for the final text. The bundled models are offline (non-streaming), so interim captions re-decode the segment in progress; those passes run only while captions are visible, wait 3× their own latency before the next pass, and — for autoregressive models (Cohere) — only start once a final segment shows the machine decodes fast enough. **Low-power mode** (Settings › Recording) turns interim captions off and caps ASR threads at 4.
+- **Live transcription**: VAD cuts speech into segments at natural pauses (see *Speech Pipeline Design*); each segment is decoded once for the final text, often by the speculative decode made when its pause began. Speculative decodes run only while captions are visible and the machine decodes at least twice as fast as real time. **Low-power mode** (Settings › Recording) turns them off, decodes on one thread, runs speaker separation at a lighter pace and updates the meters once a second ([docs/PERFORMANCE.md](../docs/PERFORMANCE.md)).
 - **Models**: loaded models are freed after `modelIdleUnloadMinutes` (default 5) without use — the speech model is kept while recording — and reload on demand.
 - **Transcripts**: only the newest few transcripts load at startup; others load when opened and live in an LRU cache capped at ~20k turns (the live/open note is pinned). Cross-meeting AI (Ask AI, briefs, prep) reads the most relevant sessions straight from SQLite without caching them, and the notes search box matches transcripts in SQLite.
 - **Live recording writes**: each new turn updates the session row only; the full-text index is rebuilt once when recording stops, and the session timeline gets at most one beat per minute.
